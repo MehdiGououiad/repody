@@ -24,11 +24,11 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'dbname')
 SQL
 }
 
-create_role_and_db "repody_core"  "${REPODY_CORE_DB_PASSWORD:-repody-core-local}"   "repody_core"
-create_role_and_db "repody_idp"   "${REPODY_IDP_DB_PASSWORD:-repody-idp-local}"     "repody_idp"
-create_role_and_db "repody_fraud" "${REPODY_FRAUD_DB_PASSWORD:-repody-fraud-local}" "repody_fraud"
-create_role_and_db "hatchet"      "${HATCHET_DB_PASSWORD:-repody-hatchet-local}"    "hatchet"
-create_role_and_db "keycloak"     "${KEYCLOAK_DB_PASSWORD:-repody-keycloak-local}"  "keycloak"
+create_role_and_db "repody_core"  "${REPODY_CORE_DB_PASSWORD:?REPODY_CORE_DB_PASSWORD must be set}"   "repody_core"
+create_role_and_db "repody_idp"   "${REPODY_IDP_DB_PASSWORD:?REPODY_IDP_DB_PASSWORD must be set}"     "repody_idp"
+create_role_and_db "repody_fraud" "${REPODY_FRAUD_DB_PASSWORD:?REPODY_FRAUD_DB_PASSWORD must be set}" "repody_fraud"
+create_role_and_db "hatchet"      "${HATCHET_DB_PASSWORD:?HATCHET_DB_PASSWORD must be set}"           "hatchet"
+create_role_and_db "keycloak"     "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD must be set}"         "keycloak"
 
 # Enable pgvector inside repody_fraud as superuser so repody_fraud Alembic migrations
 # can create BIT(64) / vector fingerprint columns without needing superuser privileges.

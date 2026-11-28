@@ -94,21 +94,42 @@ function helmRefusesNoModules() {
       };
 }
 
+/** Synthetic non-secret env so `${VAR:?}` resolves when validating `deploy/compose.modules.yaml`. */
+function modulesEnv() {
+  return {
+    POSTGRES_PASSWORD: "deploy-check",
+    REPODY_CORE_DB_PASSWORD: "deploy-check",
+    REPODY_IDP_DB_PASSWORD: "deploy-check",
+    REPODY_FRAUD_DB_PASSWORD: "deploy-check",
+    HATCHET_DB_PASSWORD: "deploy-check",
+    KEYCLOAK_DB_PASSWORD: "deploy-check",
+    HATCHET_ADMIN_PASSWORD: "deploy-check",
+    KEYCLOAK_BOOTSTRAP_PASSWORD: "deploy-check",
+    AUTH_SECRET: "deploy-check",
+    AUTH_KEYCLOAK_CLIENT_SECRET: "deploy-check",
+    S3_SECRET_KEY: "deploy-check",
+  };
+}
+
 /** Validate a modular Compose profile config and assert required/forbidden service names. */
 function modulesComposeCheck(profiles, { mustInclude = [], mustExclude = [] } = {}) {
   const profileArgs = profiles.flatMap((profile) => ["--profile", profile]);
-  const valid = run("docker", ["compose", "-f", MODULES_COMPOSE, ...profileArgs, "config", "-q"]);
+  const env = modulesEnv();
+  const valid = run(
+    "docker",
+    ["compose", "-f", MODULES_COMPOSE, ...profileArgs, "config", "-q"],
+    undefined,
+    env,
+  );
   if (valid.status !== 0) {
     return valid;
   }
-  const list = run("docker", [
-    "compose",
-    "-f",
-    MODULES_COMPOSE,
-    ...profileArgs,
-    "config",
-    "--services",
-  ]);
+  const list = run(
+    "docker",
+    ["compose", "-f", MODULES_COMPOSE, ...profileArgs, "config", "--services"],
+    undefined,
+    env,
+  );
   if (list.status !== 0) {
     return list;
   }

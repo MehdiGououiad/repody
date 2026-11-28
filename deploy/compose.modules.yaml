@@ -40,7 +40,7 @@ x-app-hardening: &app-hardening
 
 x-core-env: &core-env
   REPODY_CORE_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
-  REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core:${REPODY_CORE_DB_PASSWORD:-repody-core-local}@postgres:5432/repody_core
+  REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core:${REPODY_CORE_DB_PASSWORD:?set in .env}@postgres:5432/repody_core
   REPODY_CORE_OIDC_ENABLED: ${OIDC_ENABLED:-false}
   REPODY_CORE_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
   REPODY_CORE_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
@@ -55,10 +55,10 @@ x-core-env: &core-env
 x-idp-env: &idp-env
   AUDIT_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
   AUDIT_LOG_JSON: "true"
-  AUDIT_DATABASE_URL: postgresql+asyncpg://repody_idp:${REPODY_IDP_DB_PASSWORD:-repody-idp-local}@postgres:5432/repody_idp
+  AUDIT_DATABASE_URL: postgresql+asyncpg://repody_idp:${REPODY_IDP_DB_PASSWORD:?set in .env}@postgres:5432/repody_idp
   AUDIT_S3_ENDPOINT_URL: http://seaweedfs:8333
   AUDIT_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
-  AUDIT_S3_SECRET_KEY: ${S3_SECRET_KEY:-s3-local-dev}
+  AUDIT_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
   AUDIT_OIDC_ENABLED: ${OIDC_ENABLED:-false}
   AUDIT_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
   AUDIT_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
@@ -76,10 +76,10 @@ x-idp-env: &idp-env
 
 x-fraud-env: &fraud-env
   FRAUD_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
-  FRAUD_DATABASE_URL: postgresql+asyncpg://repody_fraud:${REPODY_FRAUD_DB_PASSWORD:-repody-fraud-local}@postgres:5432/repody_fraud
+  FRAUD_DATABASE_URL: postgresql+asyncpg://repody_fraud:${REPODY_FRAUD_DB_PASSWORD:?set in .env}@postgres:5432/repody_fraud
   FRAUD_S3_ENDPOINT_URL: http://seaweedfs:8333
   FRAUD_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
-  FRAUD_S3_SECRET_KEY: ${S3_SECRET_KEY:-s3-local-dev}
+  FRAUD_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
   FRAUD_S3_BUCKET: ${FRAUD_S3_BUCKET:-fraud-artifacts}
   FRAUD_OIDC_ENABLED: ${OIDC_ENABLED:-false}
   FRAUD_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
@@ -103,13 +103,13 @@ services:
     shm_size: 256mb
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-repody_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-repody-admin-local}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       POSTGRES_DB: postgres
-      REPODY_CORE_DB_PASSWORD: ${REPODY_CORE_DB_PASSWORD:-repody-core-local}
-      REPODY_IDP_DB_PASSWORD: ${REPODY_IDP_DB_PASSWORD:-repody-idp-local}
-      REPODY_FRAUD_DB_PASSWORD: ${REPODY_FRAUD_DB_PASSWORD:-repody-fraud-local}
-      HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD:-repody-hatchet-local}
-      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-repody-keycloak-local}
+      REPODY_CORE_DB_PASSWORD: ${REPODY_CORE_DB_PASSWORD:?set in .env}
+      REPODY_IDP_DB_PASSWORD: ${REPODY_IDP_DB_PASSWORD:?set in .env}
+      REPODY_FRAUD_DB_PASSWORD: ${REPODY_FRAUD_DB_PASSWORD:?set in .env}
+      HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD:?set in .env}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
     volumes:
       - ./postgres/init-module-dbs.sh:/docker-entrypoint-initdb.d/10-module-dbs.sh:ro
       - postgres-data:/var/lib/postgresql/data
@@ -142,7 +142,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://hatchet:${HATCHET_DB_PASSWORD:-repody-hatchet-local}@postgres:5432/hatchet?sslmode=disable
+      DATABASE_URL: postgresql://hatchet:${HATCHET_DB_PASSWORD:?set in .env}@postgres:5432/hatchet?sslmode=disable
       DATABASE_MAX_CONNS: "30"
       SERVER_MSGQUEUE_KIND: postgres
       SERVER_URL: http://localhost:${HATCHET_DASHBOARD_PORT:-8888}
@@ -151,7 +151,7 @@ services:
       SERVER_AUTH_SET_EMAIL_VERIFIED: "t"
       SERVER_ALLOW_SIGNUP: "f"
       ADMIN_EMAIL: ${REPODY_ADMIN_EMAIL:-admin@repody.local}
-      ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD:-Admin123!!}
+      ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD:?set in .env}
       SERVER_GRPC_BIND_ADDRESS: 0.0.0.0
       SERVER_GRPC_INSECURE: "t"
       SERVER_GRPC_PORT: "7077"
@@ -183,7 +183,7 @@ services:
       hatchet-lite:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://hatchet:${HATCHET_DB_PASSWORD:-repody-hatchet-local}@postgres:5432/hatchet?sslmode=disable
+      DATABASE_URL: postgresql://hatchet:${HATCHET_DB_PASSWORD:?set in .env}@postgres:5432/hatchet?sslmode=disable
     volumes:
       - hatchet-config:/config:ro
       - hatchet-token:/token
@@ -200,14 +200,14 @@ services:
     environment:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak
-      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-repody-keycloak-local}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
       KC_HTTP_ENABLED: "true"
       KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:8080}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_BOOTSTRAP_ADMIN:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_PASSWORD:-repody-keycloak-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_PASSWORD:?set in .env}
     ports:
-      - "${KEYCLOAK_PORT:-8080}:8080"
+      - "127.0.0.1:${KEYCLOAK_PORT:-8080}:8080"
     healthcheck:
       test:
         - CMD-SHELL
@@ -522,13 +522,13 @@ services:
         condition: service_healthy
         required: false
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     environment:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
-      BETTER_AUTH_SECRET: ${AUTH_SECRET:-change-me-local-dev-auth-secret-32chars}
+      BETTER_AUTH_SECRET: ${AUTH_SECRET:?set in .env}
       AUDIT_OIDC_ENABLED: ${OIDC_ENABLED:-false}
       AUTH_KEYCLOAK_ID: ${AUTH_KEYCLOAK_ID:-repody-web}
-      AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:-repody-web-dev-secret}
+      AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?set in .env}
       AUTH_KEYCLOAK_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
       AUTH_KEYCLOAK_INTERNAL_ISSUER: ${OIDC_INTERNAL_ISSUER:-http://keycloak:8080/realms/repody}
       REPODY_ENABLED_MODULES: ${REPODY_ENABLED_MODULES:-${COMPOSE_PROFILES:-idp,fraud}}
@@ -552,7 +552,7 @@ configs:
             "credentials": [
               {
                 "accessKey": "${S3_ACCESS_KEY:-repody}",
-                "secretKey": "${S3_SECRET_KEY:-s3-local-dev}"
+                "secretKey": "${S3_SECRET_KEY:?set in .env}"
               }
             ],
             "actions": ["Admin", "Read", "List", "Tagging", "Write"]

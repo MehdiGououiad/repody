@@ -64,9 +64,6 @@ COPY services/fraud/alembic.ini ./alembic.ini
 COPY services/fraud/alembic/ ./alembic/
 COPY --chmod=755 services/fraud/scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
 
-# Numeric UID/GID so Kubernetes `runAsNonRoot` can verify non-root statically.
-USER 10001:10001
-
 ENV PORT=8000 \
     FRAUD_RUN_MIGRATIONS_ON_STARTUP=false
 
@@ -81,17 +78,19 @@ CMD ["uvicorn", "repody_fraud.main:app", "--host", "0.0.0.0", "--port", "8000"]
 # CPU production target (Tier 1 + Tier 2 + ImageHash/pgvector + classical OpenCV/Pillow + ONNX CPU).
 FROM app-runtime AS fraud
 
+# Numeric UID/GID so Kubernetes `runAsNonRoot` can verify non-root statically.
+USER 10001:10001
+
 ENV FRAUD_WORKER_POOL=fraud-cpu
 
-# Optional GPU / air-gap target extending `fraud`.
+# Optional GPU / air-gap target extending `app-runtime`.
 # Clients can pass FRAUD_EXTRAS (e.g. "torch torchvision onnxruntime-gpu") and an optional
 # air-gap/CUDA wheel mirror via FRAUD_TORCH_INDEX_URL, and mount or bake ONNX weights in /app/models.
-FROM fraud AS fraud-gpu
+FROM app-runtime AS fraud-gpu
 
 ARG FRAUD_EXTRAS=""
 ARG FRAUD_TORCH_INDEX_URL=""
 
-USER root
 COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 /uv /tmp/uv
 RUN mkdir -p /app/models \
     && chown 10001:10001 /app/models \
@@ -104,6 +103,7 @@ RUN mkdir -p /app/models \
       fi; \
     fi \
     && rm -f /tmp/uv
+
 USER 10001:10001
 
 ENV FRAUD_WORKER_POOL=fraud-gpu \

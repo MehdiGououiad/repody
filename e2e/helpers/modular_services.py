@@ -34,7 +34,7 @@ def _dt(raw: str | None) -> datetime | None:
 
 class _NoopEngine:
     async def dispose(self) -> None:
-        return None
+        await asyncio.sleep(0)
 
 
 class SqliteCoreStore:
@@ -841,7 +841,11 @@ class LocalDirArtifactStorage:
 
     def _resolve(self, key: str) -> Path:
         safe = key.lstrip("/").replace("..", "_")
-        return self._root / safe
+        root = self._root.resolve()
+        candidate = (root / safe).resolve()
+        if not candidate.is_relative_to(root):
+            raise ValueError(f"Artifact key escapes storage root: {key!r}")
+        return candidate
 
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> None:
         del content_type
@@ -1233,9 +1237,10 @@ def run_core(port: int, db_path: Path, modules: tuple[ModuleId, ...]) -> None:
 
     @asynccontextmanager
     async def _session_cm():
+        await asyncio.sleep(0)
         yield _PingSession()
 
-    db.get_engine = lambda: _NoopEngine()  # type: ignore[assignment]
+    db.get_engine = _NoopEngine  # type: ignore[assignment]
     db.get_session_factory = lambda: _session_cm  # type: ignore[assignment]
 
     app = create_app()
@@ -1254,7 +1259,7 @@ def run_fraud(port: int, db_path: Path, artifact_dir: Path) -> None:
     store = SqliteFraudStore(db_path)
     storage = LocalDirArtifactStorage(artifact_dir)
 
-    db.get_engine = lambda: _NoopEngine()  # type: ignore[assignment]
+    db.get_engine = _NoopEngine  # type: ignore[assignment]
 
     app = create_app()
     app.dependency_overrides[deps.get_store] = lambda: store
