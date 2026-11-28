@@ -31,7 +31,7 @@ const FRAUD_ONLY_WEB_URL = `http://127.0.0.1:${FRAUD_ONLY_WEB_PORT}`;
 
 const children = [];
 
-const WIN_TASKKILL = "C:\\Windows\\System32\\taskkill.exe";
+const WIN_TASKKILL = String.raw`C:\Windows\System32\taskkill.exe`;
 
 function killTree(child) {
   if (!child?.pid || child.exitCode !== null) return;
@@ -136,7 +136,6 @@ function cleanWebEnv(overrides) {
 }
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "repody-modular-e2e-"));
-const fraudArtifactsDir = path.join(tempDir, "fraud-artifacts");
 const helperScript = path.join(root, "e2e", "helpers", "modular_services.py");
 const pwConfigPath = path.join(root, "e2e", "helpers", "modular.playwright.config.mjs");
 
@@ -173,8 +172,6 @@ try {
     "fraud",
     "--port",
     String(FRAUD_PORT),
-    "--artifact-dir",
-    fraudArtifactsDir,
   ]);
 
   await Promise.all([

@@ -13,11 +13,9 @@ import asyncio
 import json
 import os
 import sqlite3
-import tempfile
 import threading
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import uvicorn
@@ -832,33 +830,25 @@ class SqliteCoreStore:
         return await asyncio.to_thread(_op)
 
 
-class LocalDirArtifactStorage:
-    """Local filesystem ``ArtifactStorage`` storing forensic evidence PNGs inside a temp dir."""
+class InMemoryArtifactStorage:
+    """In-memory ``ArtifactStorage`` holding forensic evidence PNGs for ephemeral E2E runs."""
 
-    def __init__(self, root: Path) -> None:
-        self._root = root
-        self._root.mkdir(parents=True, exist_ok=True)
-
-    def _resolve(self, key: str) -> Path:
-        safe = key.lstrip("/").replace("..", "_")
-        root = self._root.resolve()
-        candidate = (root / safe).resolve()
-        if not candidate.is_relative_to(root):
-            raise ValueError(f"Artifact key escapes storage root: {key!r}")
-        return candidate
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._blobs: dict[str, bytes] = {}
 
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> None:
         del content_type
-
-        def _write() -> None:
-            path = self._resolve(key)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-
-        await asyncio.to_thread(_write)
+        with self._lock:
+            self._blobs[key] = data
+        await asyncio.sleep(0)
 
     async def get_bytes(self, key: str) -> bytes:
-        return await asyncio.to_thread(self._resolve(key).read_bytes)
+        await asyncio.sleep(0)
+        with self._lock:
+            if key not in self._blobs:
+                raise FileNotFoundError(key)
+            return self._blobs[key]
 
 
 class SqliteFraudStore:
@@ -1253,7 +1243,7 @@ def run_core(port: int, modules: tuple[ModuleId, ...]) -> None:
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 
-def run_fraud(port: int, artifact_dir: Path) -> None:
+def run_fraud(port: int) -> None:
     os.environ["FRAUD_OIDC_ENABLED"] = "false"
     os.environ["FRAUD_HATCHET_ENABLED"] = "false"
 
@@ -1262,7 +1252,7 @@ def run_fraud(port: int, artifact_dir: Path) -> None:
     from repody_fraud.main import create_app
 
     store = SqliteFraudStore()
-    storage = LocalDirArtifactStorage(artifact_dir)
+    storage = InMemoryArtifactStorage()
 
     db.get_engine = _NoopEngine  # type: ignore[assignment]
 
@@ -1278,7 +1268,6 @@ def main() -> None:
     )
     parser.add_argument("--service", choices=["core", "fraud"], required=True)
     parser.add_argument("--port", type=int, required=True)
-    parser.add_argument("--artifact-dir", type=Path, default=None)
     parser.add_argument("--modules", type=str, default="idp,fraud")
     args = parser.parse_args()
 
@@ -1287,8 +1276,7 @@ def main() -> None:
         valid = tuple(m for m in raw_mods if m in ("idp", "fraud", "operator"))
         run_core(args.port, valid or ("idp", "fraud"))  # type: ignore[arg-type]
     else:
-        art_dir = args.artifact_dir or Path(tempfile.mkdtemp(prefix="repody-fraud-artifacts-"))
-        run_fraud(args.port, art_dir)
+        run_fraud(args.port)
 
 
 if __name__ == "__main__":
