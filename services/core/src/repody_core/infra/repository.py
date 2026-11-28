@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -19,21 +19,29 @@ from repody_core.infra.models import (
     PipelineRun,
 )
 from repody_core.schemas.approvals import (
+    ApprovalListResponse,
     ApprovalStatus,
     ApprovalTaskResponse,
     FieldOverrideInput,
     FieldOverrideResponse,
 )
-from repody_core.schemas.audit import AuditEventResponse
+from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
 from repody_core.schemas.cases import (
     ArtifactResponse,
+    CaseListResponse,
     CaseResponse,
     CaseStatus,
+    CaseSummaryOut,
     CreateCaseRequest,
 )
 from repody_core.schemas.errors import ConflictError, FourEyesViolationError, NotFoundError
 from repody_core.schemas.hashing import GENESIS_HASH, compute_event_hash
 from repody_core.schemas.pipelines import PipelineRunResponse
+
+
+def _like_pattern(term: str) -> str:
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 def _case_to_schema(case: Case) -> CaseResponse:
@@ -215,6 +223,100 @@ class SqlCoreStore:
         case = await self._session.scalar(stmt)
         return _case_to_schema(case) if case else None
 
+    async def list_cases(
+        self,
+        *,
+        account: str | None,
+        status: CaseStatus | None = None,
+        q: str | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> CaseListResponse:
+        filters: list[Any] = []
+        if account is not None:
+            filters.append(Case.account_id == account)
+        if status is not None:
+            filters.append(Case.status == status)
+        if q:
+            pattern = _like_pattern(q)
+            filters.append(
+                or_(
+                    Case.external_ref.ilike(pattern, escape="\\"),
+                    Case.id.ilike(pattern, escape="\\"),
+                )
+            )
+
+        total = int((await self._session.scalar(select(func.count(Case.id)).where(*filters))) or 0)
+        if total == 0:
+            return CaseListResponse(items=[], total=0)
+
+        cases = list(
+            await self._session.scalars(
+                select(Case)
+                .where(*filters)
+                .order_by(Case.created_at.desc(), Case.id.desc())
+                .offset(offset)
+                .limit(limit)
+            )
+        )
+        if not cases:
+            return CaseListResponse(items=[], total=total)
+
+        case_ids = [case.id for case in cases]
+        art_rows = (
+            await self._session.execute(
+                select(Artifact.case_id, func.count(Artifact.id))
+                .where(Artifact.case_id.in_(case_ids))
+                .group_by(Artifact.case_id)
+            )
+        ).all()
+        artifact_counts = {cid: int(cnt) for cid, cnt in art_rows}
+
+        ranked = (
+            select(
+                ApprovalTask.case_id.label("case_id"),
+                ApprovalTask.id.label("approval_id"),
+                ApprovalTask.status.label("approval_status"),
+                func.row_number()
+                .over(
+                    partition_by=ApprovalTask.case_id,
+                    order_by=(ApprovalTask.created_at.desc(), ApprovalTask.id.desc()),
+                )
+                .label("rn"),
+            )
+            .where(ApprovalTask.case_id.in_(case_ids))
+            .subquery()
+        )
+        latest_rows = (
+            await self._session.execute(
+                select(ranked.c.case_id, ranked.c.approval_id, ranked.c.approval_status).where(
+                    ranked.c.rn == 1
+                )
+            )
+        ).all()
+        latest_approvals: dict[str, tuple[str, ApprovalStatus]] = {
+            cid: (aid, astatus) for cid, aid, astatus in latest_rows
+        }
+
+        items = [
+            CaseSummaryOut(
+                id=case.id,
+                account_id=case.account_id,
+                external_ref=case.external_ref,
+                status=case.status,
+                created_by=case.created_by,
+                created_at=case.created_at,
+                updated_at=case.updated_at,
+                artifact_count=artifact_counts.get(case.id, 0),
+                approval_id=latest_approvals[case.id][0] if case.id in latest_approvals else None,
+                approval_status=(
+                    latest_approvals[case.id][1] if case.id in latest_approvals else None
+                ),
+            )
+            for case in cases
+        ]
+        return CaseListResponse(items=items, total=total)
+
     async def create_pipeline_run(
         self,
         *,
@@ -317,6 +419,58 @@ class SqlCoreStore:
             )
         )
         return _approval_to_schema(task, overrides)
+
+    async def list_approvals(
+        self,
+        *,
+        account: str | None,
+        status: ApprovalStatus | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> ApprovalListResponse:
+        count_stmt = select(func.count(ApprovalTask.id))
+        stmt = select(ApprovalTask)
+        if account is not None:
+            count_stmt = count_stmt.join(Case, Case.id == ApprovalTask.case_id).where(
+                Case.account_id == account
+            )
+            stmt = stmt.join(Case, Case.id == ApprovalTask.case_id).where(
+                Case.account_id == account
+            )
+        if status is not None:
+            count_stmt = count_stmt.where(ApprovalTask.status == status)
+            stmt = stmt.where(ApprovalTask.status == status)
+
+        total = int((await self._session.scalar(count_stmt)) or 0)
+        if total == 0:
+            return ApprovalListResponse(items=[], total=0)
+
+        tasks = list(
+            await self._session.scalars(
+                stmt.order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc())
+                .offset(offset)
+                .limit(limit)
+            )
+        )
+        if not tasks:
+            return ApprovalListResponse(items=[], total=total)
+
+        task_ids = [task.id for task in tasks]
+        override_rows = list(
+            await self._session.scalars(
+                select(FieldOverride)
+                .where(FieldOverride.approval_task_id.in_(task_ids))
+                .order_by(FieldOverride.created_at.asc(), FieldOverride.id.asc())
+            )
+        )
+        overrides_by_task: dict[str, list[FieldOverride]] = {}
+        for ov in override_rows:
+            overrides_by_task.setdefault(ov.approval_task_id, []).append(ov)
+
+        return ApprovalListResponse(
+            items=[_approval_to_schema(task, overrides_by_task.get(task.id, [])) for task in tasks],
+            total=total,
+        )
 
     async def apply_maker_review(
         self,
@@ -435,11 +589,19 @@ class SqlCoreStore:
         self,
         *,
         account_id: str | None = None,
+        case_id: str | None = None,
         limit: int = 200,
     ) -> list[AuditEventResponse]:
         stmt = select(AuditEvent).order_by(AuditEvent.seq.asc()).limit(limit)
         if account_id is not None:
             stmt = stmt.where(AuditEvent.account_id == account_id)
+        if case_id is not None:
+            stmt = stmt.where(
+                or_(
+                    AuditEvent.resource_id == case_id,
+                    AuditEvent.detail["case_id"].astext == case_id,
+                )
+            )
         rows = list(await self._session.scalars(stmt))
         return [
             AuditEventResponse(
@@ -457,3 +619,32 @@ class SqlCoreStore:
             )
             for row in rows
         ]
+
+    async def get_platform_counts(self, *, account: str | None) -> PlatformCounts:
+        cases_stmt = select(func.count(Case.id))
+        approvals_stmt = select(ApprovalTask.status, func.count(ApprovalTask.id)).group_by(
+            ApprovalTask.status
+        )
+        audit_stmt = select(func.count(AuditEvent.id))
+
+        if account is not None:
+            cases_stmt = cases_stmt.where(Case.account_id == account)
+            approvals_stmt = approvals_stmt.join(Case, Case.id == ApprovalTask.case_id).where(
+                Case.account_id == account
+            )
+            audit_stmt = audit_stmt.where(AuditEvent.account_id == account)
+
+        total_cases = int((await self._session.scalar(cases_stmt)) or 0)
+        approval_rows = (await self._session.execute(approvals_stmt)).all()
+        by_status: dict[str, int] = {str(status): int(cnt) for status, cnt in approval_rows}
+        audit_events_total = int((await self._session.scalar(audit_stmt)) or 0)
+
+        return PlatformCounts(
+            total_cases=total_cases,
+            pending_maker=by_status.get("waiting_maker", 0),
+            waiting_checker=by_status.get("waiting_checker", 0),
+            approved=by_status.get("approved", 0),
+            rejected=by_status.get("rejected", 0),
+            returned_to_maker=by_status.get("returned_to_maker", 0),
+            audit_events_total=audit_events_total,
+        )

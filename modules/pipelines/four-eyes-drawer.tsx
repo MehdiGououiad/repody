@@ -1,80 +1,211 @@
 "use client";
 
-import { Check, Copy, Lock, ShieldCheck, Undo2, XCircle } from "lucide-react";
-import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { toast } from "@ui-sdk/react/toast";
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Copy,
+  Lock,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  Undo2,
+  XCircle,
+} from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
+import { confirmAction } from "@/components/ui/overlays";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { StatusGlyph } from "@/components/ui/status-glyph";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
-import { cn } from "@/lib/utils";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn, shortId } from "@/lib/utils";
 import { submitCheckerDecision, submitMakerReview } from "./api";
-import { evaluateFourEyesGuard } from "./helpers";
+import {
+  caseStatusToGlyph,
+  evaluateFourEyesGuard,
+  flattenPayload,
+  formatFieldValue,
+  parseOverrideValue,
+  statusToneClass,
+} from "./helpers";
 import type { ApprovalTask, FourEyesDecision } from "./types";
 
-function parseOverrideValue(raw: string): unknown {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  try {
-    return JSON.parse(trimmed) as unknown;
-  } catch {
-    return raw;
-  }
-}
+type StagedOverride = {
+  id: string;
+  field_path: string;
+  before_value: unknown;
+  after_value: unknown;
+  reason: string;
+};
+
+const CUSTOM_FIELD_SENTINEL = "__custom__";
 
 export function FourEyesDrawer({
+  caseRef,
   approval,
   currentActorSub,
+  oidcEnabled,
+  selectedOverrideField,
   onUpdated,
 }: {
+  caseRef: string;
   approval: ApprovalTask;
   currentActorSub: string | null;
+  oidcEnabled: boolean;
+  selectedOverrideField?: { path: string; value: unknown; seq: number } | null;
   onUpdated: (next: ApprovalTask) => void;
 }) {
   const t = useTranslations("cases");
-  const [fieldPath, setFieldPath] = useState("");
+  const tCommon = useTranslations("common");
+  const format = useFormatter();
+
+  const flattened = useMemo(
+    () => flattenPayload(approval.payload_snapshot),
+    [approval.payload_snapshot],
+  );
+  const fieldLookup = useMemo(
+    () => new Map(flattened.map((entry) => [entry.path, entry])),
+    [flattened],
+  );
+
+  const [roleTab, setRoleTab] = useState<"maker" | "checker">(
+    approval.status === "waiting_checker" ? "checker" : "maker",
+  );
+  const [selectedPath, setSelectedPath] = useState<string>(
+    flattened[0]?.path ?? CUSTOM_FIELD_SENTINEL,
+  );
+  const [customPath, setCustomPath] = useState("");
   const [afterValue, setAfterValue] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
+  const [overrideReasonError, setOverrideReasonError] = useState<string | null>(null);
+  const [stagedOverrides, setStagedOverrides] = useState<StagedOverride[]>([]);
   const [makerNote, setMakerNote] = useState("");
   const [checkerNote, setCheckerNote] = useState("");
+  const [checkerNoteError, setCheckerNoteError] = useState<string | null>(null);
+  const [devActorOpen, setDevActorOpen] = useState(false);
   const [actorOverride, setActorOverride] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const effectiveActor = actorOverride.trim() || currentActorSub || "";
+  const [lastOverrideSeq, setLastOverrideSeq] = useState(0);
+  if (selectedOverrideField && selectedOverrideField.seq !== lastOverrideSeq) {
+    setLastOverrideSeq(selectedOverrideField.seq);
+    setRoleTab("maker");
+    if (fieldLookup.has(selectedOverrideField.path)) {
+      setSelectedPath(selectedOverrideField.path);
+    } else {
+      setSelectedPath(CUSTOM_FIELD_SENTINEL);
+      setCustomPath(selectedOverrideField.path);
+    }
+    setAfterValue(formatFieldValue(selectedOverrideField.value));
+    setOverrideReasonError(null);
+  }
+
+  const effectiveActor = (!oidcEnabled && actorOverride.trim()) || currentActorSub || "";
   const guard = evaluateFourEyesGuard(approval, effectiveActor);
-  const devHeaders = actorOverride.trim() ? { "X-Dev-User": actorOverride.trim() } : undefined;
+  const devHeaders =
+    !oidcEnabled && actorOverride.trim() ? { "X-Dev-User": actorOverride.trim() } : undefined;
+
+  const activeFieldPath = selectedPath === CUSTOM_FIELD_SENTINEL ? customPath.trim() : selectedPath;
+  const activeBeforeEntry = activeFieldPath ? fieldLookup.get(activeFieldPath) : undefined;
+  const isTerminal = approval.status === "approved" || approval.status === "rejected";
 
   async function handleCopyHash() {
-    await navigator.clipboard.writeText(approval.payload_sha256);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(approval.payload_sha256);
+      setCopied(true);
+      toast.success(t("hashCopied"));
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error(t("copyFailed"));
+    }
+  }
+
+  function handleStageOverride() {
+    setOverrideReasonError(null);
+    if (!activeFieldPath) {
+      setOverrideReasonError(t("overrideFieldRequired"));
+      return;
+    }
+    if (!overrideReason.trim()) {
+      setOverrideReasonError(t("overrideReasonRequired"));
+      return;
+    }
+    const parsedAfter = parseOverrideValue(afterValue);
+    setStagedOverrides((prev) => [
+      ...prev.filter((item) => item.field_path !== activeFieldPath),
+      {
+        id: shortId(),
+        field_path: activeFieldPath,
+        before_value: activeBeforeEntry?.value ?? null,
+        after_value: parsedAfter,
+        reason: overrideReason.trim(),
+      },
+    ]);
+    setAfterValue("");
+    setOverrideReason("");
+  }
+
+  function handleRemoveStaged(id: string) {
+    setStagedOverrides((prev) => prev.filter((item) => item.id !== id));
   }
 
   async function handleMakerSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    setOverrideReasonError(null);
+
+    const pendingOverrides: Array<{ field_path: string; after_value: unknown; reason: string }> =
+      stagedOverrides.map((item) => ({
+        field_path: item.field_path,
+        after_value: item.after_value,
+        reason: item.reason,
+      }));
+
+    const hasInlineDraft = afterValue.trim().length > 0 || overrideReason.trim().length > 0;
+    if (hasInlineDraft) {
+      if (!activeFieldPath) {
+        setOverrideReasonError(t("overrideFieldRequired"));
+        return;
+      }
+      if (!overrideReason.trim()) {
+        setOverrideReasonError(t("overrideReasonRequired"));
+        return;
+      }
+      pendingOverrides.push({
+        field_path: activeFieldPath,
+        after_value: parseOverrideValue(afterValue),
+        reason: overrideReason.trim(),
+      });
+    }
+
     setBusy(true);
     try {
-      const overrides =
-        fieldPath.trim() && overrideReason.trim()
-          ? [
-              {
-                field_path: fieldPath.trim(),
-                after_value: parseOverrideValue(afterValue),
-                reason: overrideReason.trim(),
-              },
-            ]
-          : [];
       const updated = await submitMakerReview(
         approval.id,
-        { overrides, note: makerNote.trim() },
+        { overrides: pendingOverrides, note: makerNote.trim() },
         devHeaders,
       );
-      setFieldPath("");
+      setStagedOverrides([]);
       setAfterValue("");
       setOverrideReason("");
+      setMakerNote("");
       onUpdated(updated);
+      setRoleTab("checker");
+      toast.success(t("makerSubmitted"));
     } catch (err) {
       setError(err instanceof Error ? err.message : t("actionFailed"));
     } finally {
@@ -84,14 +215,50 @@ export function FourEyesDrawer({
 
   async function handleCheckerDecision(decision: FourEyesDecision) {
     setError(null);
+    setCheckerNoteError(null);
+
+    const trimmedNote = checkerNote.trim();
+    if ((decision === "returned_to_maker" || decision === "rejected") && !trimmedNote) {
+      setCheckerNoteError(t("checkerNoteRequired"));
+      return;
+    }
+
+    const decisionTitle =
+      decision === "approved"
+        ? t("confirmApproveTitle")
+        : decision === "returned_to_maker"
+          ? t("confirmReturnTitle")
+          : t("confirmRejectTitle");
+    const confirmLabel =
+      decision === "approved"
+        ? t("approve")
+        : decision === "returned_to_maker"
+          ? t("returnToMaker")
+          : t("reject");
+
+    const yes = await confirmAction({
+      title: decisionTitle,
+      description: t("confirmDecisionDescription", {
+        ref: caseRef,
+        overrides: approval.overrides.length,
+        hash: approval.payload_sha256.slice(0, 12),
+      }),
+      confirmLabel,
+      cancelLabel: tCommon("cancel"),
+      danger: decision === "rejected",
+    });
+    if (!yes) return;
+
     setBusy(true);
     try {
       const updated = await submitCheckerDecision(
         approval.id,
-        { decision, note: checkerNote.trim() },
+        { decision, note: trimmedNote },
         devHeaders,
       );
+      setCheckerNote("");
       onUpdated(updated);
+      toast.success(t(`decisionToast.${decision}`));
     } catch (err) {
       setError(err instanceof Error ? err.message : t("actionFailed"));
     } finally {
@@ -99,194 +266,454 @@ export function FourEyesDrawer({
     }
   }
 
+  const checkerButtons = (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        type="button"
+        variant="primary"
+        size="sm"
+        disabled={!guard.canCheck || busy}
+        onClick={() => void handleCheckerDecision("approved")}
+      >
+        <ShieldCheck className="size-3.5" aria-hidden />
+        <span>{t("approve")}</span>
+      </Button>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={!guard.canCheck || busy}
+        onClick={() => void handleCheckerDecision("returned_to_maker")}
+      >
+        <Undo2 className="size-3.5" aria-hidden />
+        <span>{t("returnToMaker")}</span>
+      </Button>
+      <Button
+        type="button"
+        variant="danger"
+        size="sm"
+        disabled={!guard.canCheck || busy}
+        onClick={() => void handleCheckerDecision("rejected")}
+      >
+        <XCircle className="size-3.5" aria-hidden />
+        <span>{t("reject")}</span>
+      </Button>
+    </div>
+  );
+
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-line bg-raised p-4 shadow-panel">
+    <section className="flex h-full flex-col gap-4 overflow-y-auto bg-panel p-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-[15px] font-semibold text-ink">{t("fourEyesTitle")}</h2>
-          <p className="text-xs text-ink-3">{approval.stage_name}</p>
+          <p className="font-mono text-xs text-ink-3">{approval.stage_name}</p>
         </div>
-        <span className="rounded-full border border-line bg-panel px-2.5 py-0.5 font-mono text-xs text-ink">
-          {approval.status}
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+            statusToneClass(approval.status),
+          )}
+        >
+          <StatusGlyph status={caseStatusToGlyph(approval.status)} className="size-3" />
+          <span>{t(`statusLabels.${approval.status}`)}</span>
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-xs">
-        <span className="text-ink-3">{t("payloadHash")}</span>
-        <div className="flex items-center gap-2">
-          <code className="font-mono text-ink-2">{approval.payload_sha256.slice(0, 18)}…</code>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={handleCopyHash}
-            aria-label={t("copyHash")}
-          >
-            {copied ? <Check className="text-pass-ink" /> : <Copy />}
-          </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-raised px-3 py-2 text-xs">
+        <span className="font-medium text-ink-3">{t("payloadHash")}</span>
+        <div className="flex items-center gap-1.5">
+          <Tooltip label={approval.payload_sha256}>
+            <code className="font-mono text-ink-2">{approval.payload_sha256.slice(0, 20)}…</code>
+          </Tooltip>
+          <Tooltip label={t("copyHash")}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => void handleCopyHash()}
+              aria-label={t("copyHash")}
+            >
+              {copied ? <Check className="text-pass-ink" /> : <Copy />}
+            </Button>
+          </Tooltip>
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="four-eyes-dev-actor" className="text-xs text-ink-3">
-          {t("devActorLabel")}
-        </label>
-        <Input
-          id="four-eyes-dev-actor"
-          compact
-          value={actorOverride}
-          onChange={(e) => setActorOverride(e.target.value)}
-          placeholder={currentActorSub || "checker-sub"}
-        />
-      </div>
+      {isTerminal ? (
+        <div
+          className={cn(
+            "flex flex-col gap-2 rounded-lg border p-3.5 text-xs",
+            approval.status === "approved"
+              ? "border-pass/40 bg-pass-wash/50"
+              : "border-fail/40 bg-fail-wash/50",
+          )}
+        >
+          <div className="flex items-center gap-2 font-semibold text-ink">
+            <StatusGlyph status={caseStatusToGlyph(approval.status)} />
+            <span>{t("decisionReceiptTitle")}</span>
+          </div>
+          <dl className="grid gap-1.5 sm:grid-cols-2">
+            <div>
+              <dt className="text-ink-3">{t("receiptMaker")}</dt>
+              <dd className="font-mono text-ink">
+                {approval.maker_sub ?? "—"}
+                {approval.maker_decided_at ? (
+                  <span className="ms-1.5 font-sans text-ink-3">
+                    ·{" "}
+                    {format.dateTime(new Date(approval.maker_decided_at), {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                ) : null}
+              </dd>
+              {approval.maker_note ? (
+                <dd className="mt-0.5 text-ink-2">{approval.maker_note}</dd>
+              ) : null}
+            </div>
+            <div>
+              <dt className="text-ink-3">{t("receiptChecker")}</dt>
+              <dd className="font-mono text-ink">
+                {approval.checker_sub ?? "—"}
+                {approval.checker_decided_at ? (
+                  <span className="ms-1.5 font-sans text-ink-3">
+                    ·{" "}
+                    {format.dateTime(new Date(approval.checker_decided_at), {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                ) : null}
+              </dd>
+              {approval.checker_note ? (
+                <dd className="mt-0.5 text-ink-2">{approval.checker_note}</dd>
+              ) : null}
+            </div>
+          </dl>
+        </div>
+      ) : null}
+
+      {!oidcEnabled ? (
+        <Collapsible
+          open={devActorOpen}
+          onOpenChange={setDevActorOpen}
+          className="rounded-lg border border-dashed border-line bg-raised/60 px-3 py-2"
+        >
+          <CollapsibleTrigger className="w-full justify-between text-xs text-ink-3 hover:text-ink">
+            <span className="flex items-center gap-1.5">
+              <span>{t("devActorToggle")}</span>
+              {actorOverride.trim() ? (
+                <code className="rounded bg-selected px-1.5 py-0.5 font-mono text-2xs text-ink">
+                  {actorOverride.trim()}
+                </code>
+              ) : null}
+            </span>
+            <ChevronDown
+              className={cn(
+                "size-3.5 transition-transform duration-150",
+                devActorOpen && "rotate-180",
+              )}
+              aria-hidden
+            />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-2.5">
+            <Field name="dev_actor">
+              <FieldLabel>{t("devActorLabel")}</FieldLabel>
+              <Input
+                compact
+                value={actorOverride}
+                onChange={(e) => setActorOverride(e.target.value)}
+                placeholder={currentActorSub || "checker@local"}
+                autoComplete="off"
+              />
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setActorOverride("maker@local")}
+                >
+                  maker@local
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setActorOverride("checker@local")}
+                >
+                  checker@local
+                </Button>
+                {actorOverride ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setActorOverride("")}
+                  >
+                    {t("devActorReset")}
+                  </Button>
+                ) : null}
+              </div>
+              <FieldDescription>{t("devActorHint")}</FieldDescription>
+            </Field>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
 
       {approval.overrides.length > 0 ? (
-        <div className="overflow-x-auto rounded-lg border border-line bg-panel">
-          <table className="w-full text-start text-xs">
-            <thead className="border-b border-line text-ink-3">
-              <tr>
-                <th className="px-3 py-2 text-start font-medium">{t("colField")}</th>
-                <th className="px-3 py-2 text-start font-medium">{t("colBefore")}</th>
-                <th className="px-3 py-2 text-start font-medium">{t("colAfter")}</th>
-                <th className="px-3 py-2 text-start font-medium">{t("colReason")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {approval.overrides.map((ov) => (
-                <tr key={ov.id}>
-                  <td className="px-3 py-2 font-mono text-ink">{ov.field_path}</td>
-                  <td className="px-3 py-2 font-mono text-ink-3">
-                    {JSON.stringify(ov.before_value)}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-pass-ink">
-                    {JSON.stringify(ov.after_value)}
-                  </td>
-                  <td className="px-3 py-2 text-ink-2">{ov.reason}</td>
+        <div className="flex flex-col gap-1.5">
+          <h3 className="eyebrow text-ink-2">
+            {t("recordedOverrides", { count: approval.overrides.length })}
+          </h3>
+          <div className="overflow-x-auto rounded-lg border border-line bg-raised">
+            <table className="w-full text-start text-xs">
+              <thead className="border-b border-line text-ink-3">
+                <tr>
+                  <th className="px-3 py-2 text-start font-medium">{t("colField")}</th>
+                  <th className="px-3 py-2 text-start font-medium">{t("colBefore")}</th>
+                  <th className="px-3 py-2 text-start font-medium">{t("colAfter")}</th>
+                  <th className="px-3 py-2 text-start font-medium">{t("colReason")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {approval.overrides.map((ov) => (
+                  <tr key={ov.id}>
+                    <td className="px-3 py-2 font-mono text-ink">{ov.field_path}</td>
+                    <td className="px-3 py-2 font-mono text-ink-3 line-through">
+                      {formatFieldValue(ov.before_value)}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-pass-ink">
+                      {formatFieldValue(ov.after_value)}
+                    </td>
+                    <td className="px-3 py-2 text-ink-2">{ov.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : null}
 
       <Tabs
-        defaultValue={guard.canCheck || approval.status === "waiting_checker" ? "checker" : "maker"}
+        value={roleTab}
+        onValueChange={(next) => {
+          if (next === "maker" || next === "checker") setRoleTab(next);
+        }}
       >
         <TabsList variant="segmented">
           <TabsTab value="maker">{t("tabMaker")}</TabsTab>
           <TabsTab value="checker">{t("tabChecker")}</TabsTab>
         </TabsList>
 
-        <TabsPanel value="maker" className="pt-3">
-          <form onSubmit={handleMakerSubmit} className="flex flex-col gap-3">
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <label htmlFor="override-path" className="text-xs text-ink-3">
-                  {t("overrideField")}
-                </label>
+        <TabsPanel value="maker" className="pt-3.5">
+          <form onSubmit={handleMakerSubmit} className="flex flex-col gap-3.5">
+            <div className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="eyebrow text-ink-2">{t("structuredOverrideTitle")}</h3>
+                <span className="text-xs text-ink-3">{t("structuredOverrideHint")}</span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field name="override_path">
+                  <FieldLabel>{t("overrideField")}</FieldLabel>
+                  <Select
+                    value={selectedPath}
+                    onValueChange={(next) => {
+                      if (!next) return;
+                      setSelectedPath(next);
+                      const entry = fieldLookup.get(next);
+                      if (entry) setAfterValue(entry.displayValue);
+                      setOverrideReasonError(null);
+                    }}
+                    disabled={!guard.canMake || busy}
+                  >
+                    <SelectTrigger className="h-7 w-full" aria-label={t("overrideField")}>
+                      <SelectValue placeholder={t("selectFieldPlaceholder")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {flattened.map((entry) => (
+                        <SelectItem key={entry.path} value={entry.path}>
+                          <span className="truncate font-mono text-xs">{entry.path}</span>
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={CUSTOM_FIELD_SENTINEL}>
+                        {t("customFieldOption")}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+
+                <Field name="override_value">
+                  <FieldLabel>{t("overrideValue")}</FieldLabel>
+                  <Input
+                    compact
+                    value={afterValue}
+                    onChange={(e) => setAfterValue(e.target.value)}
+                    placeholder="1050.00"
+                    className="font-mono text-xs"
+                    disabled={!guard.canMake || busy}
+                  />
+                </Field>
+              </div>
+
+              {selectedPath === CUSTOM_FIELD_SENTINEL ? (
+                <Field name="custom_override_path">
+                  <FieldLabel>{t("customFieldLabel")}</FieldLabel>
+                  <Input
+                    compact
+                    value={customPath}
+                    onChange={(e) => setCustomPath(e.target.value)}
+                    placeholder="invoice.total"
+                    className="font-mono text-xs"
+                    disabled={!guard.canMake || busy}
+                  />
+                </Field>
+              ) : null}
+
+              {activeFieldPath && (activeBeforeEntry || afterValue.trim()) ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-panel px-2.5 py-1.5 font-mono text-xs">
+                  <span className="text-ink-3">{activeFieldPath}:</span>
+                  <span className="text-ink-3 line-through">
+                    {activeBeforeEntry ? activeBeforeEntry.displayValue : "—"}
+                  </span>
+                  <ArrowRight className="size-3 shrink-0 text-ink-3" aria-hidden />
+                  <span className="font-medium text-pass-ink">
+                    {afterValue.trim() ? afterValue : "—"}
+                  </span>
+                </div>
+              ) : null}
+
+              <Field name="override_reason" invalid={overrideReasonError ? true : undefined}>
+                <FieldLabel>{t("overrideReason")}</FieldLabel>
                 <Input
-                  id="override-path"
                   compact
-                  value={fieldPath}
-                  onChange={(e) => setFieldPath(e.target.value)}
-                  placeholder="invoice.total"
+                  value={overrideReason}
+                  onChange={(e) => {
+                    setOverrideReason(e.target.value);
+                    if (overrideReasonError) setOverrideReasonError(null);
+                  }}
+                  placeholder={t("overrideReasonPlaceholder")}
                   disabled={!guard.canMake || busy}
                 />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label htmlFor="override-after" className="text-xs text-ink-3">
-                  {t("overrideValue")}
-                </label>
-                <Input
-                  id="override-after"
-                  compact
-                  value={afterValue}
-                  onChange={(e) => setAfterValue(e.target.value)}
-                  placeholder="1050.00"
-                  disabled={!guard.canMake || busy}
-                />
+                {overrideReasonError ? <FieldError match>{overrideReasonError}</FieldError> : null}
+              </Field>
+
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  disabled={!guard.canMake || busy || !activeFieldPath}
+                  onClick={handleStageOverride}
+                >
+                  <Plus className="size-3" aria-hidden />
+                  <span>{t("stageOverride")}</span>
+                </Button>
               </div>
             </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="override-reason" className="text-xs text-ink-3">
-                {t("overrideReason")}
-              </label>
-              <Input
-                id="override-reason"
-                compact
-                value={overrideReason}
-                onChange={(e) => setOverrideReason(e.target.value)}
-                placeholder={t("overrideReasonPlaceholder")}
-                disabled={!guard.canMake || busy}
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="maker-note" className="text-xs text-ink-3">
-                {t("reviewNote")}
-              </label>
+
+            {stagedOverrides.length > 0 ? (
+              <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-raised p-3">
+                <span className="eyebrow text-ink-2">
+                  {t("stagedOverridesTitle", { count: stagedOverrides.length })}
+                </span>
+                <ul className="divide-y divide-line">
+                  {stagedOverrides.map((ov) => (
+                    <li
+                      key={ov.id}
+                      className="flex items-start justify-between gap-2 py-2 first:pt-1 last:pb-0 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                          <span className="font-medium text-ink">{ov.field_path}</span>
+                          <span className="text-ink-3 line-through">
+                            {formatFieldValue(ov.before_value)}
+                          </span>
+                          <ArrowRight className="size-3 text-ink-3" aria-hidden />
+                          <span className="text-pass-ink">{formatFieldValue(ov.after_value)}</span>
+                        </div>
+                        <p className="text-ink-3">{ov.reason}</p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={t("removeStagedOverride")}
+                        onClick={() => handleRemoveStaged(ov.id)}
+                        disabled={busy}
+                      >
+                        <Trash2 className="size-3.5 text-ink-3" aria-hidden />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <Field name="maker_note">
+              <FieldLabel>{t("reviewNote")}</FieldLabel>
               <Textarea
-                id="maker-note"
                 value={makerNote}
                 onChange={(e) => setMakerNote(e.target.value)}
                 disabled={!guard.canMake || busy}
               />
+            </Field>
+
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" size="sm" disabled={!guard.canMake || busy}>
+                {t("submitToChecker")}
+              </Button>
             </div>
-            <Button type="submit" variant="primary" disabled={!guard.canMake || busy}>
-              {t("submitToChecker")}
-            </Button>
           </form>
         </TabsPanel>
 
-        <TabsPanel value="checker" className="pt-3">
-          <div className="flex flex-col gap-3">
+        <TabsPanel value="checker" className="pt-3.5">
+          <div className="flex flex-col gap-3.5">
             {guard.selfApprovalBlocked ? (
               <output className="flex items-start gap-2 rounded-lg border border-warn/40 bg-warn-wash p-3 text-xs text-warn-ink">
                 <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                 <span>{t("selfApprovalBlocked")}</span>
               </output>
             ) : null}
-            <div className="flex flex-col gap-1">
-              <label htmlFor="checker-note" className="text-xs text-ink-3">
-                {t("checkerNote")}
-              </label>
+
+            {approval.maker_sub ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-raised px-3 py-2 text-xs">
+                <span className="text-ink-3">{t("submittedByMaker")}</span>
+                <span className="font-mono text-ink">{approval.maker_sub}</span>
+              </div>
+            ) : null}
+
+            <Field name="checker_note" invalid={checkerNoteError ? true : undefined}>
+              <FieldLabel>{t("checkerNote")}</FieldLabel>
               <Textarea
-                id="checker-note"
                 value={checkerNote}
-                onChange={(e) => setCheckerNote(e.target.value)}
+                onChange={(e) => {
+                  setCheckerNote(e.target.value);
+                  if (checkerNoteError) setCheckerNoteError(null);
+                }}
+                placeholder={t("checkerNotePlaceholder")}
                 disabled={!guard.canCheck || busy}
               />
-            </div>
-            <div className={cn("flex flex-wrap gap-2")}>
-              <Button
-                variant="primary"
-                disabled={!guard.canCheck || busy}
-                onClick={() => handleCheckerDecision("approved")}
-              >
-                <ShieldCheck className="size-3.5" aria-hidden />
-                {t("approve")}
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={!guard.canCheck || busy}
-                onClick={() => handleCheckerDecision("returned_to_maker")}
-              >
-                <Undo2 className="size-3.5" aria-hidden />
-                {t("returnToMaker")}
-              </Button>
-              <Button
-                variant="danger"
-                disabled={!guard.canCheck || busy}
-                onClick={() => handleCheckerDecision("rejected")}
-              >
-                <XCircle className="size-3.5" aria-hidden />
-                {t("reject")}
-              </Button>
-            </div>
+              <FieldDescription>{t("checkerNoteHint")}</FieldDescription>
+              {checkerNoteError ? <FieldError match>{checkerNoteError}</FieldError> : null}
+            </Field>
+
+            {guard.selfApprovalBlocked ? (
+              <Tooltip label={t("selfApprovalBlocked")}>
+                <div className="inline-flex">{checkerButtons}</div>
+              </Tooltip>
+            ) : (
+              checkerButtons
+            )}
           </div>
         </TabsPanel>
       </Tabs>
 
       {error ? (
-        <p role="alert" className="text-xs text-fail-ink">
+        <p
+          role="alert"
+          className="rounded-md border border-fail/40 bg-fail-wash px-3 py-2 text-xs text-fail-ink"
+        >
           {error}
         </p>
       ) : null}

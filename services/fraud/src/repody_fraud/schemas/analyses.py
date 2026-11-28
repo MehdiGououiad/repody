@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from repody_common.contracts import ArtifactKind, ArtifactRef, FraudFinding, FraudSeverity
 
 AnalysisMode = Literal["standalone", "pre_check", "post_verify"]
+SEVERITY_KEYS: tuple[FraudSeverity, ...] = ("clean", "low", "medium", "high", "critical")
 
 
 class GeneratedEvidence(BaseModel):
@@ -39,8 +40,34 @@ class AnalysisResponse(BaseModel):
     requires_four_eyes: bool
     findings: list[FraudFinding] = Field(default_factory=list)
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
+    source_filenames: list[str] = Field(default_factory=list)
     explanation: str | None = None
     created_at: datetime
+
+
+class FraudAnalysisSummary(BaseModel):
+    """Lightweight analysis summary for the Fraud Shield operations queue."""
+
+    id: str
+    case_id: str | None = None
+    mode: AnalysisMode
+    created_at: datetime
+    source_filenames: list[str] = Field(default_factory=list)
+    risk_score: int = Field(ge=0, le=100)
+    severity: FraudSeverity
+    findings_count: int = Field(ge=0)
+    short_circuit_recommended: bool
+    requires_four_eyes: bool
+    artifact_count: int = Field(ge=0)
+
+
+class FraudAnalysisListResponse(BaseModel):
+    """Paginated Fraud Shield analysis list with severity facets."""
+
+    items: list[FraudAnalysisSummary]
+    total: int = Field(ge=0)
+    counts_by_severity: dict[FraudSeverity, int]
+    requires_four_eyes_count: int = Field(ge=0)
 
 
 class FingerprintMatch(BaseModel):

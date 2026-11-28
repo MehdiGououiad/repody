@@ -1,16 +1,12 @@
 "use client";
 
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerTitle,
-  DrawerTrigger,
-} from "@ui-sdk/react/drawer";
+import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from "@ui-sdk/react/drawer";
 import { Menu } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
+import { backdropClass } from "@/components/ui/dialog";
+import { DrawerTrigger } from "@/components/ui/drawer";
 import { BrandMark, SidebarContent } from "./app-sidebar";
 
 /** Phones: a slim bar with the brand, and the same sidebar in a drawer from the start edge. */
@@ -27,7 +23,7 @@ export function MobileNav() {
         >
           <Menu />
         </DrawerTrigger>
-        <DrawerBackdrop className="bg-[oklch(0.15_0_0/0.32)]" />
+        <DrawerBackdrop className={backdropClass} />
         <DrawerContent className="h-full w-[264px] bg-canvas shadow-pop">
           <DrawerTitle className="sr-only">{t("main")}</DrawerTitle>
           <SidebarContent onNavigate={() => setOpen(false)} />

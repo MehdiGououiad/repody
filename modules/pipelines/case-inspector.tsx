@@ -1,26 +1,232 @@
 "use client";
 
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "@ui-sdk/react/toast";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Paperclip,
+  Pencil,
+  ShieldCheck,
+} from "lucide-react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { Crumb, Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
-import { createApproval, fetchApproval } from "./api";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ResizableGroup, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatusGlyph } from "@/components/ui/status-glyph";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import {
+  Timeline,
+  TimelineContent,
+  TimelineIndicator,
+  TimelineItem,
+} from "@/components/ui/timeline";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn, formatBytes } from "@/lib/utils";
+import { createApproval, fetchApproval, fetchCaseAuditEvents, verifyAuditChain } from "./api";
 import { FourEyesDrawer } from "./four-eyes-drawer";
-import type { ApprovalTask, CaseRecord } from "./types";
+import {
+  caseStatusToGlyph,
+  evaluateFourEyesGuard,
+  extractCrossModuleLinks,
+  flattenPayload,
+  formatFieldValue,
+  statusToneClass,
+} from "./helpers";
+import type { ApprovalTask, AuditChainVerification, AuditEventRecord, CaseRecord } from "./types";
+
+function subscribeDesktop(callback: () => void) {
+  const mql = window.matchMedia("(min-width: 1024px)");
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+}
+
+function getIsDesktop() {
+  return window.matchMedia("(min-width: 1024px)").matches;
+}
+
+function auditEventTone(action: string): "neutral" | "pass" | "warn" | "fail" {
+  if (action.includes("approved") || action.includes("completed")) return "pass";
+  if (action.includes("rejected") || action.includes("failed")) return "fail";
+  if (action.includes("returned") || action.includes("override")) return "warn";
+  return "neutral";
+}
+
+function AuditTrailTab({
+  caseId,
+  chainStatus,
+}: {
+  caseId: string;
+  chainStatus: AuditChainVerification | null;
+}) {
+  const t = useTranslations("cases");
+  const format = useFormatter();
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const auditQuery = useQuery({
+    queryKey: ["core", "audit-events", caseId],
+    queryFn: () => fetchCaseAuditEvents(caseId),
+    retry: 1,
+  });
+
+  async function handleCopyEventHash(ev: AuditEventRecord) {
+    try {
+      await navigator.clipboard.writeText(ev.event_hash);
+      setCopiedId(ev.id);
+      toast.success(t("hashCopied"));
+      setTimeout(() => setCopiedId((prev) => (prev === ev.id ? null : prev)), 1500);
+    } catch {
+      toast.error(t("copyFailed"));
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {chainStatus ? (
+        <output
+          className={cn(
+            "flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium",
+            chainStatus.valid
+              ? "border-pass/40 bg-pass-wash text-pass-ink"
+              : "border-fail/40 bg-fail-wash text-fail-ink",
+          )}
+        >
+          <StatusGlyph status={chainStatus.valid ? "passed" : "failed"} className="size-3.5" />
+          <span>
+            {chainStatus.valid
+              ? t("auditChainValid", { count: chainStatus.checked_count })
+              : t("auditChainBroken", { id: chainStatus.first_broken_id ?? "unknown" })}
+          </span>
+        </output>
+      ) : null}
+
+      {auditQuery.isLoading ? (
+        <Skeleton.Lines count={5} />
+      ) : auditQuery.isError ? (
+        <p className="rounded-lg border border-line bg-raised p-4 text-xs text-ink-3">
+          {t("auditTrailError")}
+        </p>
+      ) : !auditQuery.data || auditQuery.data.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-line bg-raised/50 p-6 text-center text-xs text-ink-3">
+          {t("auditTrailEmpty")}
+        </p>
+      ) : (
+        <Timeline aria-label={t("tabAuditTrail")}>
+          {auditQuery.data.map((ev, idx) => (
+            <TimelineItem
+              key={ev.id}
+              value={ev.id}
+              status={idx === auditQuery.data.length - 1 ? "current" : "complete"}
+            >
+              <TimelineIndicator tone={auditEventTone(ev.action)} />
+              <TimelineContent
+                title={
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-xs text-ink">{ev.action}</span>
+                    <span className="rounded bg-selected px-1.5 py-0.5 text-2xs font-medium text-ink-2">
+                      {ev.module}
+                    </span>
+                  </span>
+                }
+                time={format.dateTime(new Date(ev.created_at), {
+                  dateStyle: "short",
+                  timeStyle: "medium",
+                })}
+                dateTime={ev.created_at}
+                description={
+                  <span className="font-mono text-xs text-ink-3">
+                    #{ev.seq} · {ev.actor_sub}
+                  </span>
+                }
+              >
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <Tooltip label={ev.event_hash}>
+                    <code className="rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-2xs text-ink-3">
+                      sha256:{ev.event_hash.slice(0, 14)}…
+                    </code>
+                  </Tooltip>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={t("copyEventHash")}
+                    onClick={() => void handleCopyEventHash(ev)}
+                  >
+                    {copiedId === ev.id ? (
+                      <Check className="text-pass-ink" />
+                    ) : (
+                      <Copy className="text-ink-3" />
+                    )}
+                  </Button>
+                </div>
+              </TimelineContent>
+            </TimelineItem>
+          ))}
+        </Timeline>
+      )}
+    </div>
+  );
+}
 
 export function CaseInspector({
   initialCase,
   initialApproval,
   currentActorSub,
+  oidcEnabled,
 }: {
   initialCase: CaseRecord;
   initialApproval: ApprovalTask | null;
   currentActorSub: string | null;
+  oidcEnabled: boolean;
 }) {
   const t = useTranslations("cases");
+  const locale = useLocale();
+  const queryClient = useQueryClient();
+  const isDesktop = useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
+
   const [approval, setApproval] = useState<ApprovalTask | null>(initialApproval);
+  const [leftTab, setLeftTab] = useState<"payload" | "audit">("payload");
+  const [rawJsonOpen, setRawJsonOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [chainStatus, setChainStatus] = useState<AuditChainVerification | null>(null);
+  const [selectedOverrideField, setSelectedOverrideField] = useState<{
+    path: string;
+    value: unknown;
+    seq: number;
+  } | null>(null);
+
+  const activePayload = approval?.payload_snapshot ?? initialCase.input_payload;
+  const flattened = useMemo(() => flattenPayload(activePayload), [activePayload]);
+  const crossLinks = useMemo(() => extractCrossModuleLinks(initialCase), [initialCase]);
+
+  const latestOverrideByPath = useMemo(() => {
+    const map = new Map<string, { before: unknown; after: unknown; reason: string }>();
+    for (const ov of approval?.overrides ?? []) {
+      map.set(ov.field_path, {
+        before: ov.before_value,
+        after: ov.after_value,
+        reason: ov.reason,
+      });
+    }
+    return map;
+  }, [approval?.overrides]);
+
+  const canOfferMakerOverride = useMemo(() => {
+    if (!approval) return false;
+    return evaluateFourEyesGuard(approval, currentActorSub).canMake;
+  }, [approval, currentActorSub]);
+
+  function handleApprovalUpdated(next: ApprovalTask) {
+    setApproval(next);
+    void queryClient.invalidateQueries({ queryKey: ["core", "audit-events", initialCase.id] });
+  }
 
   async function handleOpenCheckpoint() {
     setCreating(true);
@@ -30,61 +236,283 @@ export function CaseInspector({
         stage_name: "four_eyes_gate",
         payload_snapshot: initialCase.input_payload,
       });
-      setApproval(await fetchApproval(created.id));
+      const fetched = await fetchApproval(created.id);
+      handleApprovalUpdated(fetched);
+      toast.success(t("checkpointOpened"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("actionFailed"));
     } finally {
       setCreating(false);
     }
   }
 
-  return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-7">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-4">
-        <div className="space-y-1">
-          <Link
-            href="/cases"
-            className="inline-flex items-center gap-1.5 text-xs text-ink-3 hover:text-ink"
-          >
-            <ArrowLeft className="size-3.5" aria-hidden />
-            <span>{t("backToCases")}</span>
-          </Link>
-          <h1 className="text-xl font-semibold tracking-tight text-ink">
-            {initialCase.external_ref || initialCase.id}
-          </h1>
-          <p className="font-mono text-xs text-ink-3">
-            {initialCase.id} · {approval?.status ?? initialCase.status}
-          </p>
+  async function handleVerifyChain() {
+    setVerifying(true);
+    try {
+      const result = await verifyAuditChain();
+      setChainStatus(result);
+      if (result.valid) {
+        toast.success(t("auditChainValid", { count: result.checked_count }));
+      } else {
+        toast.error(t("auditChainBroken", { id: result.first_broken_id ?? "unknown" }));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("verifyFailed"));
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  const effectiveStatus = approval?.status ?? initialCase.status;
+  const caseDisplayTitle = initialCase.external_ref || initialCase.id;
+
+  const leftPane = (
+    <section className="flex h-full flex-col gap-4 overflow-y-auto bg-canvas/35 p-5">
+      <Tabs
+        value={leftTab}
+        onValueChange={(next) => {
+          if (next === "payload" || next === "audit") setLeftTab(next);
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList variant="segmented">
+            <TabsTab value="payload">{t("tabStructuredPayload")}</TabsTab>
+            <TabsTab value="audit">{t("tabAuditTrail")}</TabsTab>
+          </TabsList>
+          <span className="font-mono text-xs tabular-nums text-ink-3">
+            {t("fieldCount", { count: flattened.length })}
+          </span>
         </div>
 
-        {!approval ? (
-          <Button variant="primary" size="sm" disabled={creating} onClick={handleOpenCheckpoint}>
-            <ShieldCheck className="size-3.5" aria-hidden />
-            <span>{t("openCheckpoint")}</span>
-          </Button>
-        ) : null}
-      </header>
+        <TabsPanel value="payload" className="flex flex-col gap-4 pt-4">
+          {crossLinks.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2">
+              <span className="eyebrow text-ink-2">{t("linkedRecords")}</span>
+              {crossLinks.map((link) => (
+                <Button
+                  key={`${link.kind}-${link.id}`}
+                  variant="secondary"
+                  size="xs"
+                  render={<Link href={link.href} />}
+                >
+                  <span>
+                    {link.kind === "fraud" ? t("openFraudAnalysis") : t("openIdpAudit")} ·{" "}
+                    {link.id.slice(0, 10)}
+                  </span>
+                  <ExternalLink className="size-3" aria-hidden />
+                </Button>
+              ))}
+            </div>
+          ) : null}
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_1.15fr]">
-        <section className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-4 shadow-panel">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-3">
-            {t("casePayload")}
-          </h2>
-          <pre className="max-h-96 overflow-auto rounded-lg border border-line bg-canvas p-3 font-mono text-xs text-ink">
-            {JSON.stringify(approval?.payload_snapshot ?? initialCase.input_payload, null, 2)}
-          </pre>
-        </section>
-
-        {approval ? (
-          <FourEyesDrawer
-            approval={approval}
-            currentActorSub={currentActorSub}
-            onUpdated={setApproval}
-          />
-        ) : (
-          <div className="flex min-h-48 items-center justify-center rounded-xl border border-dashed border-line bg-canvas/40 p-6 text-xs text-ink-3">
-            {t("noCheckpoint")}
+          <div className="overflow-hidden rounded-lg border border-line bg-panel shadow-panel">
+            {flattened.length === 0 ? (
+              <p className="p-6 text-center text-xs text-ink-3">{t("emptyPayloadTable")}</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-start text-xs">
+                  <thead className="border-b border-line bg-raised text-ink-3">
+                    <tr>
+                      <th className="px-3.5 py-2 text-start font-medium">{t("colField")}</th>
+                      <th className="px-3.5 py-2 text-start font-medium">{t("colValue")}</th>
+                      {canOfferMakerOverride ? (
+                        <th className="w-24 px-3.5 py-2 text-end font-medium">{t("colAction")}</th>
+                      ) : null}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {flattened.map((entry) => {
+                      const override = latestOverrideByPath.get(entry.path);
+                      return (
+                        <tr key={entry.path} className="transition-colors hover:bg-hover/60">
+                          <td className="px-3.5 py-2.5 align-top font-mono text-ink">
+                            {entry.path}
+                          </td>
+                          <td className="px-3.5 py-2.5 align-top">
+                            {override ? (
+                              <div className="flex flex-col gap-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                                  <span className="text-ink-3 line-through">
+                                    {formatFieldValue(override.before)}
+                                  </span>
+                                  <span className="font-medium text-pass-ink">
+                                    {entry.displayValue}
+                                  </span>
+                                </div>
+                                <span className="text-ink-3">{override.reason}</span>
+                              </div>
+                            ) : (
+                              <span className="font-mono text-ink-2">{entry.displayValue}</span>
+                            )}
+                          </td>
+                          {canOfferMakerOverride ? (
+                            <td className="px-3.5 py-2 text-end align-top">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                onClick={() =>
+                                  setSelectedOverrideField((prev) => ({
+                                    path: entry.path,
+                                    value: entry.value,
+                                    seq: (prev?.seq ?? 0) + 1,
+                                  }))
+                                }
+                              >
+                                <Pencil className="size-3" aria-hidden />
+                                <span>{t("overrideFieldAction")}</span>
+                              </Button>
+                            </td>
+                          ) : null}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+
+          {initialCase.artifacts.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <h3 className="eyebrow text-ink-2">
+                {t("artifactsTitle", { count: initialCase.artifacts.length })}
+              </h3>
+              <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+                {initialCase.artifacts.map((art) => (
+                  <li
+                    key={art.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Paperclip className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+                      <span className="rounded bg-selected px-1.5 py-0.5 text-2xs font-medium text-ink-2">
+                        {art.module}
+                      </span>
+                      <span className="truncate font-medium text-ink">{art.kind}</span>
+                    </span>
+                    <span className="flex items-center gap-2 font-mono text-ink-3 tabular-nums">
+                      <span>{formatBytes(art.byte_size, locale)}</span>
+                      <span>·</span>
+                      <span>{art.sha256.slice(0, 10)}…</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <Collapsible open={rawJsonOpen} onOpenChange={setRawJsonOpen}>
+            <CollapsibleTrigger className="text-xs text-ink-3 hover:text-ink">
+              <ChevronDown
+                className={cn(
+                  "size-3.5 transition-transform duration-150",
+                  rawJsonOpen && "rotate-180",
+                )}
+                aria-hidden
+              />
+              <span>{t("rawJsonToggle")}</span>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="pt-2">
+              <pre className="max-h-80 overflow-auto rounded-lg border border-line bg-panel p-3 font-mono text-xs text-ink">
+                {JSON.stringify(activePayload, null, 2)}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        </TabsPanel>
+
+        <TabsPanel value="audit" className="pt-4">
+          <AuditTrailTab caseId={initialCase.id} chainStatus={chainStatus} />
+        </TabsPanel>
+      </Tabs>
+    </section>
+  );
+
+  const rightPane = approval ? (
+    <FourEyesDrawer
+      caseRef={caseDisplayTitle}
+      approval={approval}
+      currentActorSub={currentActorSub}
+      oidcEnabled={oidcEnabled}
+      selectedOverrideField={selectedOverrideField}
+      onUpdated={handleApprovalUpdated}
+    />
+  ) : (
+    <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
+      <p className="max-w-sm text-[13px] font-medium text-ink">{t("noCheckpointTitle")}</p>
+      <p className="max-w-sm text-xs text-ink-3">{t("noCheckpoint")}</p>
+      <Button
+        variant="primary"
+        size="sm"
+        disabled={creating}
+        onClick={() => void handleOpenCheckpoint()}
+      >
+        <ShieldCheck className="size-3.5" aria-hidden />
+        <span>{t("openCheckpoint")}</span>
+      </Button>
     </div>
+  );
+
+  return (
+    <Page
+      trail={<Crumb href="/cases">{t("title")}</Crumb>}
+      title={caseDisplayTitle}
+      description={<span className="font-mono">{initialCase.id}</span>}
+      bleed
+      status={
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+            statusToneClass(effectiveStatus),
+          )}
+        >
+          <StatusGlyph status={caseStatusToGlyph(effectiveStatus)} className="size-3" />
+          <span>{t(`statusLabels.${effectiveStatus}`)}</span>
+        </span>
+      }
+      actions={
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={verifying}
+            onClick={() => void handleVerifyChain()}
+          >
+            <ShieldCheck className="size-3.5 text-pass-ink" aria-hidden />
+            <span>{t("verifyAuditChain")}</span>
+          </Button>
+          {!approval ? (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={creating}
+              onClick={() => void handleOpenCheckpoint()}
+            >
+              <ShieldCheck className="size-3.5" aria-hidden />
+              <span>{t("openCheckpoint")}</span>
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      {isDesktop ? (
+        <div className="h-[calc(100dvh-3.5rem)]">
+          <ResizableGroup orientation="horizontal" autoSaveId="repody-case-inspector">
+            <ResizablePanel id="case-dossier" defaultSize={48} minSize={30}>
+              {leftPane}
+            </ResizablePanel>
+            <ResizableHandle withHandle aria-label={t("resizePanels")} />
+            <ResizablePanel id="case-governance" defaultSize={52} minSize={32}>
+              {rightPane}
+            </ResizablePanel>
+          </ResizableGroup>
+        </div>
+      ) : (
+        <div className="flex flex-col divide-y divide-line">
+          {leftPane}
+          {rightPane}
+        </div>
+      )}
+    </Page>
   );
 }

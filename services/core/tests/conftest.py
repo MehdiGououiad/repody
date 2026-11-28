@@ -19,13 +19,21 @@ from repody_common.entitlements import (
 )
 from repody_common.ids import new_id
 from repody_core.schemas.approvals import (
+    ApprovalListResponse,
     ApprovalStatus,
     ApprovalTaskResponse,
     FieldOverrideInput,
     FieldOverrideResponse,
 )
-from repody_core.schemas.audit import AuditEventResponse
-from repody_core.schemas.cases import CaseResponse, CaseStatus, CreateCaseRequest
+from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
+from repody_core.schemas.cases import (
+    ArtifactResponse,
+    CaseListResponse,
+    CaseResponse,
+    CaseStatus,
+    CaseSummaryOut,
+    CreateCaseRequest,
+)
 from repody_core.schemas.hashing import GENESIS_HASH, compute_event_hash
 from repody_core.schemas.pipelines import PipelineRunResponse, PipelineTaskInput
 
@@ -96,7 +104,20 @@ class InMemoryCoreStore:
             created_by=actor_sub,
             created_at=now,
             updated_at=now,
-            artifacts=[],
+            artifacts=[
+                ArtifactResponse(
+                    id=new_id("art"),
+                    case_id=case_id,
+                    module=item.module,
+                    kind=item.kind,
+                    storage_key=item.storage_key,
+                    sha256=item.sha256,
+                    mime_type=item.mime_type,
+                    byte_size=item.byte_size,
+                    created_at=now,
+                )
+                for item in request.artifacts
+            ],
         )
         self.cases[case_id] = case
         self._append(
@@ -114,6 +135,56 @@ class InMemoryCoreStore:
         if case is None or (account is not None and case.account_id != account):
             return None
         return case
+
+    async def list_cases(
+        self,
+        *,
+        account: str | None,
+        status: CaseStatus | None = None,
+        q: str | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> CaseListResponse:
+        q_lower = q.lower() if q else None
+        matched = [
+            c
+            for c in self.cases.values()
+            if (account is None or c.account_id == account)
+            and (status is None or c.status == status)
+            and (
+                q_lower is None
+                or q_lower in c.id.lower()
+                or (c.external_ref is not None and q_lower in c.external_ref.lower())
+            )
+        ]
+        matched.sort(key=lambda c: (c.created_at, c.id), reverse=True)
+        total = len(matched)
+        page = matched[offset : offset + limit]
+
+        latest_by_case: dict[str, ApprovalTaskResponse] = {}
+        for task in sorted(
+            self.approvals.values(),
+            key=lambda t: (t.created_at, t.id),
+            reverse=True,
+        ):
+            latest_by_case.setdefault(task.case_id, task)
+
+        items = [
+            CaseSummaryOut(
+                id=c.id,
+                account_id=c.account_id,
+                external_ref=c.external_ref,
+                status=c.status,
+                created_by=c.created_by,
+                created_at=c.created_at,
+                updated_at=c.updated_at,
+                artifact_count=len(c.artifacts),
+                approval_id=latest_by_case[c.id].id if c.id in latest_by_case else None,
+                approval_status=latest_by_case[c.id].status if c.id in latest_by_case else None,
+            )
+            for c in page
+        ]
+        return CaseListResponse(items=items, total=total)
 
     async def create_pipeline_run(
         self,
@@ -211,6 +282,29 @@ class InMemoryCoreStore:
 
     async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None:
         return self.approvals.get(approval_id)
+
+    async def list_approvals(
+        self,
+        *,
+        account: str | None,
+        status: ApprovalStatus | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> ApprovalListResponse:
+        matched: list[ApprovalTaskResponse] = []
+        for task in self.approvals.values():
+            if status is not None and task.status != status:
+                continue
+            if account is not None:
+                case = self.cases.get(task.case_id)
+                if case is None or case.account_id != account:
+                    continue
+            matched.append(task)
+        matched.sort(key=lambda t: (t.created_at, t.id), reverse=True)
+        return ApprovalListResponse(
+            items=matched[offset : offset + limit],
+            total=len(matched),
+        )
 
     async def apply_maker_review(
         self,
@@ -317,10 +411,34 @@ class InMemoryCoreStore:
         self,
         *,
         account_id: str | None = None,
+        case_id: str | None = None,
         limit: int = 200,
     ) -> list[AuditEventResponse]:
         items = [e for e in self.events if account_id is None or e.account_id == account_id]
+        if case_id is not None:
+            items = [
+                e for e in items if e.resource_id == case_id or e.detail.get("case_id") == case_id
+            ]
         return items[:limit]
+
+    async def get_platform_counts(self, *, account: str | None) -> PlatformCounts:
+        scoped_cases = [
+            c for c in self.cases.values() if account is None or c.account_id == account
+        ]
+        scoped_case_ids = {c.id for c in scoped_cases}
+        scoped_approvals = [
+            t for t in self.approvals.values() if account is None or t.case_id in scoped_case_ids
+        ]
+        scoped_events = [e for e in self.events if account is None or e.account_id == account]
+        return PlatformCounts(
+            total_cases=len(scoped_cases),
+            pending_maker=sum(1 for t in scoped_approvals if t.status == "waiting_maker"),
+            waiting_checker=sum(1 for t in scoped_approvals if t.status == "waiting_checker"),
+            approved=sum(1 for t in scoped_approvals if t.status == "approved"),
+            rejected=sum(1 for t in scoped_approvals if t.status == "rejected"),
+            returned_to_maker=sum(1 for t in scoped_approvals if t.status == "returned_to_maker"),
+            audit_events_total=len(scoped_events),
+        )
 
 
 class FakeHatchetGateway:

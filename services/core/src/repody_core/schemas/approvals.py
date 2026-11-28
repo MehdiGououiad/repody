@@ -15,6 +15,8 @@ ApprovalStatus = Literal[
     "returned_to_maker",
 ]
 
+ApprovalStatusFilter = ApprovalStatus | Literal["pending_maker"]
+
 
 class FieldOverrideInput(BaseModel):
     """Human field correction proposed during Maker review."""
@@ -78,3 +80,13 @@ class ApprovalTaskResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     overrides: list[FieldOverrideResponse] = Field(default_factory=list)
+
+
+ApprovalOut = ApprovalTaskResponse
+
+
+class ApprovalListResponse(BaseModel):
+    """Paginated list of Four-Eyes approval tasks ordered newest first."""
+
+    items: list[ApprovalOut]
+    total: int

@@ -35,6 +35,9 @@ describe("theme generation", () => {
         expect(
           wcagContrast(hex(theme["--on-accent"]), hex(theme["--accent"])),
         ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          wcagContrast(hex(theme["--on-fail"]), hex(theme["--fail-solid"])),
+        ).toBeGreaterThanOrEqual(4.5);
       });
     }
   }

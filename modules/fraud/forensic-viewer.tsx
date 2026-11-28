@@ -1,19 +1,32 @@
 "use client";
 
-import { RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import { ToolbarButton } from "@ui-sdk/react/toolbar";
+import { ChevronLeft, ChevronRight, RotateCcw, Scan, ZoomIn, ZoomOut } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ReactCompareSlider, ReactCompareSliderImage } from "react-compare-slider";
 import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Slider,
+  SliderControl,
+  SliderRange,
+  SliderThumb,
+  SliderTrack,
+} from "@/components/ui/slider";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import { ToggleButton, Toolbar, ToolbarSeparator } from "@/components/ui/toolbar";
+import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { artifactImageUrl, normalizeBboxToPercent } from "./helpers";
+import { artifactImageUrl, groupArtifactsByKind } from "./helpers";
 import type { ArtifactRef, FraudFinding } from "./types";
+import { normalizeBboxToPercent } from "./helpers";
+
+type ViewerTab = "heatmap" | "diff" | "original";
 
 type ViewerProps = {
-  analysisId: string | null;
-  previewUrl: string | null;
+  analysisId: string;
+  previewUrl?: string | null;
   artifacts: readonly ArtifactRef[];
   findings: readonly FraudFinding[];
   selectedFinding: FraudFinding | null;
@@ -22,131 +35,238 @@ type ViewerProps = {
 
 export function ForensicViewer({
   analysisId,
-  previewUrl,
+  previewUrl = null,
   artifacts,
   findings,
   selectedFinding,
   onSelectFinding,
 }: ViewerProps) {
   const t = useTranslations("fraud");
+  const { sources, heatmaps, diffs } = groupArtifactsByKind(artifacts);
+
+  const initialTab: ViewerTab =
+    diffs.length > 0 && selectedFinding?.code === "PDF_REVISION_VISUAL_CHANGE"
+      ? "diff"
+      : heatmaps.length > 0 || previewUrl || sources.length > 0
+        ? "heatmap"
+        : diffs.length > 0
+          ? "diff"
+          : "original";
+
+  const [activeTab, setActiveTab] = useState<ViewerTab>(initialTab);
   const [opacity, setOpacity] = useState(75);
   const [showBoxes, setShowBoxes] = useState(true);
+  const [heatmapIndex, setHeatmapIndex] = useState(0);
+  const [diffIndex, setDiffIndex] = useState(0);
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const [seenFinding, setSeenFinding] = useState<FraudFinding | null>(selectedFinding);
 
-  const heatmaps = artifacts.filter((a) => a.kind === "forensic_heatmap");
-  const diffs = artifacts.filter((a) => a.kind === "pdf_revision_diff");
-  const activeEvidenceId =
-    selectedFinding?.evidence_artifact_id ??
-    heatmaps[0]?.artifact_id ??
-    diffs[0]?.artifact_id ??
+  if (selectedFinding !== seenFinding) {
+    setSeenFinding(selectedFinding);
+    if (selectedFinding) {
+      const evidenceId = selectedFinding.evidence_artifact_id;
+      const diffIdx = evidenceId
+        ? diffs.findIndex((d) => d.artifact.artifact_id === evidenceId)
+        : -1;
+      const heatIdx = evidenceId
+        ? heatmaps.findIndex((h) => h.artifact.artifact_id === evidenceId)
+        : -1;
+
+      if (diffIdx >= 0) {
+        setDiffIndex(diffIdx);
+        setActiveTab("diff");
+      } else if (heatIdx >= 0) {
+        setHeatmapIndex(heatIdx);
+        setActiveTab("heatmap");
+      } else if (selectedFinding.code === "PDF_REVISION_VISUAL_CHANGE" && diffs.length > 0) {
+        setActiveTab("diff");
+      } else if (selectedFinding.page != null) {
+        const pageHeatIdx = heatmaps.findIndex((h) => h.page === selectedFinding.page);
+        if (pageHeatIdx >= 0) setHeatmapIndex(pageHeatIdx);
+        const pageSourceIdx = sources.findIndex((s) => s.page === selectedFinding.page);
+        if (pageSourceIdx >= 0) setSourceIndex(pageSourceIdx);
+      }
+    }
+  }
+
+  const activeHeatmap = heatmaps[Math.min(heatmapIndex, Math.max(0, heatmaps.length - 1))] ?? null;
+  const activeDiff = diffs[Math.min(diffIndex, Math.max(0, diffs.length - 1))] ?? null;
+  const activeSource =
+    sources.find((s) => activeHeatmap && s.page === activeHeatmap.page) ??
+    sources[Math.min(sourceIndex, Math.max(0, sources.length - 1))] ??
     null;
 
-  const evidenceUrl =
-    analysisId && activeEvidenceId ? artifactImageUrl(analysisId, activeEvidenceId) : null;
-  const diffUrl =
-    analysisId && diffs[0] ? artifactImageUrl(analysisId, diffs[0].artifact_id) : evidenceUrl;
-  const baseImage = previewUrl ?? evidenceUrl;
+  const sourceUrl =
+    previewUrl ??
+    (activeSource ? artifactImageUrl(analysisId, activeSource.artifact.artifact_id) : null);
+  const heatmapUrl = activeHeatmap
+    ? artifactImageUrl(analysisId, activeHeatmap.artifact.artifact_id)
+    : null;
+  const diffUrl = activeDiff ? artifactImageUrl(analysisId, activeDiff.artifact.artifact_id) : null;
+  const baseImage = sourceUrl ?? heatmapUrl;
+
+  const activePage =
+    activeTab === "diff"
+      ? (activeDiff?.page ?? 1)
+      : activeTab === "original"
+        ? (activeSource?.page ?? 1)
+        : (activeHeatmap?.page ?? activeSource?.page ?? 1);
+
+  const bboxFindings = findings.filter((f) => {
+    if (!f.bbox) return false;
+    const multiPage = heatmaps.length > 1 || sources.length > 1;
+    if (multiPage && f.page != null) return f.page === activePage;
+    return true;
+  });
 
   if (!baseImage && !diffUrl) {
     return (
-      <div className="flex min-h-[420px] items-center justify-center rounded-xl border border-dashed border-line bg-canvas/50 p-6 text-center text-[13px] text-ink-3">
-        {t("viewerEmpty")}
+      <div className="bg-ruled flex h-full min-h-[380px] flex-col items-center justify-center p-8 text-center">
+        <p className="max-w-sm text-[13px] text-ink-3">{t("viewerEmpty")}</p>
       </div>
     );
   }
 
-  const bboxFindings = findings.filter((f) => Boolean(f.bbox));
+  const activeList = activeTab === "diff" ? diffs : activeTab === "original" ? sources : heatmaps;
+  const activeListIndex =
+    activeTab === "diff"
+      ? Math.min(diffIndex, Math.max(0, diffs.length - 1))
+      : activeTab === "original"
+        ? Math.min(sourceIndex, Math.max(0, sources.length - 1))
+        : Math.min(heatmapIndex, Math.max(0, heatmaps.length - 1));
+
+  function setListIndex(next: number) {
+    if (activeTab === "diff") {
+      setDiffIndex(next);
+    } else if (activeTab === "original") {
+      setSourceIndex(next);
+    } else {
+      setHeatmapIndex(next);
+    }
+  }
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-3 shadow-panel">
+    <div className="flex h-full min-h-0 flex-col bg-canvas">
       <Tabs
-        defaultValue={
-          diffs.length > 0 && selectedFinding?.code === "PDF_REVISION_VISUAL_CHANGE"
-            ? "diff"
-            : "heatmap"
-        }
+        value={activeTab}
+        onValueChange={(value) => {
+          if (value === "heatmap" || value === "diff" || value === "original") {
+            setActiveTab(value);
+          }
+        }}
+        className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel px-3 py-2">
           <TabsList variant="segmented">
-            <TabsTab value="heatmap">{t("tabHeatmap")}</TabsTab>
+            <TabsTab value="heatmap" disabled={!baseImage}>
+              {t("tabHeatmap")}
+            </TabsTab>
             <TabsTab value="diff" disabled={!diffUrl}>
               {t("tabRevisionDiff")}
             </TabsTab>
+            {sourceUrl ? <TabsTab value="original">{t("tabOriginal")}</TabsTab> : null}
           </TabsList>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs text-ink-2">
-            {evidenceUrl ? (
-              <label htmlFor="fraud-overlay-opacity" className="flex items-center gap-2">
-                <span>{t("overlayOpacity")}</span>
-                <input
-                  id="fraud-overlay-opacity"
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={opacity}
-                  onChange={(e) => setOpacity(Number(e.target.value))}
-                  className="h-1.5 w-24 accent-[var(--accent)]"
-                />
-                <span className="w-8 tabular-nums text-ink-3">{opacity}%</span>
-              </label>
-            ) : null}
-            {bboxFindings.length > 0 ? (
-              <Button
-                variant={showBoxes ? "secondary" : "ghost"}
-                size="xs"
-                onClick={() => setShowBoxes((v) => !v)}
+          {activeTab === "heatmap" && heatmapUrl && baseImage !== heatmapUrl ? (
+            <div className="flex items-center gap-2.5 text-xs text-ink-2">
+              <span className="shrink-0 text-ink-3">{t("overlayOpacity")}</span>
+              <Slider
+                min={0}
+                max={100}
+                step={5}
+                value={opacity}
+                onValueChange={(next) =>
+                  setOpacity(typeof next === "number" ? next : (next[0] ?? 75))
+                }
+                className="w-24"
               >
-                {showBoxes ? t("hideBoxes") : t("showBoxes")}
-              </Button>
-            ) : null}
-          </div>
+                <SliderControl>
+                  <SliderTrack>
+                    <SliderRange />
+                    <SliderThumb aria-label={t("overlayOpacity")} />
+                  </SliderTrack>
+                </SliderControl>
+              </Slider>
+              <span className="w-9 text-end font-mono text-xs tabular-nums text-ink-3">
+                {opacity}%
+              </span>
+            </div>
+          ) : null}
         </div>
 
-        <TabsPanel value="heatmap" className="pt-3">
+        <TabsPanel value="heatmap" className="flex min-h-0 flex-1 flex-col">
           <TransformWrapper initialScale={1} minScale={0.5} maxScale={6} centerOnInit>
             {({ zoomIn, zoomOut, resetTransform }) => (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-end gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => zoomIn()}
-                    aria-label={t("zoomIn")}
-                  >
-                    <ZoomIn />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => zoomOut()}
-                    aria-label={t("zoomOut")}
-                  >
-                    <ZoomOut />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => resetTransform()}
-                    aria-label={t("resetZoom")}
-                  >
-                    <RotateCcw />
-                  </Button>
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="flex items-center justify-end border-b border-line bg-raised px-3 py-1.5">
+                  <Toolbar aria-label={t("viewerToolbarLabel")}>
+                    <Tooltip label={t("zoomIn")}>
+                      <ToolbarButton
+                        onClick={() => zoomIn()}
+                        aria-label={t("zoomIn")}
+                        className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
+                      >
+                        <ZoomIn aria-hidden />
+                      </ToolbarButton>
+                    </Tooltip>
+                    <Tooltip label={t("zoomOut")}>
+                      <ToolbarButton
+                        onClick={() => zoomOut()}
+                        aria-label={t("zoomOut")}
+                        className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
+                      >
+                        <ZoomOut aria-hidden />
+                      </ToolbarButton>
+                    </Tooltip>
+                    <Tooltip label={t("resetZoom")}>
+                      <ToolbarButton
+                        onClick={() => resetTransform()}
+                        aria-label={t("resetZoom")}
+                        className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
+                      >
+                        <RotateCcw aria-hidden />
+                      </ToolbarButton>
+                    </Tooltip>
+                    {bboxFindings.length > 0 ? (
+                      <>
+                        <ToolbarSeparator />
+                        <Tooltip label={showBoxes ? t("hideBoxes") : t("showBoxes")}>
+                          <ToggleButton
+                            size="xs"
+                            pressed={showBoxes}
+                            onPressedChange={setShowBoxes}
+                            aria-label={t("toggleBoxes")}
+                          >
+                            <Scan aria-hidden />
+                            <span>{showBoxes ? t("hideBoxes") : t("showBoxes")}</span>
+                          </ToggleButton>
+                        </Tooltip>
+                      </>
+                    ) : null}
+                  </Toolbar>
                 </div>
 
-                <div className="relative flex min-h-[380px] items-center justify-center overflow-hidden rounded-lg bg-canvas">
-                  <TransformComponent wrapperStyle={{ width: "100%", maxHeight: "560px" }}>
+                <div className="relative flex min-h-[360px] flex-1 items-center justify-center overflow-hidden bg-canvas p-4">
+                  <TransformComponent
+                    wrapperStyle={{
+                      width: "100%",
+                      height: "100%",
+                      maxHeight: "calc(100dvh - 13rem)",
+                    }}
+                  >
                     <div className="relative inline-block">
                       {baseImage ? (
-                        // oxlint-disable-next-line nextjs/no-img-element -- dynamic user upload blob / API evidence stream
+                        // oxlint-disable-next-line nextjs/no-img-element -- dynamic forensic evidence stream
                         <img
                           src={baseImage}
                           alt={t("documentAlt")}
-                          className="block max-h-[540px] w-auto select-none object-contain"
+                          className="block max-h-[68dvh] w-auto select-none object-contain"
                         />
                       ) : null}
-                      {evidenceUrl && baseImage !== evidenceUrl ? (
+                      {heatmapUrl && baseImage !== heatmapUrl ? (
                         // oxlint-disable-next-line nextjs/no-img-element -- dynamic API heatmap stream
                         <img
-                          src={evidenceUrl}
+                          src={heatmapUrl}
                           alt={t("heatmapAlt")}
                           style={{ opacity: opacity / 100 }}
                           className="pointer-events-none absolute inset-0 size-full object-contain"
@@ -161,17 +281,29 @@ export function ForensicViewer({
                               <button
                                 key={`${item.code}-${item.page ?? 0}-${boxStyle.left}-${boxStyle.top}`}
                                 type="button"
+                                aria-pressed={isSelected}
                                 onClick={() => onSelectFinding(item)}
                                 aria-label={`${item.code}: ${item.title}`}
                                 title={`${item.code}: ${item.title}`}
                                 style={boxStyle}
                                 className={cn(
-                                  "absolute cursor-pointer rounded-sm border-2 transition-colors",
+                                  "group/bbox absolute cursor-pointer rounded-sm border-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus",
                                   isSelected
                                     ? "border-accent bg-accent/15 shadow-[0_0_0_2px_var(--focus)]"
                                     : "border-fail bg-fail/10 hover:bg-fail/20",
                                 )}
-                              />
+                              >
+                                <span
+                                  className={cn(
+                                    "pointer-events-none absolute -top-5 start-0 whitespace-nowrap rounded px-1 py-0.5 font-mono text-2xs font-medium shadow-panel transition-opacity",
+                                    isSelected
+                                      ? "bg-accent text-on-accent opacity-100"
+                                      : "bg-overlay text-ink opacity-0 group-hover/bbox:opacity-100 group-focus-visible/bbox:opacity-100",
+                                  )}
+                                >
+                                  {item.code}
+                                </span>
+                              </button>
                             );
                           })
                         : null}
@@ -183,27 +315,90 @@ export function ForensicViewer({
           </TransformWrapper>
         </TabsPanel>
 
-        <TabsPanel value="diff" className="pt-3">
+        <TabsPanel value="diff" className="flex min-h-0 flex-1 items-center justify-center p-4">
           {diffUrl ? (
-            <div className="overflow-hidden rounded-lg border border-line bg-canvas">
-              {previewUrl && previewUrl !== diffUrl ? (
+            <div className="max-h-[72dvh] w-full overflow-hidden rounded-lg border border-line bg-panel shadow-panel">
+              {sourceUrl && sourceUrl !== diffUrl ? (
                 <ReactCompareSlider
-                  itemOne={<ReactCompareSliderImage src={previewUrl} alt={t("documentAlt")} />}
+                  itemOne={<ReactCompareSliderImage src={sourceUrl} alt={t("documentAlt")} />}
                   itemTwo={<ReactCompareSliderImage src={diffUrl} alt={t("diffAlt")} />}
-                  className="max-h-[540px]"
+                  className="max-h-[70dvh]"
                 />
               ) : (
                 // oxlint-disable-next-line nextjs/no-img-element -- composite side-by-side PDF revision PNG emitted by repody-fraud
                 <img
                   src={diffUrl}
                   alt={t("diffAlt")}
-                  className="mx-auto block max-h-[540px] w-auto object-contain"
+                  className="mx-auto block max-h-[70dvh] w-auto object-contain"
                 />
               )}
             </div>
           ) : null}
         </TabsPanel>
+
+        {sourceUrl ? (
+          <TabsPanel
+            value="original"
+            className="flex min-h-0 flex-1 items-center justify-center p-4"
+          >
+            <div className="overflow-hidden rounded-lg border border-line bg-panel p-2 shadow-panel">
+              {/* oxlint-disable-next-line nextjs/no-img-element -- dynamic source document stream */}
+              <img
+                src={sourceUrl}
+                alt={t("documentAlt")}
+                className="mx-auto block max-h-[70dvh] w-auto object-contain"
+              />
+            </div>
+          </TabsPanel>
+        ) : null}
       </Tabs>
+
+      {activeList.length > 1 ? (
+        <div className="flex items-center justify-between gap-2 border-t border-line bg-panel px-3 py-1.5">
+          <div className="flex items-center gap-1 overflow-x-auto">
+            {activeList.map((entry, idx) => {
+              const isActive = idx === activeListIndex;
+              return (
+                <Button
+                  key={entry.artifact.artifact_id}
+                  type="button"
+                  variant={isActive ? "secondary" : "ghost"}
+                  size="xs"
+                  aria-pressed={isActive}
+                  onClick={() => setListIndex(idx)}
+                >
+                  {t("artifactPage", { page: entry.page })}
+                </Button>
+              );
+            })}
+          </div>
+          <div className="flex shrink-0 items-center gap-1 text-xs tabular-nums text-ink-3">
+            <span>
+              {t("artifactPosition", { current: activeListIndex + 1, total: activeList.length })}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              disabled={activeListIndex <= 0}
+              onClick={() => setListIndex(Math.max(0, activeListIndex - 1))}
+              aria-label={t("prevArtifact")}
+            >
+              <ChevronLeft aria-hidden />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              disabled={activeListIndex >= activeList.length - 1}
+              onClick={() => setListIndex(Math.min(activeList.length - 1, activeListIndex + 1))}
+              aria-label={t("nextArtifact")}
+            >
+              <ChevronRight aria-hidden />
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

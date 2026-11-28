@@ -2,6 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 import { coreOrigin } from "@/lib/api/backend-origin";
+import { oidcEnabled } from "@/lib/auth/server";
 import type { EntitlementState, LicenseStatus, ModuleId } from "./entitlements";
 import { parseEnvModules } from "./manifests";
 
@@ -18,6 +19,7 @@ type CoreEntitlementPayload = {
  */
 export const fetchEntitlements = cache(async (): Promise<EntitlementState> => {
   const origin = coreOrigin();
+  const coreEnabled = Boolean(origin);
   if (origin) {
     try {
       const response = await fetch(`${origin}/v1/platform/entitlements`, {
@@ -31,6 +33,8 @@ export const fetchEntitlements = cache(async (): Promise<EntitlementState> => {
             status: body.status,
             modules: body.modules,
             warning: body.warning ?? null,
+            coreEnabled,
+            oidcEnabled,
           };
         }
       }
@@ -41,7 +45,7 @@ export const fetchEntitlements = cache(async (): Promise<EntitlementState> => {
 
   const configured = parseEnvModules(process.env.REPODY_ENABLED_MODULES);
   if (configured.length > 0) {
-    return { status: "active", modules: configured, warning: null };
+    return { status: "active", modules: configured, warning: null, coreEnabled, oidcEnabled };
   }
-  return { status: "active", modules: ["idp"], warning: null };
+  return { status: "active", modules: ["idp"], warning: null, coreEnabled, oidcEnabled };
 });

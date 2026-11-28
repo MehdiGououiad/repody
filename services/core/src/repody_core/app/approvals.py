@@ -9,6 +9,9 @@ from repody_common.ids import new_id
 from repody_core.app.lifecycle import assert_approval_transition
 from repody_core.app.ports import CoreStore, EventPublisher
 from repody_core.schemas.approvals import (
+    ApprovalListResponse,
+    ApprovalStatus,
+    ApprovalStatusFilter,
     ApprovalTaskResponse,
     CheckerDecisionRequest,
     CreateApprovalRequest,
@@ -171,14 +174,39 @@ async def submit_checker_decision(
     return updated
 
 
+def normalize_approval_status(status: ApprovalStatusFilter | None) -> ApprovalStatus | None:
+    """Normalize UI alias ``pending_maker`` to the canonical ``waiting_maker`` status."""
+    if status == "pending_maker":
+        return "waiting_maker"
+    return status
+
+
+async def list_approvals(
+    store: CoreStore,
+    *,
+    account_id: str | None,
+    status: ApprovalStatusFilter | None = None,
+    limit: int = 25,
+    offset: int = 0,
+) -> ApprovalListResponse:
+    """List Four-Eyes approval tasks visible to ``account_id`` ordered newest first."""
+    return await store.list_approvals(
+        account=account_id,
+        status=normalize_approval_status(status),
+        limit=limit,
+        offset=offset,
+    )
+
+
 async def list_audit_events(
     store: CoreStore,
     *,
     account_id: str | None,
+    case_id: str | None = None,
     limit: int = 200,
 ) -> list[AuditEventResponse]:
     """Return ordered audit events visible to ``account_id``."""
-    return await store.list_audit_events(account_id=account_id, limit=limit)
+    return await store.list_audit_events(account_id=account_id, case_id=case_id, limit=limit)
 
 
 async def verify_stored_audit_chain(store: CoreStore) -> AuditChainVerificationResponse:

@@ -31,6 +31,7 @@ class FraudAnalysis(Base):
     requires_four_eyes: Mapped[bool] = mapped_column(default=False)
     explanation: Mapped[str | None] = mapped_column(Text)
     generated_artifacts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    source_filenames: Mapped[list[str]] = mapped_column(JSONB, default=list)
     created_at: Mapped[CreatedAt]
 
     findings: Mapped[list["FraudFindingRow"]] = relationship(

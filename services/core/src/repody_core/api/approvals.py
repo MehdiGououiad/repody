@@ -2,12 +2,14 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from repody_core.api.deps import PublisherDep, StoreDep, require
 from repody_core.app import approvals as app_approvals
 from repody_core.infra.auth import CoreUser
 from repody_core.schemas.approvals import (
+    ApprovalListResponse,
+    ApprovalStatusFilter,
     ApprovalTaskResponse,
     CheckerDecisionRequest,
     CreateApprovalRequest,
@@ -15,6 +17,24 @@ from repody_core.schemas.approvals import (
 )
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
+
+
+@router.get("")
+async def list_approvals(
+    store: StoreDep,
+    user: Annotated[CoreUser, require("approval:read")],
+    status: Annotated[ApprovalStatusFilter | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApprovalListResponse:
+    """List Four-Eyes approval tasks scoped to the caller's account ordered newest first."""
+    return await app_approvals.list_approvals(
+        store,
+        account_id=user.account,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post("", status_code=201)

@@ -18,8 +18,9 @@ import { reviewCount } from "@/lib/audits/review";
 import { CASES_NAV_ITEMS, FRAUD_NAV_ITEMS, HUB_NAV_ITEMS, isNavActive } from "@/lib/navigation";
 import { useBrand } from "@/lib/theme/brand-context";
 import { cn } from "@/lib/utils";
-import { useEntitlements, useHasModule } from "@/modules/core/entitlement-context";
+import { useEntitlements, useHasCore, useHasModule } from "@/modules/core/entitlement-context";
 import { resolveActiveWorkspace } from "@/modules/core/manifests";
+import { useFraudSummary, usePlatformSummary } from "@/modules/core/platform-queries";
 import { WorkspaceSwitcher } from "@/modules/core/workspace-switcher";
 import { BackendStatus } from "./backend-status";
 import { openCommandPalette } from "./command-palette";
@@ -78,6 +79,8 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const searchHint = useShortcutHint("mod+k");
   const entitlements = useEntitlements();
   const hasIdp = useHasModule("idp");
+  const hasFraud = useHasModule("fraud");
+  const hasCore = useHasCore();
   const activeWorkspace = resolveActiveWorkspace(pathname, entitlements);
 
   // Its own cache entry (`{}`, not the page's `undefined`): the layout renders before the
@@ -95,27 +98,44 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
   const canReadMetrics = useCan("metrics:read");
   const canWriteWorkflow = useCan("workflow:write");
-  const canCreate = activeWorkspace === "idp" && hasIdp && canWriteWorkflow;
+
+  const quickCreate =
+    activeWorkspace === "idp" && hasIdp && canWriteWorkflow
+      ? { href: "/workflows/new", label: t("newWorkflow") }
+      : activeWorkspace === "fraud" && hasFraud
+        ? { href: "/fraud?new=1", label: t("newScan") }
+        : (activeWorkspace === "cases" || activeWorkspace === "hub") && hasCore
+          ? { href: "/cases?new=1", label: t("newPipeline") }
+          : null;
+
   const dashboard = $api.useQuery(
     "get",
     "/v1/dashboard",
     {},
     { refetchInterval: LIVE_MS, enabled: hasIdp && activeWorkspace === "idp" && canReadMetrics },
   ).data;
+  const fraudSummary = useFraudSummary(hasFraud && activeWorkspace === "fraud").data;
+  const coreSummary = usePlatformSummary(
+    hasCore && (activeWorkspace === "cases" || activeWorkspace === "hub"),
+  ).data;
+
   const toReview = dashboard ? reviewCount(dashboard.performanceSeries) : 0;
   const running = (dashboard?.queue.runningRuns ?? 0) + (dashboard?.queue.queuedRuns ?? 0);
+  const fraudFlagged = fraudSummary?.requires_four_eyes_count ?? 0;
+  const waitingChecker = coreSummary?.waiting_checker ?? 0;
+  const pendingMaker = coreSummary?.pending_maker ?? 0;
   const recent = activeWorkspace === "idp" ? (dashboard?.workflows ?? []).slice(0, 5) : [];
 
   return (
     <div className="flex h-full flex-col gap-3 px-2 py-2.5">
       <div className="flex h-7 items-center justify-between gap-2 ps-1.5">
         <BrandMark />
-        {canCreate ? (
-          <Tooltip label={tShell("create")} shortcut="C">
+        {quickCreate ? (
+          <Tooltip label={quickCreate.label} shortcut="C">
             <Link
-              href="/workflows/new"
+              href={quickCreate.href}
               onClick={onNavigate}
-              aria-label={t("newWorkflow")}
+              aria-label={quickCreate.label}
               className="flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-ink-2 shadow-panel transition-colors duration-100 hover:bg-hover hover:text-ink"
             >
               <Plus className="size-3.5" aria-hidden />
@@ -157,6 +177,14 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               />
               <span className="truncate">{t(labelKey)}</span>
               {labelKey === "dashboard" ? <Count value={toReview} tone="fail" /> : null}
+              {labelKey === "fraud" ? <Count value={fraudFlagged} tone="fail" /> : null}
+              {labelKey === "cases" ? (
+                waitingChecker > 0 ? (
+                  <Count value={waitingChecker} tone="fail" />
+                ) : (
+                  <Count value={pendingMaker} tone="neutral" />
+                )
+              ) : null}
               {labelKey === "operations" && running ? (
                 <span
                   className="ms-auto flex shrink-0 items-center gap-1.5 text-2xs font-semibold tabular-nums text-accent-ink"
@@ -176,7 +204,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
       {recent.length ? (
         <div className="flex min-h-0 flex-col gap-px">
-          <p className="px-2 pb-1 text-xs font-medium text-ink-4">{tShell("recentWorkflows")}</p>
+          <p className="px-2 pb-1 text-xs font-medium text-ink-3">{tShell("recentWorkflows")}</p>
           {recent.map((workflow) => {
             const href = `/workflows/${workflow.id}/edit`;
             const active = pathname.startsWith(`/workflows/${workflow.id}`);
@@ -194,7 +222,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                 <StatusGlyph status={workflow.status === "active" ? "live" : "draft"} />
                 <span className="truncate">{workflow.name}</span>
                 {workflow.totalRuns ? (
-                  <span className="ms-auto text-2xs tabular-nums text-ink-4">
+                  <span className="ms-auto text-2xs tabular-nums text-ink-3">
                     {Math.round(workflow.successRate * 100)}%
                   </span>
                 ) : null}

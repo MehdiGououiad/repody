@@ -6,6 +6,8 @@ export type EntitlementState = {
   status: LicenseStatus;
   modules: readonly ModuleId[];
   warning?: string | null;
+  coreEnabled?: boolean;
+  oidcEnabled?: boolean;
 };
 
 export type ModuleRouteTarget = {
@@ -23,6 +25,10 @@ export function hasModule(state: EntitlementState, module: ModuleId): boolean {
 
 export function showModuleSwitcher(state: EntitlementState): boolean {
   return isOperational(state) && state.modules.length >= 2;
+}
+
+export function hasCore(state: EntitlementState): boolean {
+  return showModuleSwitcher(state) || Boolean(state.coreEnabled);
 }
 
 /**

@@ -11,7 +11,17 @@ import {
   CommandList,
 } from "@ui-sdk/react/command";
 import { createDialogController } from "@ui-sdk/react/dialog";
-import { Monitor, Moon, Plus, Search, Sun } from "lucide-react";
+import { toast } from "@ui-sdk/react/toast";
+import {
+  GitCompareArrows,
+  Monitor,
+  Moon,
+  Plus,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Sun,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
@@ -27,7 +37,18 @@ import {
   type MainNavItem,
 } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { useHasModule, useShowModuleSwitcher } from "@/modules/core/entitlement-context";
+import {
+  useHasCore,
+  useHasModule,
+  useShowModuleSwitcher,
+} from "@/modules/core/entitlement-context";
+import {
+  type CoreCaseListItem,
+  type FraudSeverity,
+  useRecentCases,
+  useRecentFraudAnalyses,
+  verifyCoreAuditChain,
+} from "@/modules/core/platform-queries";
 
 const palette = createDialogController();
 
@@ -38,24 +59,41 @@ export function openCommandPalette() {
 
 const item = cn(popupItem, "h-8 data-highlighted:bg-selected");
 
-/** ⌘K: go to any page, workflow or recent run; create a workflow; switch the theme. */
+function severityGlyph(severity: FraudSeverity) {
+  if (severity === "clean") return "passed" as const;
+  if (severity === "low" || severity === "medium") return "warning" as const;
+  return "failed" as const;
+}
+
+function caseGlyph(status: CoreCaseListItem["status"]) {
+  if (status === "approved") return "passed" as const;
+  if (status === "rejected" || status === "failed") return "failed" as const;
+  if (status === "waiting_maker" || status === "waiting_checker") return "warning" as const;
+  if (status === "in_progress") return "running" as const;
+  return "waiting" as const;
+}
+
+/** ⌘K: go to any page, workflow, run, fraud scan or pipeline; launch quick actions; switch theme. */
 export function CommandPalette() {
   const router = useRouter();
   const tNav = useTranslations("nav");
   const tBar = useTranslations("topbar");
   const tAudits = useTranslations("audits");
+  const tFraud = useTranslations("fraud");
+  const tWorkspaces = useTranslations("workspaces");
   const { setTheme } = useTheme();
   const idpNavItems = useNavItems();
   const hasIdp = useHasModule("idp");
   const hasFraud = useHasModule("fraud");
+  const hasCore = useHasCore();
   const showSwitcher = useShowModuleSwitcher();
   const canWriteWorkflow = useCan("workflow:write");
-  const canCreate = hasIdp && canWriteWorkflow;
+  const canCreateWorkflow = hasIdp && canWriteWorkflow;
 
   const extraItems: MainNavItem[] = [
     ...(showSwitcher ? HUB_NAV_ITEMS.filter((x) => x.href !== "/settings") : []),
     ...(hasFraud ? FRAUD_NAV_ITEMS.filter((x) => x.href !== "/settings") : []),
-    ...(showSwitcher ? CASES_NAV_ITEMS.filter((x) => x.href === "/cases") : []),
+    ...(hasCore ? CASES_NAV_ITEMS.filter((x) => x.href === "/cases") : []),
   ];
   const seenHrefs = new Set<string>();
   const navItems: MainNavItem[] = [...(hasIdp ? idpNavItems : []), ...extraItems].filter(
@@ -79,9 +117,31 @@ export function CommandPalette() {
       { params: { query: { limit: 8, offset: 0 } } },
       { enabled: hasIdp },
     ).data?.audits ?? [];
+  const fraudAnalyses = useRecentFraudAnalyses(hasFraud, 6).data?.items ?? [];
+  const recentCases = useRecentCases(hasCore, 6).data?.items ?? [];
+
+  const hasActions = canCreateWorkflow || hasFraud || hasCore;
+
+  async function runVerifyAuditChain() {
+    try {
+      const result = await verifyCoreAuditChain();
+      if (result.valid) {
+        toast.success(tWorkspaces("hubLive.chainValid", { count: result.checked_count }));
+      } else {
+        toast.error(tWorkspaces("hubLive.chainBroken", { id: result.first_broken_id ?? "?" }));
+      }
+    } catch {
+      toast.error(tWorkspaces("hubLive.chainVerifyFailed"));
+    }
+  }
 
   const actions: Record<string, () => void> = {
     "new-workflow": () => router.push("/workflows/new"),
+    "new-scan": () => router.push("/fraud?new=1"),
+    "new-pipeline": () => router.push("/cases?new=1"),
+    "verify-audit-chain": () => {
+      void runVerifyAuditChain();
+    },
     "theme-light": () => setTheme("light"),
     "theme-dark": () => setTheme("dark"),
     "theme-system": () => setTheme("system"),
@@ -111,20 +171,58 @@ export function CommandPalette() {
             {tBar("noResults")}
           </CommandEmpty>
           <CommandList className="max-h-[52vh] overflow-y-auto overscroll-contain p-1.5">
-            <CommandGroup>
-              <CommandGroupLabel className={popupLabel}>
-                {tBar("commandGroups.actions")}
-              </CommandGroupLabel>
-              {canCreate ? (
-                <CommandItem value="new-workflow" className={item}>
-                  <CommandItemIcon>
-                    <Plus />
-                  </CommandItemIcon>
-                  {tNav("newWorkflow")}
-                  <span className="ms-auto text-xs text-ink-4">C</span>
-                </CommandItem>
-              ) : null}
-            </CommandGroup>
+            {hasActions ? (
+              <CommandGroup>
+                <CommandGroupLabel className={popupLabel}>
+                  {tBar("commandGroups.actions")}
+                </CommandGroupLabel>
+                {canCreateWorkflow ? (
+                  <CommandItem value="new-workflow" className={item}>
+                    <CommandItemIcon>
+                      <Plus />
+                    </CommandItemIcon>
+                    {tNav("newWorkflow")}
+                    <span className="ms-auto text-xs text-ink-3">C</span>
+                  </CommandItem>
+                ) : null}
+                {hasFraud ? (
+                  <CommandItem
+                    value="new-scan"
+                    keywords={[tNav("newScan"), tNav("fraud")]}
+                    className={item}
+                  >
+                    <CommandItemIcon>
+                      <ShieldAlert />
+                    </CommandItemIcon>
+                    {tNav("newScan")}
+                  </CommandItem>
+                ) : null}
+                {hasCore ? (
+                  <>
+                    <CommandItem
+                      value="new-pipeline"
+                      keywords={[tNav("newPipeline"), tNav("cases")]}
+                      className={item}
+                    >
+                      <CommandItemIcon>
+                        <GitCompareArrows />
+                      </CommandItemIcon>
+                      {tNav("newPipeline")}
+                    </CommandItem>
+                    <CommandItem
+                      value="verify-audit-chain"
+                      keywords={[tWorkspaces("hubLive.verifyChain"), "sha256", "audit"]}
+                      className={item}
+                    >
+                      <CommandItemIcon>
+                        <ShieldCheck />
+                      </CommandItemIcon>
+                      {tWorkspaces("hubLive.verifyChain")}
+                    </CommandItem>
+                  </>
+                ) : null}
+              </CommandGroup>
+            ) : null}
             <CommandGroup>
               <CommandGroupLabel className={popupLabel}>
                 {tBar("commandGroups.navigate")}
@@ -151,7 +249,7 @@ export function CommandPalette() {
                     className={item}
                   >
                     <StatusGlyph status={workflow.status === "active" ? "live" : "draft"} />
-                    {workflow.name}
+                    <span className="truncate">{workflow.name}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -170,11 +268,65 @@ export function CommandPalette() {
                   >
                     <StatusGlyph status={audit.status} label={tAudits(`status.${audit.status}`)} />
                     <span className="truncate">{audit.workflowName}</span>
-                    <span className="ms-auto font-mono text-xs text-ink-4">
+                    <span className="ms-auto font-mono text-xs text-ink-3">
                       {audit.id.slice(-6)}
                     </span>
                   </CommandItem>
                 ))}
+              </CommandGroup>
+            ) : null}
+            {fraudAnalyses.length ? (
+              <CommandGroup>
+                <CommandGroupLabel className={popupLabel}>
+                  {tBar("commandGroups.fraud")}
+                </CommandGroupLabel>
+                {fraudAnalyses.map((analysis) => {
+                  const title = analysis.source_filenames[0] || analysis.id.slice(-8);
+                  return (
+                    <CommandItem
+                      key={analysis.id}
+                      value={`/fraud/${analysis.id}`}
+                      keywords={[title, analysis.id, analysis.severity]}
+                      className={item}
+                    >
+                      <StatusGlyph
+                        status={severityGlyph(analysis.severity)}
+                        label={tFraud(`severity.${analysis.severity}`)}
+                      />
+                      <span className="truncate">{title}</span>
+                      <span className="ms-auto font-mono text-xs tabular-nums text-ink-3">
+                        {analysis.risk_score}/100
+                      </span>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            ) : null}
+            {recentCases.length ? (
+              <CommandGroup>
+                <CommandGroupLabel className={popupLabel}>
+                  {tBar("commandGroups.cases")}
+                </CommandGroupLabel>
+                {recentCases.map((entry) => {
+                  const title = entry.external_ref || entry.id.slice(-8);
+                  return (
+                    <CommandItem
+                      key={entry.id}
+                      value={`/cases/${entry.id}`}
+                      keywords={[title, entry.id, entry.status]}
+                      className={item}
+                    >
+                      <StatusGlyph
+                        status={caseGlyph(entry.status)}
+                        label={tBar(`caseStatus.${entry.status}`)}
+                      />
+                      <span className="truncate">{title}</span>
+                      <span className="ms-auto text-xs text-ink-3">
+                        {tBar(`caseStatus.${entry.status}`)}
+                      </span>
+                    </CommandItem>
+                  );
+                })}
               </CommandGroup>
             ) : null}
             <CommandGroup>

@@ -7,6 +7,7 @@ from repody_fraud.schemas.analyses import (
     AnalysisMode,
     AnalysisResponse,
     FingerprintMatch,
+    FraudAnalysisListResponse,
     PageFingerprint,
 )
 
@@ -29,6 +30,7 @@ class FraudStore(Protocol):
         requires_four_eyes: bool,
         findings: list[FraudFinding],
         generated_artifacts: list[ArtifactRef],
+        source_filenames: list[str] | None = None,
         explanation: str | None,
     ) -> AnalysisResponse: ...
 
@@ -38,6 +40,16 @@ class FraudStore(Protocol):
         *,
         account: str | None,
     ) -> AnalysisResponse | None: ...
+
+    async def list_analyses(
+        self,
+        *,
+        account: str | None,
+        severity: FraudSeverity | None = None,
+        q: str | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> FraudAnalysisListResponse: ...
 
     async def store_fingerprints(
         self,
