@@ -106,6 +106,13 @@ export function generateTheme(input: ThemeInput, mode: Mode): ThemeTokens {
   const pass = status(152);
   const warn = status(70);
   const fail = status(25);
+  const failSolid = withContrast(
+    { mode: "oklch", l: light ? 0.56 : 0.54, c: light ? 0.14 : 0.15, h: 25 },
+    "#ffffff",
+    4.5,
+    -1,
+  );
+  const onFail = "oklch(1 0 0)";
 
   // Document colours: eight hues around the wheel from the accent's, at the status tone, so each
   // document of a workflow keeps one colour across the builder, rules, runs and report.
@@ -147,6 +154,8 @@ export function generateTheme(input: ThemeInput, mode: Mode): ThemeTokens {
     "--fail": fail.fill,
     "--fail-ink": fail.ink,
     "--fail-wash": fail.wash,
+    "--fail-solid": css(failSolid.l, failSolid.c, failSolid.h ?? 25),
+    "--on-fail": onFail,
     ...documentTokens,
     "--shadow-color": light ? css(0.2, inkC, h, 0.08) : "oklch(0 0 0 / 0.45)",
     // Charts: the accent leads, neutral steps follow.

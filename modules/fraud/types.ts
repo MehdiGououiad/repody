@@ -1,5 +1,7 @@
 export type FraudSeverity = "clean" | "low" | "medium" | "high" | "critical";
 
+export type FraudAnalysisMode = "standalone" | "pre_check" | "post_verify";
+
 export type ArtifactKind =
   | "source_document"
   | "pdf_revision_diff"
@@ -34,13 +36,42 @@ export type FraudAnalysis = {
   id: string;
   case_id: string | null;
   account_id: string | null;
-  mode: "standalone" | "pre_check" | "post_verify";
+  mode: FraudAnalysisMode;
   risk_score: number;
   severity: FraudSeverity;
   short_circuit_recommended: boolean;
   requires_four_eyes: boolean;
   findings: FraudFinding[];
   generated_artifacts: ArtifactRef[];
+  source_filenames?: string[];
   explanation: string | null;
   created_at: string;
+};
+
+export type FraudAnalysisSummary = {
+  id: string;
+  case_id: string | null;
+  mode: FraudAnalysisMode;
+  created_at: string;
+  source_filenames: string[];
+  risk_score: number;
+  severity: FraudSeverity;
+  findings_count: number;
+  short_circuit_recommended: boolean;
+  requires_four_eyes: boolean;
+  artifact_count: number;
+};
+
+export type FraudAnalysisListResponse = {
+  items: FraudAnalysisSummary[];
+  total: number;
+  counts_by_severity: Record<FraudSeverity, number>;
+  requires_four_eyes_count: number;
+};
+
+export type FraudListParams = {
+  severity?: FraudSeverity | null;
+  q?: string | null;
+  limit?: number;
+  offset?: number;
 };

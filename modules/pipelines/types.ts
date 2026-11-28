@@ -16,6 +16,8 @@ export type ApprovalStatus =
 
 export type FourEyesDecision = "approved" | "rejected" | "returned_to_maker";
 
+export type WorklistFilter = "all" | "waiting_maker" | "waiting_checker" | "resolved";
+
 export type CaseArtifact = {
   id: string;
   case_id: string;
@@ -38,6 +40,49 @@ export type CaseRecord = {
   created_at: string;
   updated_at: string;
   artifacts: CaseArtifact[];
+};
+
+export type CaseSummaryItem = {
+  id: string;
+  account_id: string | null;
+  external_ref: string | null;
+  status: CaseStatus;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  artifact_count: number;
+  approval_id: string | null;
+  approval_status: ApprovalStatus | null;
+};
+
+export type CaseListResponse = {
+  items: CaseSummaryItem[];
+  total: number;
+};
+
+export type PlatformSummary = {
+  total_cases: number;
+  pending_maker: number;
+  waiting_checker: number;
+  approved: number;
+  rejected: number;
+  returned_to_maker: number;
+  audit_events_total: number;
+  license_status: "active" | "grace" | "expired" | "invalid" | "unconfigured";
+};
+
+export type AuditEventRecord = {
+  seq: number;
+  id: string;
+  actor_sub: string;
+  account_id: string | null;
+  module: string;
+  action: string;
+  resource_id: string;
+  detail: Record<string, unknown>;
+  prev_hash: string;
+  event_hash: string;
+  created_at: string;
 };
 
 export type FieldOverrideRecord = {
@@ -90,4 +135,10 @@ export type AuditChainVerification = {
   valid: boolean;
   checked_count: number;
   first_broken_id: string | null;
+};
+
+export type IdpWorkflowOption = {
+  id: string;
+  name: string;
+  status: string;
 };

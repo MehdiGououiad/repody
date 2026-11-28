@@ -1,10 +1,14 @@
 import type {
   ApprovalTask,
   AuditChainVerification,
+  AuditEventRecord,
+  CaseListResponse,
   CaseRecord,
   FourEyesDecision,
+  IdpWorkflowOption,
   PipelineRun,
   PipelineStageInput,
+  PlatformSummary,
 } from "./types";
 
 async function readError(response: Response): Promise<string> {
@@ -12,9 +16,49 @@ async function readError(response: Response): Promise<string> {
     const body = (await response.json()) as { detail?: unknown };
     if (typeof body.detail === "string" && body.detail.trim()) return body.detail;
   } catch {
-    // Ignore non-JSON bodies.
+    // Ignore non-JSON error payloads.
   }
   return `HTTP ${response.status}`;
+}
+
+export async function listCases(params?: {
+  status?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<CaseListResponse> {
+  const search = new URLSearchParams();
+  if (params?.status) search.set("status", params.status);
+  if (params?.q?.trim()) search.set("q", params.q.trim());
+  if (params?.limit != null) search.set("limit", String(params.limit));
+  if (params?.offset != null) search.set("offset", String(params.offset));
+  const qs = search.toString();
+  const res = await fetch(`/api/core/v1/cases${qs ? `?${qs}` : ""}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(await readError(res));
+  return (await res.json()) as CaseListResponse;
+}
+
+export async function fetchPlatformSummary(): Promise<PlatformSummary> {
+  const res = await fetch("/api/core/v1/platform/summary", { cache: "no-store" });
+  if (!res.ok) throw new Error(await readError(res));
+  return (await res.json()) as PlatformSummary;
+}
+
+export async function fetchCaseAuditEvents(
+  caseId: string,
+  limit = 200,
+): Promise<AuditEventRecord[]> {
+  const qs = new URLSearchParams({ case_id: caseId, limit: String(limit) });
+  const res = await fetch(`/api/core/v1/audit-events?${qs.toString()}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(await readError(res));
+  return (await res.json()) as AuditEventRecord[];
+}
+
+export async function fetchIdpWorkflows(): Promise<IdpWorkflowOption[]> {
+  const res = await fetch("/api/v1/workflows", { cache: "no-store" });
+  if (!res.ok) throw new Error(await readError(res));
+  const data = (await res.json()) as { workflows?: IdpWorkflowOption[] };
+  return Array.isArray(data.workflows) ? data.workflows : [];
 }
 
 export async function createCase(

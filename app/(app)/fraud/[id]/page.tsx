@@ -1,12 +1,19 @@
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { fraudOrigin } from "@/lib/api/backend-origin";
 import { verifySession } from "@/lib/auth/dal";
 import { hasModule } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
-import { FraudWorkspace } from "@/modules/fraud/fraud-workspace";
+import { FraudWorkbench } from "@/modules/fraud/fraud-workbench";
+import { shortAnalysisId } from "@/modules/fraud/helpers";
 import type { FraudAnalysis } from "@/modules/fraud/types";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const [t, { id }] = await Promise.all([getTranslations("fraud"), params]);
+  return { title: `${shortAnalysisId(id)} · ${t("title")}` };
+}
 
 async function loadServerAnalysis(id: string): Promise<FraudAnalysis | null> {
   const origin = fraudOrigin();
@@ -36,5 +43,5 @@ export default async function FraudAnalysisDetailPage({
   if (!analysis) {
     notFound();
   }
-  return <FraudWorkspace initialAnalysis={analysis} />;
+  return <FraudWorkbench analysis={analysis} />;
 }

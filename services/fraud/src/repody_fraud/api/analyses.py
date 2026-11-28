@@ -3,14 +3,36 @@
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, Response, UploadFile
+from fastapi import APIRouter, File, Form, Query, Response, UploadFile
 
+from repody_common.contracts import FraudSeverity
 from repody_fraud.api.deps import ServiceDep, require
 from repody_fraud.infra.auth import FraudUser
-from repody_fraud.schemas.analyses import AnalysisResponse
+from repody_fraud.schemas.analyses import AnalysisResponse, FraudAnalysisListResponse
 from repody_fraud.schemas.errors import ValidationError
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
+alias_router = APIRouter(prefix="/fraud/analyses", tags=["analyses"])
+
+
+@router.get("")
+@alias_router.get("", include_in_schema=False)
+async def list_analyses(
+    service: ServiceDep,
+    user: Annotated[FraudUser, require("fraud:read")],
+    severity: Annotated[FraudSeverity | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> FraudAnalysisListResponse:
+    """List Fraud Shield analyses scoped to the caller's account ordered newest first."""
+    return await service.list_analyses(
+        account_id=user.account,
+        severity=severity,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(

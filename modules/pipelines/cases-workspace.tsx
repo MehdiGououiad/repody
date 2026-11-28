@@ -1,212 +1,485 @@
 "use client";
 
-import { ArrowRight, GitCompareArrows, ShieldCheck } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useShortcut } from "@ui-sdk/react/shortcuts";
+import { toast } from "@ui-sdk/react/toast";
+import { ChevronLeft, ChevronRight, Paperclip, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useFormatter, useNow, useTranslations } from "next-intl";
+import { useMemo, useRef, useState } from "react";
+import { useDebouncedCallback } from "use-debounce";
+import { ListKeysHint, useListKeys } from "@/components/layout/list-keys";
+import { Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input, Textarea } from "@/components/ui/input";
-import { useHasModule } from "@/modules/core/entitlement-context";
-import { createApproval, createCase, startPipeline, verifyAuditChain } from "./api";
-import type { AuditChainVerification, PipelineStageInput } from "./types";
+import { SearchInput } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
+import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatusGlyph } from "@/components/ui/status-glyph";
+import { cn } from "@/lib/utils";
+import { fetchPlatformSummary, listCases, verifyAuditChain } from "./api";
+import { caseStatusToGlyph, matchesWorklistFilter, statusToneClass } from "./helpers";
+import { NewPipelineDrawer } from "./new-pipeline-drawer";
+import type { AuditChainVerification, CaseSummaryItem, WorklistFilter } from "./types";
 
-export function CasesWorkspace() {
-  const router = useRouter();
+const PAGE_SIZE = 25;
+const REFRESH_MS = 10_000;
+
+function RelativeTime({ value }: { value: string }) {
+  const format = useFormatter();
+  const now = useNow({ updateInterval: 60_000 });
+  const date = new Date(value);
+  const recent = now.getTime() - date.getTime() < 7 * 24 * 3600 * 1000;
+  return (
+    <time
+      dateTime={date.toISOString()}
+      title={format.dateTime(date, { dateStyle: "full", timeStyle: "short" })}
+      suppressHydrationWarning
+    >
+      {recent
+        ? format.relativeTime(date, now)
+        : format.dateTime(date, { day: "numeric", month: "short" })}
+    </time>
+  );
+}
+
+function KpiTile({ label, value, tone }: { label: string; value: number | null; tone?: string }) {
+  const format = useFormatter();
+  return (
+    <div className="flex min-w-0 flex-col gap-1 px-4 py-3 md:px-5">
+      <span className="text-xs font-medium text-ink-3">{label}</span>
+      <span
+        className={cn(
+          "text-[22px] font-semibold leading-tight tracking-[-0.02em] text-ink tabular-nums",
+          tone,
+        )}
+      >
+        {value === null ? "—" : format.number(value)}
+      </span>
+    </div>
+  );
+}
+
+function CaseRow({ item }: { item: CaseSummaryItem }) {
   const t = useTranslations("cases");
-  const hasIdp = useHasModule("idp");
-  const hasFraud = useHasModule("fraud");
+  const effectiveStatus = item.approval_status ?? item.status;
+  const glyph = caseStatusToGlyph(effectiveStatus);
+  const href = item.approval_id
+    ? `/cases/${encodeURIComponent(item.id)}?approvalId=${encodeURIComponent(item.approval_id)}`
+    : `/cases/${encodeURIComponent(item.id)}`;
 
-  const [externalRef, setExternalRef] = useState("");
-  const [payloadText, setPayloadText] = useState('{"invoice": {"total": "1000.00"}}');
-  const [workflowId, setWorkflowId] = useState("wf-invoices");
-  const [enableFraudPre, setEnableFraudPre] = useState(hasFraud);
-  const [enableIdp, setEnableIdp] = useState(hasIdp);
-  const [enableFraudPost, setEnableFraudPost] = useState(hasFraud);
-  const [enableFourEyes, setEnableFourEyes] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [auditChain, setAuditChain] = useState<AuditChainVerification | null>(null);
-
-  async function handleCreateCase(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      const parsed = JSON.parse(payloadText || "{}") as Record<string, unknown>;
-      const createdCase = await createCase({
-        external_ref: externalRef.trim() || null,
-        input_payload: parsed,
-      });
-
-      let approvalId: string | undefined;
-      if (enableFourEyes) {
-        const apr = await createApproval({
-          case_id: createdCase.id,
-          stage_name: "four_eyes_gate",
-          payload_snapshot: parsed,
-        });
-        approvalId = apr.id;
-      }
-
-      const stages: PipelineStageInput[] = [];
-      if (hasFraud && enableFraudPre) stages.push({ kind: "fraud_pre_check" });
-      if (hasIdp && enableIdp && workflowId.trim()) {
-        stages.push({ kind: "idp", workflow_id: workflowId.trim() });
-      }
-      if (hasFraud && enableFraudPost) stages.push({ kind: "fraud_post_verify" });
-      if (enableFourEyes && approvalId) {
-        stages.push({ kind: "four_eyes_gate", approval_id: approvalId });
-      }
-
-      if (stages.length > 0) {
-        await startPipeline(createdCase.id, stages);
-      }
-      const query = approvalId ? `?approvalId=${encodeURIComponent(approvalId)}` : "";
-      router.push(`/cases/${createdCase.id}${query}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("createFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleVerifyAuditChain() {
-    setError(null);
-    try {
-      setAuditChain(await verifyAuditChain());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("verifyFailed"));
-    }
-  }
+  const needsAttention =
+    effectiveStatus === "waiting_checker" || effectiveStatus === "returned_to_maker";
+  const failed = effectiveStatus === "rejected" || effectiveStatus === "failed";
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-7">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-4">
-        <div className="space-y-1">
-          <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-ink">
-            <GitCompareArrows className="size-5 text-accent-ink" aria-hidden />
-            {t("title")}
-          </h1>
-          <p className="text-[13px] text-ink-3">{t("subtitle")}</p>
-        </div>
-
-        <Button variant="secondary" size="sm" onClick={handleVerifyAuditChain}>
-          <ShieldCheck className="size-3.5 text-pass-ink" aria-hidden />
-          <span>{t("verifyAuditChain")}</span>
-        </Button>
-      </header>
-
-      {auditChain ? (
-        <output className="block rounded-lg border border-line bg-raised px-4 py-2.5 text-xs text-ink-2">
-          {auditChain.valid
-            ? t("auditChainValid", { count: auditChain.checked_count })
-            : t("auditChainBroken", { id: auditChain.first_broken_id ?? "unknown" })}
-        </output>
-      ) : null}
-
-      <form
-        onSubmit={handleCreateCase}
-        className="flex flex-col gap-4 rounded-xl border border-line bg-raised p-5 shadow-panel"
+    <li>
+      <Link
+        href={href}
+        data-row
+        className={cn(
+          "group grid min-h-11 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 text-[13px] outline-none transition-colors duration-100 hover:bg-hover focus-visible:bg-selected md:grid-cols-[14px_minmax(0,1.5fr)_136px_156px_72px_96px_16px] md:px-5",
+          needsAttention && "bg-warn-wash/30",
+          failed && "bg-fail-wash/30",
+        )}
       >
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="case-external-ref" className="text-xs font-medium text-ink-2">
-              {t("externalRefLabel")}
-            </label>
-            <Input
-              id="case-external-ref"
-              value={externalRef}
-              onChange={(e) => setExternalRef(e.target.value)}
-              placeholder="CASE-2026-001"
+        <StatusGlyph status={glyph} label={t(`statusLabels.${effectiveStatus}`)} />
+        <span className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-2">
+          <span className="truncate font-medium text-ink">{item.external_ref || item.id}</span>
+          {item.external_ref ? (
+            <span className="truncate font-mono text-xs text-ink-3">{item.id}</span>
+          ) : null}
+        </span>
+
+        <span className="hidden md:flex">
+          <span
+            className={cn(
+              "inline-flex h-5 items-center rounded-full border px-2 text-2xs font-medium",
+              statusToneClass(item.status),
+            )}
+          >
+            {t(`statusLabels.${item.status}`)}
+          </span>
+        </span>
+
+        <span className="hidden md:flex">
+          {item.approval_status ? (
+            <span
+              className={cn(
+                "inline-flex h-5 items-center gap-1 rounded-full border px-2 text-2xs font-medium",
+                statusToneClass(item.approval_status),
+              )}
+            >
+              <StatusGlyph status={caseStatusToGlyph(item.approval_status)} className="size-3" />
+              <span className="truncate">{t(`statusLabels.${item.approval_status}`)}</span>
+            </span>
+          ) : (
+            <span className="text-xs text-ink-3">{t("noApprovalBadge")}</span>
+          )}
+        </span>
+
+        <span className="hidden items-center justify-end gap-1 text-xs tabular-nums text-ink-3 md:flex">
+          <Paperclip className="size-3" aria-hidden />
+          <span>{item.artifact_count}</span>
+        </span>
+
+        <span className="text-end text-xs tabular-nums text-ink-3">
+          <RelativeTime value={item.updated_at} />
+        </span>
+
+        <ChevronRight
+          className="hidden size-3.5 text-ink-3 opacity-0 transition-opacity duration-100 group-hover:opacity-100 group-focus-visible:opacity-100 md:block"
+          aria-hidden
+        />
+      </Link>
+    </li>
+  );
+}
+
+export function CasesWorkspace() {
+  const t = useTranslations("cases");
+  const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+  const listRef = useRef<HTMLDivElement>(null);
+  useListKeys(listRef);
+
+  const shouldAutoOpen = searchParams.get("new") === "1";
+  const initialRef = searchParams.get("ref");
+  const fraudAnalysisId = searchParams.get("fraudAnalysisId") ?? searchParams.get("fraudId");
+  const auditId = searchParams.get("auditId") ?? searchParams.get("fromAudit");
+
+  const [drawerOpen, setDrawerOpen] = useState(shouldAutoOpen);
+  const [prevAutoOpen, setPrevAutoOpen] = useState(shouldAutoOpen);
+  if (shouldAutoOpen !== prevAutoOpen) {
+    setPrevAutoOpen(shouldAutoOpen);
+    if (shouldAutoOpen) setDrawerOpen(true);
+  }
+  const [filter, setFilter] = useState<WorklistFilter>("all");
+  const [searchText, setSearchText] = useState("");
+  const [committedQuery, setCommittedQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [verifying, setVerifying] = useState(false);
+  const [auditChain, setAuditChain] = useState<AuditChainVerification | null>(null);
+
+  useShortcut("c", () => setDrawerOpen(true), { description: t("newPipeline") });
+
+  const commitSearch = useDebouncedCallback((value: string) => {
+    setCommittedQuery(value.trim());
+    setPage(1);
+  }, 250);
+
+  const summaryQuery = useQuery({
+    queryKey: ["core", "platform-summary"],
+    queryFn: fetchPlatformSummary,
+    refetchInterval: REFRESH_MS,
+    retry: 1,
+  });
+
+  const serverStatusParam = filter === "waiting_checker" ? "waiting_checker" : undefined;
+  const usesClientBucket = filter === "waiting_maker" || filter === "resolved";
+
+  const casesQuery = useQuery({
+    queryKey: [
+      "core",
+      "cases",
+      {
+        status: serverStatusParam ?? "all",
+        q: committedQuery,
+        limit: usesClientBucket ? 100 : PAGE_SIZE,
+        offset: usesClientBucket ? 0 : (page - 1) * PAGE_SIZE,
+      },
+    ],
+    queryFn: () =>
+      listCases({
+        status: serverStatusParam,
+        q: committedQuery || undefined,
+        limit: usesClientBucket ? 100 : PAGE_SIZE,
+        offset: usesClientBucket ? 0 : (page - 1) * PAGE_SIZE,
+      }),
+    refetchInterval: REFRESH_MS,
+    retry: 1,
+  });
+
+  const visibleItems = useMemo(() => {
+    const raw = casesQuery.data?.items ?? [];
+    if (!usesClientBucket) return raw;
+    return raw.filter((item) => matchesWorklistFilter(item, filter));
+  }, [casesQuery.data?.items, filter, usesClientBucket]);
+
+  const totalCount = usesClientBucket ? visibleItems.length : (casesQuery.data?.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const pagedItems = usesClientBucket
+    ? visibleItems.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+    : visibleItems;
+
+  const summary = summaryQuery.data;
+  const pendingMakerCount = summary ? summary.pending_maker + summary.returned_to_maker : null;
+  const waitingCheckerCount = summary ? summary.waiting_checker : null;
+  const approvedCount = summary ? summary.approved : null;
+  const rejectedCount = summary ? summary.rejected : null;
+  const resolvedCount = summary ? summary.approved + summary.rejected : null;
+
+  async function handleVerifyAuditChain() {
+    setVerifying(true);
+    try {
+      const result = await verifyAuditChain();
+      setAuditChain(result);
+      if (result.valid) {
+        toast.success(t("auditChainValid", { count: result.checked_count }));
+      } else {
+        toast.error(t("auditChainBroken", { id: result.first_broken_id ?? "unknown" }));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("verifyFailed"));
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  function handleClearFilters() {
+    setFilter("all");
+    setSearchText("");
+    setCommittedQuery("");
+    setPage(1);
+  }
+
+  const isFiltered = filter !== "all" || committedQuery.length > 0;
+
+  return (
+    <>
+      <Page
+        title={t("title")}
+        description={t("subtitle")}
+        bleed
+        status={
+          auditChain ? (
+            <output
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums",
+                auditChain.valid
+                  ? "border-pass/40 bg-pass-wash text-pass-ink"
+                  : "border-fail/40 bg-fail-wash text-fail-ink",
+              )}
+            >
+              <StatusGlyph status={auditChain.valid ? "passed" : "failed"} className="size-3" />
+              <span>
+                {auditChain.valid
+                  ? t("chainVerifiedBadge", { count: auditChain.checked_count })
+                  : t("chainBrokenBadge")}
+              </span>
+            </output>
+          ) : null
+        }
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleVerifyAuditChain}
+              disabled={verifying}
+            >
+              <ShieldCheck className="size-3.5 text-pass-ink" aria-hidden />
+              <span>{t("verifyAuditChain")}</span>
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
+              <Plus className="size-3.5" aria-hidden />
+              <span>{t("newPipeline")}</span>
+              <Kbd className="max-sm:hidden">C</Kbd>
+            </Button>
+          </>
+        }
+        toolbar={
+          <>
+            <SegmentedControl
+              aria-label={t("filterStatusLabel")}
+              value={filter}
+              onValueChange={(next) => {
+                if (!next) return;
+                setFilter(next as WorklistFilter);
+                setPage(1);
+              }}
+            >
+              <SegmentedControlOption value="all">
+                <span>{t("filterAll")}</span>
+                {summary ? (
+                  <span className="text-2xs tabular-nums text-ink-3">{summary.total_cases}</span>
+                ) : null}
+              </SegmentedControlOption>
+              <SegmentedControlOption value="waiting_maker">
+                <span>{t("filterPendingMaker")}</span>
+                {pendingMakerCount !== null ? (
+                  <span className="text-2xs tabular-nums text-ink-3">{pendingMakerCount}</span>
+                ) : null}
+              </SegmentedControlOption>
+              <SegmentedControlOption value="waiting_checker">
+                <span>{t("filterWaitingChecker")}</span>
+                {waitingCheckerCount !== null ? (
+                  <span className="text-2xs tabular-nums text-ink-3">{waitingCheckerCount}</span>
+                ) : null}
+              </SegmentedControlOption>
+              <SegmentedControlOption value="resolved">
+                <span>{t("filterResolved")}</span>
+                {resolvedCount !== null ? (
+                  <span className="text-2xs tabular-nums text-ink-3">{resolvedCount}</span>
+                ) : null}
+              </SegmentedControlOption>
+            </SegmentedControl>
+
+            <div className="ms-auto flex flex-1 items-center justify-end gap-1.5">
+              <SearchInput
+                label={t("searchPlaceholder")}
+                clearLabel={t("clearSearch")}
+                value={searchText}
+                onValueChange={(next: string) => {
+                  setSearchText(next);
+                  commitSearch(next);
+                }}
+              />
+            </div>
+          </>
+        }
+      >
+        <div className="flex min-h-[calc(100dvh-6.25rem)] flex-col">
+          <div className="grid grid-cols-2 border-b border-line bg-panel md:grid-cols-4 [&>*]:border-line max-md:[&>*:nth-child(odd)]:border-e max-md:[&>*:nth-child(-n+2)]:border-b md:[&>*:not(:last-child)]:border-e">
+            <KpiTile label={t("kpiPendingMaker")} value={pendingMakerCount} />
+            <KpiTile
+              label={t("kpiWaitingChecker")}
+              value={waitingCheckerCount}
+              tone={waitingCheckerCount && waitingCheckerCount > 0 ? "text-warn-ink" : undefined}
+            />
+            <KpiTile
+              label={t("kpiApproved")}
+              value={approvedCount}
+              tone={approvedCount && approvedCount > 0 ? "text-pass-ink" : undefined}
+            />
+            <KpiTile
+              label={t("kpiRejected")}
+              value={rejectedCount}
+              tone={rejectedCount && rejectedCount > 0 ? "text-fail-ink" : undefined}
             />
           </div>
 
-          {hasIdp ? (
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="case-workflow-id" className="text-xs font-medium text-ink-2">
-                {t("idpWorkflowLabel")}
-              </label>
-              <Input
-                id="case-workflow-id"
-                value={workflowId}
-                onChange={(e) => setWorkflowId(e.target.value)}
-                placeholder="wf-invoices"
-              />
-            </div>
-          ) : null}
+          <div className="hidden h-8 grid-cols-[14px_minmax(0,1.5fr)_136px_156px_72px_96px_16px] items-center gap-3 border-b border-line bg-raised px-5 text-xs font-medium text-ink-3 md:grid">
+            <span />
+            <span>{t("colReference")}</span>
+            <span>{t("colPipelineStatus")}</span>
+            <span>{t("colApprovalStatus")}</span>
+            <span className="text-end">{t("colArtifacts")}</span>
+            <span className="text-end">{t("colUpdated")}</span>
+            <span />
+          </div>
+
+          <div ref={listRef} className="flex flex-1 flex-col">
+            {casesQuery.isLoading ? (
+              <Skeleton.Lines count={8} className="p-5" />
+            ) : casesQuery.isError ? (
+              <div className="bg-ruled flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-20 text-center">
+                <p className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                  <StatusGlyph status="failed" />
+                  <span>{t("offlineTitle")}</span>
+                </p>
+                <p className="max-w-md text-[13px] text-ink-3">{t("offlineHint")}</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      void casesQuery.refetch();
+                      void summaryQuery.refetch();
+                    }}
+                  >
+                    <RefreshCw className="size-3.5" aria-hidden />
+                    <span>{t("retry")}</span>
+                  </Button>
+                  <Button variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
+                    <Plus className="size-3.5" aria-hidden />
+                    <span>{t("newPipeline")}</span>
+                  </Button>
+                </div>
+              </div>
+            ) : pagedItems.length === 0 ? (
+              <div className="bg-ruled flex flex-1 flex-col items-center justify-center gap-2 px-6 py-24 text-center">
+                <p className="text-[13px] font-medium text-ink">
+                  {isFiltered ? t("emptyFilteredTitle") : t("emptyTitle")}
+                </p>
+                <p className="max-w-sm text-[13px] text-ink-3">
+                  {isFiltered ? t("emptyFilteredHint") : t("emptyHint")}
+                </p>
+                {isFiltered ? (
+                  <Button
+                    className="mt-2"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleClearFilters}
+                  >
+                    {t("clearFilters")}
+                  </Button>
+                ) : (
+                  <Button
+                    className="mt-2"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setDrawerOpen(true)}
+                  >
+                    <Plus className="size-3.5" aria-hidden />
+                    <span>{t("launchFirstPipeline")}</span>
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <ul className="divide-y divide-line">
+                {pagedItems.map((item) => (
+                  <CaseRow key={item.id} item={item} />
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="sticky bottom-0 flex h-9 items-center justify-between gap-2 border-t border-line bg-panel/90 px-4 text-xs text-ink-3 backdrop-blur-md md:px-5">
+            <span className="flex items-center gap-3 tabular-nums">
+              <span>{t("totalCases", { total: totalCount })}</span>
+              <ListKeysHint />
+            </span>
+            {totalPages > 1 ? (
+              <div className="flex items-center gap-1">
+                <span className="me-1 tabular-nums">
+                  {t("pageIndicator", { page, pages: totalPages })}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page <= 1}
+                  aria-label={t("previousPage")}
+                >
+                  <ChevronLeft />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page >= totalPages}
+                  aria-label={t("nextPage")}
+                >
+                  <ChevronRight />
+                </Button>
+              </div>
+            ) : null}
+          </div>
         </div>
+      </Page>
 
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="case-payload-json" className="text-xs font-medium text-ink-2">
-            {t("payloadLabel")}
-          </label>
-          <Textarea
-            id="case-payload-json"
-            value={payloadText}
-            onChange={(e) => setPayloadText(e.target.value)}
-            className="min-h-24 font-mono text-xs"
-          />
-        </div>
-
-        <fieldset className="flex flex-wrap gap-4 border-t border-line pt-3">
-          <legend className="px-1 text-xs font-medium text-ink-3">{t("stagesLegend")}</legend>
-          {hasFraud ? (
-            <label htmlFor="stage-fraud-pre" className="flex items-center gap-2 text-xs text-ink-2">
-              <Checkbox
-                id="stage-fraud-pre"
-                checked={enableFraudPre}
-                onCheckedChange={(v) => setEnableFraudPre(Boolean(v))}
-              />
-              <span>{t("stageFraudPre")}</span>
-            </label>
-          ) : null}
-          {hasIdp ? (
-            <label htmlFor="stage-idp" className="flex items-center gap-2 text-xs text-ink-2">
-              <Checkbox
-                id="stage-idp"
-                checked={enableIdp}
-                onCheckedChange={(v) => setEnableIdp(Boolean(v))}
-              />
-              <span>{t("stageIdp")}</span>
-            </label>
-          ) : null}
-          {hasFraud ? (
-            <label
-              htmlFor="stage-fraud-post"
-              className="flex items-center gap-2 text-xs text-ink-2"
-            >
-              <Checkbox
-                id="stage-fraud-post"
-                checked={enableFraudPost}
-                onCheckedChange={(v) => setEnableFraudPost(Boolean(v))}
-              />
-              <span>{t("stageFraudPost")}</span>
-            </label>
-          ) : null}
-          <label htmlFor="stage-four-eyes" className="flex items-center gap-2 text-xs text-ink-2">
-            <Checkbox
-              id="stage-four-eyes"
-              checked={enableFourEyes}
-              onCheckedChange={(v) => setEnableFourEyes(Boolean(v))}
-            />
-            <span>{t("stageFourEyes")}</span>
-          </label>
-        </fieldset>
-
-        {error ? (
-          <p role="alert" className="text-xs text-fail-ink">
-            {error}
-          </p>
-        ) : null}
-
-        <div className="flex justify-end">
-          <Button type="submit" variant="primary" size="md" disabled={busy}>
-            <span>{busy ? t("launching") : t("launchCase")}</span>
-            <ArrowRight className="size-3.5" aria-hidden />
-          </Button>
-        </div>
-      </form>
-    </div>
+      <NewPipelineDrawer
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+        initialRef={initialRef}
+        fraudAnalysisId={fraudAnalysisId}
+        auditId={auditId}
+        onCreated={() => {
+          void queryClient.invalidateQueries({ queryKey: ["core"] });
+        }}
+      />
+    </>
   );
 }

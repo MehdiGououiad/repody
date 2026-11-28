@@ -11,6 +11,7 @@ from repody_common.contracts import (
     FraudPostVerifyOutput,
     FraudPreCheckInput,
     FraudPreCheckOutput,
+    FraudSeverity,
 )
 from repody_common.ids import new_id
 from repody_common.ports import VisualExplainer
@@ -24,7 +25,11 @@ from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
 from repody_fraud.detectors.pdf_structure import analyze_pdf_structure
 from repody_fraud.detectors.visual_classical import analyze_visual_classical
 from repody_fraud.detectors.visual_onnx import OnnxTamperingDetector
-from repody_fraud.schemas.analyses import AnalysisResponse, DetectorResult
+from repody_fraud.schemas.analyses import (
+    AnalysisResponse,
+    DetectorResult,
+    FraudAnalysisListResponse,
+)
 from repody_fraud.schemas.errors import NotFoundError, ValidationError
 from repody_fraud.settings import get_settings
 
@@ -255,6 +260,7 @@ class FraudService:
             requires_four_eyes=four_eyes,
             findings=findings,
             generated_artifacts=generated,
+            source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _raw in blobs],
             explanation=None,
         )
         return FraudPreCheckOutput(
@@ -304,6 +310,7 @@ class FraudService:
             requires_four_eyes=four_eyes,
             findings=findings,
             generated_artifacts=generated,
+            source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _raw in blobs],
             explanation=explanation,
         )
         return FraudPostVerifyOutput(
@@ -390,7 +397,27 @@ class FraudService:
             requires_four_eyes=four_eyes,
             findings=findings,
             generated_artifacts=generated,
+            source_filenames=[file_name for file_name, _raw, _mime in files],
             explanation=explanation,
+        )
+
+    async def list_analyses(
+        self,
+        *,
+        account_id: str | None,
+        severity: FraudSeverity | None = None,
+        q: str | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> FraudAnalysisListResponse:
+        """List Fraud Shield analyses visible to ``account_id`` ordered newest first."""
+        clean_q = q.strip() if q and q.strip() else None
+        return await self._store.list_analyses(
+            account=account_id,
+            severity=severity,
+            q=clean_q,
+            limit=limit,
+            offset=offset,
         )
 
     async def get_analysis(

@@ -1,15 +1,18 @@
-"""Health and offline license entitlements endpoints."""
+"""Health, operational summary, and offline license entitlements endpoints."""
 
 import asyncio
+from typing import Annotated
 
 import structlog
 from fastapi import APIRouter, Response
 from sqlalchemy import text
 
 from repody_common.entitlements import EntitlementState
-from repody_core.api.deps import EntitlementDep, require
+from repody_core.api.deps import EntitlementDep, StoreDep, require
+from repody_core.app import cases as app_cases
 from repody_core.infra import db
-from repody_core.schemas.audit import CoreHealthResponse
+from repody_core.infra.auth import CoreUser
+from repody_core.schemas.audit import CoreHealthResponse, PlatformSummaryResponse
 from repody_core.settings import get_settings
 
 log = structlog.get_logger(__name__)
@@ -48,3 +51,17 @@ async def ready(response: Response) -> CoreHealthResponse:
 async def get_entitlements(provider: EntitlementDep) -> EntitlementState:
     """Return the verified offline Ed25519 license state and active modules."""
     return provider.current()
+
+
+@router.get("/platform/summary")
+async def get_platform_summary(
+    store: StoreDep,
+    provider: EntitlementDep,
+    user: Annotated[CoreUser, require("case:read")],
+) -> PlatformSummaryResponse:
+    """Return operational case/approval/audit counts and verified license status."""
+    return await app_cases.get_platform_summary(
+        store,
+        account_id=user.account,
+        license_status=provider.current().status,
+    )

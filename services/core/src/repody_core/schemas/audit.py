@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from repody_common.entitlements import LicenseStatus
+
 
 class AuditEventResponse(BaseModel):
     """One entry in the SHA-256 hash-chained audit ledger."""
@@ -36,3 +38,21 @@ class CoreHealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     database: bool | None = None
     oidc_enabled: bool = False
+
+
+class PlatformCounts(BaseModel):
+    """Operational SQL counts scoped to an account or the entire platform."""
+
+    total_cases: int = 0
+    pending_maker: int = 0
+    waiting_checker: int = 0
+    approved: int = 0
+    rejected: int = 0
+    returned_to_maker: int = 0
+    audit_events_total: int = 0
+
+
+class PlatformSummaryResponse(PlatformCounts):
+    """Operational summary counts and verified offline license status."""
+
+    license_status: LicenseStatus

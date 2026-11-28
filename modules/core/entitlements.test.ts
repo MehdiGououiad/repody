@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type EntitlementState,
+  hasCore,
   hasModule,
   isOperational,
   type ModuleRouteTarget,
@@ -39,6 +40,13 @@ describe("entitlements", () => {
     expect(isOperational(expired)).toBe(false);
     expect(hasModule(expired, "idp")).toBe(false);
     expect(showModuleSwitcher(expired)).toBe(false);
+    expect(hasCore(expired)).toBe(false);
     expect(resolveHomeRoute(expired, MANIFESTS)).toBe("/settings");
+  });
+
+  test("hasCore enables governance when multi-module or coreEnabled is configured", () => {
+    expect(hasCore({ status: "active", modules: ["idp"] })).toBe(false);
+    expect(hasCore({ status: "active", modules: ["idp"], coreEnabled: true })).toBe(true);
+    expect(hasCore({ status: "active", modules: ["idp", "fraud"] })).toBe(true);
   });
 });

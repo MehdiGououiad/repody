@@ -16,10 +16,17 @@ router = APIRouter(prefix="/audit-events", tags=["audit"])
 async def list_audit_events(
     store: StoreDep,
     user: Annotated[CoreUser, require("audit:read")],
+    case_id: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
 ) -> list[AuditEventResponse]:
     """List hash-chained regulatory audit events visible to the caller."""
-    return await app_approvals.list_audit_events(store, account_id=user.account, limit=limit)
+    clean_case_id = case_id.strip() if case_id and case_id.strip() else None
+    return await app_approvals.list_audit_events(
+        store,
+        account_id=user.account,
+        case_id=clean_case_id,
+        limit=limit,
+    )
 
 
 @router.get("/verify")

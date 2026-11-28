@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from repody_common.contracts import ArtifactKind, ModuleSource
+from repody_core.schemas.approvals import ApprovalStatus
 
 CaseStatus = Literal[
     "open",
@@ -16,6 +17,8 @@ CaseStatus = Literal[
     "rejected",
     "failed",
 ]
+
+CaseStatusFilter = CaseStatus | Literal["pending_maker"]
 
 PipelineStatus = Literal[
     "queued",
@@ -67,3 +70,25 @@ class CaseResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     artifacts: list[ArtifactResponse] = Field(default_factory=list)
+
+
+class CaseSummaryOut(BaseModel):
+    """Lightweight case list row including latest Four-Eyes approval state."""
+
+    id: str
+    account_id: str | None
+    external_ref: str | None
+    status: CaseStatus
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+    artifact_count: int = 0
+    approval_id: str | None = None
+    approval_status: ApprovalStatus | None = None
+
+
+class CaseListResponse(BaseModel):
+    """Paginated list of cases ordered newest first."""
+
+    items: list[CaseSummaryOut]
+    total: int

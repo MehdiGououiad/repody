@@ -26,7 +26,7 @@ def create_app() -> FastAPI:
     async def fraud_error(_request: Request, exc: FraudError) -> JSONResponse:
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
-    for router in (health.router, analyses.router):
+    for router in (health.router, analyses.router, analyses.alias_router):
         app.include_router(router, prefix="/v1")
     return app
 

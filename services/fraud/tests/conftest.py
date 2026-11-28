@@ -14,9 +14,12 @@ from repody_common.ids import new_id
 from repody_fraud.app.service import FraudService
 from repody_fraud.detectors.fingerprint import hamming_distance
 from repody_fraud.schemas.analyses import (
+    SEVERITY_KEYS,
     AnalysisMode,
     AnalysisResponse,
     FingerprintMatch,
+    FraudAnalysisListResponse,
+    FraudAnalysisSummary,
     PageFingerprint,
 )
 
@@ -57,6 +60,7 @@ class InMemoryFraudStore:
         requires_four_eyes: bool,
         findings: list[FraudFinding],
         generated_artifacts: list[ArtifactRef],
+        source_filenames: list[str] | None = None,
         explanation: str | None,
     ) -> AnalysisResponse:
         resp = AnalysisResponse(
@@ -70,6 +74,7 @@ class InMemoryFraudStore:
             requires_four_eyes=requires_four_eyes,
             findings=list(findings),
             generated_artifacts=list(generated_artifacts),
+            source_filenames=list(source_filenames or []),
             explanation=explanation,
             created_at=datetime.now(UTC),
         )
@@ -86,6 +91,61 @@ class InMemoryFraudStore:
         if record is None or (account is not None and record.account_id != account):
             return None
         return record
+
+    async def list_analyses(
+        self,
+        *,
+        account: str | None,
+        severity: FraudSeverity | None = None,
+        q: str | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> FraudAnalysisListResponse:
+        q_lower = q.lower() if q else None
+        faceted: list[AnalysisResponse] = []
+        for record in self.analyses.values():
+            if account is not None and record.account_id != account:
+                continue
+            if q_lower is not None:
+                matches_id = q_lower in record.id.lower()
+                matches_case = record.case_id is not None and q_lower in record.case_id.lower()
+                matches_file = any(q_lower in name.lower() for name in record.source_filenames)
+                if not (matches_id or matches_case or matches_file):
+                    continue
+            faceted.append(record)
+
+        counts_by_severity: dict[FraudSeverity, int] = dict.fromkeys(SEVERITY_KEYS, 0)
+        requires_four_eyes_count = 0
+        for record in faceted:
+            counts_by_severity[record.severity] += 1
+            if record.requires_four_eyes:
+                requires_four_eyes_count += 1
+
+        filtered = [r for r in faceted if severity is None or r.severity == severity]
+        filtered.sort(key=lambda r: (r.created_at, r.id), reverse=True)
+        page = filtered[offset : offset + limit]
+
+        return FraudAnalysisListResponse(
+            items=[
+                FraudAnalysisSummary(
+                    id=r.id,
+                    case_id=r.case_id,
+                    mode=r.mode,
+                    created_at=r.created_at,
+                    source_filenames=list(r.source_filenames),
+                    risk_score=r.risk_score,
+                    severity=r.severity,
+                    findings_count=len(r.findings),
+                    short_circuit_recommended=r.short_circuit_recommended,
+                    requires_four_eyes=r.requires_four_eyes,
+                    artifact_count=len(r.generated_artifacts),
+                )
+                for r in page
+            ],
+            total=len(filtered),
+            counts_by_severity=counts_by_severity,
+            requires_four_eyes_count=requires_four_eyes_count,
+        )
 
     async def store_fingerprints(
         self,

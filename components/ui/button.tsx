@@ -16,7 +16,7 @@ const buttonVariants = cva(
         secondary:
           "bg-raised text-ink shadow-[0_0_0_1px_var(--line-strong),0_1px_2px_var(--shadow-color)] hover:bg-hover",
         ghost: "text-ink-2 hover:bg-hover hover:text-ink data-open:bg-selected data-open:text-ink",
-        danger: "bg-fail text-white hover:opacity-90",
+        danger: "bg-fail-solid text-on-fail hover:opacity-90",
       },
       size: {
         xs: "h-6 px-2 text-xs [&_svg]:size-3",

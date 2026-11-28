@@ -2,7 +2,8 @@
 
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
-import { Download, Printer } from "lucide-react";
+import { Download, GitCompareArrows, Printer, ShieldAlert } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { DocumentViewer } from "@/components/audit/document-viewer";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import type { RunAuditDetail } from "@/lib/types";
+import { useHasCore, useHasModule } from "@/modules/core/entitlement-context";
 
 /** One finished run: the documents beside the verdict, rules and fields (above them on narrow screens). */
 export function RunAuditReport({ audit }: { audit: RunAuditDetail }) {
@@ -20,6 +22,8 @@ export function RunAuditReport({ audit }: { audit: RunAuditDetail }) {
   const tNav = useTranslations("nav");
   const router = useRouter();
   const wide = useMediaQuery("(min-width: 1024px)");
+  const hasFraud = useHasModule("fraud");
+  const hasCore = useHasCore();
   useShortcut("escape", () => router.push("/audits"), { description: tNav("audits") });
 
   const report = (
@@ -27,7 +31,7 @@ export function RunAuditReport({ audit }: { audit: RunAuditDetail }) {
       <div className="flex flex-col gap-4 rounded-xl bg-panel p-5 shadow-panel">
         <ReportVerdict audit={audit} />
         <div className="flex items-center gap-1 ps-8">
-          <code className="font-mono text-xs text-ink-4">{audit.id}</code>
+          <code className="font-mono text-xs text-ink-3">{audit.id}</code>
           <CopyIconButton
             text={audit.id}
             label={t("copyId")}
@@ -49,7 +53,35 @@ export function RunAuditReport({ audit }: { audit: RunAuditDetail }) {
       title={<span className="truncate">{audit.workflowName}</span>}
       bleed
       actions={
-        <div className="no-print flex items-center gap-0.5">
+        <div className="no-print flex items-center gap-1">
+          {hasFraud ? (
+            <Button
+              variant="secondary"
+              size="xs"
+              render={
+                <Link
+                  href={`/fraud?new=1&source=idp&fromAudit=${encodeURIComponent(audit.id)}&auditId=${encodeURIComponent(audit.id)}`}
+                />
+              }
+            >
+              <ShieldAlert aria-hidden />
+              <span>{t("openInFraud")}</span>
+            </Button>
+          ) : null}
+          {hasCore ? (
+            <Button
+              variant="secondary"
+              size="xs"
+              render={
+                <Link
+                  href={`/cases?new=1&source=idp&auditId=${encodeURIComponent(audit.id)}&ref=${encodeURIComponent(`AUD-${audit.id.slice(-6)}`)}`}
+                />
+              }
+            >
+              <GitCompareArrows aria-hidden />
+              <span>{t("startPipeline")}</span>
+            </Button>
+          ) : null}
           <Tooltip label={t("exportPdf")}>
             <Button
               variant="ghost"

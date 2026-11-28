@@ -13,12 +13,13 @@ from repody_common.contracts import (
     IdpStageOutput,
 )
 from repody_core.schemas.approvals import (
+    ApprovalListResponse,
     ApprovalStatus,
     ApprovalTaskResponse,
     FieldOverrideInput,
 )
-from repody_core.schemas.audit import AuditEventResponse
-from repody_core.schemas.cases import CaseResponse, CaseStatus, CreateCaseRequest
+from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
+from repody_core.schemas.cases import CaseListResponse, CaseResponse, CaseStatus, CreateCaseRequest
 from repody_core.schemas.pipelines import PipelineRunResponse, PipelineTaskInput
 
 
@@ -34,6 +35,16 @@ class CoreStore(Protocol):
     ) -> CaseResponse: ...
 
     async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None: ...
+
+    async def list_cases(
+        self,
+        *,
+        account: str | None,
+        status: CaseStatus | None = None,
+        q: str | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> CaseListResponse: ...
 
     async def create_pipeline_run(
         self,
@@ -73,6 +84,15 @@ class CoreStore(Protocol):
 
     async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None: ...
 
+    async def list_approvals(
+        self,
+        *,
+        account: str | None,
+        status: ApprovalStatus | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> ApprovalListResponse: ...
+
     async def apply_maker_review(
         self,
         *,
@@ -103,8 +123,11 @@ class CoreStore(Protocol):
         self,
         *,
         account_id: str | None = None,
+        case_id: str | None = None,
         limit: int = 200,
     ) -> list[AuditEventResponse]: ...
+
+    async def get_platform_counts(self, *, account: str | None) -> PlatformCounts: ...
 
 
 class EventPublisher(Protocol):
