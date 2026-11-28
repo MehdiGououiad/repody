@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import sqlite3
+import tempfile
 import threading
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -32,17 +33,20 @@ def _dt(raw: str | None) -> datetime | None:
     return datetime.fromisoformat(raw) if raw else None
 
 
+_SELECT_APPROVAL_BY_ID = "SELECT * FROM approval_tasks WHERE id = ?"
+
+
 class _NoopEngine:
     async def dispose(self) -> None:
         await asyncio.sleep(0)
 
 
 class SqliteCoreStore:
-    """SQLite-backed ``CoreStore`` with DB-level Four-Eyes CHECK constraint and SHA-256 chain."""
+    """In-memory SQLite ``CoreStore`` with DB-level Four-Eyes CHECK constraint and SHA-256 chain."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 
@@ -186,19 +190,23 @@ class SqliteCoreStore:
     def _row_to_case(self, row: sqlite3.Row) -> Any:
         from repody_core.schemas.cases import ArtifactResponse, CaseResponse
 
-        art_rows = self._conn.execute(
-            "SELECT * FROM artifacts WHERE case_id = ? ORDER BY created_at ASC",
-            (row["id"],),
-        ).fetchall()
+        row_map: dict[str, Any] = dict(row)
+        art_rows = [
+            dict(a)
+            for a in self._conn.execute(
+                "SELECT * FROM artifacts WHERE case_id = ? ORDER BY created_at ASC",
+                (row_map["id"],),
+            ).fetchall()
+        ]
         return CaseResponse(
-            id=row["id"],
-            account_id=row["account_id"],
-            external_ref=row["external_ref"],
-            input_payload=json.loads(row["input_payload"]),
-            status=row["status"],
-            created_by=row["created_by"],
-            created_at=datetime.fromisoformat(row["created_at"]),
-            updated_at=datetime.fromisoformat(row["updated_at"]),
+            id=row_map["id"],
+            account_id=row_map["account_id"],
+            external_ref=row_map["external_ref"],
+            input_payload=json.loads(row_map["input_payload"]),
+            status=row_map["status"],
+            created_by=row_map["created_by"],
+            created_at=datetime.fromisoformat(row_map["created_at"]),
+            updated_at=datetime.fromisoformat(row_map["updated_at"]),
             artifacts=[
                 ArtifactResponse(
                     id=a["id"],
@@ -218,25 +226,29 @@ class SqliteCoreStore:
     def _row_to_approval(self, row: sqlite3.Row) -> Any:
         from repody_core.schemas.approvals import ApprovalTaskResponse, FieldOverrideResponse
 
-        ov_rows = self._conn.execute(
-            "SELECT * FROM field_overrides WHERE approval_task_id = ? ORDER BY created_at ASC, id ASC",
-            (row["id"],),
-        ).fetchall()
+        row_map: dict[str, Any] = dict(row)
+        ov_rows = [
+            dict(ov)
+            for ov in self._conn.execute(
+                "SELECT * FROM field_overrides WHERE approval_task_id = ? ORDER BY created_at ASC, id ASC",
+                (row_map["id"],),
+            ).fetchall()
+        ]
         return ApprovalTaskResponse(
-            id=row["id"],
-            case_id=row["case_id"],
-            stage_name=row["stage_name"],
-            status=row["status"],
-            payload_snapshot=json.loads(row["payload_snapshot"]),
-            payload_sha256=row["payload_sha256"],
-            maker_sub=row["maker_sub"],
-            maker_note=row["maker_note"],
-            maker_decided_at=_dt(row["maker_decided_at"]),
-            checker_sub=row["checker_sub"],
-            checker_note=row["checker_note"],
-            checker_decided_at=_dt(row["checker_decided_at"]),
-            created_at=datetime.fromisoformat(row["created_at"]),
-            updated_at=datetime.fromisoformat(row["updated_at"]),
+            id=row_map["id"],
+            case_id=row_map["case_id"],
+            stage_name=row_map["stage_name"],
+            status=row_map["status"],
+            payload_snapshot=json.loads(row_map["payload_snapshot"]),
+            payload_sha256=row_map["payload_sha256"],
+            maker_sub=row_map["maker_sub"],
+            maker_note=row_map["maker_note"],
+            maker_decided_at=_dt(row_map["maker_decided_at"]),
+            checker_sub=row_map["checker_sub"],
+            checker_note=row_map["checker_note"],
+            checker_decided_at=_dt(row_map["checker_decided_at"]),
+            created_at=datetime.fromisoformat(row_map["created_at"]),
+            updated_at=datetime.fromisoformat(row_map["updated_at"]),
             overrides=[
                 FieldOverrideResponse(
                     id=ov["id"],
@@ -533,9 +545,7 @@ class SqliteCoreStore:
                     resource_id=approval_id,
                     detail={"case_id": case_id, "payload_sha256": payload_sha256},
                 )
-                row = self._conn.execute(
-                    "SELECT * FROM approval_tasks WHERE id = ?", (approval_id,)
-                ).fetchone()
+                row = self._conn.execute(_SELECT_APPROVAL_BY_ID, (approval_id,)).fetchone()
                 return self._row_to_approval(row)
 
         return await asyncio.to_thread(_op)
@@ -543,9 +553,7 @@ class SqliteCoreStore:
     async def get_approval(self, approval_id: str) -> Any:
         def _op() -> Any:
             with self._lock:
-                row = self._conn.execute(
-                    "SELECT * FROM approval_tasks WHERE id = ?", (approval_id,)
-                ).fetchone()
+                row = self._conn.execute(_SELECT_APPROVAL_BY_ID, (approval_id,)).fetchone()
                 return self._row_to_approval(row) if row else None
 
         return await asyncio.to_thread(_op)
@@ -608,9 +616,7 @@ class SqliteCoreStore:
         def _op() -> Any:
             now = datetime.now(UTC).isoformat()
             with self._lock, self._conn:
-                row = self._conn.execute(
-                    "SELECT * FROM approval_tasks WHERE id = ?", (approval_id,)
-                ).fetchone()
+                row = self._conn.execute(_SELECT_APPROVAL_BY_ID, (approval_id,)).fetchone()
                 if row is None:
                     raise NotFoundError(f"Approval {approval_id} was not found.")
                 case_id = row["case_id"]
@@ -668,9 +674,7 @@ class SqliteCoreStore:
                         "payload_sha256": payload_sha256,
                     },
                 )
-                updated = self._conn.execute(
-                    "SELECT * FROM approval_tasks WHERE id = ?", (approval_id,)
-                ).fetchone()
+                updated = self._conn.execute(_SELECT_APPROVAL_BY_ID, (approval_id,)).fetchone()
                 return self._row_to_approval(updated)
 
         return await asyncio.to_thread(_op)
@@ -693,9 +697,7 @@ class SqliteCoreStore:
             with self._lock:
                 try:
                     with self._conn:
-                        row = self._conn.execute(
-                            "SELECT * FROM approval_tasks WHERE id = ?", (approval_id,)
-                        ).fetchone()
+                        row = self._conn.execute(_SELECT_APPROVAL_BY_ID, (approval_id,)).fetchone()
                         if row is None:
                             raise NotFoundError(f"Approval {approval_id} was not found.")
                         case_id = row["case_id"]
@@ -728,9 +730,7 @@ class SqliteCoreStore:
                     if "four_eyes_distinct_actors" in str(exc):
                         raise FourEyesViolationError() from exc
                     raise
-                updated = self._conn.execute(
-                    "SELECT * FROM approval_tasks WHERE id = ?", (approval_id,)
-                ).fetchone()
+                updated = self._conn.execute(_SELECT_APPROVAL_BY_ID, (approval_id,)).fetchone()
                 return self._row_to_approval(updated)
 
         return await asyncio.to_thread(_op)
@@ -862,11 +862,11 @@ class LocalDirArtifactStorage:
 
 
 class SqliteFraudStore:
-    """SQLite-backed ``FraudStore`` with perceptual pHash Hamming similarity search."""
+    """In-memory SQLite ``FraudStore`` with perceptual pHash Hamming similarity search."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 
@@ -927,18 +927,22 @@ class SqliteFraudStore:
     def _row_to_analysis(self, row: sqlite3.Row) -> Any:
         from repody_fraud.schemas.analyses import AnalysisResponse
 
-        finding_rows = self._conn.execute(
-            "SELECT * FROM fraud_findings WHERE analysis_id = ?", (row["id"],)
-        ).fetchall()
+        row_map: dict[str, Any] = dict(row)
+        finding_rows = [
+            dict(f)
+            for f in self._conn.execute(
+                "SELECT * FROM fraud_findings WHERE analysis_id = ?", (row_map["id"],)
+            ).fetchall()
+        ]
         return AnalysisResponse(
-            id=row["id"],
-            case_id=row["case_id"],
-            account_id=row["account_id"],
-            mode=row["mode"],
-            risk_score=int(row["risk_score"]),
-            severity=row["severity"],
-            short_circuit_recommended=bool(row["short_circuit_recommended"]),
-            requires_four_eyes=bool(row["requires_four_eyes"]),
+            id=row_map["id"],
+            case_id=row_map["case_id"],
+            account_id=row_map["account_id"],
+            mode=row_map["mode"],
+            risk_score=int(row_map["risk_score"]),
+            severity=row_map["severity"],
+            short_circuit_recommended=bool(row_map["short_circuit_recommended"]),
+            requires_four_eyes=bool(row_map["requires_four_eyes"]),
             findings=[
                 FraudFinding(
                     detector=f["detector"],
@@ -954,11 +958,12 @@ class SqliteFraudStore:
                 for f in finding_rows
             ],
             generated_artifacts=[
-                ArtifactRef.model_validate(item) for item in json.loads(row["generated_artifacts"])
+                ArtifactRef.model_validate(item)
+                for item in json.loads(row_map["generated_artifacts"])
             ],
-            source_filenames=json.loads(row["source_filenames"]),
-            explanation=row["explanation"],
-            created_at=datetime.fromisoformat(row["created_at"]),
+            source_filenames=json.loads(row_map["source_filenames"]),
+            explanation=row_map["explanation"],
+            created_at=datetime.fromisoformat(row_map["created_at"]),
         )
 
     async def save_analysis(
@@ -1219,7 +1224,7 @@ def _configure_ephemeral_license(modules: tuple[ModuleId, ...]) -> None:
     os.environ["REPODY_CORE_LICENSE_PUBLIC_KEY_PEM"] = public_pem
 
 
-def run_core(port: int, db_path: Path, modules: tuple[ModuleId, ...]) -> None:
+def run_core(port: int, modules: tuple[ModuleId, ...]) -> None:
     os.environ["REPODY_CORE_OIDC_ENABLED"] = "false"
     os.environ["REPODY_CORE_HATCHET_ENABLED"] = "false"
     _configure_ephemeral_license(modules)
@@ -1228,7 +1233,7 @@ def run_core(port: int, db_path: Path, modules: tuple[ModuleId, ...]) -> None:
     from repody_core.infra import db
     from repody_core.main import create_app
 
-    store = SqliteCoreStore(db_path)
+    store = SqliteCoreStore()
 
     class _PingSession:
         async def execute(self, _stmt: Any) -> Any:
@@ -1248,7 +1253,7 @@ def run_core(port: int, db_path: Path, modules: tuple[ModuleId, ...]) -> None:
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 
-def run_fraud(port: int, db_path: Path, artifact_dir: Path) -> None:
+def run_fraud(port: int, artifact_dir: Path) -> None:
     os.environ["FRAUD_OIDC_ENABLED"] = "false"
     os.environ["FRAUD_HATCHET_ENABLED"] = "false"
 
@@ -1256,7 +1261,7 @@ def run_fraud(port: int, db_path: Path, artifact_dir: Path) -> None:
     from repody_fraud.infra import db
     from repody_fraud.main import create_app
 
-    store = SqliteFraudStore(db_path)
+    store = SqliteFraudStore()
     storage = LocalDirArtifactStorage(artifact_dir)
 
     db.get_engine = _NoopEngine  # type: ignore[assignment]
@@ -1268,10 +1273,11 @@ def run_fraud(port: int, db_path: Path, artifact_dir: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run repody-core or repody-fraud with SQLite.")
+    parser = argparse.ArgumentParser(
+        description="Run repody-core or repody-fraud with in-memory SQLite."
+    )
     parser.add_argument("--service", choices=["core", "fraud"], required=True)
     parser.add_argument("--port", type=int, required=True)
-    parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--artifact-dir", type=Path, default=None)
     parser.add_argument("--modules", type=str, default="idp,fraud")
     args = parser.parse_args()
@@ -1279,10 +1285,10 @@ def main() -> None:
     if args.service == "core":
         raw_mods = [m.strip() for m in args.modules.split(",") if m.strip()]
         valid = tuple(m for m in raw_mods if m in ("idp", "fraud", "operator"))
-        run_core(args.port, args.db, valid or ("idp", "fraud"))  # type: ignore[arg-type]
+        run_core(args.port, valid or ("idp", "fraud"))  # type: ignore[arg-type]
     else:
-        art_dir = args.artifact_dir or (args.db.parent / "fraud-artifacts")
-        run_fraud(args.port, args.db, art_dir)
+        art_dir = args.artifact_dir or Path(tempfile.mkdtemp(prefix="repody-fraud-artifacts-"))
+        run_fraud(args.port, art_dir)
 
 
 if __name__ == "__main__":

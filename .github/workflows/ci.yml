@@ -199,25 +199,32 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install workspace services
-        run: uv sync --locked --all-packages
+        run: |
+          uv sync --locked --all-packages --no-install-workspace --no-build
+          wheels="$(mktemp -d)"
+          uv build --wheel --out-dir "$wheels" packages/repody-common
+          uv build --wheel --out-dir "$wheels" services/core
+          uv build --wheel --out-dir "$wheels" services/fraud
+          uv pip install --no-deps --no-build "$wheels"/*.whl
+          rm -rf "$wheels"
       - name: Lint and format check (ruff)
         run: |
-          uv run --locked ruff format --check packages/repody-common services/core services/fraud
-          uv run --locked ruff check packages/repody-common services/core services/fraud
+          uv run --no-sync --no-build ruff format --check packages/repody-common services/core services/fraud
+          uv run --no-sync --no-build ruff check packages/repody-common services/core services/fraud
       - name: Typecheck (pyright)
         run: |
-          uv run --locked pyright -p packages/repody-common
-          uv run --locked pyright -p services/core
-          uv run --locked pyright -p services/fraud
+          uv run --no-sync --no-build pyright -p packages/repody-common
+          uv run --no-sync --no-build pyright -p services/core
+          uv run --no-sync --no-build pyright -p services/fraud
       - name: Layer contracts (import-linter)
         run: |
-          uv run --locked --directory services/core lint-imports
-          uv run --locked --directory services/fraud lint-imports
+          uv run --no-sync --no-build --directory services/core lint-imports
+          uv run --no-sync --no-build --directory services/fraud lint-imports
       - name: Pytest (repody-common, repody-core, repody-fraud)
         run: |
-          uv run --locked --directory packages/repody-common pytest -q --tb=short
-          uv run --locked --directory services/core pytest -q --tb=short
-          uv run --locked --directory services/fraud pytest -q --tb=short
+          uv run --no-sync --no-build --directory packages/repody-common pytest -q --tb=short
+          uv run --no-sync --no-build --directory services/core pytest -q --tb=short
+          uv run --no-sync --no-build --directory services/fraud pytest -q --tb=short
 
   # ── Frontend (Next.js, repository root) ────────────────────────────────────────────────────
   # The frontend jobs also run for a backend change: the generated API types follow the backend.

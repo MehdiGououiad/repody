@@ -37,13 +37,16 @@ COPY packages/repody-common/pyproject.toml ./packages/repody-common/pyproject.to
 COPY services/core/pyproject.toml ./services/core/pyproject.toml
 COPY services/fraud/pyproject.toml ./services/fraud/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-install-workspace --package repody-core
+    uv sync --locked --no-dev --no-install-workspace --no-build --package repody-core
 
 # Layer 2: install repody-common and repody-core as non-editable wheels into /opt/venv.
 COPY packages/repody-common/src/ ./packages/repody-common/src/
 COPY services/core/src/ ./services/core/src/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable --package repody-core
+    uv build --wheel --out-dir /tmp/wheels packages/repody-common \
+    && uv build --wheel --out-dir /tmp/wheels services/core \
+    && uv pip install --python /opt/venv/bin/python --no-deps --no-build /tmp/wheels/*.whl \
+    && rm -rf /tmp/wheels
 
 FROM runtime-base AS core
 

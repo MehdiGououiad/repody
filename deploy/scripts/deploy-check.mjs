@@ -96,19 +96,9 @@ function helmRefusesNoModules() {
 
 /** Synthetic non-secret env so `${VAR:?}` resolves when validating `deploy/compose.modules.yaml`. */
 function modulesEnv() {
-  return {
-    POSTGRES_PASSWORD: "deploy-check",
-    REPODY_CORE_DB_PASSWORD: "deploy-check",
-    REPODY_IDP_DB_PASSWORD: "deploy-check",
-    REPODY_FRAUD_DB_PASSWORD: "deploy-check",
-    HATCHET_DB_PASSWORD: "deploy-check",
-    KEYCLOAK_DB_PASSWORD: "deploy-check",
-    HATCHET_ADMIN_PASSWORD: "deploy-check",
-    KEYCLOAK_BOOTSTRAP_PASSWORD: "deploy-check",
-    AUTH_SECRET: "deploy-check",
-    AUTH_KEYCLOAK_CLIENT_SECRET: "deploy-check",
-    S3_SECRET_KEY: "deploy-check",
-  };
+  const raw = readFileSync(MODULES_COMPOSE, "utf8");
+  const keys = new Set(Array.from(raw.matchAll(/\$\{([A-Z][A-Z0-9_]*):\?/g), (match) => match[1]));
+  return Object.fromEntries([...keys].map((key) => [key, "deploy-check"]));
 }
 
 /** Validate a modular Compose profile config and assert required/forbidden service names. */
@@ -228,7 +218,7 @@ const steps = [
             /\bname: repody-worker\b/,
             /\bname: repody-migrations\b/,
             /app\.kubernetes\.io\/component: api\b/,
-            "http://repody-api:8000",
+            /repody-api:8000/,
             "INTERNAL_API_URL",
           ],
         },

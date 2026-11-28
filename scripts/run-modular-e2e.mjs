@@ -31,11 +31,13 @@ const FRAUD_ONLY_WEB_URL = `http://127.0.0.1:${FRAUD_ONLY_WEB_PORT}`;
 
 const children = [];
 
+const WIN_TASKKILL = "C:\\Windows\\System32\\taskkill.exe";
+
 function killTree(child) {
-  if (!child || child.exitCode !== null || !child.pid) return;
+  if (!child?.pid || child.exitCode !== null) return;
   try {
     if (process.platform === "win32") {
-      spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      spawnSync(WIN_TASKKILL, ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
     } else {
       child.kill("SIGTERM");
     }
@@ -65,7 +67,7 @@ function startChild(label, cmd, args, extraEnv = {}) {
 
 async function waitForReady(url, label, child, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  async function poll() {
     if (child && child.exitCode !== null) {
       throw new Error(`${label} exited prematurely with code ${child.exitCode}`);
     }
@@ -78,9 +80,13 @@ async function waitForReady(url, label, child, timeoutMs = 60_000) {
     } catch {
       // Retry until ready.
     }
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for ${label} at ${url}`);
+    }
     await sleep(400);
+    return poll();
   }
-  throw new Error(`Timed out waiting for ${label} at ${url}`);
+  return poll();
 }
 
 function ensureStandaloneBuild() {
@@ -130,8 +136,6 @@ function cleanWebEnv(overrides) {
 }
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "repody-modular-e2e-"));
-const coreDb = path.join(tempDir, "core.sqlite3");
-const fraudDb = path.join(tempDir, "fraud.sqlite3");
 const fraudArtifactsDir = path.join(tempDir, "fraud-artifacts");
 const helperScript = path.join(root, "e2e", "helpers", "modular_services.py");
 const pwConfigPath = path.join(root, "e2e", "helpers", "modular.playwright.config.mjs");
@@ -157,8 +161,6 @@ try {
     "core",
     "--port",
     String(CORE_PORT),
-    "--db",
-    coreDb,
     "--modules",
     "idp,fraud",
   ]);
@@ -171,8 +173,6 @@ try {
     "fraud",
     "--port",
     String(FRAUD_PORT),
-    "--db",
-    fraudDb,
     "--artifact-dir",
     fraudArtifactsDir,
   ]);

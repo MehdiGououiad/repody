@@ -46,13 +46,16 @@ COPY packages/repody-common/pyproject.toml ./packages/repody-common/pyproject.to
 COPY services/core/pyproject.toml ./services/core/pyproject.toml
 COPY services/fraud/pyproject.toml ./services/fraud/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-install-workspace --package repody-fraud
+    uv sync --locked --no-dev --no-install-workspace --no-build --package repody-fraud
 
 # Layer 2: install repody-common and repody-fraud as non-editable wheels into /opt/venv.
 COPY packages/repody-common/src/ ./packages/repody-common/src/
 COPY services/fraud/src/ ./services/fraud/src/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable --package repody-fraud
+    uv build --wheel --out-dir /tmp/wheels packages/repody-common \
+    && uv build --wheel --out-dir /tmp/wheels services/fraud \
+    && uv pip install --python /opt/venv/bin/python --no-deps --no-build /tmp/wheels/*.whl \
+    && rm -rf /tmp/wheels
 
 FROM runtime-base AS app-runtime
 
@@ -95,12 +98,15 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e
 RUN mkdir -p /app/models \
     && chown 10001:10001 /app/models \
     && if [ -n "$FRAUD_EXTRAS" ]; then \
-      PACKAGES="$(printf '%s' "$FRAUD_EXTRAS" | tr ',' ' ')"; \
+      printf '%s\n' "$FRAUD_EXTRAS" | tr ', ' '\n' | sed '/^$/d' > /tmp/fraud-extras.txt; \
       if [ -n "$FRAUD_TORCH_INDEX_URL" ]; then \
-        /tmp/uv pip install --python /opt/venv/bin/python --no-cache --extra-index-url "$FRAUD_TORCH_INDEX_URL" $PACKAGES; \
+        /tmp/uv pip install --python /opt/venv/bin/python --no-cache --no-build \
+          --extra-index-url "$FRAUD_TORCH_INDEX_URL" -r /tmp/fraud-extras.txt; \
       else \
-        /tmp/uv pip install --python /opt/venv/bin/python --no-cache $PACKAGES; \
+        /tmp/uv pip install --python /opt/venv/bin/python --no-cache --no-build \
+          -r /tmp/fraud-extras.txt; \
       fi; \
+      rm -f /tmp/fraud-extras.txt; \
     fi \
     && rm -f /tmp/uv
 
