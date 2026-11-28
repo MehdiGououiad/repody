@@ -1,0 +1,52 @@
+{{- if and (include "repody.coreEnabled" .) .Values.migrations.enabled }}
+{{- $ctx := dict "root" . "component" "core-migrations" }}
+{{- $dbSecret := include "repody.secretName" (dict "root" . "override" .Values.core.database.existingSecret) }}
+{{- $dbKey := default "REPODY_CORE_DATABASE_URL" .Values.core.database.secretKey }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "repody.fullname" . }}-core-migrations
+  labels:
+    {{- include "repody.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core-migrations
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-6"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "repody.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: core-migrations
+          image: {{ include "repody.image" (dict "image" .Values.images.core "root" .) | quote }}
+          imagePullPolicy: {{ .Values.images.core.pullPolicy }}
+          command: [alembic, upgrade, head]
+          securityContext:
+            {{- include "repody.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          env:
+            - name: REPODY_CORE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbSecret }}
+                  key: {{ $dbKey }}
+          resources:
+            {{- toYaml .Values.core.resources | nindent 12 }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+{{- end }}

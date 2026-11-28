@@ -1,8 +1,8 @@
 name: Security
 
-# Trivy only: the repository scan covers the lockfiles (bun.lock, site/bun.lock, backend/uv.lock),
-# secrets, and IaC (Dockerfiles, Compose, Helm); the image scan covers the three images' OS and
-# language packages.
+# Trivy only: the repository scan covers the lockfiles (bun.lock, site/bun.lock, uv.lock,
+# backend/uv.lock), secrets, and IaC (Dockerfiles, Compose, Helm); the image scan covers the five
+# images' OS and language packages.
 # CRITICAL/HIGH fixable findings fail the job. The SARIF results are uploaded to GitHub code
 # scanning when the repository has it (public repositories, or GitHub Code Security on private
 # ones): set the repository variable CODE_SCANNING=true to turn the upload on.
@@ -26,7 +26,7 @@ env:
   SCAN_TAG: security-${{ github.sha }}
 
 jobs:
-  # The image scans build the three images (minutes against the free quota): on a pull request
+  # The image scans build the five images (minutes against the free quota): on a pull request
   # or a master push only when something that goes into an image changed; weekly and by hand,
   # always.
   changes:
@@ -50,6 +50,13 @@ jobs:
             images:
               - 'Dockerfile*'
               - 'docker-bake.hcl'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - 'packages/repody-common/pyproject.toml'
+              - 'services/core/Dockerfile'
+              - 'services/core/pyproject.toml'
+              - 'services/fraud/Dockerfile'
+              - 'services/fraud/pyproject.toml'
               - 'backend/Dockerfile'
               - 'backend/pyproject.toml'
               - 'backend/uv.lock'
@@ -121,7 +128,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [backend, web, keycloak]
+        target: [core, backend, fraud, web, keycloak]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,4 +1,7 @@
 {{- $ctx := dict "root" . "component" "web" }}
+{{- $licSecret := include "repody.secretName" (dict "root" . "override" .Values.license.existingSecret) }}
+{{- $licTokenKey := default "REPODY_LICENSE_TOKEN" .Values.license.tokenKey }}
+{{- $licPubKey := default "REPODY_LICENSE_PUBLIC_KEY" .Values.license.publicKeyKey }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17,6 +20,8 @@ spec:
     metadata:
       labels:
         {{- include "repody.selectorLabels" $ctx | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       {{- include "repody.podDefaults" $ctx | nindent 6 }}
       containers:
@@ -32,8 +37,20 @@ spec:
             - name: http
               containerPort: 3000
           env:
+            - name: REPODY_ENABLED_MODULES
+              value: {{ include "repody.enabledModules" . | quote }}
+            {{- if .Values.modules.idp.enabled }}
             - name: INTERNAL_API_URL
               value: http://{{ include "repody.fullname" . }}-api:8000
+            {{- end }}
+            {{- if include "repody.coreEnabled" . }}
+            - name: INTERNAL_CORE_API_URL
+              value: http://{{ include "repody.fullname" . }}-core:8000
+            {{- end }}
+            {{- if .Values.modules.fraud.enabled }}
+            - name: INTERNAL_FRAUD_API_URL
+              value: http://{{ include "repody.fullname" . }}-fraud:8000
+            {{- end }}
             - name: AUDIT_OIDC_ENABLED
               value: {{ index .Values.config "AUDIT_OIDC_ENABLED" | toString | quote }}
             - name: AUTH_KEYCLOAK_ID
@@ -53,6 +70,12 @@ spec:
               valueFrom:
                 secretKeyRef: { name: {{ $.Values.existingSecret }}, key: {{ $key }} }
             {{- end }}
+            - name: REPODY_LICENSE_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ $licSecret }}, key: {{ $licTokenKey }}, optional: true }
+            - name: REPODY_LICENSE_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ $licSecret }}, key: {{ $licPubKey }}, optional: true }
             {{- range list "BUGSINK_DSN" "NEXT_PUBLIC_BUGSINK_DSN" }}
             - name: {{ . }}
               valueFrom:

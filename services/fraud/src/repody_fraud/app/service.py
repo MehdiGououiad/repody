@@ -29,6 +29,7 @@ from repody_fraud.schemas.analyses import (
     AnalysisResponse,
     DetectorResult,
     FraudAnalysisListResponse,
+    PageFingerprint,
 )
 from repody_fraud.schemas.errors import NotFoundError, ValidationError
 from repody_fraud.settings import get_settings
@@ -90,9 +91,8 @@ class FraudService:
         account_id: str | None,
         data: bytes,
         mime_type: str,
-        sha256_hex: str,
         evidence_bytes: list[bytes],
-    ) -> tuple[list[FraudFinding], list[ArtifactRef]]:
+    ) -> tuple[list[FraudFinding], list[ArtifactRef], list[PageFingerprint]]:
         settings = get_settings()
         is_pdf = mime_type == "application/pdf" or data.lstrip().startswith(b"%PDF-")
 
@@ -152,16 +152,7 @@ class FraudService:
                     )
                 )
 
-        if fingerprints:
-            await self._store.store_fingerprints(
-                analysis_id=analysis_id,
-                case_id=case_id,
-                account_id=account_id,
-                sha256=sha256_hex,
-                fingerprints=fingerprints,
-            )
-
-        return findings, artifacts
+        return findings, artifacts, fingerprints
 
     async def _run_tier3_for_blob(
         self,
@@ -230,19 +221,21 @@ class FraudService:
         findings: list[FraudFinding] = []
         generated: list[ArtifactRef] = []
         evidence_bytes: list[bytes] = []
+        pending_fingerprints: list[tuple[str, list[PageFingerprint]]] = []
 
         for ref, raw in blobs:
-            f_list, a_list = await self._run_tier1_for_blob(
+            f_list, a_list, fps = await self._run_tier1_for_blob(
                 analysis_id=analysis_id,
                 case_id=payload.case.case_id,
                 account_id=payload.case.account_id,
                 data=raw,
                 mime_type=ref.mime_type,
-                sha256_hex=ref.sha256,
                 evidence_bytes=evidence_bytes,
             )
             findings.extend(f_list)
             generated.extend(a_list)
+            if fps:
+                pending_fingerprints.append((ref.sha256, fps))
 
         score, severity, short_circuit, four_eyes = compute_risk_summary(
             findings,
@@ -263,6 +256,14 @@ class FraudService:
             source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _raw in blobs],
             explanation=None,
         )
+        for sha256_hex, fps in pending_fingerprints:
+            await self._store.store_fingerprints(
+                analysis_id=analysis_id,
+                case_id=payload.case.case_id,
+                account_id=payload.case.account_id,
+                sha256=sha256_hex,
+                fingerprints=fps,
+            )
         return FraudPreCheckOutput(
             analysis_id=analysis_id,
             risk_score=score,
@@ -340,6 +341,7 @@ class FraudService:
         findings: list[FraudFinding] = []
         generated: list[ArtifactRef] = []
         evidence_bytes: list[bytes] = []
+        pending_fingerprints: list[tuple[str, list[PageFingerprint]]] = []
 
         if extracted_data:
             findings.extend(analyze_cross_field_logic(extracted_data))
@@ -359,17 +361,18 @@ class FraudService:
                 mime_type=mime_type,
                 byte_size=len(raw),
             )
-            f_t1, a_t1 = await self._run_tier1_for_blob(
+            f_t1, a_t1, fps = await self._run_tier1_for_blob(
                 analysis_id=analysis_id,
                 case_id=effective_case,
                 account_id=account_id,
                 data=raw,
                 mime_type=mime_type,
-                sha256_hex=sha,
                 evidence_bytes=evidence_bytes,
             )
             findings.extend(f_t1)
             generated.extend(a_t1)
+            if fps:
+                pending_fingerprints.append((sha, fps))
 
             f_t3, a_t3 = await self._run_tier3_for_blob(
                 analysis_id=analysis_id,
@@ -386,7 +389,7 @@ class FraudService:
             short_circuit_threshold=settings.short_circuit_score_threshold,
             four_eyes_threshold=settings.four_eyes_score_threshold,
         )
-        return await self._store.save_analysis(
+        response = await self._store.save_analysis(
             analysis_id=analysis_id,
             case_id=effective_case,
             account_id=account_id,
@@ -400,6 +403,15 @@ class FraudService:
             source_filenames=[file_name for file_name, _raw, _mime in files],
             explanation=explanation,
         )
+        for sha256_hex, fps in pending_fingerprints:
+            await self._store.store_fingerprints(
+                analysis_id=analysis_id,
+                case_id=effective_case,
+                account_id=account_id,
+                sha256=sha256_hex,
+                fingerprints=fps,
+            )
+        return response
 
     async def list_analyses(
         self,

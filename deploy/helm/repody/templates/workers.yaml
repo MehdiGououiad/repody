@@ -1,3 +1,4 @@
+{{- if .Values.modules.idp.enabled }}
 {{- $worker := .Values.worker }}
 {{- $ctx := dict "root" . "component" "worker" }}
 apiVersion: apps/v1
@@ -53,3 +54,4 @@ spec:
             {{- toYaml $worker.resources | nindent 12 }}
       volumes:
         - { name: tmp, emptyDir: {} }
+{{- end }}

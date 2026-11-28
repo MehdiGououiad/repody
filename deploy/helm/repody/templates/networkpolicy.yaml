@@ -11,22 +11,29 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes: [Ingress, Egress]
   ingress:
-    # Within the release (web -> api, migrations).
+    # Within the release: web -> enabled idp/core/fraud APIs, and intra-release traffic.
     - from:
         - podSelector:
             matchLabels:
               app.kubernetes.io/instance: {{ .Release.Name }}
-    # Ingress controller / route traffic to the web and API ports.
+      ports:
+        - { protocol: TCP, port: 3000 }
+        - { protocol: TCP, port: 8000 }
+    # Ingress controller / route traffic to web (3000) and any exposed API services (8000).
     - from:
         - namespaceSelector: {}
       ports:
         - { protocol: TCP, port: 3000 }
         - { protocol: TCP, port: 8000 }
   egress:
+    # Within the release (web -> enabled api/core/fraud services).
     - to:
         - podSelector:
             matchLabels:
               app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - { protocol: TCP, port: 3000 }
+        - { protocol: TCP, port: 8000 }
     # DNS, only to the cluster DNS namespaces.
     - to:
         {{- range .Values.networkPolicy.dnsNamespaces }}
@@ -39,6 +46,7 @@ spec:
         - { protocol: TCP, port: 53 }
         - { protocol: UDP, port: 5353 }
         - { protocol: TCP, port: 5353 }
+    # External services for IDP, Core Spine, and Fraud Shield (Postgres, S3, Hatchet, OIDC, VLM).
     {{- range .Values.networkPolicy.egressCidrs }}
     - to:
         - ipBlock:
