@@ -1,0 +1,663 @@
+"""Tier-1 PDF text-layer vs. visual-render mismatch detector (whiteout masks, raster patches, OCR diff)."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import re
+import threading
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+import pdfplumber
+import pikepdf
+import structlog
+from rapidfuzz import fuzz
+
+from repody_common.contracts import FraudFinding
+from repody_fraud.detectors.ingest import NormalizedDocument
+from repody_fraud.detectors.render import render_pages_rgb
+
+log = structlog.get_logger(__name__)
+
+# Callable returning list of (text, confidence, normalized_bbox_or_none) for an RGB page image.
+OcrRunner = Callable[
+    [np.ndarray], list[tuple[str, float, tuple[float, float, float, float] | None]]
+]
+
+_HIGH_VALUE_TOKEN_RE = re.compile(
+    r"(?:"
+    r"[A-Z]{2}\d{2}[A-Z0-9]{10,30}"  # IBAN
+    r"|(?:[€$£¥]|EUR|USD|GBP|CHF)?\s*\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d{2})\b"  # decimal currency amount
+    r"|\b\d{4,}\b"  # 4+ digit numeric value
+    r")"
+)
+_DIGIT_ONLY_RE = re.compile(r"\d+")
+
+_OCR_LOCK = threading.Lock()
+_OCR_INITIALIZED = False
+_OCR_INSTANCE: Any = None
+
+
+def _get_rapidocr_instance() -> Any:
+    """Lazily initialize ``RapidOCR`` once per process, gracefully returning ``None`` if unavailable."""
+    global _OCR_INITIALIZED, _OCR_INSTANCE
+    if _OCR_INITIALIZED:
+        return _OCR_INSTANCE
+    with _OCR_LOCK:
+        if _OCR_INITIALIZED:
+            return _OCR_INSTANCE
+        try:
+            from rapidocr import RapidOCR
+
+            _OCR_INSTANCE = RapidOCR()
+        except Exception:
+            _OCR_INSTANCE = None
+        finally:
+            _OCR_INITIALIZED = True
+    return _OCR_INSTANCE
+
+
+def _default_rapidocr_runner(
+    page_rgb: np.ndarray,
+) -> list[tuple[str, float, tuple[float, float, float, float] | None]]:
+    """Run ``RapidOCR`` on an RGB numpy page image and return normalized OCR detections."""
+    engine = _get_rapidocr_instance()
+    if engine is None:
+        return []
+    try:
+        output = engine(page_rgb)
+    except Exception:
+        return []
+    if output is None:
+        return []
+
+    txts = getattr(output, "txts", None)
+    scores = getattr(output, "scores", None)
+    boxes = getattr(output, "boxes", None)
+    if not txts:
+        return []
+
+    h, w = page_rgb.shape[:2]
+    results: list[tuple[str, float, tuple[float, float, float, float] | None]] = []
+    for idx, raw_text in enumerate(txts):
+        text = str(raw_text or "").strip()
+        if not text:
+            continue
+        conf = float(scores[idx]) if scores is not None and idx < len(scores) else 0.0
+        bbox: tuple[float, float, float, float] | None = None
+        if boxes is not None and idx < len(boxes) and w > 0 and h > 0:
+            try:
+                pts = np.asarray(boxes[idx], dtype=np.float32)
+                xs = pts[:, 0]
+                ys = pts[:, 1]
+                bbox = (
+                    round(float(np.clip(xs.min() / w, 0.0, 1.0)), 4),
+                    round(float(np.clip(ys.min() / h, 0.0, 1.0)), 4),
+                    round(float(np.clip(xs.max() / w, 0.0, 1.0)), 4),
+                    round(float(np.clip(ys.max() / h, 0.0, 1.0)), 4),
+                )
+            except Exception:
+                bbox = None
+        results.append((text, conf, bbox))
+    return results
+
+
+def _clamp01(value: float) -> float:
+    return round(min(1.0, max(0.0, value)), 4)
+
+
+def _norm_bbox(
+    x0: float,
+    top: float,
+    x1: float,
+    bottom: float,
+    page_w: float,
+    page_h: float,
+) -> tuple[float, float, float, float]:
+    if page_w <= 0.0 or page_h <= 0.0:
+        return (0.0, 0.0, 0.0, 0.0)
+    nx1 = _clamp01(x0 / page_w)
+    ny1 = _clamp01(top / page_h)
+    nx2 = _clamp01(x1 / page_w)
+    ny2 = _clamp01(bottom / page_h)
+    if nx2 < nx1:
+        nx1, nx2 = nx2, nx1
+    if ny2 < ny1:
+        ny1, ny2 = ny2, ny1
+    return (nx1, ny1, nx2, ny2)
+
+
+def _is_white_fill(color: Any) -> bool:
+    if color is None:
+        return False
+    if isinstance(color, (int, float)):
+        return float(color) >= 0.96
+    if isinstance(color, (list, tuple)):
+        vals = [float(v) for v in color if isinstance(v, (int, float))]
+        if len(vals) == 1:
+            return vals[0] >= 0.96
+        if len(vals) == 3:
+            return all(v >= 0.96 for v in vals)
+        if len(vals) == 4:
+            return all(v <= 0.04 for v in vals)
+    return False
+
+
+def _bbox_overlap_ratio(
+    inner: tuple[float, float, float, float],
+    outer: tuple[float, float, float, float],
+) -> float:
+    """Return fraction of ``inner`` area covered by ``outer``."""
+    ix1 = max(inner[0], outer[0])
+    iy1 = max(inner[1], outer[1])
+    ix2 = min(inner[2], outer[2])
+    iy2 = min(inner[3], outer[3])
+    if ix2 <= ix1 or iy2 <= iy1:
+        return 0.0
+    inter_area = (ix2 - ix1) * (iy2 - iy1)
+    inner_area = max(1e-9, (inner[2] - inner[0]) * (inner[3] - inner[1]))
+    return inter_area / inner_area
+
+
+def _bbox_iou(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+) -> float:
+    ix1 = max(a[0], b[0])
+    iy1 = max(a[1], b[1])
+    ix2 = min(a[2], b[2])
+    iy2 = min(a[3], b[3])
+    if ix2 <= ix1 or iy2 <= iy1:
+        return 0.0
+    inter = (ix2 - ix1) * (iy2 - iy1)
+    area_a = max(1e-9, (a[2] - a[0]) * (a[3] - a[1]))
+    area_b = max(1e-9, (b[2] - b[0]) * (b[3] - b[1]))
+    return inter / max(1e-9, area_a + area_b - inter)
+
+
+def _extract_z_order_events(
+    pike_page: pikepdf.Page,
+) -> tuple[dict[str, int], list[int], dict[str, int], set[str]]:
+    """Parse content-stream operator order for text, white fills, and XObject ``Do`` calls.
+
+    Returns ``(text_first_idx, white_fill_indices, image_last_idx, tr3_snippets)``.
+    """
+    text_first_idx: dict[str, int] = {}
+    white_fill_indices: list[int] = []
+    image_last_idx: dict[str, int] = {}
+    tr3_snippets: set[str] = set()
+
+    try:
+        instructions = pikepdf.parse_content_stream(pike_page)
+    except Exception:
+        return text_first_idx, white_fill_indices, image_last_idx, tr3_snippets
+
+    fill_color_stack: list[tuple[float, ...]] = [(0.0,)]
+    cur_fill: tuple[float, ...] = (0.0,)
+    tr_stack: list[int] = [0]
+    cur_tr = 0
+
+    for seq_idx, (operands, operator) in enumerate(instructions):
+        op = str(operator)
+        if op == "q":
+            fill_color_stack.append(cur_fill)
+            tr_stack.append(cur_tr)
+        elif op == "Q":
+            if len(fill_color_stack) > 1:
+                cur_fill = fill_color_stack.pop()
+            if len(tr_stack) > 1:
+                cur_tr = tr_stack.pop()
+        elif op == "g" and len(operands) >= 1:
+            with contextlib.suppress(TypeError, ValueError):
+                cur_fill = (float(operands[0]),)
+        elif op == "rg" and len(operands) >= 3:
+            with contextlib.suppress(TypeError, ValueError):
+                cur_fill = (float(operands[0]), float(operands[1]), float(operands[2]))
+        elif op == "k" and len(operands) >= 4:
+            with contextlib.suppress(TypeError, ValueError):
+                cur_fill = (
+                    float(operands[0]),
+                    float(operands[1]),
+                    float(operands[2]),
+                    float(operands[3]),
+                )
+        elif op == "Tr" and operands:
+            with contextlib.suppress(TypeError, ValueError):
+                cur_tr = int(operands[0])
+        elif op in ("Tj", "'", '"') and operands:
+            txt = str(operands[-1]).strip()
+            if txt:
+                if cur_tr == 3:
+                    tr3_snippets.add(txt)
+                    for tok in txt.split():
+                        tr3_snippets.add(tok)
+                else:
+                    text_first_idx.setdefault(txt, seq_idx)
+                    for tok in txt.split():
+                        text_first_idx.setdefault(tok, seq_idx)
+        elif op == "TJ" and operands:
+            arr = operands[0]
+            if isinstance(arr, pikepdf.Array):
+                txt = "".join(str(x) for x in arr if isinstance(x, pikepdf.String)).strip()
+                if txt:
+                    if cur_tr == 3:
+                        tr3_snippets.add(txt)
+                        for tok in txt.split():
+                            tr3_snippets.add(tok)
+                    else:
+                        text_first_idx.setdefault(txt, seq_idx)
+                        for tok in txt.split():
+                            text_first_idx.setdefault(tok, seq_idx)
+        elif op in ("f", "F", "f*", "B", "B*", "b", "b*"):
+            if _is_white_fill(cur_fill):
+                white_fill_indices.append(seq_idx)
+        elif op == "Do" and operands:
+            img_name = str(operands[0]).lstrip("/")
+            if img_name:
+                image_last_idx[img_name] = seq_idx
+
+    return text_first_idx, white_fill_indices, image_last_idx, tr3_snippets
+
+
+def _group_words_with_bboxes(
+    plumber_page: Any,
+    page_w: float,
+    page_h: float,
+) -> list[dict[str, Any]]:
+    """Extract word spans with raw point coords and normalized bboxes."""
+    words = plumber_page.extract_words(keep_blank_chars=False, use_text_flow=False) or []
+    spans: list[dict[str, Any]] = []
+    for w in words:
+        text = str(w.get("text") or "").strip()
+        if not text:
+            continue
+        x0 = float(w.get("x0") or 0.0)
+        top = float(w.get("top") or 0.0)
+        x1 = float(w.get("x1") or x0)
+        bot = float(w.get("bottom") or top)
+        if x1 <= x0 or bot <= top:
+            continue
+        spans.append(
+            {
+                "text": text,
+                "raw_bbox": (x0, top, x1, bot),
+                "norm_bbox": _norm_bbox(x0, top, x1, bot, page_w, page_h),
+            }
+        )
+    return spans
+
+
+def _word_paint_index(word_text: str, text_first_idx: dict[str, int]) -> int | None:
+    if word_text in text_first_idx:
+        return text_first_idx[word_text]
+    for snippet, idx in text_first_idx.items():
+        if word_text in snippet:
+            return idx
+    return None
+
+
+def _normalize_digits(text: str) -> str:
+    return "".join(_DIGIT_ONLY_RE.findall(text))
+
+
+def _compare_ocr_against_pdf_words(
+    *,
+    page_num: int,
+    pdf_words: list[dict[str, Any]],
+    ocr_items: list[tuple[str, float, tuple[float, float, float, float] | None]],
+    overlaid_words: set[str],
+    has_overlay_on_page: bool,
+) -> list[FraudFinding]:
+    """Cross-check PDF native numeric/currency/IBAN spans against rendered OCR detections."""
+    if not ocr_items or not pdf_words:
+        return []
+
+    findings: list[FraudFinding] = []
+    all_ocr_digits = {_normalize_digits(txt) for txt, conf, _b in ocr_items if conf >= 0.70}
+    all_ocr_joined = " ".join(txt for txt, conf, _b in ocr_items if conf >= 0.65)
+    all_ocr_joined_digits = _normalize_digits(all_ocr_joined)
+
+    for span in pdf_words:
+        pdf_text = str(span["text"])
+        if not _HIGH_VALUE_TOKEN_RE.search(pdf_text):
+            continue
+        pdf_digits = _normalize_digits(pdf_text)
+        if len(pdf_digits) < 3:
+            continue
+
+        pdf_bbox: tuple[float, float, float, float] = span["norm_bbox"]
+        is_overlaid = pdf_text in overlaid_words
+
+        # Find spatially overlapping OCR detections.
+        overlapping_ocr: list[tuple[str, float, tuple[float, float, float, float]]] = []
+        for ocr_txt, conf, ocr_bbox in ocr_items:
+            if ocr_bbox is None or conf < 0.75:
+                continue
+            iou = _bbox_iou(pdf_bbox, ocr_bbox)
+            cover = _bbox_overlap_ratio(pdf_bbox, ocr_bbox)
+            rev_cover = _bbox_overlap_ratio(ocr_bbox, pdf_bbox)
+            if max(iou, cover, rev_cover) >= 0.30:
+                overlapping_ocr.append((ocr_txt, conf, ocr_bbox))
+
+        if overlapping_ocr:
+            combined_ocr_text = " ".join(item[0] for item in overlapping_ocr)
+            combined_ocr_digits = _normalize_digits(combined_ocr_text)
+            max_conf = max(item[1] for item in overlapping_ocr)
+
+            if (
+                len(combined_ocr_digits) >= 3
+                and pdf_digits not in combined_ocr_digits
+                and combined_ocr_digits not in pdf_digits
+            ):
+                sim = round(fuzz.ratio(pdf_digits, combined_ocr_digits) / 100.0, 3)
+                findings.append(
+                    FraudFinding(
+                        detector="pdf_text_mismatch",
+                        tier=1,
+                        code="PDF_TEXT_OCR_WHITEOUT_MISMATCH",
+                        severity="critical",
+                        signal_class="hard",
+                        signal_family="pdf_text_mismatch",
+                        confidence=0.96,
+                        title="Rendered OCR digits contradict underlying PDF text layer",
+                        detail=(
+                            f"Page {page_num} PDF text layer states {pdf_text!r} while rendered "
+                            f"pixels read {combined_ocr_text!r} (OCR conf={max_conf:.2f})."
+                        ),
+                        page=page_num,
+                        bbox=pdf_bbox,
+                        evidence_data={
+                            "kind": "text_ocr_mismatch",
+                            "pdf_text": pdf_text,
+                            "ocr_text": combined_ocr_text,
+                            "ocr_confidence": round(max_conf, 3),
+                            "digit_similarity": sim,
+                            "opaque_overlay_detected": is_overlaid or has_overlay_on_page,
+                            "page": page_num,
+                            "bbox": list(pdf_bbox),
+                        },
+                    )
+                )
+                break
+        elif (
+            is_overlaid
+            and pdf_digits not in all_ocr_digits
+            and pdf_digits not in all_ocr_joined_digits
+        ):
+            # Overlaid hidden token completely absent from OCR output on that page.
+            findings.append(
+                FraudFinding(
+                    detector="pdf_text_mismatch",
+                    tier=1,
+                    code="PDF_TEXT_OCR_WHITEOUT_MISMATCH",
+                    severity="critical",
+                    signal_class="hard",
+                    signal_family="pdf_text_mismatch",
+                    confidence=0.96,
+                    title="Hidden PDF numeric token obscured from rendered OCR text",
+                    detail=(
+                        f"Page {page_num} PDF text layer contains {pdf_text!r} under an opaque "
+                        f"overlay, but rendered OCR reads {all_ocr_joined[:80]!r}."
+                    ),
+                    page=page_num,
+                    bbox=pdf_bbox,
+                    evidence_data={
+                        "kind": "text_ocr_mismatch",
+                        "pdf_text": pdf_text,
+                        "ocr_text": all_ocr_joined[:120],
+                        "opaque_overlay_detected": True,
+                        "page": page_num,
+                        "bbox": list(pdf_bbox),
+                    },
+                )
+            )
+            break
+
+    return findings
+
+
+def analyze_pdf_text_mismatch(
+    source: NormalizedDocument | bytes,
+    *,
+    max_pages: int = 10,
+    enable_ocr_diff: bool = True,
+    ocr_runner: OcrRunner | None = None,
+    has_font_anomaly: bool = False,
+) -> list[FraudFinding]:
+    """Detect whiteout vector masks, raster patches over native text, and OCR vs PDF text diffs."""
+    if isinstance(source, NormalizedDocument):
+        if not source.is_pdf:
+            return []
+        raw_bytes = source.raw_bytes
+        cached_pages_rgb = source.pages_rgb
+    else:
+        raw_bytes = source
+        cached_pages_rgb = []
+
+    if not raw_bytes or not raw_bytes.lstrip().startswith(b"%PDF-"):
+        return []
+
+    findings: list[FraudFinding] = []
+    try:
+        pike_pdf = pikepdf.open(io.BytesIO(raw_bytes))
+    except Exception:
+        return []
+
+    pages_needing_ocr: list[tuple[int, list[dict[str, Any]], set[str], bool]] = []
+
+    try:
+        with pdfplumber.open(io.BytesIO(raw_bytes)) as plumber_pdf:
+            count = min(len(pike_pdf.pages), len(plumber_pdf.pages), max_pages)
+            for idx in range(count):
+                page_num = idx + 1
+                pike_page = pike_pdf.pages[idx]
+                plumber_page = plumber_pdf.pages[idx]
+                pw = float(plumber_page.width or 0.0)
+                ph = float(plumber_page.height or 0.0)
+                page_area = max(1.0, pw * ph)
+
+                spans = _group_words_with_bboxes(plumber_page, pw, ph)
+                if not spans:
+                    continue
+
+                text_first_idx, white_fill_indices, image_last_idx, tr3_snippets = (
+                    _extract_z_order_events(pike_page)
+                )
+                visible_spans = [s for s in spans if s["text"] not in tr3_snippets]
+                if not visible_spans:
+                    continue
+
+                overlaid_words: set[str] = set()
+                page_has_overlay = False
+
+                # 1) Whiteout vector mask detection (filled white rects & closed curves over text in Z-order).
+                max_white_idx = max(white_fill_indices) if white_fill_indices else -1
+                white_shapes: list[dict[str, Any]] = []
+                for shape in [*(plumber_page.rects or []), *(plumber_page.curves or [])]:
+                    if not shape.get("fill"):
+                        continue
+                    if not _is_white_fill(shape.get("non_stroking_color")):
+                        continue
+                    sx0 = float(shape.get("x0") or 0.0)
+                    stop = float(shape.get("top") or 0.0)
+                    sx1 = float(shape.get("x1") or 0.0)
+                    sbot = float(shape.get("bottom") or 0.0)
+                    shape_area = max(0.0, (sx1 - sx0) * (sbot - stop))
+                    # Ignore full-page background fills (> 80% of page area).
+                    if shape_area <= 0.0 or (shape_area / page_area) >= 0.80:
+                        continue
+                    white_shapes.append(
+                        {
+                            "raw_bbox": (sx0, stop, sx1, sbot),
+                            "norm_bbox": _norm_bbox(sx0, stop, sx1, sbot, pw, ph),
+                        }
+                    )
+
+                whiteout_hits: list[dict[str, Any]] = []
+                for shape in white_shapes:
+                    for span in visible_spans:
+                        coverage = _bbox_overlap_ratio(span["raw_bbox"], shape["raw_bbox"])
+                        if coverage < 0.65:
+                            continue
+                        t_idx = _word_paint_index(span["text"], text_first_idx)
+                        # Confirm Z-order: a white fill occurred AFTER the text was drawn.
+                        if t_idx is not None and max_white_idx <= t_idx:
+                            continue
+                        if not white_fill_indices:
+                            continue
+                        overlaid_words.add(span["text"])
+                        whiteout_hits.append(
+                            {
+                                "hidden_text": span["text"],
+                                "coverage": round(coverage, 3),
+                                "bbox": span["norm_bbox"],
+                            }
+                        )
+
+                if whiteout_hits:
+                    page_has_overlay = True
+                    primary = whiteout_hits[0]
+                    hidden_joined = " ".join(h["hidden_text"] for h in whiteout_hits[:8])
+                    findings.append(
+                        FraudFinding(
+                            detector="pdf_text_mismatch",
+                            tier=1,
+                            code="PDF_WHITEOUT_MASK_OVER_TEXT",
+                            severity="critical",
+                            signal_class="hard",
+                            signal_family="pdf_text_mismatch",
+                            confidence=0.96,
+                            title="Opaque whiteout vector mask drawn over native PDF text",
+                            detail=(
+                                f"Page {page_num} draws a white-filled vector mask after and over "
+                                f"native PDF text ({hidden_joined[:80]!r})."
+                            ),
+                            page=page_num,
+                            bbox=primary["bbox"],
+                            evidence_data={
+                                "kind": "text_ocr_mismatch",
+                                "overlay_type": "whiteout_vector_mask",
+                                "pdf_text": hidden_joined[:120],
+                                "opaque_overlay_detected": True,
+                                "page": page_num,
+                                "bbox": list(primary["bbox"]),
+                                "covered_tokens": [h["hidden_text"] for h in whiteout_hits[:10]],
+                            },
+                        )
+                    )
+
+                # 2) Raster image-XObject patch pasted directly over visible native text in Z-order.
+                raster_hits: list[dict[str, Any]] = []
+                for img_meta in plumber_page.images or []:
+                    img_name = str(img_meta.get("name") or "").lstrip("/")
+                    ix0 = float(img_meta.get("x0") or 0.0)
+                    itop = float(img_meta.get("top") or 0.0)
+                    ix1 = float(img_meta.get("x1") or 0.0)
+                    ibot = float(img_meta.get("bottom") or 0.0)
+                    img_area = max(0.0, (ix1 - ix0) * (ibot - itop))
+                    # Ignore full-page background scans (>= 80% of page area).
+                    if img_area <= 0.0 or (img_area / page_area) >= 0.80:
+                        continue
+                    img_paint_idx = image_last_idx.get(img_name)
+                    for span in visible_spans:
+                        coverage = _bbox_overlap_ratio(span["raw_bbox"], (ix0, itop, ix1, ibot))
+                        if coverage < 0.60:
+                            continue
+                        t_idx = _word_paint_index(span["text"], text_first_idx)
+                        if (
+                            img_paint_idx is not None
+                            and t_idx is not None
+                            and img_paint_idx <= t_idx
+                        ):
+                            continue
+                        overlaid_words.add(span["text"])
+                        raster_hits.append(
+                            {
+                                "hidden_text": span["text"],
+                                "image_name": img_name,
+                                "coverage": round(coverage, 3),
+                                "bbox": span["norm_bbox"],
+                            }
+                        )
+
+                if raster_hits:
+                    page_has_overlay = True
+                    primary = raster_hits[0]
+                    hidden_joined = " ".join(h["hidden_text"] for h in raster_hits[:8])
+                    findings.append(
+                        FraudFinding(
+                            detector="pdf_text_mismatch",
+                            tier=1,
+                            code="PDF_RASTER_PATCH_OVER_TEXT",
+                            severity="critical",
+                            signal_class="hard",
+                            signal_family="pdf_text_mismatch",
+                            confidence=0.95,
+                            title="Raster image XObject pasted over native PDF text",
+                            detail=(
+                                f"Page {page_num} places raster image '{primary['image_name']}' "
+                                f"directly over underlying PDF text ({hidden_joined[:80]!r})."
+                            ),
+                            page=page_num,
+                            bbox=primary["bbox"],
+                            evidence_data={
+                                "kind": "text_ocr_mismatch",
+                                "overlay_type": "raster_image_patch",
+                                "image_name": primary["image_name"],
+                                "pdf_text": hidden_joined[:120],
+                                "opaque_overlay_detected": True,
+                                "page": page_num,
+                                "bbox": list(primary["bbox"]),
+                                "covered_tokens": [h["hidden_text"] for h in raster_hits[:10]],
+                            },
+                        )
+                    )
+
+                has_numeric_tokens = any(
+                    _HIGH_VALUE_TOKEN_RE.search(str(s["text"])) for s in visible_spans
+                )
+                if enable_ocr_diff and (page_has_overlay or has_font_anomaly or has_numeric_tokens):
+                    pages_needing_ocr.append(
+                        (page_num, visible_spans, overlaid_words, page_has_overlay)
+                    )
+    except Exception:
+        return findings
+    finally:
+        pike_pdf.close()
+
+    # 3) Selective OCR vs. PDF Text-Layer Diff (lazy RapidOCR or injected runner).
+    if enable_ocr_diff and pages_needing_ocr:
+        runner = ocr_runner or _default_rapidocr_runner
+        pages_rgb = cached_pages_rgb
+        if not pages_rgb:
+            try:
+                pages_rgb = render_pages_rgb(
+                    raw_bytes,
+                    "application/pdf",
+                    max_pages=max_pages,
+                    dpi=150,
+                )
+            except Exception:
+                pages_rgb = []
+
+        for page_num, visible_spans, overlaid_words, page_has_overlay in pages_needing_ocr:
+            if page_num - 1 >= len(pages_rgb):
+                continue
+            try:
+                ocr_items = runner(pages_rgb[page_num - 1])
+            except Exception as exc:
+                log.debug("pdf_text_mismatch_ocr_failed", page=page_num, error=repr(exc))
+                continue
+            findings.extend(
+                _compare_ocr_against_pdf_words(
+                    page_num=page_num,
+                    pdf_words=visible_spans,
+                    ocr_items=ocr_items,
+                    overlaid_words=overlaid_words,
+                    has_overlay_on_page=page_has_overlay,
+                )
+            )
+
+    return findings

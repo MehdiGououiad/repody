@@ -9,6 +9,7 @@ CONTRACT_VERSION = "1.0"
 ModuleSource = Literal["core", "idp", "fraud", "operator"]
 ArtifactKind = Literal[
     "source_document",
+    "page_preview",
     "pdf_revision_diff",
     "forensic_heatmap",
     "browser_screenshot",
@@ -27,6 +28,7 @@ class ArtifactRef(BaseModel):
     sha256: str
     mime_type: str
     byte_size: int = Field(ge=0)
+    bucket: str | None = None
 
 
 class CaseRef(BaseModel):

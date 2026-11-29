@@ -22,6 +22,14 @@ from repody_fraud.schemas.analyses import (
     FraudAnalysisSummary,
     PageFingerprint,
 )
+from repody_fraud.schemas.policy import (
+    DecisionBand,
+    DocumentType,
+    FraudPolicy,
+    ScoreBreakdown,
+    get_default_policy,
+    resolve_document_type,
+)
 
 
 class InMemoryArtifactStorage:
@@ -38,14 +46,28 @@ class InMemoryArtifactStorage:
 
 
 class InMemoryFraudStore:
-    """In-memory ``FraudStore`` test double with perceptual Hamming search."""
+    """In-memory ``FraudStore`` test double with perceptual Hamming search and policy lookup."""
 
     def __init__(self) -> None:
         self.analyses: dict[str, AnalysisResponse] = {}
         self.fingerprints: list[dict[str, Any]] = []
+        self.policies: dict[tuple[str | None, str], FraudPolicy] = {}
 
     async def ping(self) -> bool:
         return True
+
+    async def get_policy(
+        self,
+        *,
+        account_id: str | None,
+        document_type: str,
+    ) -> FraudPolicy:
+        resolved = resolve_document_type(document_type)
+        if (account_id, resolved) in self.policies:
+            return self.policies[(account_id, resolved)].model_copy(deep=True)
+        if (None, resolved) in self.policies:
+            return self.policies[(None, resolved)].model_copy(deep=True)
+        return get_default_policy(resolved)
 
     async def save_analysis(
         self,
@@ -62,6 +84,10 @@ class InMemoryFraudStore:
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
         explanation: str | None,
+        document_type: DocumentType = "generic",
+        policy_version: str | None = None,
+        decision_band: DecisionBand | None = None,
+        score_breakdown: ScoreBreakdown | None = None,
     ) -> AnalysisResponse:
         resp = AnalysisResponse(
             id=analysis_id,
@@ -76,6 +102,10 @@ class InMemoryFraudStore:
             generated_artifacts=list(generated_artifacts),
             source_filenames=list(source_filenames or []),
             explanation=explanation,
+            document_type=resolve_document_type(document_type),
+            policy_version=policy_version,
+            decision_band=decision_band,
+            score_breakdown=score_breakdown,
             created_at=datetime.now(UTC),
         )
         self.analyses[analysis_id] = resp
@@ -139,6 +169,10 @@ class InMemoryFraudStore:
                     short_circuit_recommended=r.short_circuit_recommended,
                     requires_four_eyes=r.requires_four_eyes,
                     artifact_count=len(r.generated_artifacts),
+                    document_type=r.document_type,
+                    policy_version=r.policy_version,
+                    decision_band=r.decision_band,
+                    score_breakdown=r.score_breakdown,
                 )
                 for r in page
             ],
@@ -167,6 +201,8 @@ class InMemoryFraudStore:
                     "sha256": sha256,
                     "phash_bits": fp.phash_bits,
                     "dhash_bits": fp.dhash_bits,
+                    "pdq_bits": fp.pdq_bits,
+                    "object_graph_hash": fp.object_graph_hash,
                 }
             )
 
@@ -177,6 +213,8 @@ class InMemoryFraudStore:
         account: str | None,
         max_distance: int,
         exclude_case_id: str | None,
+        pdq_bits: str | None = None,
+        object_graph_hash: str | None = None,
     ) -> list[FingerprintMatch]:
         matches: list[FingerprintMatch] = []
         for entry in self.fingerprints:
@@ -185,7 +223,14 @@ class InMemoryFraudStore:
             if exclude_case_id is not None and entry["case_id"] == exclude_case_id:
                 continue
             dist = hamming_distance(entry["phash_bits"], phash_bits)
-            if dist <= max_distance:
+            graph_match = bool(
+                object_graph_hash and entry.get("object_graph_hash") == object_graph_hash
+            )
+            pdq_dist: int | None = None
+            prior_pdq = entry.get("pdq_bits")
+            if pdq_bits and prior_pdq and len(pdq_bits) == len(prior_pdq):
+                pdq_dist = hamming_distance(prior_pdq, pdq_bits)
+            if dist <= max_distance or (pdq_dist is not None and pdq_dist <= 31):
                 matches.append(
                     FingerprintMatch(
                         fingerprint_id=entry["id"],
@@ -193,6 +238,9 @@ class InMemoryFraudStore:
                         prior_case_id=entry["case_id"],
                         page=entry["page"],
                         hamming_distance=dist,
+                        prior_sha256=entry.get("sha256"),
+                        pdq_hamming_distance=pdq_dist,
+                        object_graph_match=graph_match,
                     )
                 )
         matches.sort(key=lambda m: m.hamming_distance)

@@ -9,7 +9,12 @@ from sqlalchemy.orm import selectinload
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
-from repody_fraud.infra.models import DocumentFingerprint, FraudAnalysis, FraudFindingRow
+from repody_fraud.infra.models import (
+    DocumentFingerprint,
+    FraudAnalysis,
+    FraudFindingRow,
+    FraudPolicyRow,
+)
 from repody_fraud.schemas.analyses import (
     SEVERITY_KEYS,
     AnalysisMode,
@@ -19,11 +24,31 @@ from repody_fraud.schemas.analyses import (
     FraudAnalysisSummary,
     PageFingerprint,
 )
+from repody_fraud.schemas.policy import (
+    DecisionBand,
+    DocumentType,
+    FraudPolicy,
+    ScoreBreakdown,
+    get_default_policy,
+    resolve_document_type,
+)
 
 
 def _like_pattern(term: str) -> str:
     escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+def _pdq_distance(a: str | None, b: str | None) -> int | None:
+    if not a or not b or len(a) != len(b):
+        return None
+    return sum(ch_a != ch_b for ch_a, ch_b in zip(a, b, strict=True))
+
+
+def _parse_breakdown(raw: dict[str, Any] | None) -> ScoreBreakdown | None:
+    if not isinstance(raw, dict):
+        return None
+    return ScoreBreakdown.model_validate(raw)
 
 
 def _analysis_to_schema(row: FraudAnalysis) -> AnalysisResponse:
@@ -47,12 +72,21 @@ def _analysis_to_schema(row: FraudAnalysis) -> AnalysisResponse:
                 page=f.page,
                 bbox=tuple(f.bbox) if f.bbox else None,  # type: ignore[arg-type]
                 evidence_artifact_id=f.evidence_artifact_id,
+                signal_class=f.signal_class,  # type: ignore[arg-type]
+                signal_family=f.signal_family,
+                confidence=float(f.confidence),
+                field_path=f.field_path,
+                evidence_data=f.evidence_data,
             )
             for f in row.findings
         ],
         generated_artifacts=[ArtifactRef.model_validate(item) for item in row.generated_artifacts],
         source_filenames=list(row.source_filenames or []),
         explanation=row.explanation,
+        document_type=resolve_document_type(row.document_type),
+        policy_version=row.policy_version,
+        decision_band=row.decision_band,  # type: ignore[arg-type]
+        score_breakdown=_parse_breakdown(row.score_breakdown),
         created_at=row.created_at,
     )
 
@@ -66,6 +100,40 @@ class SqlFraudStore:
     async def ping(self) -> bool:
         await self._session.execute(text("SELECT 1"))
         return True
+
+    async def get_policy(
+        self,
+        *,
+        account_id: str | None,
+        document_type: str,
+    ) -> FraudPolicy:
+        resolved = resolve_document_type(document_type)
+        default_policy = get_default_policy(resolved)
+
+        stmt = (
+            select(FraudPolicyRow)
+            .where(
+                FraudPolicyRow.document_type == resolved,
+                or_(
+                    FraudPolicyRow.account_id == account_id,
+                    FraudPolicyRow.account_id.is_(None),
+                )
+                if account_id is not None
+                else FraudPolicyRow.account_id.is_(None),
+            )
+            .order_by(
+                case((FraudPolicyRow.account_id == account_id, 0), else_=1)
+                if account_id is not None
+                else FraudPolicyRow.updated_at.desc(),
+                FraudPolicyRow.updated_at.desc(),
+            )
+            .limit(1)
+        )
+        row = await self._session.scalar(stmt)
+        if row is None or not isinstance(row.config_json, dict):
+            return default_policy
+        merged = {**default_policy.model_dump(), **row.config_json, "document_type": resolved}
+        return FraudPolicy.model_validate(merged)
 
     async def save_analysis(
         self,
@@ -82,6 +150,10 @@ class SqlFraudStore:
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
         explanation: str | None,
+        document_type: DocumentType = "generic",
+        policy_version: str | None = None,
+        decision_band: DecisionBand | None = None,
+        score_breakdown: ScoreBreakdown | None = None,
     ) -> AnalysisResponse:
         now = datetime.now(UTC)
         row = FraudAnalysis(
@@ -96,6 +168,10 @@ class SqlFraudStore:
             explanation=explanation,
             generated_artifacts=[a.model_dump(mode="json") for a in generated_artifacts],
             source_filenames=list(source_filenames or []),
+            document_type=resolve_document_type(document_type),
+            policy_version=policy_version,
+            decision_band=decision_band,
+            score_breakdown=score_breakdown.model_dump(mode="json") if score_breakdown else None,
             created_at=now,
             findings=[
                 FraudFindingRow(
@@ -110,6 +186,11 @@ class SqlFraudStore:
                     page=item.page,
                     bbox=list(item.bbox) if item.bbox else None,
                     evidence_artifact_id=item.evidence_artifact_id,
+                    signal_class=item.signal_class,
+                    signal_family=item.signal_family,
+                    confidence=float(item.confidence),
+                    field_path=item.field_path,
+                    evidence_data=item.evidence_data,
                 )
                 for item in findings
             ],
@@ -234,6 +315,10 @@ class SqlFraudStore:
                 short_circuit_recommended=row.short_circuit_recommended,
                 requires_four_eyes=row.requires_four_eyes,
                 artifact_count=len(row.generated_artifacts or []),
+                document_type=resolve_document_type(row.document_type),
+                policy_version=row.policy_version,
+                decision_band=row.decision_band,  # type: ignore[arg-type]
+                score_breakdown=_parse_breakdown(row.score_breakdown),
             )
             for row in rows
         ]
@@ -265,6 +350,8 @@ class SqlFraudStore:
                     sha256=sha256,
                     phash_bits=fp.phash_bits,
                     dhash_bits=fp.dhash_bits,
+                    pdq_bits=fp.pdq_bits,
+                    object_graph_hash=fp.object_graph_hash,
                     created_at=now,
                 )
             )
@@ -277,6 +364,8 @@ class SqlFraudStore:
         account: str | None,
         max_distance: int,
         exclude_case_id: str | None,
+        pdq_bits: str | None = None,
+        object_graph_hash: str | None = None,
     ) -> list[FingerprintMatch]:
         distance_expr: Any = func.hamming_distance(DocumentFingerprint.phash_bits, phash_bits)
         stmt = (
@@ -285,6 +374,9 @@ class SqlFraudStore:
                 DocumentFingerprint.analysis_id,
                 DocumentFingerprint.case_id,
                 DocumentFingerprint.page,
+                DocumentFingerprint.sha256,
+                DocumentFingerprint.pdq_bits,
+                DocumentFingerprint.object_graph_hash,
                 distance_expr.label("distance"),
             )
             .where(distance_expr <= max_distance)
@@ -303,6 +395,11 @@ class SqlFraudStore:
                 prior_case_id=row.case_id,
                 page=row.page,
                 hamming_distance=int(row.distance),
+                prior_sha256=row.sha256,
+                pdq_hamming_distance=_pdq_distance(row.pdq_bits, pdq_bits),
+                object_graph_match=bool(
+                    object_graph_hash and row.object_graph_hash == object_graph_hash
+                ),
             )
             for row in rows
         ]

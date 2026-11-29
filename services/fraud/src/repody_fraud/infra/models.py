@@ -1,9 +1,20 @@
-"""Database tables for ``repody_fraud`` (analyses, findings, and perceptual fingerprints)."""
+"""Database tables for ``repody_fraud`` (analyses, findings, policies, and perceptual fingerprints)."""
 
+from datetime import datetime
 from typing import Any
 
 from pgvector.sqlalchemy import BIT
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, Text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -32,6 +43,12 @@ class FraudAnalysis(Base):
     explanation: Mapped[str | None] = mapped_column(Text)
     generated_artifacts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     source_filenames: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    document_type: Mapped[str] = mapped_column(
+        String(32), default="generic", server_default="generic"
+    )
+    policy_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    decision_band: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    score_breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[CreatedAt]
 
     findings: Mapped[list["FraudFindingRow"]] = relationship(
@@ -57,15 +74,27 @@ class FraudFindingRow(Base):
     page: Mapped[int | None] = mapped_column(Integer)
     bbox: Mapped[list[float] | None] = mapped_column(JSONB)
     evidence_artifact_id: Mapped[str | None]
+    signal_class: Mapped[str] = mapped_column(
+        String(24), default="corroborating", server_default="corroborating"
+    )
+    signal_family: Mapped[str] = mapped_column(
+        String(64), default="general", server_default="general"
+    )
+    confidence: Mapped[float] = mapped_column(Float, default=0.8, server_default="0.8")
+    field_path: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    evidence_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     analysis: Mapped[FraudAnalysis] = relationship(back_populates="findings")
 
 
 class DocumentFingerprint(Base):
-    """Perceptual pHash / dHash stored as pgvector ``BIT(64)`` for template-reuse search."""
+    """Perceptual pHash / dHash / PDQ & PDF object-graph hash for template-reuse search."""
 
     __tablename__ = "document_fingerprints"
-    __table_args__ = (Index("ix_fingerprints_account_sha", "account_id", "sha256"),)
+    __table_args__ = (
+        Index("ix_fingerprints_account_sha", "account_id", "sha256"),
+        Index("ix_fingerprints_account_graph", "account_id", "object_graph_hash"),
+    )
 
     id: Mapped[str] = mapped_column(primary_key=True)
     analysis_id: Mapped[str] = mapped_column(
@@ -77,4 +106,19 @@ class DocumentFingerprint(Base):
     sha256: Mapped[str]
     phash_bits: Mapped[str] = mapped_column(BIT(64))
     dhash_bits: Mapped[str] = mapped_column(BIT(64))
+    pdq_bits: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    object_graph_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[CreatedAt]
+
+
+class FraudPolicyRow(Base):
+    """Per-account, per-document-type calibrated fraud policy overrides."""
+
+    __tablename__ = "fraud_policies"
+    __table_args__ = (Index("ix_fraud_policies_account_doctype", "account_id", "document_type"),)
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[str | None] = mapped_column(String(128), index=True, nullable=True)
+    document_type: Mapped[str] = mapped_column(String(32), index=True)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

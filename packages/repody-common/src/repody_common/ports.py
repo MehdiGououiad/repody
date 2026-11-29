@@ -27,6 +27,8 @@ class VisualExplainer(Protocol):
         self,
         image_png: bytes,
         findings: list[FraudFinding],
+        *,
+        reference_crop_png: bytes | None = None,
     ) -> str | None: ...
 
 
