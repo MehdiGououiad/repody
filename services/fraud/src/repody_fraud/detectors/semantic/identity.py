@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -126,7 +127,7 @@ def validate_fr_siret(value: str) -> bool:
     if _luhn_valid(cleaned):
         return True
     # Official INSEE exception for La Poste (SIREN 356000000): sum of digits mod 5 == 0.
-    return cleaned[:9] == "356000000" and sum(int(d) for d in cleaned) % 5 == 0
+    return cleaned.startswith("356000000") and sum(int(d) for d in cleaned) % 5 == 0
 
 
 def validate_fr_tva(value: str) -> bool:
@@ -357,89 +358,98 @@ def _normalize_name_for_mrz(raw: str) -> str:
     return " ".join(cleaned.split())
 
 
+def _parse_mrz_td3(lines: list[str]) -> _MrzGeometry:
+    l1, l2 = lines[0][:44], lines[1][:44]
+    surname, given = _parse_mrz_name(l1[5:44])
+    is_visa = l1.startswith("V")
+    checks: list[tuple[str, str, str]] = [
+        ("document_number", l2[0:9], l2[9]),
+        ("birth_date", l2[13:19], l2[19]),
+        ("expiry_date", l2[21:27], l2[27]),
+    ]
+    if not is_visa:
+        checks.append(("personal_number", l2[28:42], l2[42]))
+        checks.append(("composite", l2[0:10] + l2[13:20] + l2[21:43], l2[43]))
+    return _MrzGeometry(
+        mrz_format="MRV-A" if is_visa else "TD3",
+        doc_number=l2[0:9],
+        birth_yymmdd=l2[13:19],
+        expiry_yymmdd=l2[21:27],
+        nationality=l2[10:13].replace("<", ""),
+        sex=l2[20],
+        surname=surname,
+        given_names=given,
+        name_field_len=39,
+        checks=checks,
+    )
+
+
+def _extract_td1_doc_number(l1: str) -> tuple[str, str]:
+    if l1[14] == "<" and l1[15:30].replace("<", ""):
+        ext = l1[15:30].split("<", 1)[0]
+        if len(ext) >= 2:
+            return l1[5:14] + ext[:-1], ext[-1]
+    return l1[5:14], l1[14]
+
+
+def _parse_mrz_td1(lines: list[str]) -> _MrzGeometry:
+    l1, l2, l3 = lines[0][:30], lines[1][:30], lines[2][:30]
+    surname, given = _parse_mrz_name(l3[0:30])
+    doc_num, doc_cd = _extract_td1_doc_number(l1)
+    return _MrzGeometry(
+        mrz_format="TD1",
+        doc_number=doc_num,
+        birth_yymmdd=l2[0:6],
+        expiry_yymmdd=l2[8:14],
+        nationality=l2[15:18].replace("<", ""),
+        sex=l2[7],
+        surname=surname,
+        given_names=given,
+        name_field_len=30,
+        checks=[
+            ("document_number", doc_num, doc_cd),
+            ("birth_date", l2[0:6], l2[6]),
+            ("expiry_date", l2[8:14], l2[14]),
+            ("composite", l1[5:30] + l2[0:7] + l2[8:15] + l2[18:29], l2[29]),
+        ],
+    )
+
+
+def _parse_mrz_td2(lines: list[str]) -> _MrzGeometry:
+    l1, l2 = lines[0][:36], lines[1][:36]
+    surname, given = _parse_mrz_name(l1[5:36])
+    is_visa = l1.startswith("V")
+    checks = [
+        ("document_number", l2[0:9], l2[9]),
+        ("birth_date", l2[13:19], l2[19]),
+        ("expiry_date", l2[21:27], l2[27]),
+    ]
+    if not is_visa:
+        checks.append(("composite", l2[0:10] + l2[13:20] + l2[21:35], l2[35]))
+    return _MrzGeometry(
+        mrz_format="MRV-B" if is_visa else "TD2",
+        doc_number=l2[0:9],
+        birth_yymmdd=l2[13:19],
+        expiry_yymmdd=l2[21:27],
+        nationality=l2[10:13].replace("<", ""),
+        sex=l2[20],
+        surname=surname,
+        given_names=given,
+        name_field_len=31,
+        checks=checks,
+    )
+
+
 def _parse_mrz_geometry(lines: list[str]) -> _MrzGeometry | None:
     # 2x44: TD3 (Passport) or MRV-A (Visa Type A)
     if len(lines) == 2 and len(lines[0]) >= 44 and len(lines[1]) >= 44:
-        l1, l2 = lines[0][:44], lines[1][:44]
-        surname, given = _parse_mrz_name(l1[5:44])
-        is_visa = l1.startswith("V")
-        checks: list[tuple[str, str, str]] = [
-            ("document_number", l2[0:9], l2[9]),
-            ("birth_date", l2[13:19], l2[19]),
-            ("expiry_date", l2[21:27], l2[27]),
-        ]
-        if not is_visa:
-            checks.append(("personal_number", l2[28:42], l2[42]))
-            checks.append(("composite", l2[0:10] + l2[13:20] + l2[21:43], l2[43]))
-        return _MrzGeometry(
-            mrz_format="MRV-A" if is_visa else "TD3",
-            doc_number=l2[0:9],
-            birth_yymmdd=l2[13:19],
-            expiry_yymmdd=l2[21:27],
-            nationality=l2[10:13].replace("<", ""),
-            sex=l2[20],
-            surname=surname,
-            given_names=given,
-            name_field_len=39,
-            checks=checks,
-        )
-
+        return _parse_mrz_td3(lines)
     # 3x30: TD1 (ID Card)
     if len(lines) == 3 and all(len(line) >= 30 for line in lines):
-        l1, l2, l3 = lines[0][:30], lines[1][:30], lines[2][:30]
-        surname, given = _parse_mrz_name(l3[0:30])
-        if l1[14] == "<" and l1[15:30].replace("<", ""):
-            ext = l1[15:30].split("<", 1)[0]
-            if len(ext) >= 2:
-                doc_num = l1[5:14] + ext[:-1]
-                doc_cd = ext[-1]
-            else:
-                doc_num, doc_cd = l1[5:14], l1[14]
-        else:
-            doc_num, doc_cd = l1[5:14], l1[14]
-        return _MrzGeometry(
-            mrz_format="TD1",
-            doc_number=doc_num,
-            birth_yymmdd=l2[0:6],
-            expiry_yymmdd=l2[8:14],
-            nationality=l2[15:18].replace("<", ""),
-            sex=l2[7],
-            surname=surname,
-            given_names=given,
-            name_field_len=30,
-            checks=[
-                ("document_number", doc_num, doc_cd),
-                ("birth_date", l2[0:6], l2[6]),
-                ("expiry_date", l2[8:14], l2[14]),
-                ("composite", l1[5:30] + l2[0:7] + l2[8:15] + l2[18:29], l2[29]),
-            ],
-        )
-
+        return _parse_mrz_td1(lines)
     # 2x36: TD2 (Travel Doc / ID Card) or MRV-B (Visa Type B)
     if len(lines) == 2 and all(len(line) >= 36 for line in lines):
-        l1, l2 = lines[0][:36], lines[1][:36]
-        surname, given = _parse_mrz_name(l1[5:36])
-        is_visa = l1.startswith("V")
-        checks = [
-            ("document_number", l2[0:9], l2[9]),
-            ("birth_date", l2[13:19], l2[19]),
-            ("expiry_date", l2[21:27], l2[27]),
-        ]
-        if not is_visa:
-            checks.append(("composite", l2[0:10] + l2[13:20] + l2[21:35], l2[35]))
-        return _MrzGeometry(
-            mrz_format="MRV-B" if is_visa else "TD2",
-            doc_number=l2[0:9],
-            birth_yymmdd=l2[13:19],
-            expiry_yymmdd=l2[21:27],
-            nationality=l2[10:13].replace("<", ""),
-            sex=l2[20],
-            surname=surname,
-            given_names=given,
-            name_field_len=31,
-            checks=checks,
-        )
-
+        return _parse_mrz_td2(lines)
     return None
 
 
@@ -455,6 +465,91 @@ def _names_compatible(printed_norm: str, mrz_norm: str) -> bool:
     return printed_norm.replace(" ", "") == mrz_norm.replace(" ", "")
 
 
+def _mrz_printed_mismatch(
+    *,
+    doc_name: str,
+    mrz_format: str,
+    field: str,
+    title: str,
+    detail: str,
+    printed: str,
+    mrz_value: str,
+) -> FraudFinding:
+    return FraudFinding(
+        detector="identity",
+        tier=2,
+        code="MRZ_PRINTED_FIELD_MISMATCH",
+        severity="critical",
+        title=title,
+        detail=detail,
+        signal_class="hard",
+        signal_family="identity_mrz",
+        confidence=0.96,
+        field_path=f"{doc_name}.{field}",
+        evidence_data={
+            "kind": "mrz_printed_mismatch",
+            "mrz_format": mrz_format,
+            "field": field,
+            "printed": printed,
+            "mrz": mrz_value,
+        },
+    )
+
+
+def _check_mrz_printed_dates(
+    geom: _MrzGeometry, doc_fields: dict[str, Any], doc_name: str
+) -> list[FraudFinding]:
+    findings: list[FraudFinding] = []
+    for key, aliases, mrz_yymmdd in (
+        ("expiry_date", ("expiry_date", "expiration_date"), geom.expiry_yymmdd),
+        ("birth_date", ("birth_date", "date_of_birth", "dob"), geom.birth_yymmdd),
+    ):
+        parsed = parse_date(first_field(doc_fields, aliases))
+        if parsed and mrz_yymmdd.isdigit() and parsed.strftime("%y%m%d") != mrz_yymmdd:
+            findings.append(
+                _mrz_printed_mismatch(
+                    doc_name=doc_name,
+                    mrz_format=geom.mrz_format,
+                    field=key,
+                    title=f"Printed {key} differs from MRZ",
+                    detail=(
+                        f"[{doc_name}] Printed date '{parsed.isoformat()}' does not match "
+                        f"MRZ '{mrz_yymmdd}'."
+                    ),
+                    printed=parsed.isoformat(),
+                    mrz_value=mrz_yymmdd,
+                )
+            )
+    return findings
+
+
+def _check_mrz_printed_name(
+    *,
+    geom: _MrzGeometry,
+    doc_fields: dict[str, Any],
+    doc_name: str,
+    field: str,
+    aliases: tuple[str, ...],
+    mrz_name: str,
+    title: str,
+    label: str,
+) -> FraudFinding | None:
+    printed = str(first_field(doc_fields, aliases) or "")
+    if not printed or not mrz_name:
+        return None
+    if _names_compatible(_normalize_name_for_mrz(printed), _normalize_name_for_mrz(mrz_name)):
+        return None
+    return _mrz_printed_mismatch(
+        doc_name=doc_name,
+        mrz_format=geom.mrz_format,
+        field=field,
+        title=title,
+        detail=f"[{doc_name}] Printed {label} '{printed}' != MRZ '{mrz_name}'.",
+        printed=printed,
+        mrz_value=mrz_name,
+    )
+
+
 def _check_mrz_printed_fields(
     geom: _MrzGeometry, doc_fields: dict[str, Any], doc_name: str
 ) -> list[FraudFinding]:
@@ -468,57 +563,18 @@ def _check_mrz_printed_fields(
     cleaned_mrz_doc = geom.doc_number.replace("<", "")
     if cleaned_mrz_doc and printed_doc and re.sub(r"[\s\-]", "", printed_doc) != cleaned_mrz_doc:
         findings.append(
-            FraudFinding(
-                detector="identity",
-                tier=2,
-                code="MRZ_PRINTED_FIELD_MISMATCH",
-                severity="critical",
+            _mrz_printed_mismatch(
+                doc_name=doc_name,
+                mrz_format=geom.mrz_format,
+                field="document_number",
                 title="Printed document number differs from MRZ",
                 detail=f"[{doc_name}] Printed '{printed_doc}' != MRZ '{cleaned_mrz_doc}'.",
-                signal_class="hard",
-                signal_family="identity_mrz",
-                confidence=0.96,
-                field_path=f"{doc_name}.document_number",
-                evidence_data={
-                    "kind": "mrz_printed_mismatch",
-                    "mrz_format": geom.mrz_format,
-                    "field": "document_number",
-                    "printed": printed_doc,
-                    "mrz": cleaned_mrz_doc,
-                },
+                printed=printed_doc,
+                mrz_value=cleaned_mrz_doc,
             )
         )
 
-    for key, aliases, mrz_yymmdd in (
-        ("expiry_date", ("expiry_date", "expiration_date"), geom.expiry_yymmdd),
-        ("birth_date", ("birth_date", "date_of_birth", "dob"), geom.birth_yymmdd),
-    ):
-        parsed = parse_date(first_field(doc_fields, aliases))
-        if parsed and mrz_yymmdd.isdigit() and parsed.strftime("%y%m%d") != mrz_yymmdd:
-            findings.append(
-                FraudFinding(
-                    detector="identity",
-                    tier=2,
-                    code="MRZ_PRINTED_FIELD_MISMATCH",
-                    severity="critical",
-                    title=f"Printed {key} differs from MRZ",
-                    detail=(
-                        f"[{doc_name}] Printed date '{parsed.isoformat()}' does not match "
-                        f"MRZ '{mrz_yymmdd}'."
-                    ),
-                    signal_class="hard",
-                    signal_family="identity_mrz",
-                    confidence=0.96,
-                    field_path=f"{doc_name}.{key}",
-                    evidence_data={
-                        "kind": "mrz_printed_mismatch",
-                        "mrz_format": geom.mrz_format,
-                        "field": key,
-                        "printed": parsed.isoformat(),
-                        "mrz": mrz_yymmdd,
-                    },
-                )
-            )
+    findings.extend(_check_mrz_printed_dates(geom, doc_fields, doc_name))
 
     printed_nat = (
         str(first_field(doc_fields, ("nationality", "nationality_code")) or "").strip().upper()
@@ -527,80 +583,42 @@ def _check_mrz_printed_fields(
         valid_codes = _ISO2_TO_ICAO3.get(printed_nat, {printed_nat})
         if geom.nationality not in valid_codes:
             findings.append(
-                FraudFinding(
-                    detector="identity",
-                    tier=2,
-                    code="MRZ_PRINTED_FIELD_MISMATCH",
-                    severity="critical",
+                _mrz_printed_mismatch(
+                    doc_name=doc_name,
+                    mrz_format=geom.mrz_format,
+                    field="nationality",
                     title="Printed nationality differs from MRZ",
                     detail=f"[{doc_name}] Printed nationality '{printed_nat}' != MRZ '{geom.nationality}'.",
-                    signal_class="hard",
-                    signal_family="identity_mrz",
-                    confidence=0.96,
-                    field_path=f"{doc_name}.nationality",
-                    evidence_data={
-                        "kind": "mrz_printed_mismatch",
-                        "mrz_format": geom.mrz_format,
-                        "field": "nationality",
-                        "printed": printed_nat,
-                        "mrz": geom.nationality,
-                    },
+                    printed=printed_nat,
+                    mrz_value=geom.nationality,
                 )
             )
 
-    printed_surname = str(first_field(doc_fields, ("surname", "last_name", "family_name")) or "")
-    if printed_surname and geom.surname:
-        norm_p = _normalize_name_for_mrz(printed_surname)
-        norm_m = _normalize_name_for_mrz(geom.surname)
-        if not _names_compatible(norm_p, norm_m):
-            findings.append(
-                FraudFinding(
-                    detector="identity",
-                    tier=2,
-                    code="MRZ_PRINTED_FIELD_MISMATCH",
-                    severity="critical",
-                    title="Printed surname differs from MRZ",
-                    detail=f"[{doc_name}] Printed surname '{printed_surname}' != MRZ '{geom.surname}'.",
-                    signal_class="hard",
-                    signal_family="identity_mrz",
-                    confidence=0.96,
-                    field_path=f"{doc_name}.surname",
-                    evidence_data={
-                        "kind": "mrz_printed_mismatch",
-                        "mrz_format": geom.mrz_format,
-                        "field": "surname",
-                        "printed": printed_surname,
-                        "mrz": geom.surname,
-                    },
-                )
-            )
+    surname_err = _check_mrz_printed_name(
+        geom=geom,
+        doc_fields=doc_fields,
+        doc_name=doc_name,
+        field="surname",
+        aliases=("surname", "last_name", "family_name"),
+        mrz_name=geom.surname,
+        title="Printed surname differs from MRZ",
+        label="surname",
+    )
+    if surname_err is not None:
+        findings.append(surname_err)
 
-    printed_given = str(first_field(doc_fields, ("given_names", "first_name", "given_name")) or "")
-    if printed_given and geom.given_names:
-        norm_p = _normalize_name_for_mrz(printed_given)
-        norm_m = _normalize_name_for_mrz(geom.given_names)
-        if not _names_compatible(norm_p, norm_m):
-            findings.append(
-                FraudFinding(
-                    detector="identity",
-                    tier=2,
-                    code="MRZ_PRINTED_FIELD_MISMATCH",
-                    severity="critical",
-                    title="Printed given names differ from MRZ",
-                    detail=f"[{doc_name}] Printed given names '{printed_given}' != MRZ '{geom.given_names}'.",
-                    signal_class="hard",
-                    signal_family="identity_mrz",
-                    confidence=0.96,
-                    field_path=f"{doc_name}.given_names",
-                    evidence_data={
-                        "kind": "mrz_printed_mismatch",
-                        "mrz_format": geom.mrz_format,
-                        "field": "given_names",
-                        "printed": printed_given,
-                        "mrz": geom.given_names,
-                    },
-                )
-            )
+    given_err = _check_mrz_printed_name(
+        geom=geom,
+        doc_fields=doc_fields,
+        doc_name=doc_name,
+        field="given_names",
+        aliases=("given_names", "first_name", "given_name"),
+        mrz_name=geom.given_names,
+        title="Printed given names differ from MRZ",
+        label="given names",
+    )
+    if given_err is not None:
+        findings.append(given_err)
 
     return findings
 
@@ -729,170 +747,276 @@ def _validate_single_phone(
         )
 
 
+@dataclass(frozen=True, slots=True)
+class _TaxIdRule:
+    aliases: frozenset[str]
+    validator: Callable[[str], bool]
+    code: str
+    title: str
+    failure_desc: str
+    id_type: str
+
+
+_TAX_ID_RULES: tuple[_TaxIdRule, ...] = (
+    _TaxIdRule(
+        aliases=frozenset({"siren", "fr_siren", "siren_number"}),
+        validator=validate_fr_siren,
+        code="INVALID_SIREN",
+        title="Invalid French SIREN checksum",
+        failure_desc="failed 9-digit SIREN Luhn validation.",
+        id_type="FR_SIREN",
+    ),
+    _TaxIdRule(
+        aliases=frozenset({"siret", "fr_siret", "siret_number", "employer_siret"}),
+        validator=validate_fr_siret,
+        code="INVALID_SIRET",
+        title="Invalid French SIRET checksum",
+        failure_desc="failed 14-digit SIRET validation.",
+        id_type="FR_SIRET",
+    ),
+    _TaxIdRule(
+        aliases=frozenset({"fr_tva", "tva_number", "numero_tva", "tva_intracom"}),
+        validator=validate_fr_tva,
+        code="INVALID_FR_TVA",
+        title="Invalid French VAT (TVA) number",
+        failure_desc="failed FR TVA Mod-97/SIREN validation.",
+        id_type="FR_TVA",
+    ),
+    _TaxIdRule(
+        aliases=frozenset({"nir", "insee", "fr_nir", "numero_secu", "social_security_fr"}),
+        validator=validate_fr_nir,
+        code="INVALID_FR_NIR",
+        title="Invalid French NIR/INSEE social security number",
+        failure_desc="failed NIR Mod-97-97 key validation.",
+        id_type="FR_NIR",
+    ),
+    _TaxIdRule(
+        aliases=frozenset({"lei", "lei_code", "legal_entity_identifier"}),
+        validator=validate_lei,
+        code="INVALID_LEI",
+        title="Invalid ISO 17442 LEI checksum",
+        failure_desc="failed ISO 17442 Mod 97-10 validation.",
+        id_type="ISO_17442_LEI",
+    ),
+    _TaxIdRule(
+        aliases=frozenset({"aba", "aba_routing", "routing_number", "aba_number"}),
+        validator=validate_us_aba,
+        code="INVALID_ABA_ROUTING",
+        title="Invalid US ABA routing number checksum",
+        failure_desc="failed 9-digit ABA weighted Mod-10 check.",
+        id_type="US_ABA",
+    ),
+)
+
+_EU_VAT_ALIASES = frozenset({"eu_vat", "vat_number", "vat_id", "ust_idnr", "tax_id"})
+_BIC_FIELD_KEYS = frozenset({"bic", "swift", "swift_code", "bic_code"})
+_PHONE_KEY_TOKENS = ("phone", "mobile", "tel")
+
+
+def _check_eu_vat_field(doc_name: str, key: str, val: str) -> FraudFinding | None:
+    cleaned = _clean_alnum(val)
+    if len(cleaned) < 2 or cleaned[:2] not in _SUPPORTED_EU_VAT_PREFIXES:
+        return None
+    if validate_eu_vat(val):
+        return None
+    return FraudFinding(
+        detector="identity",
+        tier=2,
+        code="INVALID_EU_VAT",
+        severity="high",
+        title="Invalid EU VAT identifier checksum",
+        detail=f"[{doc_name}.{key}] '{val}' failed {cleaned[:2]} VAT checksum validation.",
+        signal_class="corroborating",
+        signal_family="identity_tax_id",
+        confidence=0.90,
+        field_path=f"{doc_name}.{key}",
+        evidence_data={
+            "kind": "tax_id_checksum_failed",
+            "id_type": f"EU_VAT_{cleaned[:2]}",
+            "value": val,
+        },
+    )
+
+
+def _validate_tax_id_field(doc_name: str, key: str, val: str) -> FraudFinding | None:
+    k_lower = key.lower()
+    if k_lower in _EU_VAT_ALIASES:
+        return _check_eu_vat_field(doc_name, key, val)
+    for rule in _TAX_ID_RULES:
+        if k_lower not in rule.aliases:
+            continue
+        if rule.validator(val):
+            return None
+        return FraudFinding(
+            detector="identity",
+            tier=2,
+            code=rule.code,
+            severity="high",
+            title=rule.title,
+            detail=f"[{doc_name}.{key}] '{val}' {rule.failure_desc}",
+            signal_class="corroborating",
+            signal_family="identity_tax_id",
+            confidence=0.90,
+            field_path=f"{doc_name}.{key}",
+            evidence_data={
+                "kind": "tax_id_checksum_failed",
+                "id_type": rule.id_type,
+                "value": val,
+            },
+        )
+    return None
+
+
 def _check_tax_and_company_ids(doc_name: str, fields: dict[str, Any]) -> list[FraudFinding]:
     findings: list[FraudFinding] = []
     for key, val in fields.items():
         if not isinstance(val, str) or not val.strip():
             continue
-        k_lower = key.lower()
-
-        if k_lower in ("siren", "fr_siren", "siren_number"):
-            if not validate_fr_siren(val):
-                findings.append(
-                    FraudFinding(
-                        detector="identity",
-                        tier=2,
-                        code="INVALID_SIREN",
-                        severity="high",
-                        title="Invalid French SIREN checksum",
-                        detail=f"[{doc_name}.{key}] '{val}' failed 9-digit SIREN Luhn validation.",
-                        signal_class="corroborating",
-                        signal_family="identity_tax_id",
-                        confidence=0.90,
-                        field_path=f"{doc_name}.{key}",
-                        evidence_data={
-                            "kind": "tax_id_checksum_failed",
-                            "id_type": "FR_SIREN",
-                            "value": val,
-                        },
-                    )
-                )
-        elif k_lower in ("siret", "fr_siret", "siret_number", "employer_siret"):
-            if not validate_fr_siret(val):
-                findings.append(
-                    FraudFinding(
-                        detector="identity",
-                        tier=2,
-                        code="INVALID_SIRET",
-                        severity="high",
-                        title="Invalid French SIRET checksum",
-                        detail=f"[{doc_name}.{key}] '{val}' failed 14-digit SIRET validation.",
-                        signal_class="corroborating",
-                        signal_family="identity_tax_id",
-                        confidence=0.90,
-                        field_path=f"{doc_name}.{key}",
-                        evidence_data={
-                            "kind": "tax_id_checksum_failed",
-                            "id_type": "FR_SIRET",
-                            "value": val,
-                        },
-                    )
-                )
-        elif k_lower in ("fr_tva", "tva_number", "numero_tva", "tva_intracom"):
-            if not validate_fr_tva(val):
-                findings.append(
-                    FraudFinding(
-                        detector="identity",
-                        tier=2,
-                        code="INVALID_FR_TVA",
-                        severity="high",
-                        title="Invalid French VAT (TVA) number",
-                        detail=f"[{doc_name}.{key}] '{val}' failed FR TVA Mod-97/SIREN validation.",
-                        signal_class="corroborating",
-                        signal_family="identity_tax_id",
-                        confidence=0.90,
-                        field_path=f"{doc_name}.{key}",
-                        evidence_data={
-                            "kind": "tax_id_checksum_failed",
-                            "id_type": "FR_TVA",
-                            "value": val,
-                        },
-                    )
-                )
-        elif k_lower in ("nir", "insee", "fr_nir", "numero_secu", "social_security_fr"):
-            if not validate_fr_nir(val):
-                findings.append(
-                    FraudFinding(
-                        detector="identity",
-                        tier=2,
-                        code="INVALID_FR_NIR",
-                        severity="high",
-                        title="Invalid French NIR/INSEE social security number",
-                        detail=f"[{doc_name}.{key}] '{val}' failed NIR Mod-97-97 key validation.",
-                        signal_class="corroborating",
-                        signal_family="identity_tax_id",
-                        confidence=0.90,
-                        field_path=f"{doc_name}.{key}",
-                        evidence_data={
-                            "kind": "tax_id_checksum_failed",
-                            "id_type": "FR_NIR",
-                            "value": val,
-                        },
-                    )
-                )
-        elif k_lower in ("eu_vat", "vat_number", "vat_id", "ust_idnr", "tax_id"):
-            cleaned = _clean_alnum(val)
-            if (
-                len(cleaned) >= 2
-                and cleaned[:2] in _SUPPORTED_EU_VAT_PREFIXES
-                and not validate_eu_vat(val)
-            ):
-                findings.append(
-                    FraudFinding(
-                        detector="identity",
-                        tier=2,
-                        code="INVALID_EU_VAT",
-                        severity="high",
-                        title="Invalid EU VAT identifier checksum",
-                        detail=f"[{doc_name}.{key}] '{val}' failed {cleaned[:2]} VAT checksum validation.",
-                        signal_class="corroborating",
-                        signal_family="identity_tax_id",
-                        confidence=0.90,
-                        field_path=f"{doc_name}.{key}",
-                        evidence_data={
-                            "kind": "tax_id_checksum_failed",
-                            "id_type": f"EU_VAT_{cleaned[:2]}",
-                            "value": val,
-                        },
-                    )
-                )
-        elif k_lower in ("lei", "lei_code", "legal_entity_identifier"):
-            if not validate_lei(val):
-                findings.append(
-                    FraudFinding(
-                        detector="identity",
-                        tier=2,
-                        code="INVALID_LEI",
-                        severity="high",
-                        title="Invalid ISO 17442 LEI checksum",
-                        detail=f"[{doc_name}.{key}] '{val}' failed ISO 17442 Mod 97-10 validation.",
-                        signal_class="corroborating",
-                        signal_family="identity_tax_id",
-                        confidence=0.90,
-                        field_path=f"{doc_name}.{key}",
-                        evidence_data={
-                            "kind": "tax_id_checksum_failed",
-                            "id_type": "ISO_17442_LEI",
-                            "value": val,
-                        },
-                    )
-                )
-        elif k_lower in (
-            "aba",
-            "aba_routing",
-            "routing_number",
-            "aba_number",
-        ) and not validate_us_aba(val):
-            findings.append(
-                FraudFinding(
-                    detector="identity",
-                    tier=2,
-                    code="INVALID_ABA_ROUTING",
-                    severity="high",
-                    title="Invalid US ABA routing number checksum",
-                    detail=f"[{doc_name}.{key}] '{val}' failed 9-digit ABA weighted Mod-10 check.",
-                    signal_class="corroborating",
-                    signal_family="identity_tax_id",
-                    confidence=0.90,
-                    field_path=f"{doc_name}.{key}",
-                    evidence_data={
-                        "kind": "tax_id_checksum_failed",
-                        "id_type": "US_ABA",
-                        "value": val,
-                    },
-                )
-            )
+        finding = _validate_tax_id_field(doc_name, key, val)
+        if finding is not None:
+            findings.append(finding)
     return findings
+
+
+def _parse_iban_field(
+    doc_name: str, key: str, val: str, current: IBAN | None
+) -> tuple[IBAN | None, list[FraudFinding]]:
+    try:
+        return IBAN(val), []
+    except Exception as exc:
+        return current, [
+            FraudFinding(
+                detector="identity",
+                tier=2,
+                code="INVALID_IBAN",
+                severity="high",
+                title="Invalid IBAN checksum or structure",
+                detail=f"[{doc_name}.{key}] {exc}",
+                signal_class="corroborating",
+                signal_family="identity_banking",
+                confidence=0.90,
+                field_path=f"{doc_name}.{key}",
+                evidence_data={"kind": "invalid_iban", "value": val, "error": str(exc)},
+            )
+        ]
+
+
+def _parse_bic_field(
+    doc_name: str, key: str, val: str, current: BIC | None
+) -> tuple[BIC | None, list[FraudFinding]]:
+    try:
+        return BIC(val), []
+    except Exception as exc:
+        return current, [
+            FraudFinding(
+                detector="identity",
+                tier=2,
+                code="INVALID_BIC",
+                severity="medium",
+                title="Invalid ISO 9362 BIC/SWIFT code",
+                detail=f"[{doc_name}.{key}] {exc}",
+                signal_class="corroborating",
+                signal_family="identity_banking",
+                confidence=0.82,
+                field_path=f"{doc_name}.{key}",
+                evidence_data={"kind": "invalid_bic", "value": val, "error": str(exc)},
+            )
+        ]
+
+
+def _is_phone_key(k_lower: str) -> bool:
+    return any(tok in k_lower for tok in _PHONE_KEY_TOKENS)
+
+
+def _validate_phone_field(
+    doc_name: str, key: str, val: str, region_hint: str | None
+) -> list[FraudFinding]:
+    phone_err = _validate_single_phone(doc_name, key, val, region_hint)
+    return [phone_err] if phone_err is not None else []
+
+
+def _scan_banking_and_contact_fields(
+    doc_name: str, fields: dict[str, Any], region_hint: str | None
+) -> tuple[IBAN | None, BIC | None, str, list[FraudFinding]]:
+    findings: list[FraudFinding] = []
+    parsed_iban: IBAN | None = None
+    parsed_bic: BIC | None = None
+    iban_key = "iban"
+
+    for key, val in fields.items():
+        if not isinstance(val, str) or not val.strip():
+            continue
+        k_lower = key.lower()
+        if "iban" in k_lower:
+            iban_key = key
+            parsed_iban, errs = _parse_iban_field(doc_name, key, val, parsed_iban)
+            findings.extend(errs)
+        elif k_lower in _BIC_FIELD_KEYS:
+            parsed_bic, errs = _parse_bic_field(doc_name, key, val, parsed_bic)
+            findings.extend(errs)
+        elif _is_phone_key(k_lower):
+            findings.extend(_validate_phone_field(doc_name, key, val, region_hint))
+
+    return parsed_iban, parsed_bic, iban_key, findings
+
+
+def _check_iban_bic_consistency(
+    doc_name: str,
+    iban_key: str,
+    parsed_iban: IBAN | None,
+    parsed_bic: BIC | None,
+) -> list[FraudFinding]:
+    if parsed_iban is None or parsed_bic is None:
+        return []
+    if parsed_iban.bic and str(parsed_iban.bic)[:8] != str(parsed_bic)[:8]:
+        return [
+            FraudFinding(
+                detector="identity",
+                tier=2,
+                code="IBAN_BIC_MISMATCH",
+                severity="high",
+                title="IBAN bank code conflicts with declared BIC",
+                detail=f"[{doc_name}] IBAN maps to '{parsed_iban.bic}' != '{parsed_bic}'.",
+                signal_class="corroborating",
+                signal_family="identity_banking",
+                confidence=0.90,
+                field_path=f"{doc_name}.{iban_key}",
+                evidence_data={
+                    "kind": "iban_bic_mismatch",
+                    "iban": str(parsed_iban),
+                    "expected_bic": str(parsed_iban.bic),
+                    "declared_bic": str(parsed_bic),
+                },
+            )
+        ]
+    if (
+        parsed_iban.country_code
+        and parsed_bic.country_code
+        and parsed_iban.country_code != parsed_bic.country_code
+    ):
+        return [
+            FraudFinding(
+                detector="identity",
+                tier=2,
+                code="IBAN_BIC_MISMATCH",
+                severity="high",
+                title="IBAN country code conflicts with declared BIC country",
+                detail=(
+                    f"[{doc_name}] IBAN country '{parsed_iban.country_code}' != "
+                    f"BIC country '{parsed_bic.country_code}'."
+                ),
+                signal_class="corroborating",
+                signal_family="identity_banking",
+                confidence=0.88,
+                field_path=f"{doc_name}.{iban_key}",
+                evidence_data={
+                    "kind": "iban_bic_mismatch",
+                    "iban_country": parsed_iban.country_code,
+                    "bic_country": parsed_bic.country_code,
+                },
+            )
+        ]
+    return []
 
 
 def analyze_identity(
@@ -903,110 +1027,11 @@ def analyze_identity(
 ) -> list[FraudFinding]:
     """Run IBAN/BIC, regional phone, ICAO 9303 MRZ, and national tax/company ID validators."""
     _ = policy
-    findings: list[FraudFinding] = []
-    parsed_iban: IBAN | None = None
-    parsed_bic: BIC | None = None
-    iban_key = "iban"
     region_hint = _infer_region_hint(fields)
-
-    for key, val in fields.items():
-        if not isinstance(val, str) or not val.strip():
-            continue
-        k_lower = key.lower()
-        if "iban" in k_lower:
-            iban_key = key
-            try:
-                parsed_iban = IBAN(val)
-            except Exception as exc:
-                findings.append(
-                    FraudFinding(
-                        detector="identity",
-                        tier=2,
-                        code="INVALID_IBAN",
-                        severity="high",
-                        title="Invalid IBAN checksum or structure",
-                        detail=f"[{doc_name}.{key}] {exc}",
-                        signal_class="corroborating",
-                        signal_family="identity_banking",
-                        confidence=0.90,
-                        field_path=f"{doc_name}.{key}",
-                        evidence_data={"kind": "invalid_iban", "value": val, "error": str(exc)},
-                    )
-                )
-        elif k_lower in ("bic", "swift", "swift_code", "bic_code"):
-            try:
-                parsed_bic = BIC(val)
-            except Exception as exc:
-                findings.append(
-                    FraudFinding(
-                        detector="identity",
-                        tier=2,
-                        code="INVALID_BIC",
-                        severity="medium",
-                        title="Invalid ISO 9362 BIC/SWIFT code",
-                        detail=f"[{doc_name}.{key}] {exc}",
-                        signal_class="corroborating",
-                        signal_family="identity_banking",
-                        confidence=0.82,
-                        field_path=f"{doc_name}.{key}",
-                        evidence_data={"kind": "invalid_bic", "value": val, "error": str(exc)},
-                    )
-                )
-        elif any(tok in k_lower for tok in ("phone", "mobile", "tel")):
-            phone_err = _validate_single_phone(doc_name, key, val, region_hint)
-            if phone_err is not None:
-                findings.append(phone_err)
-
-    if parsed_iban is not None and parsed_bic is not None:
-        if parsed_iban.bic and str(parsed_iban.bic)[:8] != str(parsed_bic)[:8]:
-            findings.append(
-                FraudFinding(
-                    detector="identity",
-                    tier=2,
-                    code="IBAN_BIC_MISMATCH",
-                    severity="high",
-                    title="IBAN bank code conflicts with declared BIC",
-                    detail=f"[{doc_name}] IBAN maps to '{parsed_iban.bic}' != '{parsed_bic}'.",
-                    signal_class="corroborating",
-                    signal_family="identity_banking",
-                    confidence=0.90,
-                    field_path=f"{doc_name}.{iban_key}",
-                    evidence_data={
-                        "kind": "iban_bic_mismatch",
-                        "iban": str(parsed_iban),
-                        "expected_bic": str(parsed_iban.bic),
-                        "declared_bic": str(parsed_bic),
-                    },
-                )
-            )
-        elif (
-            parsed_iban.country_code
-            and parsed_bic.country_code
-            and parsed_iban.country_code != parsed_bic.country_code
-        ):
-            findings.append(
-                FraudFinding(
-                    detector="identity",
-                    tier=2,
-                    code="IBAN_BIC_MISMATCH",
-                    severity="high",
-                    title="IBAN country code conflicts with declared BIC country",
-                    detail=(
-                        f"[{doc_name}] IBAN country '{parsed_iban.country_code}' != "
-                        f"BIC country '{parsed_bic.country_code}'."
-                    ),
-                    signal_class="corroborating",
-                    signal_family="identity_banking",
-                    confidence=0.88,
-                    field_path=f"{doc_name}.{iban_key}",
-                    evidence_data={
-                        "kind": "iban_bic_mismatch",
-                        "iban_country": parsed_iban.country_code,
-                        "bic_country": parsed_bic.country_code,
-                    },
-                )
-            )
-
+    parsed_iban, parsed_bic, iban_key, findings = _scan_banking_and_contact_fields(
+        doc_name, fields, region_hint
+    )
+    findings.extend(_check_iban_bic_consistency(doc_name, iban_key, parsed_iban, parsed_bic))
     findings.extend(_check_tax_and_company_ids(doc_name, fields))
 
     mrz_lines = _clean_mrz_lines(first_field(fields, ("mrz", "mrz_lines", "machine_readable_zone")))

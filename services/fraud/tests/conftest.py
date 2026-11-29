@@ -23,8 +23,6 @@ from repody_fraud.schemas.analyses import (
     PageFingerprint,
 )
 from repody_fraud.schemas.policy import (
-    DecisionBand,
-    DocumentType,
     FraudPolicy,
     ScoreBreakdown,
     get_default_policy,
@@ -84,9 +82,6 @@ class InMemoryFraudStore:
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
         explanation: str | None,
-        document_type: DocumentType = "generic",
-        policy_version: str | None = None,
-        decision_band: DecisionBand | None = None,
         score_breakdown: ScoreBreakdown | None = None,
     ) -> AnalysisResponse:
         resp = AnalysisResponse(
@@ -102,9 +97,13 @@ class InMemoryFraudStore:
             generated_artifacts=list(generated_artifacts),
             source_filenames=list(source_filenames or []),
             explanation=explanation,
-            document_type=resolve_document_type(document_type),
-            policy_version=policy_version,
-            decision_band=decision_band,
+            document_type=(
+                resolve_document_type(score_breakdown.document_type)
+                if score_breakdown
+                else "generic"
+            ),
+            policy_version=score_breakdown.policy_version if score_breakdown else None,
+            decision_band=score_breakdown.decision_band if score_breakdown else None,
             score_breakdown=score_breakdown,
             created_at=datetime.now(UTC),
         )

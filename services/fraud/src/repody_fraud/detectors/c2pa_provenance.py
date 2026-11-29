@@ -43,6 +43,63 @@ def _extract_manifest_assertions(manifest: dict[str, Any]) -> list[dict[str, Any
     return [item for item in assertions if isinstance(item, dict)]
 
 
+def _extract_nested_manifest_entry(
+    ing: dict[str, Any],
+) -> tuple[str, dict[str, Any], bool] | None:
+    nested_data = ing.get("manifest_data")
+    if not isinstance(nested_data, dict):
+        return None
+    nested_active = nested_data.get("active_manifest")
+    nested_manifests = nested_data.get("manifests")
+    if not isinstance(nested_active, str) or not isinstance(nested_manifests, dict):
+        return None
+    target = nested_manifests.get(nested_active)
+    if not isinstance(target, dict):
+        return None
+    return (nested_active, target, True)
+
+
+def _process_ingredient_manifest(
+    ing: dict[str, Any],
+    manifests: dict[str, Any],
+    visited: set[str],
+    chain: list[tuple[str, dict[str, Any], bool]],
+) -> None:
+    child_id = ing.get("active_manifest")
+    if isinstance(child_id, str) and child_id:
+        _visit_manifest_node(child_id, True, manifests, visited, chain)
+    nested_entry = _extract_nested_manifest_entry(ing)
+    if nested_entry is not None:
+        chain.append(nested_entry)
+    # Some C2PA stores inline assertions directly inside an ingredient dict.
+    if isinstance(ing.get("assertions"), list):
+        ing_label = str(ing.get("title") or ing.get("instance_id") or "ingredient")
+        chain.append((ing_label, ing, True))
+
+
+def _visit_manifest_node(
+    manifest_id: str,
+    is_ingredient: bool,
+    manifests: dict[str, Any],
+    visited: set[str],
+    chain: list[tuple[str, dict[str, Any], bool]],
+) -> None:
+    if not manifest_id or manifest_id in visited:
+        return
+    manifest = manifests.get(manifest_id)
+    if not isinstance(manifest, dict):
+        return
+    visited.add(manifest_id)
+    chain.append((manifest_id, manifest, is_ingredient))
+
+    ingredients = manifest.get("ingredients")
+    if not isinstance(ingredients, list):
+        return
+    for ing in ingredients:
+        if isinstance(ing, dict):
+            _process_ingredient_manifest(ing, manifests, visited, chain)
+
+
 def _collect_manifest_chain(
     manifest_store: dict[str, Any],
 ) -> list[tuple[str, dict[str, Any], bool]]:
@@ -57,42 +114,57 @@ def _collect_manifest_chain(
 
     visited: set[str] = set()
     chain: list[tuple[str, dict[str, Any], bool]] = []
-
-    def visit_manifest(manifest_id: str, is_ingredient: bool) -> None:
-        if not manifest_id or manifest_id in visited:
-            return
-        manifest = manifests.get(manifest_id)
-        if not isinstance(manifest, dict):
-            return
-        visited.add(manifest_id)
-        chain.append((manifest_id, manifest, is_ingredient))
-
-        ingredients = manifest.get("ingredients")
-        if not isinstance(ingredients, list):
-            return
-        for ing in ingredients:
-            if not isinstance(ing, dict):
-                continue
-            child_id = ing.get("active_manifest")
-            if isinstance(child_id, str) and child_id:
-                visit_manifest(child_id, True)
-            nested_data = ing.get("manifest_data")
-            if isinstance(nested_data, dict):
-                nested_active = nested_data.get("active_manifest")
-                nested_manifests = nested_data.get("manifests")
-                if (
-                    isinstance(nested_active, str)
-                    and isinstance(nested_manifests, dict)
-                    and isinstance(nested_manifests.get(nested_active), dict)
-                ):
-                    chain.append((nested_active, nested_manifests[nested_active], True))
-            # Some C2PA stores inline assertions directly inside an ingredient dict.
-            if isinstance(ing.get("assertions"), list):
-                ing_label = str(ing.get("title") or ing.get("instance_id") or "ingredient")
-                chain.append((ing_label, ing, True))
-
-    visit_manifest(str(active_id), False)
+    _visit_manifest_node(str(active_id), False, manifests, visited, chain)
     return chain
+
+
+def _record_ai_markers_in_text(text_lower: str, ai_sources: list[str]) -> bool:
+    found = False
+    for marker in AI_SOURCE_MARKERS:
+        if marker in text_lower:
+            found = True
+            if marker not in ai_sources:
+                ai_sources.append(marker)
+    return found
+
+
+def _extract_assertion_actions(assertion: dict[str, Any]) -> list[dict[str, Any]]:
+    label = str(assertion.get("label", ""))
+    if not label.startswith("c2pa.actions"):
+        return []
+    data_obj = assertion.get("data")
+    if not isinstance(data_obj, dict):
+        return []
+    actions = data_obj.get("actions")
+    if not isinstance(actions, list):
+        return []
+    return [act for act in actions if isinstance(act, dict)]
+
+
+def _scan_c2pa_action(
+    act: dict[str, Any],
+    edited_actions: list[str],
+    ai_sources: list[str],
+) -> bool:
+    ai_found = False
+    action_name = str(act.get("action", "")).strip()
+    if action_name in _EDIT_ACTIONS:
+        edited_actions.append(action_name)
+
+    # Inspect c2pa.actions.v2 structured IPTC digitalSourceType URIs.
+    dst = str(act.get("digitalSourceType", "") or "").strip().lower()
+    if dst and any(marker in dst for marker in AI_SOURCE_MARKERS):
+        ai_found = True
+        if dst not in ai_sources:
+            ai_sources.append(dst)
+
+    # Also inspect nested parameters / softwareAgent fields inside v2 actions.
+    params = act.get("parameters")
+    if isinstance(params, dict) and _record_ai_markers_in_text(
+        json.dumps(params).lower(), ai_sources
+    ):
+        ai_found = True
+    return ai_found
 
 
 def _scan_assertions_for_provenance(
@@ -104,82 +176,121 @@ def _scan_assertions_for_provenance(
     edited_actions: list[str] = []
 
     for assertion in assertions:
-        label = str(assertion.get("label", ""))
-        blob = json.dumps(assertion).lower()
-        for marker in AI_SOURCE_MARKERS:
-            if marker in blob:
+        if _record_ai_markers_in_text(json.dumps(assertion).lower(), ai_sources):
+            ai_detected = True
+        for act in _extract_assertion_actions(assertion):
+            if _scan_c2pa_action(act, edited_actions, ai_sources):
                 ai_detected = True
-                if marker not in ai_sources:
-                    ai_sources.append(marker)
-
-        if not label.startswith("c2pa.actions"):
-            continue
-        data_obj = assertion.get("data")
-        actions = data_obj.get("actions") if isinstance(data_obj, dict) else None
-        if not isinstance(actions, list):
-            continue
-        for act in actions:
-            if not isinstance(act, dict):
-                continue
-            action_name = str(act.get("action", "")).strip()
-            if action_name in _EDIT_ACTIONS:
-                edited_actions.append(action_name)
-
-            # Inspect c2pa.actions.v2 structured IPTC digitalSourceType URIs.
-            dst = str(act.get("digitalSourceType", "") or "").strip().lower()
-            if dst and any(marker in dst for marker in AI_SOURCE_MARKERS):
-                ai_detected = True
-                if dst not in ai_sources:
-                    ai_sources.append(dst)
-
-            # Also inspect nested parameters / softwareAgent fields inside v2 actions.
-            params = act.get("parameters")
-            if isinstance(params, dict):
-                params_blob = json.dumps(params).lower()
-                for marker in AI_SOURCE_MARKERS:
-                    if marker in params_blob:
-                        ai_detected = True
-                        if marker not in ai_sources:
-                            ai_sources.append(marker)
 
     return ai_detected, edited_actions, ai_sources
+
+
+def _extract_error_codes_from_entries(entries: Any) -> list[str]:
+    if not entries:
+        return []
+    return [
+        str(entry["code"]) for entry in entries if isinstance(entry, dict) and entry.get("code")
+    ]
+
+
+def _collect_validation_results_codes(val_results: Any) -> list[str]:
+    if not isinstance(val_results, dict):
+        return []
+    codes: list[str] = []
+    active_res = val_results.get("activeManifest")
+    if isinstance(active_res, dict):
+        codes.extend(_extract_error_codes_from_entries(active_res.get("failure")))
+    for ing_delta in val_results.get("ingredientDeltas") or []:
+        if not isinstance(ing_delta, dict):
+            continue
+        deltas = ing_delta.get("validationDeltas")
+        if isinstance(deltas, dict):
+            codes.extend(_extract_error_codes_from_entries(deltas.get("failure")))
+    return codes
+
+
+def _collect_ingredient_validation_codes(
+    chain: list[tuple[str, dict[str, Any], bool]],
+) -> list[str]:
+    codes: list[str] = []
+    for _mid, manifest, _is_ing in chain:
+        for ing in manifest.get("ingredients") or []:
+            if isinstance(ing, dict):
+                codes.extend(_extract_error_codes_from_entries(ing.get("validation_status")))
+    return codes
 
 
 def _collect_validation_error_codes(
     manifest_store: dict[str, Any],
     chain: list[tuple[str, dict[str, Any], bool]],
 ) -> list[str]:
-    codes: list[str] = []
-    for entry in manifest_store.get("validation_status") or []:
-        if isinstance(entry, dict) and entry.get("code"):
-            codes.append(str(entry["code"]))
-
-    # Inspect C2PA 2.x structured validation_results failure lists if present.
-    val_results = manifest_store.get("validation_results")
-    if isinstance(val_results, dict):
-        active_res = val_results.get("activeManifest")
-        if isinstance(active_res, dict):
-            for entry in active_res.get("failure") or []:
-                if isinstance(entry, dict) and entry.get("code"):
-                    codes.append(str(entry["code"]))
-        for ing_delta in val_results.get("ingredientDeltas") or []:
-            if isinstance(ing_delta, dict):
-                deltas = ing_delta.get("validationDeltas")
-                if isinstance(deltas, dict):
-                    for entry in deltas.get("failure") or []:
-                        if isinstance(entry, dict) and entry.get("code"):
-                            codes.append(str(entry["code"]))
-
-    for _mid, manifest, _is_ing in chain:
-        for ing in manifest.get("ingredients") or []:
-            if not isinstance(ing, dict):
-                continue
-            for entry in ing.get("validation_status") or []:
-                if isinstance(entry, dict) and entry.get("code"):
-                    codes.append(str(entry["code"]))
-
+    codes = _extract_error_codes_from_entries(manifest_store.get("validation_status"))
+    codes.extend(_collect_validation_results_codes(manifest_store.get("validation_results")))
+    codes.extend(_collect_ingredient_validation_codes(chain))
     # Preserve order while deduplicating.
     return list(dict.fromkeys(codes))
+
+
+def _build_tampered_finding(
+    *,
+    resolved_state: str | None,
+    failed_codes: list[str],
+    location_prefix: str,
+    page: int | None,
+    bbox: tuple[float, float, float, float] | None,
+    source_label: str | None,
+) -> FraudFinding | None:
+    state_invalid = resolved_state is not None and resolved_state.strip().lower() == "invalid"
+    if not failed_codes and not state_invalid:
+        return None
+    detail_parts: list[str] = []
+    if resolved_state:
+        detail_parts.append(f"validation_state={resolved_state}")
+    if failed_codes:
+        detail_parts.append(f"errors: {', '.join(failed_codes)}")
+    return FraudFinding(
+        detector="c2pa_provenance",
+        tier=1,
+        code="C2PA_MANIFEST_TAMPERED",
+        severity="critical",
+        signal_class="hard",
+        signal_family="c2pa_provenance",
+        confidence=0.97,
+        title="C2PA Content Credentials failed verification",
+        detail=f"{location_prefix}Manifest validation failed ({'; '.join(detail_parts)}).",
+        page=page,
+        bbox=bbox,
+        evidence_data={
+            "kind": "c2pa_provenance",
+            "validation_state": resolved_state,
+            "failed_codes": failed_codes,
+            "source_label": source_label,
+        },
+    )
+
+
+def _aggregate_chain_provenance(
+    chain: list[tuple[str, dict[str, Any], bool]],
+) -> tuple[bool, bool, list[str], list[str], list[str]]:
+    ai_detected = False
+    ai_in_ingredient = False
+    ai_sources: list[str] = []
+    edited_actions: list[str] = []
+    ingredient_ids: list[str] = []
+
+    for manifest_id, manifest, is_ingredient in chain:
+        if is_ingredient:
+            ingredient_ids.append(manifest_id)
+        assertions = _extract_manifest_assertions(manifest)
+        m_ai, m_edits, m_sources = _scan_assertions_for_provenance(assertions)
+        edited_actions.extend(m_edits)
+        if not m_ai:
+            continue
+        ai_detected = True
+        ai_in_ingredient = ai_in_ingredient or is_ingredient
+        ai_sources = list(dict.fromkeys([*ai_sources, *m_sources]))
+
+    return ai_detected, ai_in_ingredient, ai_sources, edited_actions, ingredient_ids
 
 
 def evaluate_c2pa_manifest(
@@ -195,57 +306,22 @@ def evaluate_c2pa_manifest(
     chain = _collect_manifest_chain(manifest_store)
     failed_codes = _collect_validation_error_codes(manifest_store, chain)
     resolved_state = validation_state or str(manifest_store.get("validation_state") or "") or None
-    state_invalid = resolved_state is not None and resolved_state.strip().lower() == "invalid"
-
     location_prefix = f"[{source_label}] " if source_label else ""
 
-    if failed_codes or state_invalid:
-        detail_parts: list[str] = []
-        if resolved_state:
-            detail_parts.append(f"validation_state={resolved_state}")
-        if failed_codes:
-            detail_parts.append(f"errors: {', '.join(failed_codes)}")
-        findings.append(
-            FraudFinding(
-                detector="c2pa_provenance",
-                tier=1,
-                code="C2PA_MANIFEST_TAMPERED",
-                severity="critical",
-                signal_class="hard",
-                signal_family="c2pa_provenance",
-                confidence=0.97,
-                title="C2PA Content Credentials failed verification",
-                detail=f"{location_prefix}Manifest validation failed ({'; '.join(detail_parts)}).",
-                page=page,
-                bbox=bbox,
-                evidence_data={
-                    "kind": "c2pa_provenance",
-                    "validation_state": resolved_state,
-                    "failed_codes": failed_codes,
-                    "source_label": source_label,
-                },
-            )
-        )
+    tampered = _build_tampered_finding(
+        resolved_state=resolved_state,
+        failed_codes=failed_codes,
+        location_prefix=location_prefix,
+        page=page,
+        bbox=bbox,
+        source_label=source_label,
+    )
+    if tampered is not None:
+        findings.append(tampered)
 
-    ai_detected = False
-    ai_in_ingredient = False
-    ai_sources: list[str] = []
-    edited_actions: list[str] = []
-    ingredient_ids: list[str] = []
-
-    for manifest_id, manifest, is_ingredient in chain:
-        if is_ingredient:
-            ingredient_ids.append(manifest_id)
-        assertions = _extract_manifest_assertions(manifest)
-        m_ai, m_edits, m_sources = _scan_assertions_for_provenance(assertions)
-        if m_ai:
-            ai_detected = True
-            if is_ingredient:
-                ai_in_ingredient = True
-            for src in m_sources:
-                if src not in ai_sources:
-                    ai_sources.append(src)
-        edited_actions.extend(m_edits)
+    ai_detected, ai_in_ingredient, ai_sources, edited_actions, ingredient_ids = (
+        _aggregate_chain_provenance(chain)
+    )
 
     if ai_detected:
         scope_note = (
@@ -371,11 +447,13 @@ def analyze_c2pa_provenance(
         )
     )
 
-    xobjects: Sequence[EmbeddedImageInfo] = (
-        embedded_images
-        if embedded_images is not None
-        else (document.embedded_images if document is not None and document.is_pdf else ())
-    )
+    xobjects: Sequence[EmbeddedImageInfo]
+    if embedded_images is not None:
+        xobjects = embedded_images
+    elif document is not None and document.is_pdf:
+        xobjects = document.embedded_images
+    else:
+        xobjects = ()
     for emb in xobjects:
         if not emb.raw_bytes:
             continue

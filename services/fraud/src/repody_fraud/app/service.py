@@ -489,9 +489,6 @@ class FraudService:
             generated_artifacts=generated,
             source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _raw in blobs],
             explanation=None,
-            document_type=policy.document_type,
-            policy_version=breakdown.policy_version,
-            decision_band=breakdown.decision_band,
             score_breakdown=breakdown,
         )
         for sha256_hex, fps in pending_fingerprints:
@@ -570,9 +567,6 @@ class FraudService:
             generated_artifacts=generated,
             source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _raw in blobs],
             explanation=explanation,
-            document_type=policy.document_type,
-            policy_version=breakdown.policy_version,
-            decision_band=breakdown.decision_band,
             score_breakdown=breakdown,
         )
         return FraudPostVerifyOutput(
@@ -683,9 +677,6 @@ class FraudService:
             generated_artifacts=generated,
             source_filenames=[file_name for file_name, _raw, _mime in files],
             explanation=explanation,
-            document_type=policy.document_type,
-            policy_version=breakdown.policy_version,
-            decision_band=breakdown.decision_band,
             score_breakdown=breakdown,
         )
         for sha256_hex, fps in pending_fingerprints:

@@ -35,50 +35,59 @@ _CACHED_GENAI: GenAiDetector | None = None
 _DETECTORS_INITIALIZED = False
 
 
+def _build_tampering_detector(registry: AirGapModelRegistry) -> VisualTamperingDetector:
+    tampering_pair = registry.get_session_for_task("tampering")
+    if tampering_pair is None:
+        return OnnxTamperingDetector(get_settings().neural_model_path)
+    t_spec, t_session = tampering_pair
+    return OnnxTamperingDetector(
+        model_path=t_spec.file_path,
+        tile_size=t_spec.tile_size,
+        tile_stride=t_spec.tile_stride,
+        threshold=t_spec.threshold,
+        session=t_session,
+        model_name=t_spec.model_id,
+    )
+
+
+def _build_genai_detector(registry: AirGapModelRegistry) -> GenAiDetector | None:
+    genai_specs = registry.list_specs(task="genai")
+    kyc_pair = registry.get_session_for_task("kyc_pad")
+    if not genai_specs and kyc_pair is None:
+        return None
+
+    kwargs: dict[str, object] = {}
+    if genai_specs:
+        primary = genai_specs[0]
+        kwargs.update(
+            model_path=primary.file_path,
+            input_size=primary.input_size,
+            threshold=primary.threshold,
+            session=registry.get_session(primary.model_id),
+            model_name=primary.model_id,
+        )
+    if len(genai_specs) >= 2:
+        secondary = genai_specs[1]
+        kwargs.update(
+            secondary_session=registry.get_session(secondary.model_id),
+            secondary_input_size=secondary.input_size,
+            secondary_model_name=secondary.model_id,
+        )
+    if kyc_pair is not None:
+        kyc_spec, kyc_session = kyc_pair
+        kwargs.update(
+            kyc_pad_model_path=kyc_spec.file_path,
+            kyc_pad_session=kyc_session,
+            kyc_pad_input_size=kyc_spec.input_size,
+            kyc_pad_threshold=kyc_spec.threshold,
+        )
+    return OnnxGenAiDetector(**kwargs)  # type: ignore[arg-type]
+
+
 def _build_detectors_from_registry(
     registry: AirGapModelRegistry,
 ) -> tuple[VisualTamperingDetector, GenAiDetector | None]:
-    tampering_pair = registry.get_session_for_task("tampering")
-    if tampering_pair is not None:
-        t_spec, t_session = tampering_pair
-        tampering: VisualTamperingDetector = OnnxTamperingDetector(
-            model_path=t_spec.file_path,
-            tile_size=t_spec.tile_size,
-            tile_stride=t_spec.tile_stride,
-            threshold=t_spec.threshold,
-            session=t_session,
-            model_name=t_spec.model_id,
-        )
-    else:
-        tampering = OnnxTamperingDetector(get_settings().neural_model_path)
-
-    genai_specs = registry.list_specs(task="genai")
-    kyc_pair = registry.get_session_for_task("kyc_pad")
-    genai: GenAiDetector | None = None
-    if genai_specs or kyc_pair is not None:
-        primary_spec = genai_specs[0] if genai_specs else None
-        primary_session = registry.get_session(primary_spec.model_id) if primary_spec else None
-        secondary_spec = genai_specs[1] if len(genai_specs) >= 2 else None
-        secondary_session = (
-            registry.get_session(secondary_spec.model_id) if secondary_spec else None
-        )
-        kyc_spec, kyc_session = kyc_pair if kyc_pair is not None else (None, None)
-        genai = OnnxGenAiDetector(
-            model_path=primary_spec.file_path if primary_spec else None,
-            input_size=primary_spec.input_size if primary_spec else 384,
-            threshold=primary_spec.threshold if primary_spec else 0.65,
-            session=primary_session,
-            model_name=primary_spec.model_id if primary_spec else "commfor_384",
-            secondary_session=secondary_session,
-            secondary_input_size=secondary_spec.input_size if secondary_spec else 224,
-            secondary_model_name=secondary_spec.model_id if secondary_spec else "rine",
-            kyc_pad_model_path=kyc_spec.file_path if kyc_spec else None,
-            kyc_pad_session=kyc_session,
-            kyc_pad_input_size=kyc_spec.input_size if kyc_spec else 80,
-            kyc_pad_threshold=kyc_spec.threshold if kyc_spec else 0.65,
-        )
-
-    return tampering, genai
+    return _build_tampering_detector(registry), _build_genai_detector(registry)
 
 
 def init_model_detectors() -> tuple[VisualTamperingDetector, GenAiDetector | None]:

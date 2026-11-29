@@ -1041,13 +1041,13 @@ class SqliteFraudStore:
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
         explanation: str | None,
-        document_type: str = "generic",
-        policy_version: str | None = None,
-        decision_band: str | None = None,
         score_breakdown: Any = None,
     ) -> Any:
         def _op() -> Any:
             now = datetime.now(UTC).isoformat()
+            doc_type = score_breakdown.document_type if score_breakdown is not None else "generic"
+            pol_ver = score_breakdown.policy_version if score_breakdown is not None else None
+            dec_band = score_breakdown.decision_band if score_breakdown is not None else None
             bd_json = (
                 json.dumps(score_breakdown.model_dump(mode="json"))
                 if score_breakdown is not None
@@ -1075,9 +1075,9 @@ class SqliteFraudStore:
                         explanation,
                         json.dumps([a.model_dump(mode="json") for a in generated_artifacts]),
                         json.dumps(list(source_filenames or [])),
-                        document_type,
-                        policy_version,
-                        decision_band,
+                        doc_type,
+                        pol_ver,
+                        dec_band,
                         bd_json,
                         now,
                     ),
@@ -1135,6 +1135,35 @@ class SqliteFraudStore:
 
         return await asyncio.to_thread(_op)
 
+    def _row_to_summary_locked(self, row: sqlite3.Row) -> Any:
+        from repody_fraud.schemas.analyses import FraudAnalysisSummary
+        from repody_fraud.schemas.policy import ScoreBreakdown, resolve_document_type
+
+        fcnt = int(
+            self._conn.execute(
+                "SELECT COUNT(*) FROM fraud_findings WHERE analysis_id = ?",
+                (row["id"],),
+            ).fetchone()[0]
+        )
+        raw_bd = json.loads(row["score_breakdown"]) if row["score_breakdown"] else None
+        return FraudAnalysisSummary(
+            id=row["id"],
+            case_id=row["case_id"],
+            mode=row["mode"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            source_filenames=json.loads(row["source_filenames"]),
+            risk_score=int(row["risk_score"]),
+            severity=row["severity"],
+            findings_count=fcnt,
+            short_circuit_recommended=bool(row["short_circuit_recommended"]),
+            requires_four_eyes=bool(row["requires_four_eyes"]),
+            artifact_count=len(json.loads(row["generated_artifacts"])),
+            document_type=resolve_document_type(row["document_type"]),
+            policy_version=row["policy_version"],
+            decision_band=row["decision_band"],
+            score_breakdown=ScoreBreakdown.model_validate(raw_bd) if raw_bd else None,
+        )
+
     async def list_analyses(
         self,
         *,
@@ -1144,12 +1173,7 @@ class SqliteFraudStore:
         limit: int = 25,
         offset: int = 0,
     ) -> Any:
-        from repody_fraud.schemas.analyses import (
-            SEVERITY_KEYS,
-            FraudAnalysisListResponse,
-            FraudAnalysisSummary,
-        )
-        from repody_fraud.schemas.policy import ScoreBreakdown, resolve_document_type
+        from repody_fraud.schemas.analyses import SEVERITY_KEYS, FraudAnalysisListResponse
 
         def _op() -> Any:
             pattern = f"%{q.lower()}%" if q else None
@@ -1165,45 +1189,12 @@ class SqliteFraudStore:
                     params,
                 ).fetchall()
                 counts: dict[FraudSeverity, int] = dict.fromkeys(SEVERITY_KEYS, 0)
-                four_eyes_count = 0
+                four_eyes_count = sum(1 for r in all_rows if r["requires_four_eyes"])
                 for r in all_rows:
-                    sev = r["severity"]
-                    if sev in counts:
-                        counts[sev] += 1
-                    if r["requires_four_eyes"]:
-                        four_eyes_count += 1
+                    if r["severity"] in counts:
+                        counts[r["severity"]] += 1
                 filtered = [r for r in all_rows if severity is None or r["severity"] == severity]
-                page_rows = filtered[offset : offset + limit]
-                items: list[FraudAnalysisSummary] = []
-                for r in page_rows:
-                    fcnt = int(
-                        self._conn.execute(
-                            "SELECT COUNT(*) FROM fraud_findings WHERE analysis_id = ?",
-                            (r["id"],),
-                        ).fetchone()[0]
-                    )
-                    raw_bd = json.loads(r["score_breakdown"]) if r["score_breakdown"] else None
-                    items.append(
-                        FraudAnalysisSummary(
-                            id=r["id"],
-                            case_id=r["case_id"],
-                            mode=r["mode"],
-                            created_at=datetime.fromisoformat(r["created_at"]),
-                            source_filenames=json.loads(r["source_filenames"]),
-                            risk_score=int(r["risk_score"]),
-                            severity=r["severity"],
-                            findings_count=fcnt,
-                            short_circuit_recommended=bool(r["short_circuit_recommended"]),
-                            requires_four_eyes=bool(r["requires_four_eyes"]),
-                            artifact_count=len(json.loads(r["generated_artifacts"])),
-                            document_type=resolve_document_type(r["document_type"]),
-                            policy_version=r["policy_version"],
-                            decision_band=r["decision_band"],
-                            score_breakdown=(
-                                ScoreBreakdown.model_validate(raw_bd) if raw_bd else None
-                            ),
-                        )
-                    )
+                items = [self._row_to_summary_locked(r) for r in filtered[offset : offset + limit]]
                 return FraudAnalysisListResponse(
                     items=items,
                     total=len(filtered),
@@ -1250,6 +1241,40 @@ class SqliteFraudStore:
 
         await asyncio.to_thread(_op)
 
+    @staticmethod
+    def _match_fingerprint_row(
+        row: sqlite3.Row,
+        *,
+        phash_bits: str,
+        max_distance: int,
+        pdq_bits: str | None,
+        object_graph_hash: str | None,
+    ) -> Any:
+        from repody_fraud.detectors.fingerprint import hamming_distance
+        from repody_fraud.schemas.analyses import FingerprintMatch
+
+        dist = hamming_distance(row["phash_bits"], phash_bits)
+        prior_pdq = row["pdq_bits"]
+        pdq_dist = (
+            hamming_distance(prior_pdq, pdq_bits)
+            if pdq_bits and prior_pdq and len(pdq_bits) == len(prior_pdq)
+            else None
+        )
+        if dist > max_distance and (pdq_dist is None or pdq_dist > 31):
+            return None
+        return FingerprintMatch(
+            fingerprint_id=row["id"],
+            prior_analysis_id=row["analysis_id"],
+            prior_case_id=row["case_id"],
+            page=int(row["page"]),
+            hamming_distance=dist,
+            prior_sha256=row["sha256"],
+            pdq_hamming_distance=pdq_dist,
+            object_graph_match=bool(
+                object_graph_hash and row["object_graph_hash"] == object_graph_hash
+            ),
+        )
+
     async def find_similar_fingerprints(
         self,
         *,
@@ -1260,38 +1285,24 @@ class SqliteFraudStore:
         pdq_bits: str | None = None,
         object_graph_hash: str | None = None,
     ) -> list[Any]:
-        from repody_fraud.detectors.fingerprint import hamming_distance
-        from repody_fraud.schemas.analyses import FingerprintMatch
-
         def _op() -> list[Any]:
             with self._lock:
                 rows = self._conn.execute("SELECT * FROM document_fingerprints").fetchall()
-            matches: list[FingerprintMatch] = []
+            matches: list[Any] = []
             for row in rows:
                 if account is not None and row["account_id"] != account:
                     continue
                 if exclude_case_id is not None and row["case_id"] == exclude_case_id:
                     continue
-                dist = hamming_distance(row["phash_bits"], phash_bits)
-                graph_match = bool(
-                    object_graph_hash and row["object_graph_hash"] == object_graph_hash
+                hit = self._match_fingerprint_row(
+                    row,
+                    phash_bits=phash_bits,
+                    max_distance=max_distance,
+                    pdq_bits=pdq_bits,
+                    object_graph_hash=object_graph_hash,
                 )
-                pdq_dist: int | None = None
-                if pdq_bits and row["pdq_bits"] and len(pdq_bits) == len(row["pdq_bits"]):
-                    pdq_dist = hamming_distance(row["pdq_bits"], pdq_bits)
-                if dist <= max_distance or (pdq_dist is not None and pdq_dist <= 31):
-                    matches.append(
-                        FingerprintMatch(
-                            fingerprint_id=row["id"],
-                            prior_analysis_id=row["analysis_id"],
-                            prior_case_id=row["case_id"],
-                            page=int(row["page"]),
-                            hamming_distance=dist,
-                            prior_sha256=row["sha256"],
-                            pdq_hamming_distance=pdq_dist,
-                            object_graph_match=graph_match,
-                        )
-                    )
+                if hit is not None:
+                    matches.append(hit)
             matches.sort(key=lambda m: m.hamming_distance)
             return matches[:5]
 

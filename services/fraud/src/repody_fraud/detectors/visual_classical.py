@@ -233,7 +233,7 @@ def _compute_dct_double_quantization_score(gray: np.ndarray) -> float:
         if total < 100.0:
             continue
         # Comb-gap periodicity: compare local minima vs neighbor mean across populated bins.
-        nz_idx = np.where(hist >= 2.0)[0]
+        nz_idx = np.nonzero(hist >= 2.0)[0]
         if nz_idx.size < 8:
             continue
         lo, hi = int(nz_idx[0]), int(nz_idx[-1])
@@ -481,6 +481,90 @@ def _build_pdf_text_mask(
     return mask
 
 
+def _extract_valid_clone_candidates(
+    keypoints: Sequence[cv2.KeyPoint],
+    group: Sequence[cv2.DMatch],
+    max_distance: float,
+) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    candidates: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for m in group:
+        if m.queryIdx == m.trainIdx or m.distance > max_distance:
+            continue
+        p1 = (float(keypoints[m.queryIdx].pt[0]), float(keypoints[m.queryIdx].pt[1]))
+        p2 = (float(keypoints[m.trainIdx].pt[0]), float(keypoints[m.trainIdx].pt[1]))
+        if float(np.hypot(p1[0] - p2[0], p1[1] - p2[1])) >= 28.0:
+            candidates.append((p1, p2))
+    return candidates
+
+
+def _both_in_pdf_text_mask(
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    h: int,
+    w: int,
+    pdf_text_mask: np.ndarray | None,
+) -> bool:
+    if pdf_text_mask is None:
+        return False
+    x1i = min(w - 1, max(0, round(p1[0])))
+    y1i = min(h - 1, max(0, round(p1[1])))
+    x2i = min(w - 1, max(0, round(p2[0])))
+    y2i = min(h - 1, max(0, round(p2[1])))
+    return bool(pdf_text_mask[y1i, x1i] and pdf_text_mask[y2i, x2i])
+
+
+def _is_header_footer_repeat(
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    h: int,
+    margin_y: float,
+) -> bool:
+    if abs(p1[1] - p2[1]) >= 4.0:
+        return False
+    in_top = p1[1] < margin_y and p2[1] < margin_y
+    in_bottom = p1[1] > h - margin_y and p2[1] > h - margin_y
+    return in_top or in_bottom
+
+
+def _verify_clone_pair(
+    gray: np.ndarray,
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    *,
+    margin_y: float,
+    pdf_text_mask: np.ndarray | None,
+    patch_half: int,
+    zncc_threshold: float,
+) -> tuple[tuple[int, int], tuple[tuple[float, float], tuple[float, float], float]] | None:
+    h, w = gray.shape
+    # Skip pairs where both keypoints lie inside native PDF vector text blocks
+    # (repeated words/columns across table rows are rendered typography, not bitmap clones).
+    if _both_in_pdf_text_mask(p1, p2, h, w, pdf_text_mask):
+        return None
+    # Suppress identical header/footer margin strip repeats.
+    if _is_header_footer_repeat(p1, p2, h, margin_y):
+        return None
+
+    patch1 = _extract_patch(gray, p1[0], p1[1], patch_half)
+    patch2 = _extract_patch(gray, p2[0], p2[1], patch_half)
+    if patch1 is None or patch2 is None:
+        return None
+
+    corr = _dense_zncc(patch1, patch2)
+    if corr < zncc_threshold:
+        return None
+
+    # Canonicalize displacement direction so (p1->p2) and (p2->p1) share one bucket.
+    dx = p2[0] - p1[0]
+    dy = p2[1] - p1[1]
+    if dx < 0 or (dx == 0 and dy < 0):
+        p1, p2 = p2, p1
+        dx, dy = -dx, -dy
+
+    offset = (round(dx / 10.0), round(dy / 10.0))
+    return offset, (p1, p2, corr)
+
+
 def _collect_verified_clone_buckets(
     gray: np.ndarray,
     keypoints: Sequence[cv2.KeyPoint],
@@ -492,68 +576,107 @@ def _collect_verified_clone_buckets(
     zncc_threshold: float = 0.85,
 ) -> dict[tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]]:
     """Filter self-matches via displacement, periodic-grid suppression, and dense ZNCC >= 0.85."""
-    h, w = gray.shape
-    margin_y = 0.06 * h
+    margin_y = 0.06 * gray.shape[0]
     buckets: dict[
         tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]
     ] = {}
 
     for group in matches:
         # Count distinct valid target displacements for this query keypoint to suppress grids.
-        valid_candidates: list[tuple[tuple[float, float], tuple[float, float]]] = []
-        for m in group:
-            if m.queryIdx == m.trainIdx or m.distance > max_distance:
-                continue
-            p1 = (float(keypoints[m.queryIdx].pt[0]), float(keypoints[m.queryIdx].pt[1]))
-            p2 = (float(keypoints[m.trainIdx].pt[0]), float(keypoints[m.trainIdx].pt[1]))
-            dist = float(np.hypot(p1[0] - p2[0], p1[1] - p2[1]))
-            if dist < 28.0:
-                continue
-            valid_candidates.append((p1, p2))
-
+        valid_candidates = _extract_valid_clone_candidates(keypoints, group, max_distance)
         # Keypoints matching >= 4 distinct distant locations usually belong to repetitive grids/glyphs.
         if len(valid_candidates) >= 4:
             continue
 
         for p1, p2 in valid_candidates:
-            # Skip pairs where both keypoints lie inside native PDF vector text blocks
-            # (repeated words/columns across table rows are rendered typography, not bitmap clones).
-            if pdf_text_mask is not None:
-                x1i = min(w - 1, max(0, round(p1[0])))
-                y1i = min(h - 1, max(0, round(p1[1])))
-                x2i = min(w - 1, max(0, round(p2[0])))
-                y2i = min(h - 1, max(0, round(p2[1])))
-                if pdf_text_mask[y1i, x1i] and pdf_text_mask[y2i, x2i]:
-                    continue
-
-            # Suppress identical header/footer margin strip repeats.
-            in_header_footer = (p1[1] < margin_y and p2[1] < margin_y) or (
-                p1[1] > h - margin_y and p2[1] > h - margin_y
+            verified = _verify_clone_pair(
+                gray,
+                p1,
+                p2,
+                margin_y=margin_y,
+                pdf_text_mask=pdf_text_mask,
+                patch_half=patch_half,
+                zncc_threshold=zncc_threshold,
             )
-            if in_header_footer and abs(p1[1] - p2[1]) < 4.0:
-                continue
-
-            patch1 = _extract_patch(gray, p1[0], p1[1], patch_half)
-            patch2 = _extract_patch(gray, p2[0], p2[1], patch_half)
-            if patch1 is None or patch2 is None:
-                continue
-
-            corr = _dense_zncc(patch1, patch2)
-            if corr < zncc_threshold:
-                continue
-
-            # Canonicalize displacement direction so (p1->p2) and (p2->p1) share one bucket.
-            dx = p2[0] - p1[0]
-            dy = p2[1] - p1[1]
-            if dx < 0 or (dx == 0 and dy < 0):
-                p1, p2 = p2, p1
-                dx, dy = -dx, -dy
-
-            offset = (round(dx / 10.0), round(dy / 10.0))
-            buckets.setdefault(offset, []).append((p1, p2, corr))
-            break
+            if verified is not None:
+                offset, entry = verified
+                buckets.setdefault(offset, []).append(entry)
+                break
 
     return buckets
+
+
+def _create_secondary_copy_move_detector() -> tuple[Any, float]:
+    akaze_factory: Any = getattr(cv2, "AKAZE_create", None)
+    if akaze_factory is None:
+        akaze_cls = getattr(cv2, "AKAZE", None)
+        akaze_factory = getattr(akaze_cls, "create", None) if akaze_cls is not None else None
+    if callable(akaze_factory):
+        return akaze_factory(), 48.0
+    return cv2.ORB.create(nfeatures=1200), 24.0
+
+
+def _merge_keypoint_clone_buckets(
+    gray: np.ndarray,
+    detector: Any,
+    norm_type: int,
+    max_distance: float,
+    pdf_text_mask: np.ndarray | None,
+    all_buckets: dict[
+        tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]
+    ],
+) -> None:
+    keypoints, descriptors = detector.detectAndCompute(gray, None)
+    if descriptors is None or len(keypoints) < 8:
+        return
+    matcher = cv2.BFMatcher(norm_type, crossCheck=False)
+    k = min(5, len(keypoints))
+    buckets = _collect_verified_clone_buckets(
+        gray,
+        keypoints,
+        matcher.knnMatch(descriptors, descriptors, k=k),
+        max_distance=max_distance,
+        pdf_text_mask=pdf_text_mask,
+    )
+    for offset, items in buckets.items():
+        all_buckets.setdefault(offset, []).extend(items)
+
+
+def _select_best_clone_bucket(
+    all_buckets: dict[
+        tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]
+    ],
+) -> list[tuple[tuple[float, float], tuple[float, float], float]]:
+    best_pairs: list[tuple[tuple[float, float], tuple[float, float], float]] = []
+    for items in all_buckets.values():
+        seen_cells: set[tuple[int, int]] = set()
+        unique: list[tuple[tuple[float, float], tuple[float, float], float]] = []
+        for p1, p2, corr in items:
+            cell = (int(p1[0] // 8), int(p1[1] // 8))
+            if cell not in seen_cells:
+                seen_cells.add(cell)
+                unique.append((p1, p2, corr))
+        if len(unique) > len(best_pairs):
+            best_pairs = unique
+    return best_pairs
+
+
+def _render_clone_mask(
+    h: int,
+    w: int,
+    pairs: Sequence[tuple[tuple[float, float], tuple[float, float], float]],
+) -> np.ndarray:
+    binary = np.zeros((h, w), dtype=np.uint8)
+    for p1, p2, _corr in pairs:
+        for pt in (p1, p2):
+            cv2.rectangle(
+                binary,
+                (max(0, int(pt[0]) - 14), max(0, int(pt[1]) - 14)),
+                (min(w - 1, int(pt[0]) + 14), min(h - 1, int(pt[1]) + 14)),
+                255,
+                -1,
+            )
+    return binary
 
 
 def _detect_copy_move_sift_akaze(
@@ -570,75 +693,39 @@ def _detect_copy_move_sift_akaze(
         return 0, 0.0, [], empty_mask
 
     pdf_text_mask = _build_pdf_text_mask(h, w, text_blocks, page_num) if text_blocks else None
-
     all_buckets: dict[
         tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]
     ] = {}
 
     # 1. Primary: SIFT (scale/rotation invariant, Apache-2.0/BSD, patent expired 2020).
-    sift = cv2.SIFT.create(nfeatures=1500)
-    kp_sift, desc_sift = sift.detectAndCompute(gray, None)
-    if desc_sift is not None and len(kp_sift) >= 8:
-        bf_l2 = cv2.BFMatcher(cv2.NORM_L2, crossCheck=False)
-        k = min(5, len(kp_sift))
-        sift_buckets = _collect_verified_clone_buckets(
-            gray,
-            kp_sift,
-            bf_l2.knnMatch(desc_sift, desc_sift, k=k),
-            max_distance=140.0,
-            pdf_text_mask=pdf_text_mask,
-        )
-        for offset, items in sift_buckets.items():
-            all_buckets.setdefault(offset, []).extend(items)
+    _merge_keypoint_clone_buckets(
+        gray,
+        cv2.SIFT.create(nfeatures=1500),
+        cv2.NORM_L2,
+        140.0,
+        pdf_text_mask,
+        all_buckets,
+    )
 
     # 2. Secondary: AKAZE when available in the OpenCV build (with ZNCC-verified ORB fallback
     # on OpenCV 5.x headless builds where AKAZE is omitted from core).
     best_so_far = max((len(v) for v in all_buckets.values()), default=0)
     if best_so_far < 6:
-        akaze_factory: Any = getattr(cv2, "AKAZE_create", None)
-        if akaze_factory is None:
-            akaze_cls = getattr(cv2, "AKAZE", None)
-            akaze_factory = getattr(akaze_cls, "create", None) if akaze_cls is not None else None
-
-        secondary: Any
-        if callable(akaze_factory):
-            secondary = akaze_factory()
-            sec_max_dist = 48.0
-        else:
-            secondary = cv2.ORB.create(nfeatures=1200)
-            sec_max_dist = 24.0
-
-        kp_sec, desc_sec = secondary.detectAndCompute(gray, None)
-        if desc_sec is not None and len(kp_sec) >= 8:
-            bf_hamming = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
-            k = min(5, len(kp_sec))
-            sec_buckets = _collect_verified_clone_buckets(
-                gray,
-                kp_sec,
-                bf_hamming.knnMatch(desc_sec, desc_sec, k=k),
-                max_distance=sec_max_dist,
-                pdf_text_mask=pdf_text_mask,
-            )
-            for offset, items in sec_buckets.items():
-                all_buckets.setdefault(offset, []).extend(items)
+        secondary, sec_max_dist = _create_secondary_copy_move_detector()
+        _merge_keypoint_clone_buckets(
+            gray,
+            secondary,
+            cv2.NORM_HAMMING,
+            sec_max_dist,
+            pdf_text_mask,
+            all_buckets,
+        )
 
     if not all_buckets:
         return 0, 0.0, [], empty_mask
 
     # Deduplicate near-identical spatial pairs inside each bucket.
-    best_pairs: list[tuple[tuple[float, float], tuple[float, float], float]] = []
-    for items in all_buckets.values():
-        seen_cells: set[tuple[int, int]] = set()
-        unique: list[tuple[tuple[float, float], tuple[float, float], float]] = []
-        for p1, p2, corr in items:
-            cell = (int(p1[0] // 8), int(p1[1] // 8))
-            if cell in seen_cells:
-                continue
-            seen_cells.add(cell)
-            unique.append((p1, p2, corr))
-        if len(unique) > len(best_pairs):
-            best_pairs = unique
-
+    best_pairs = _select_best_clone_bucket(all_buckets)
     if len(best_pairs) < 6:
         return len(best_pairs), 0.0, [], empty_mask
 
@@ -649,23 +736,7 @@ def _detect_copy_move_sift_akaze(
         return len(best_pairs), 0.0, [], empty_mask
 
     mean_zncc = float(np.mean([p[2] for p in best_pairs]))
-    binary = np.zeros((h, w), dtype=np.uint8)
-    for p1, p2, _corr in best_pairs:
-        cv2.rectangle(
-            binary,
-            (max(0, int(p1[0]) - 14), max(0, int(p1[1]) - 14)),
-            (min(w - 1, int(p1[0]) + 14), min(h - 1, int(p1[1]) + 14)),
-            255,
-            -1,
-        )
-        cv2.rectangle(
-            binary,
-            (max(0, int(p2[0]) - 14), max(0, int(p2[1]) - 14)),
-            (min(w - 1, int(p2[0]) + 14), min(h - 1, int(p2[1]) + 14)),
-            255,
-            -1,
-        )
-
+    binary = _render_clone_mask(h, w, best_pairs)
     boxes = contours_to_normalized_bboxes(binary, min_area=576, limit=6)
     return len(best_pairs), mean_zncc, boxes, (binary > 0).astype(np.float32)
 
@@ -758,6 +829,95 @@ def _map_sub_bbox_to_page(
     )
 
 
+def _project_anomaly_onto_heatmap(
+    jpeg_heatmap: np.ndarray,
+    anom_map: np.ndarray,
+    bbox: tuple[float, float, float, float] | None,
+) -> np.ndarray:
+    h, w = jpeg_heatmap.shape[:2]
+    if bbox is None:
+        resized = cv2.resize(anom_map, (w, h), interpolation=cv2.INTER_LINEAR)
+        return np.maximum(jpeg_heatmap, resized)
+
+    px1 = max(0, int(bbox[0] * w))
+    py1 = max(0, int(bbox[1] * h))
+    px2 = min(w, int(np.ceil(bbox[2] * w)))
+    py2 = min(h, int(np.ceil(bbox[3] * h)))
+    if px2 > px1 and py2 > py1:
+        resized = cv2.resize(anom_map, (px2 - px1, py2 - py1), interpolation=cv2.INTER_LINEAR)
+        jpeg_heatmap[py1:py2, px1:px2] = np.maximum(jpeg_heatmap[py1:py2, px1:px2], resized)
+    return jpeg_heatmap
+
+
+def _evaluate_single_jpeg_target(
+    img: EmbeddedImageInfo,
+    text_blocks: Sequence[PdfTextBlock],
+    page_num: int,
+) -> tuple[FraudFinding, np.ndarray] | None:
+    try:
+        anom_map, ela_z, dq_score, grid_z, q_profile = _analyze_native_jpeg_forensics(
+            img.raw_bytes,
+            img.quantization_tables,
+            text_blocks=text_blocks,
+            page_num=page_num,
+        )
+    except Exception as exc:
+        log.debug("jpeg_forensics_skipped", page=page_num, xobject=img.name, error=repr(exc))
+        return None
+
+    # Trigger only on strong localized JPEG editing or double-quantization + block-grid mismatch.
+    is_ela_spike = ela_z >= 8.5
+    is_dq_grid = dq_score >= 0.28 and (grid_z >= 5.5 or ela_z >= 6.0)
+    if not (is_ela_spike or is_dq_grid):
+        return None
+
+    boxes = contours_to_normalized_bboxes(
+        (anom_map >= 0.55).astype(np.uint8) * 255,
+        min_area=120,
+        limit=3,
+    )
+    if not boxes and is_dq_grid:
+        boxes = [(0.0, 0.0, 1.0, 1.0)]
+    if not boxes:
+        return None
+
+    page_bbox = _map_sub_bbox_to_page(boxes[0], img.bbox)
+    conf = round(
+        min(0.86, max(0.58, 0.50 + 0.03 * max(ela_z - 5.0, 0.0) + 0.4 * dq_score)),
+        4,
+    )
+    finding = FraudFinding(
+        detector="visual_classical",
+        tier=3,
+        code="VISUAL_JPEG_DOUBLE_QUANTIZATION" if is_dq_grid else "VISUAL_ELA_ANOMALY",
+        severity="medium",
+        title=(
+            "JPEG double-quantization / DCT block-grid anomaly"
+            if is_dq_grid
+            else "Localized native JPEG compression anomaly"
+        ),
+        detail=(
+            f"Page {page_num} native JPEG exhibits compression/DCT inconsistency "
+            f"(ela_z={ela_z:.1f}, dq={dq_score:.2f}, grid_z={grid_z:.1f}, "
+            f"q_table={q_profile.get('profile', 'unknown')})."
+        ),
+        page=page_num,
+        bbox=page_bbox,
+        signal_class="corroborating",
+        signal_family="visual_classical",
+        confidence=conf,
+        evidence_data={
+            "kind": "jpeg_forensics",
+            "q_table_profile": q_profile,
+            "ela_peak_z": round(ela_z, 3),
+            "dq_score": round(dq_score, 3),
+            "grid_mismatch_z": round(grid_z, 3),
+            "xobject_name": img.name,
+        },
+    )
+    return finding, anom_map
+
+
 def _evaluate_jpeg_targets(
     document: NormalizedDocument,
     page_num: int,
@@ -779,86 +939,160 @@ def _evaluate_jpeg_targets(
         return findings, jpeg_heatmap
 
     for img in jpeg_targets:
-        try:
-            anom_map, ela_z, dq_score, grid_z, q_profile = _analyze_native_jpeg_forensics(
-                img.raw_bytes,
-                img.quantization_tables,
-                text_blocks=document.pdf_text_blocks,
-                page_num=page_num,
-            )
-        except Exception as exc:
-            log.debug("jpeg_forensics_skipped", page=page_num, xobject=img.name, error=repr(exc))
+        result = _evaluate_single_jpeg_target(img, document.pdf_text_blocks, page_num)
+        if result is None:
             continue
-
-        # Trigger only on strong localized JPEG editing or double-quantization + block-grid mismatch.
-        is_ela_spike = ela_z >= 8.5
-        is_dq_grid = dq_score >= 0.28 and (grid_z >= 5.5 or ela_z >= 6.0)
-        if not (is_ela_spike or is_dq_grid):
-            continue
-
-        boxes = contours_to_normalized_bboxes(
-            (anom_map >= 0.55).astype(np.uint8) * 255,
-            min_area=120,
-            limit=3,
-        )
-        if not boxes and is_dq_grid:
-            boxes = [(0.0, 0.0, 1.0, 1.0)]
-        if not boxes:
-            continue
-
-        page_bbox = _map_sub_bbox_to_page(boxes[0], img.bbox)
-        conf = round(
-            min(0.86, max(0.58, 0.50 + 0.03 * max(ela_z - 5.0, 0.0) + 0.4 * dq_score)),
-            4,
-        )
-        findings.append(
-            FraudFinding(
-                detector="visual_classical",
-                tier=3,
-                code="VISUAL_JPEG_DOUBLE_QUANTIZATION" if is_dq_grid else "VISUAL_ELA_ANOMALY",
-                severity="medium",
-                title=(
-                    "JPEG double-quantization / DCT block-grid anomaly"
-                    if is_dq_grid
-                    else "Localized native JPEG compression anomaly"
-                ),
-                detail=(
-                    f"Page {page_num} native JPEG exhibits compression/DCT inconsistency "
-                    f"(ela_z={ela_z:.1f}, dq={dq_score:.2f}, grid_z={grid_z:.1f}, "
-                    f"q_table={q_profile.get('profile', 'unknown')})."
-                ),
-                page=page_num,
-                bbox=page_bbox,
-                signal_class="corroborating",
-                signal_family="visual_classical",
-                confidence=conf,
-                evidence_data={
-                    "kind": "jpeg_forensics",
-                    "q_table_profile": q_profile,
-                    "ela_peak_z": round(ela_z, 3),
-                    "dq_score": round(dq_score, 3),
-                    "grid_mismatch_z": round(grid_z, 3),
-                    "xobject_name": img.name,
-                },
-            )
-        )
-
-        # Project XObject anomaly map onto full-page heatmap coordinates.
-        if img.bbox is not None:
-            px1 = max(0, int(img.bbox[0] * w))
-            py1 = max(0, int(img.bbox[1] * h))
-            px2 = min(w, int(np.ceil(img.bbox[2] * w)))
-            py2 = min(h, int(np.ceil(img.bbox[3] * h)))
-            if px2 > px1 and py2 > py1:
-                resized = cv2.resize(
-                    anom_map, (px2 - px1, py2 - py1), interpolation=cv2.INTER_LINEAR
-                )
-                jpeg_heatmap[py1:py2, px1:px2] = np.maximum(jpeg_heatmap[py1:py2, px1:px2], resized)
-        else:
-            resized = cv2.resize(anom_map, (w, h), interpolation=cv2.INTER_LINEAR)
-            jpeg_heatmap = np.maximum(jpeg_heatmap, resized)
+        finding, anom_map = result
+        findings.append(finding)
+        jpeg_heatmap = _project_anomaly_onto_heatmap(jpeg_heatmap, anom_map, img.bbox)
 
     return findings, jpeg_heatmap
+
+
+def _evaluate_noise_consistency(
+    rgb: np.ndarray,
+    exclude_mask: np.ndarray,
+    page_num: int,
+) -> tuple[FraudFinding | None, np.ndarray]:
+    noise_map, noise_z = _compute_text_masked_noise_map(rgb, exclude_mask)
+    if noise_z < 8.0:
+        return None, noise_map
+    noise_boxes = contours_to_normalized_bboxes(
+        (noise_map >= 0.60).astype(np.uint8) * 255,
+        min_area=256,
+        limit=3,
+    )
+    if not noise_boxes:
+        return None, noise_map
+
+    conf = round(min(0.84, 0.55 + 0.025 * (noise_z - 8.0)), 4)
+    finding = FraudFinding(
+        detector="visual_classical",
+        tier=3,
+        code="VISUAL_NOISE_INCONSISTENCY",
+        severity="medium",
+        title="Local background noise-floor inconsistency",
+        detail=(
+            f"Page {page_num} exhibits localized text-masked Haar-HH/SRM noise "
+            f"divergence (z={noise_z:.1f})."
+        ),
+        page=page_num,
+        bbox=noise_boxes[0],
+        signal_class="corroborating",
+        signal_family="visual_classical",
+        confidence=conf,
+        evidence_data={
+            "kind": "noise_consistency",
+            "peak_z": round(noise_z, 3),
+        },
+    )
+    return finding, noise_map
+
+
+def _evaluate_copy_move(
+    rgb: np.ndarray,
+    text_blocks: Sequence[PdfTextBlock],
+    page_num: int,
+) -> tuple[FraudFinding | None, np.ndarray]:
+    clone_count, mean_zncc, clone_boxes, clone_mask = _detect_copy_move_sift_akaze(
+        rgb,
+        text_blocks=text_blocks,
+        page_num=page_num,
+    )
+    if not clone_boxes:
+        return None, clone_mask
+
+    conf = round(min(0.92, 0.72 + 0.01 * min(clone_count, 20)), 4)
+    finding = FraudFinding(
+        detector="visual_classical",
+        tier=3,
+        code="VISUAL_COPY_MOVE_CLONE",
+        severity="high",
+        title="Cloned visual region detected (copy-move)",
+        detail=(
+            f"SIFT/AKAZE matching verified {clone_count} dense-ZNCC cloned pairs "
+            f"(mean_zncc={mean_zncc:.3f})."
+        ),
+        page=page_num,
+        bbox=clone_boxes[0],
+        signal_class="corroborating",
+        signal_family="visual_classical",
+        confidence=conf,
+        evidence_data={
+            "kind": "copy_move",
+            "verified_pairs": clone_count,
+            "mean_zncc": round(mean_zncc, 4),
+            "bboxes": [list(b) for b in clone_boxes],
+        },
+    )
+    return finding, clone_mask
+
+
+def _evaluate_screen_replay_finding(rgb: np.ndarray, page_num: int) -> FraudFinding | None:
+    moire_z, glare_ratio, moire_hit = _detect_screen_replay_moire(rgb)
+    if not moire_hit:
+        return None
+    conf = round(min(0.88, 0.65 + 0.03 * max(moire_z - 6.5, 0.0)), 4)
+    return FraudFinding(
+        detector="visual_classical",
+        tier=3,
+        code="KYC_SCREEN_REPLAY_MOIRE",
+        severity="high",
+        title="Screen-replay Moire interference detected",
+        detail=(
+            f"Page {page_num} notched 2D FFT detected off-axis periodic Moire "
+            f"peaks (peak_z={moire_z:.1f}, glare_ratio={glare_ratio:.3f})."
+        ),
+        page=page_num,
+        bbox=(0.0, 0.0, 1.0, 1.0),
+        signal_class="corroborating",
+        signal_family="kyc_spoof",
+        confidence=conf,
+        evidence_data={
+            "kind": "kyc_moire",
+            "moire_peak_z": round(moire_z, 3),
+            "glare_ratio": round(glare_ratio, 4),
+        },
+    )
+
+
+def _combine_page_heatmaps(h: int, w: int, maps: Sequence[np.ndarray]) -> np.ndarray:
+    aligned = [m if m.shape == (h, w) else np.zeros((h, w), dtype=np.float32) for m in maps]
+    return np.maximum.reduce(aligned)
+
+
+def _analyze_single_page(
+    document: NormalizedDocument,
+    page_num: int,
+    rgb: np.ndarray,
+    *,
+    run_kyc_moire: bool,
+) -> tuple[list[FraudFinding], np.ndarray]:
+    h, w = rgb.shape[:2]
+    exclude_mask = _build_ink_and_text_mask(rgb, document.pdf_text_blocks, page_num)
+
+    # 1. JPEG-native Q-table, 8x8 DCT block-grid alignment, and DQ check.
+    jpeg_findings, jpeg_map = _evaluate_jpeg_targets(document, page_num, rgb)
+    page_findings = list(jpeg_findings)
+
+    # 2. Text-masked Haar-HH + SRM residual noise consistency.
+    noise_finding, noise_map = _evaluate_noise_consistency(rgb, exclude_mask, page_num)
+    if noise_finding is not None:
+        page_findings.append(noise_finding)
+
+    # 3. SIFT + AKAZE copy-move with dense ZNCC verification.
+    clone_finding, clone_mask = _evaluate_copy_move(rgb, document.pdf_text_blocks, page_num)
+    if clone_finding is not None:
+        page_findings.append(clone_finding)
+
+    # 4. Notched 2D FFT Moire & specular glare screen-replay check.
+    if run_kyc_moire:
+        moire_finding = _evaluate_screen_replay_finding(rgb, page_num)
+        if moire_finding is not None:
+            page_findings.append(moire_finding)
+
+    combined = _combine_page_heatmaps(h, w, (jpeg_map, noise_map, clone_mask))
+    return page_findings, combined
 
 
 def _analyze_normalized_document(
@@ -876,119 +1110,15 @@ def _analyze_normalized_document(
     )
 
     for page_num, rgb in enumerate(pages, start=1):
-        h, w = rgb.shape[:2]
-        page_findings: list[FraudFinding] = []
-        exclude_mask = _build_ink_and_text_mask(rgb, document.pdf_text_blocks, page_num)
-
-        # 1. JPEG-native Q-table, 8x8 DCT block-grid alignment, and DQ check.
-        jpeg_findings, jpeg_map = _evaluate_jpeg_targets(document, page_num, rgb)
-        page_findings.extend(jpeg_findings)
-
-        # 2. Text-masked Haar-HH + SRM residual noise consistency.
-        noise_map, noise_z = _compute_text_masked_noise_map(rgb, exclude_mask)
-        if noise_z >= 8.0:
-            noise_boxes = contours_to_normalized_bboxes(
-                (noise_map >= 0.60).astype(np.uint8) * 255,
-                min_area=256,
-                limit=3,
-            )
-            if noise_boxes:
-                conf = round(min(0.84, 0.55 + 0.025 * (noise_z - 8.0)), 4)
-                page_findings.append(
-                    FraudFinding(
-                        detector="visual_classical",
-                        tier=3,
-                        code="VISUAL_NOISE_INCONSISTENCY",
-                        severity="medium",
-                        title="Local background noise-floor inconsistency",
-                        detail=(
-                            f"Page {page_num} exhibits localized text-masked Haar-HH/SRM noise "
-                            f"divergence (z={noise_z:.1f})."
-                        ),
-                        page=page_num,
-                        bbox=noise_boxes[0],
-                        signal_class="corroborating",
-                        signal_family="visual_classical",
-                        confidence=conf,
-                        evidence_data={
-                            "kind": "noise_consistency",
-                            "peak_z": round(noise_z, 3),
-                        },
-                    )
-                )
-
-        # 3. SIFT + AKAZE copy-move with dense ZNCC verification.
-        clone_count, mean_zncc, clone_boxes, clone_mask = _detect_copy_move_sift_akaze(
+        page_findings, combined = _analyze_single_page(
+            document,
+            page_num,
             rgb,
-            text_blocks=document.pdf_text_blocks,
-            page_num=page_num,
+            run_kyc_moire=run_kyc_moire,
         )
-        if clone_boxes:
-            conf = round(min(0.92, 0.72 + 0.01 * min(clone_count, 20)), 4)
-            page_findings.append(
-                FraudFinding(
-                    detector="visual_classical",
-                    tier=3,
-                    code="VISUAL_COPY_MOVE_CLONE",
-                    severity="high",
-                    title="Cloned visual region detected (copy-move)",
-                    detail=(
-                        f"SIFT/AKAZE matching verified {clone_count} dense-ZNCC cloned pairs "
-                        f"(mean_zncc={mean_zncc:.3f})."
-                    ),
-                    page=page_num,
-                    bbox=clone_boxes[0],
-                    signal_class="corroborating",
-                    signal_family="visual_classical",
-                    confidence=conf,
-                    evidence_data={
-                        "kind": "copy_move",
-                        "verified_pairs": clone_count,
-                        "mean_zncc": round(mean_zncc, 4),
-                        "bboxes": [list(b) for b in clone_boxes],
-                    },
-                )
-            )
-
-        # 4. Notched 2D FFT Moire & specular glare screen-replay check.
-        if run_kyc_moire:
-            moire_z, glare_ratio, moire_hit = _detect_screen_replay_moire(rgb)
-            if moire_hit:
-                conf = round(min(0.88, 0.65 + 0.03 * max(moire_z - 6.5, 0.0)), 4)
-                page_findings.append(
-                    FraudFinding(
-                        detector="visual_classical",
-                        tier=3,
-                        code="KYC_SCREEN_REPLAY_MOIRE",
-                        severity="high",
-                        title="Screen-replay Moire interference detected",
-                        detail=(
-                            f"Page {page_num} notched 2D FFT detected off-axis periodic Moire "
-                            f"peaks (peak_z={moire_z:.1f}, glare_ratio={glare_ratio:.3f})."
-                        ),
-                        page=page_num,
-                        bbox=(0.0, 0.0, 1.0, 1.0),
-                        signal_class="corroborating",
-                        signal_family="kyc_spoof",
-                        confidence=conf,
-                        evidence_data={
-                            "kind": "kyc_moire",
-                            "moire_peak_z": round(moire_z, 3),
-                            "glare_ratio": round(glare_ratio, 4),
-                        },
-                    )
-                )
-
         if not page_findings:
             continue
 
-        combined = np.maximum.reduce(
-            [
-                jpeg_map if jpeg_map.shape == (h, w) else np.zeros((h, w), dtype=np.float32),
-                noise_map if noise_map.shape == (h, w) else np.zeros((h, w), dtype=np.float32),
-                clone_mask if clone_mask.shape == (h, w) else np.zeros((h, w), dtype=np.float32),
-            ]
-        )
         artifact_idx = len(findings)
         findings.extend(page_findings)
         evidence.append(

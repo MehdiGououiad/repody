@@ -50,13 +50,15 @@ class CatalogModel:
     version: str
 
 
+_SPDX_APACHE_2 = "Apache-2.0"
+
 COMMERCIAL_SAFE_CATALOG: tuple[CatalogModel, ...] = (
     CatalogModel(
         model_id="catnet-v2",
         display_name="CAT-Net v2",
         task="tampering",
         default_filename="catnet_v2.onnx",
-        spdx_license="Apache-2.0",
+        spdx_license=_SPDX_APACHE_2,
         license_note="Apache-2.0 code / CC-BY-4.0 weights",
         upstream_repo="mjkwon2021/CAT-Net",
         input_size=512,
@@ -70,7 +72,7 @@ COMMERCIAL_SAFE_CATALOG: tuple[CatalogModel, ...] = (
         display_name="SAFIRE",
         task="tampering",
         default_filename="safire.onnx",
-        spdx_license="Apache-2.0",
+        spdx_license=_SPDX_APACHE_2,
         license_note="Apache-2.0 code / CC-BY-4.0 weights",
         upstream_repo="mjkwon2021/SAFIRE",
         input_size=512,
@@ -98,7 +100,7 @@ COMMERCIAL_SAFE_CATALOG: tuple[CatalogModel, ...] = (
         display_name="MiniFASNetV2",
         task="kyc_pad",
         default_filename="minifasnet_v2.onnx",
-        spdx_license="Apache-2.0",
+        spdx_license=_SPDX_APACHE_2,
         license_note="Apache-2.0 code & weights",
         upstream_repo="minivision-ai/Silent-Face-Anti-Spoofing",
         input_size=80,
@@ -112,7 +114,7 @@ COMMERCIAL_SAFE_CATALOG: tuple[CatalogModel, ...] = (
         display_name="DINOv2-small",
         task="embedding",
         default_filename="dinov2_small.onnx",
-        spdx_license="Apache-2.0",
+        spdx_license=_SPDX_APACHE_2,
         license_note="Apache-2.0 code & weights",
         upstream_repo="facebookresearch/dinov2",
         input_size=224,

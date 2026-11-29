@@ -100,29 +100,26 @@ def _prepare_dct_tensor(tile_rgb: np.ndarray, *, target_channels: int = 1) -> np
     return vol
 
 
+def _is_unit_probability(arr: np.ndarray) -> bool:
+    return float(arr.min()) >= 0.0 and float(arr.max()) <= 1.0
+
+
+def _decode_raw_prob_map(arr: np.ndarray, tile_size: int) -> np.ndarray:
+    if arr.ndim == 2:
+        return arr if _is_unit_probability(arr) else _sigmoid(arr)
+    if arr.ndim != 3:
+        return np.zeros((tile_size, tile_size), dtype=np.float32)
+    if arr.shape[0] == 2:
+        return arr[1] if _is_unit_probability(arr) else _softmax_foreground(arr)
+    channel = arr[0]
+    return channel if _is_unit_probability(channel) else _sigmoid(channel)
+
+
 def _extract_prob_map(raw_output: np.ndarray, tile_size: int) -> np.ndarray:
     arr = np.asarray(raw_output, dtype=np.float32)
     if arr.ndim == 4:
         arr = arr[0]
-    if arr.ndim == 3:
-        if arr.shape[0] == 2:
-            prob = (
-                arr[1]
-                if (float(arr.min()) >= 0.0 and float(arr.max()) <= 1.0)
-                else _softmax_foreground(arr)
-            )
-        else:
-            channel = arr[0]
-            prob = (
-                channel
-                if (float(channel.min()) >= 0.0 and float(channel.max()) <= 1.0)
-                else _sigmoid(channel)
-            )
-    elif arr.ndim == 2:
-        prob = arr if (float(arr.min()) >= 0.0 and float(arr.max()) <= 1.0) else _sigmoid(arr)
-    else:
-        prob = np.zeros((tile_size, tile_size), dtype=np.float32)
-
+    prob = _decode_raw_prob_map(arr, tile_size)
     if prob.shape != (tile_size, tile_size):
         prob = cv2.resize(prob, (tile_size, tile_size), interpolation=cv2.INTER_LINEAR)
     return np.clip(prob, 0.0, 1.0).astype(np.float32)

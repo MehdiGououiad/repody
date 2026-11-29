@@ -31,6 +31,15 @@ _HARD_DECOMPRESSION_BOMB_PIXELS = 100_000_000
 _DIRECT_LENGTH_RE = re.compile(rb"/Length\s+(\d+)(?!\s+\d+\s+R\b)")
 _SUBSET_FONT_RE = re.compile(r"^([A-Z]{6})\+(.+)$")
 _STREAM_PRECEDING_BYTES = frozenset(b" \t\r\n\f\x00>")
+_MIME_PNG = "image/png"
+_MIME_JPEG = "image/jpeg"
+_TEXT_SHOW_OPS = frozenset({"Tj", "'", '"', "TJ"})
+_FORMAT_TO_MIME: dict[str, str] = {
+    "jpeg": _MIME_JPEG,
+    "jpg": _MIME_JPEG,
+    "png": _MIME_PNG,
+    "webp": "image/webp",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +125,61 @@ def _normalize_bbox(
     return (nx1, ny1, nx2, ny2)
 
 
+def _stream_eol_length(data: bytes, after_idx: int) -> int:
+    if data[after_idx : after_idx + 2] == b"\r\n":
+        return 2
+    if data[after_idx : after_idx + 1] == b"\n":
+        return 1
+    return 0
+
+
+def _try_jump_by_declared_length(
+    data: bytes,
+    next_stream: int,
+    body_start: int,
+    total_len: int,
+) -> int | None:
+    header_slice = data[max(0, next_stream - 256) : next_stream]
+    length_matches = list(_DIRECT_LENGTH_RE.finditer(header_slice))
+    if not length_matches:
+        return None
+    declared_len = int(length_matches[-1].group(1))
+    expected_end = body_start + declared_len
+    if declared_len < 0 or expected_end > total_len:
+        return None
+    probe = data[expected_end : min(total_len, expected_end + 32)]
+    rel_end = probe.find(b"endstream")
+    if rel_end == -1:
+        return None
+    return expected_end + rel_end + 9
+
+
+def _skip_pdf_stream(data: bytes, next_stream: int, total_len: int) -> int:
+    preceded_ok = next_stream == 0 or data[next_stream - 1] in _STREAM_PRECEDING_BYTES
+    after_idx = next_stream + 6
+    eol_len = _stream_eol_length(data, after_idx)
+    if not preceded_ok or eol_len == 0:
+        return after_idx
+
+    body_start = after_idx + eol_len
+    jumped_pos = _try_jump_by_declared_length(data, next_stream, body_start, total_len)
+    if jumped_pos is not None:
+        return jumped_pos
+
+    end_pos = data.find(b"endstream", body_start)
+    return end_pos + 9 if end_pos != -1 else body_start
+
+
+def _consume_eof_marker(data: bytes, next_eof: int) -> tuple[int, bool]:
+    at_line_start = next_eof == 0 or data[next_eof - 1] in (10, 13)
+    end = next_eof + 5
+    if data[end : end + 2] == b"\r\n":
+        end += 2
+    elif data[end : end + 1] in (b"\n", b"\r"):
+        end += 1
+    return end, at_line_start and end > 32
+
+
 def extract_pdf_revisions_safe(data: bytes) -> list[bytes]:
     """Slice raw PDF bytes at each non-stream ``%%EOF`` marker to recover revisions.
 
@@ -136,44 +200,11 @@ def extract_pdf_revisions_safe(data: bytes) -> list[bytes]:
 
         next_stream = data.find(b"stream", pos)
         if next_stream != -1 and next_stream < next_eof:
-            preceded_ok = next_stream == 0 or data[next_stream - 1] in _STREAM_PRECEDING_BYTES
-            after_idx = next_stream + 6
-            eol_len = 0
-            if data[after_idx : after_idx + 2] == b"\r\n":
-                eol_len = 2
-            elif data[after_idx : after_idx + 1] == b"\n":
-                eol_len = 1
-
-            if preceded_ok and eol_len > 0:
-                body_start = after_idx + eol_len
-                jumped = False
-                header_slice = data[max(0, next_stream - 256) : next_stream]
-                length_matches = list(_DIRECT_LENGTH_RE.finditer(header_slice))
-                if length_matches:
-                    declared_len = int(length_matches[-1].group(1))
-                    expected_end = body_start + declared_len
-                    if declared_len >= 0 and expected_end <= total_len:
-                        probe = data[expected_end : min(total_len, expected_end + 32)]
-                        rel_end = probe.find(b"endstream")
-                        if rel_end != -1:
-                            pos = expected_end + rel_end + 9
-                            jumped = True
-                if not jumped:
-                    end_pos = data.find(b"endstream", body_start)
-                    pos = end_pos + 9 if end_pos != -1 else body_start
-                continue
-
-            pos = after_idx
+            pos = _skip_pdf_stream(data, next_stream, total_len)
             continue
 
-        at_line_start = next_eof == 0 or data[next_eof - 1] in (10, 13)
-        end = next_eof + 5
-        if data[end : end + 2] == b"\r\n":
-            end += 2
-        elif data[end : end + 1] in (b"\n", b"\r"):
-            end += 1
-
-        if at_line_start and end > 32:
+        end, is_valid = _consume_eof_marker(data, next_eof)
+        if is_valid:
             revisions.append(data[:end])
         pos = end
 
@@ -237,7 +268,7 @@ def _render_pdf_pages(
             previews.append(
                 GeneratedEvidence(
                     kind="page_preview",
-                    mime_type="image/png",
+                    mime_type=_MIME_PNG,
                     data=encode_png(pil_img),
                     file_name=f"page-preview-p{idx + 1}.png",
                 )
@@ -245,6 +276,23 @@ def _render_pdf_pages(
         return total_pages, pages_rgb, previews
     finally:
         doc.close()
+
+
+def _extract_image_dpi(img: Image.Image) -> float | None:
+    dpi_info = img.info.get("dpi")
+    if not isinstance(dpi_info, tuple) or len(dpi_info) < 2:
+        return None
+    dpi_x, dpi_y = float(dpi_info[0]), float(dpi_info[1])
+    if dpi_x <= 0 or dpi_y <= 0:
+        return None
+    return round((dpi_x + dpi_y) / 2.0, 2)
+
+
+def _resolve_raster_mime(mime_type: str, img_format: str | None) -> str:
+    if mime_type and mime_type != "application/octet-stream":
+        return mime_type
+    fmt = (img_format or "").lower()
+    return _FORMAT_TO_MIME.get(fmt, mime_type)
 
 
 def _decode_raster_image(
@@ -267,25 +315,8 @@ def _decode_raster_image(
             quant_tables = _extract_jpeg_quantization(img)
             icc_raw = img.info.get("icc_profile")
             icc_hash = _extract_icc_hash(icc_raw if isinstance(icc_raw, bytes) else None)
-            dpi_info = img.info.get("dpi")
-            eff_dpi: float | None = None
-            if (
-                isinstance(dpi_info, tuple)
-                and len(dpi_info) >= 2
-                and float(dpi_info[0]) > 0
-                and float(dpi_info[1]) > 0
-            ):
-                eff_dpi = round((float(dpi_info[0]) + float(dpi_info[1])) / 2.0, 2)
-
-            resolved_mime = mime_type
-            if not resolved_mime or resolved_mime == "application/octet-stream":
-                fmt = (img.format or "").lower()
-                if fmt in ("jpeg", "jpg"):
-                    resolved_mime = "image/jpeg"
-                elif fmt == "png":
-                    resolved_mime = "image/png"
-                elif fmt == "webp":
-                    resolved_mime = "image/webp"
+            eff_dpi = _extract_image_dpi(img)
+            resolved_mime = _resolve_raster_mime(mime_type, img.format)
 
             embedded = EmbeddedImageInfo(
                 page=1,
@@ -310,7 +341,7 @@ def _decode_raster_image(
             rgb = np.asarray(rgb_img, dtype=np.uint8)
             preview = GeneratedEvidence(
                 kind="page_preview",
-                mime_type="image/png",
+                mime_type=_MIME_PNG,
                 data=encode_png(rgb_img),
                 file_name="page-preview-p1.png",
             )
@@ -355,61 +386,178 @@ def _collect_page_fonts_embedded(page: pikepdf.Page) -> dict[str, bool]:
     return embedded_map
 
 
+def _parse_tr_mode(operands: Any, fallback: int) -> int:
+    if not operands:
+        return fallback
+    try:
+        return int(operands[0])
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _extract_tj_array_text(arr: Any) -> str:
+    if not isinstance(arr, pikepdf.Array):
+        return ""
+    return "".join(str(item) for item in arr if isinstance(item, pikepdf.String))
+
+
+def _extract_emitted_text(op: str, operands: Any) -> str:
+    if op == "TJ":
+        return _extract_tj_array_text(operands[0])
+    return str(operands[-1])
+
+
+def _record_snippet_mode(text: str, mode: int, snippet_modes: dict[str, int]) -> None:
+    if mode == 0:
+        return
+    cleaned = text.strip()
+    if not cleaned:
+        return
+    snippet_modes[cleaned] = mode
+    for token in cleaned.split():
+        snippet_modes[token] = mode
+
+
 def _extract_render_mode_hints(page: pikepdf.Page) -> tuple[int, dict[str, int]]:
     """Scan a page content stream for ``Tr`` text rendering mode directives.
 
     Returns ``(default_render_mode, text_snippet_to_mode)`` where ``text_snippet_to_mode``
     records any non-zero ``Tr`` mode keyed by emitted text snippet (and normalized tokens).
     """
-    tr_stack: list[int] = [0]
-    current_tr = 0
-    seen_modes: set[int] = set()
-    snippet_modes: dict[str, int] = {}
-
     try:
         instructions = pikepdf.parse_content_stream(page)
     except Exception:
         return 0, {}
 
+    tr_stack: list[int] = [0]
+    current_tr = 0
+    seen_modes: set[int] = set()
+    snippet_modes: dict[str, int] = {}
+
     for operands, operator in instructions:
         op = str(operator)
         if op == "q":
             tr_stack.append(current_tr)
-        elif op == "Q":
-            if len(tr_stack) > 1:
-                current_tr = tr_stack.pop()
-        elif op == "Tr" and len(operands) >= 1:
-            try:
-                current_tr = int(operands[0])
-            except (TypeError, ValueError):
-                continue
-        elif op in ("Tj", "'", '"') and operands:
+        elif op == "Q" and len(tr_stack) > 1:
+            current_tr = tr_stack.pop()
+        elif op == "Tr":
+            current_tr = _parse_tr_mode(operands, current_tr)
+        elif op in _TEXT_SHOW_OPS and operands:
             seen_modes.add(current_tr)
-            if current_tr != 0:
-                raw_str = operands[-1]
-                text = str(raw_str).strip()
-                if text:
-                    snippet_modes[text] = current_tr
-                    for token in text.split():
-                        snippet_modes[token] = current_tr
-        elif op == "TJ" and operands:
-            seen_modes.add(current_tr)
-            if current_tr != 0:
-                parts: list[str] = []
-                arr = operands[0]
-                if isinstance(arr, pikepdf.Array):
-                    for item in arr:
-                        if isinstance(item, pikepdf.String):
-                            parts.append(str(item))
-                joined = "".join(parts).strip()
-                if joined:
-                    snippet_modes[joined] = current_tr
-                    for token in joined.split():
-                        snippet_modes[token] = current_tr
+            _record_snippet_mode(_extract_emitted_text(op, operands), current_tr, snippet_modes)
 
     if len(seen_modes) == 1:
         return next(iter(seen_modes)), snippet_modes
     return 0, snippet_modes
+
+
+def _resolve_block_render_mode(
+    text: str,
+    default_mode: int | None,
+    render_mode_hints: dict[str, int],
+) -> int | None:
+    if not render_mode_hints:
+        return default_mode
+    if text in render_mode_hints:
+        return render_mode_hints[text]
+    for token in text.split():
+        if token in render_mode_hints:
+            return render_mode_hints[token]
+    return default_mode
+
+
+@dataclass(slots=True)
+class _BlockAcc:
+    chars: list[str]
+    font: str
+    size: float
+    x0: float
+    top: float
+    x1: float
+    bottom: float
+    mode: int | None
+
+    def can_append(self, font: str, size: float, x0: float, top: float) -> tuple[bool, float]:
+        same_font = font == self.font and abs(size - self.size) <= 0.25
+        y_tol = max(2.0, self.size * 0.45)
+        same_line = abs(top - self.top) <= y_tol
+        x_gap = x0 - self.x1
+        close_x = -max(2.0, self.size * 0.5) <= x_gap <= max(4.0, self.size * 1.5)
+        return same_font and same_line and close_x, x_gap
+
+    def append(
+        self,
+        glyph: str,
+        x0: float,
+        top: float,
+        x1: float,
+        bottom: float,
+        x_gap: float,
+    ) -> None:
+        if x_gap > max(1.5, self.size * 0.25) and self.chars[-1] != " " and glyph != " ":
+            self.chars.append(" ")
+        self.chars.append(glyph)
+        self.x0 = min(self.x0, x0)
+        self.top = min(self.top, top)
+        self.x1 = max(self.x1, x1)
+        self.bottom = max(self.bottom, bottom)
+
+    def to_block(
+        self,
+        *,
+        page_num: int,
+        page_width: float,
+        page_height: float,
+        render_mode_hints: dict[str, int],
+    ) -> PdfTextBlock | None:
+        text = "".join(self.chars).strip()
+        if not text:
+            return None
+        resolved_mode = _resolve_block_render_mode(text, self.mode, render_mode_hints)
+        return PdfTextBlock(
+            text=text,
+            bbox=_normalize_bbox(self.x0, self.top, self.x1, self.bottom, page_width, page_height),
+            page=page_num,
+            font_name=self.font,
+            font_size=round(self.size, 2),
+            render_mode=resolved_mode,
+        )
+
+
+def _parse_char_entry(
+    ch: dict[str, Any],
+) -> tuple[str, str, float, float, float, float, float] | None:
+    glyph = str(ch.get("text", ""))
+    if not glyph:
+        return None
+    font = str(ch.get("fontname") or "")
+    size = float(ch.get("size") or 0.0)
+    x0 = float(ch.get("x0") or 0.0)
+    top = float(ch.get("top") or 0.0)
+    x1 = float(ch.get("x1") or x0)
+    bottom = float(ch.get("bottom") or top)
+    return glyph, font, size, x0, top, x1, bottom
+
+
+def _append_flushed_block(
+    blocks: list[PdfTextBlock],
+    acc: _BlockAcc | None,
+    *,
+    page_num: int,
+    page_width: float,
+    page_height: float,
+    render_mode_hints: dict[str, int],
+) -> None:
+    if acc is None:
+        return
+    block = acc.to_block(
+        page_num=page_num,
+        page_width=page_width,
+        page_height=page_height,
+        render_mode_hints=render_mode_hints,
+    )
+    if block is not None:
+        blocks.append(block)
 
 
 def _group_chars_into_blocks(
@@ -425,82 +573,167 @@ def _group_chars_into_blocks(
         return []
 
     blocks: list[PdfTextBlock] = []
-    cur_text: list[str] = []
-    cur_font = ""
-    cur_size = 0.0
-    cur_x0 = 0.0
-    cur_top = 0.0
-    cur_x1 = 0.0
-    cur_bottom = 0.0
-    cur_mode: int | None = default_render_mode
-
-    def flush() -> None:
-        text = "".join(cur_text).strip()
-        if not text:
-            return
-        resolved_mode = cur_mode
-        if render_mode_hints:
-            if text in render_mode_hints:
-                resolved_mode = render_mode_hints[text]
-            else:
-                for token in text.split():
-                    if token in render_mode_hints:
-                        resolved_mode = render_mode_hints[token]
-                        break
-        blocks.append(
-            PdfTextBlock(
-                text=text,
-                bbox=_normalize_bbox(cur_x0, cur_top, cur_x1, cur_bottom, page_width, page_height),
-                page=page_num,
-                font_name=cur_font,
-                font_size=round(cur_size, 2),
-                render_mode=resolved_mode,
-            )
-        )
+    acc: _BlockAcc | None = None
 
     for ch in chars:
-        glyph = str(ch.get("text", ""))
-        if not glyph:
+        parsed = _parse_char_entry(ch)
+        if parsed is None:
             continue
-        font = str(ch.get("fontname") or "")
-        size = float(ch.get("size") or 0.0)
-        x0 = float(ch.get("x0") or 0.0)
-        top = float(ch.get("top") or 0.0)
-        x1 = float(ch.get("x1") or x0)
-        bottom = float(ch.get("bottom") or top)
+        glyph, font, size, x0, top, x1, bottom = parsed
 
-        if not cur_text:
-            cur_text = [glyph]
-            cur_font = font
-            cur_size = size
-            cur_x0, cur_top, cur_x1, cur_bottom = x0, top, x1, bottom
-            cur_mode = default_render_mode
-            continue
+        if acc is not None:
+            can_merge, x_gap = acc.can_append(font, size, x0, top)
+            if can_merge:
+                acc.append(glyph, x0, top, x1, bottom, x_gap)
+                continue
+            _append_flushed_block(
+                blocks,
+                acc,
+                page_num=page_num,
+                page_width=page_width,
+                page_height=page_height,
+                render_mode_hints=render_mode_hints,
+            )
 
-        same_font = font == cur_font and abs(size - cur_size) <= 0.25
-        y_tol = max(2.0, cur_size * 0.45)
-        same_line = abs(top - cur_top) <= y_tol
-        x_gap = x0 - cur_x1
-        close_x = -max(2.0, cur_size * 0.5) <= x_gap <= max(4.0, cur_size * 1.5)
+        acc = _BlockAcc(
+            chars=[glyph],
+            font=font,
+            size=size,
+            x0=x0,
+            top=top,
+            x1=x1,
+            bottom=bottom,
+            mode=default_render_mode,
+        )
 
-        if same_font and same_line and close_x:
-            if x_gap > max(1.5, cur_size * 0.25) and cur_text[-1] != " " and glyph != " ":
-                cur_text.append(" ")
-            cur_text.append(glyph)
-            cur_x0 = min(cur_x0, x0)
-            cur_top = min(cur_top, top)
-            cur_x1 = max(cur_x1, x1)
-            cur_bottom = max(cur_bottom, bottom)
-        else:
-            flush()
-            cur_text = [glyph]
-            cur_font = font
-            cur_size = size
-            cur_x0, cur_top, cur_x1, cur_bottom = x0, top, x1, bottom
-            cur_mode = default_render_mode
-
-    flush()
+    _append_flushed_block(
+        blocks,
+        acc,
+        page_num=page_num,
+        page_width=page_width,
+        page_height=page_height,
+        render_mode_hints=render_mode_hints,
+    )
     return blocks
+
+
+def _build_xobject_placement_map(
+    plumber_images: list[dict[str, Any]],
+    page_width: float,
+    page_height: float,
+) -> dict[str, tuple[tuple[float, float, float, float], float, float]]:
+    bbox_by_name: dict[str, tuple[tuple[float, float, float, float], float, float]] = {}
+    for img_meta in plumber_images:
+        raw_name = str(img_meta.get("name") or "").lstrip("/")
+        if not raw_name:
+            continue
+        x0 = float(img_meta.get("x0") or 0.0)
+        top = float(img_meta.get("top") or 0.0)
+        x1 = float(img_meta.get("x1") or 0.0)
+        bottom = float(img_meta.get("bottom") or 0.0)
+        bbox_by_name[raw_name] = (
+            _normalize_bbox(x0, top, x1, bottom, page_width, page_height),
+            abs(x1 - x0),
+            abs(bottom - top),
+        )
+    return bbox_by_name
+
+
+def _extract_pdf_image_icc_hash(pdf_img: pikepdf.PdfImage) -> str | None:
+    icc_obj = getattr(pdf_img, "icc", None)
+    if icc_obj is None:
+        return None
+    to_bytes = getattr(icc_obj, "tobytes", None)
+    if not callable(to_bytes):
+        return None
+    try:
+        icc_raw_bytes = to_bytes()
+    except Exception:
+        return None
+    return _extract_icc_hash(icc_raw_bytes if isinstance(icc_raw_bytes, bytes) else None)
+
+
+def _extract_pil_icc_hash(pil_img: Image.Image, existing_hash: str | None) -> str | None:
+    if existing_hash is not None:
+        return existing_hash
+    icc_raw = pil_img.info.get("icc_profile")
+    return _extract_icc_hash(icc_raw if isinstance(icc_raw, bytes) else None)
+
+
+def _decode_pdf_xobject_payload(
+    raw_obj: pikepdf.Stream,
+    pdf_img: pikepdf.PdfImage,
+    filters: list[str],
+    icc_hash: str | None,
+) -> tuple[bytes, str, dict[int, tuple[int, ...]] | None, str | None]:
+    if filters == ["/DCTDecode"]:
+        raw_bytes = bytes(raw_obj.read_raw_bytes())
+        with Image.open(io.BytesIO(raw_bytes)) as pil_jpeg:
+            quant_tables = _extract_jpeg_quantization(pil_jpeg)
+            resolved_icc = _extract_pil_icc_hash(pil_jpeg, icc_hash)
+        return raw_bytes, _MIME_JPEG, quant_tables, resolved_icc
+    if filters == ["/JPXDecode"]:
+        return bytes(raw_obj.read_raw_bytes()), "image/jp2", None, icc_hash
+    pil_img = pdf_img.as_pil_image()
+    raw_bytes = encode_png(pil_img)
+    resolved_icc = _extract_pil_icc_hash(pil_img, icc_hash)
+    return raw_bytes, _MIME_PNG, None, resolved_icc
+
+
+def _compute_xobject_placement_dpi(
+    placement: tuple[tuple[float, float, float, float], float, float] | None,
+    width: int,
+    height: int,
+) -> tuple[tuple[float, float, float, float] | None, float | None]:
+    if placement is None:
+        return None, None
+    bbox, disp_w_pt, disp_h_pt = placement
+    if disp_w_pt <= 0.0 or disp_h_pt <= 0.0:
+        return bbox, None
+    dpi_x = width / (disp_w_pt / 72.0)
+    dpi_y = height / (disp_h_pt / 72.0)
+    return bbox, round((dpi_x + dpi_y) / 2.0, 2)
+
+
+def _build_embedded_xobject_info(
+    raw_obj: Any,
+    clean_name: str,
+    page_num: int,
+    placement: tuple[tuple[float, float, float, float], float, float] | None,
+) -> EmbeddedImageInfo | None:
+    if not isinstance(raw_obj, pikepdf.Stream):
+        return None
+    try:
+        pdf_img = pikepdf.PdfImage(raw_obj)
+        width = int(pdf_img.width)
+        height = int(pdf_img.height)
+        filters = [str(f) for f in pdf_img.filters]
+    except Exception as exc:
+        log.debug("pdf_xobject_header_skipped", page=page_num, name=clean_name, error=repr(exc))
+        return None
+
+    icc_hash = _extract_pdf_image_icc_hash(pdf_img)
+    try:
+        raw_bytes, mime_type, quant_tables, icc_hash = _decode_pdf_xobject_payload(
+            raw_obj, pdf_img, filters, icc_hash
+        )
+    except Exception as exc:
+        log.debug("pdf_xobject_decode_skipped", page=page_num, name=clean_name, error=repr(exc))
+        return None
+
+    bbox, eff_dpi = _compute_xobject_placement_dpi(placement, width, height)
+    return EmbeddedImageInfo(
+        page=page_num,
+        raw_bytes=raw_bytes,
+        mime_type=mime_type,
+        width=width,
+        height=height,
+        effective_dpi=eff_dpi,
+        quantization_tables=quant_tables,
+        icc_profile_hash=icc_hash,
+        bbox=bbox,
+        name=clean_name,
+    )
 
 
 def _extract_pdf_image_xobjects(
@@ -511,109 +744,55 @@ def _extract_pdf_image_xobjects(
     page_width: float,
     page_height: float,
 ) -> list[EmbeddedImageInfo]:
-    bbox_by_name: dict[str, tuple[tuple[float, float, float, float], float, float]] = {}
-    for img_meta in plumber_images:
-        raw_name = str(img_meta.get("name") or "").lstrip("/")
-        if not raw_name:
-            continue
-        x0 = float(img_meta.get("x0") or 0.0)
-        top = float(img_meta.get("top") or 0.0)
-        x1 = float(img_meta.get("x1") or 0.0)
-        bottom = float(img_meta.get("bottom") or 0.0)
-        disp_w = abs(x1 - x0)
-        disp_h = abs(bottom - top)
-        bbox_by_name[raw_name] = (
-            _normalize_bbox(x0, top, x1, bottom, page_width, page_height),
-            disp_w,
-            disp_h,
-        )
-
-    results: list[EmbeddedImageInfo] = []
+    bbox_by_name = _build_xobject_placement_map(plumber_images, page_width, page_height)
     try:
         page_images = pike_page.get_images()
     except Exception:
-        return results
+        return []
 
+    results: list[EmbeddedImageInfo] = []
     for key, raw_obj in page_images.items():
         clean_name = str(key).lstrip("/")
-        if not isinstance(raw_obj, pikepdf.Stream):
-            continue
-        try:
-            pdf_img = pikepdf.PdfImage(raw_obj)
-            width = int(pdf_img.width)
-            height = int(pdf_img.height)
-            filters = [str(f) for f in pdf_img.filters]
-        except Exception as exc:
-            log.debug("pdf_xobject_header_skipped", page=page_num, name=clean_name, error=repr(exc))
-            continue
+        info = _build_embedded_xobject_info(
+            raw_obj,
+            clean_name,
+            page_num,
+            bbox_by_name.get(clean_name),
+        )
+        if info is not None:
+            results.append(info)
+    return results
 
-        quant_tables: dict[int, tuple[int, ...]] | None = None
-        icc_hash: str | None = None
-        raw_bytes = b""
-        mime_type = "application/octet-stream"
 
-        icc_obj = getattr(pdf_img, "icc", None)
-        if icc_obj is not None:
-            try:
-                to_bytes = getattr(icc_obj, "tobytes", None)
-                if callable(to_bytes):
-                    icc_raw_bytes = to_bytes()
-                    if isinstance(icc_raw_bytes, bytes):
-                        icc_hash = _extract_icc_hash(icc_raw_bytes)
-            except Exception:
-                icc_hash = None
+def _build_page_font_inventory(
+    chars: list[dict[str, Any]],
+    embedded_map: dict[str, bool],
+    page_num: int,
+) -> list[FontUsage]:
+    char_counts: dict[str, int] = {}
+    for ch in chars:
+        fname = str(ch.get("fontname") or "")
+        if fname:
+            char_counts[fname] = char_counts.get(fname, 0) + 1
 
-        try:
-            if filters == ["/DCTDecode"]:
-                raw_bytes = bytes(raw_obj.read_raw_bytes())
-                mime_type = "image/jpeg"
-                with Image.open(io.BytesIO(raw_bytes)) as pil_jpeg:
-                    quant_tables = _extract_jpeg_quantization(pil_jpeg)
-                    if icc_hash is None:
-                        icc_raw = pil_jpeg.info.get("icc_profile")
-                        icc_hash = _extract_icc_hash(
-                            icc_raw if isinstance(icc_raw, bytes) else None
-                        )
-            elif filters == ["/JPXDecode"]:
-                raw_bytes = bytes(raw_obj.read_raw_bytes())
-                mime_type = "image/jp2"
-            else:
-                pil_img = pdf_img.as_pil_image()
-                raw_bytes = encode_png(pil_img)
-                mime_type = "image/png"
-                if icc_hash is None:
-                    icc_raw = pil_img.info.get("icc_profile")
-                    icc_hash = _extract_icc_hash(icc_raw if isinstance(icc_raw, bytes) else None)
-        except Exception as exc:
-            log.debug("pdf_xobject_decode_skipped", page=page_num, name=clean_name, error=repr(exc))
-            continue
-
-        placement = bbox_by_name.get(clean_name)
-        bbox: tuple[float, float, float, float] | None = None
-        eff_dpi: float | None = None
-        if placement is not None:
-            bbox, disp_w_pt, disp_h_pt = placement
-            if disp_w_pt > 0.0 and disp_h_pt > 0.0:
-                dpi_x = width / (disp_w_pt / 72.0)
-                dpi_y = height / (disp_h_pt / 72.0)
-                eff_dpi = round((dpi_x + dpi_y) / 2.0, 2)
-
-        results.append(
-            EmbeddedImageInfo(
+    inventory: list[FontUsage] = []
+    all_fonts = set(char_counts.keys()) | set(embedded_map.keys())
+    for fname in sorted(all_fonts):
+        match = _SUBSET_FONT_RE.match(fname)
+        subset_tag = match.group(1) if match else None
+        is_embedded = embedded_map.get(fname, False)
+        if not is_embedded and match is not None:
+            is_embedded = embedded_map.get(match.group(2), False)
+        inventory.append(
+            FontUsage(
+                font_name=fname,
+                subset_tag=subset_tag,
+                embedded=is_embedded,
                 page=page_num,
-                raw_bytes=raw_bytes,
-                mime_type=mime_type,
-                width=width,
-                height=height,
-                effective_dpi=eff_dpi,
-                quantization_tables=quant_tables,
-                icc_profile_hash=icc_hash,
-                bbox=bbox,
-                name=clean_name,
+                char_count=char_counts.get(fname, 0),
             )
         )
-
-    return results
+    return inventory
 
 
 def _extract_pdf_structure_artifacts(
@@ -654,30 +833,7 @@ def _extract_pdf_structure_artifacts(
                         render_mode_hints=mode_hints,
                     )
                 )
-
-                char_counts: dict[str, int] = {}
-                for ch in chars:
-                    fname = str(ch.get("fontname") or "")
-                    if fname:
-                        char_counts[fname] = char_counts.get(fname, 0) + 1
-
-                all_fonts = set(char_counts.keys()) | set(embedded_map.keys())
-                for fname in sorted(all_fonts):
-                    match = _SUBSET_FONT_RE.match(fname)
-                    subset_tag = match.group(1) if match else None
-                    is_embedded = embedded_map.get(fname, False)
-                    if not is_embedded and match is not None:
-                        is_embedded = embedded_map.get(match.group(2), False)
-                    font_inventory.append(
-                        FontUsage(
-                            font_name=fname,
-                            subset_tag=subset_tag,
-                            embedded=is_embedded,
-                            page=page_num,
-                            char_count=char_counts.get(fname, 0),
-                        )
-                    )
-
+                font_inventory.extend(_build_page_font_inventory(chars, embedded_map, page_num))
                 embedded_images.extend(
                     _extract_pdf_image_xobjects(
                         pike_page,

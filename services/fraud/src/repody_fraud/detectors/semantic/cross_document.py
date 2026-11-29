@@ -7,6 +7,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from itertools import combinations, product
 from typing import Any
 
 from rapidfuzz import fuzz
@@ -163,6 +164,43 @@ def _unpack_document(idx: int, doc: dict[str, Any]) -> _DocSummary:
     )
 
 
+def _extract_tx_credit(tx: dict[str, Any]) -> Decimal | None:
+    credit = to_decimal(first_field(tx, ("credit", "credit_amount", "deposit", "inflow", "cr")))
+    if credit is None:
+        amt = to_decimal(first_field(tx, ("amount", "value", "montant")))
+        if amt is not None and amt > 0:
+            credit = amt
+    if credit is None or credit <= 0:
+        return None
+    return credit
+
+
+def _salary_credit_entry(
+    tx: dict[str, Any], target_net_pay: Decimal | None
+) -> tuple[str, Decimal] | None:
+    credit = _extract_tx_credit(tx)
+    if credit is None:
+        return None
+
+    tx_type = str(first_field(tx, ("type", "category", "payment_type")) or "").strip().lower()
+    counterparty = str(
+        first_field(tx, ("counterparty", "sender", "payer", "originator")) or ""
+    ).strip()
+    desc = str(first_field(tx, ("description", "label", "memo", "narrative")) or "").strip()
+    combined_text = f"{counterparty} {desc}".strip()
+    if not combined_text:
+        return None
+
+    combined_lower = combined_text.lower()
+    is_salary_tagged = tx_type in _SALARY_TYPES or any(
+        kw in combined_lower for kw in _SALARY_KEYWORDS
+    )
+    matches_net_pay = target_net_pay is not None and abs(credit - target_net_pay) <= Decimal("1.00")
+    if is_salary_tagged or matches_net_pay:
+        return combined_text, credit
+    return None
+
+
 def _extract_salary_credits(
     statement: _DocSummary, target_net_pay: Decimal | None
 ) -> list[tuple[str, Decimal]]:
@@ -176,32 +214,306 @@ def _extract_salary_credits(
     for tx in raw_txs:
         if not isinstance(tx, dict):
             continue
-        credit = to_decimal(first_field(tx, ("credit", "credit_amount", "deposit", "inflow", "cr")))
-        if credit is None:
-            amt = to_decimal(first_field(tx, ("amount", "value", "montant")))
-            if amt is not None and amt > 0:
-                credit = amt
-        if credit is None or credit <= 0:
-            continue
-
-        tx_type = str(first_field(tx, ("type", "category", "payment_type")) or "").strip().lower()
-        counterparty = str(
-            first_field(tx, ("counterparty", "sender", "payer", "originator")) or ""
-        ).strip()
-        desc = str(first_field(tx, ("description", "label", "memo", "narrative")) or "").strip()
-        combined_text = f"{counterparty} {desc}".strip()
-        combined_lower = combined_text.lower()
-
-        is_salary_tagged = tx_type in _SALARY_TYPES or any(
-            kw in combined_lower for kw in _SALARY_KEYWORDS
-        )
-        matches_net_pay = target_net_pay is not None and abs(credit - target_net_pay) <= Decimal(
-            "1.00"
-        )
-
-        if (is_salary_tagged or matches_net_pay) and combined_text:
-            salary_rows.append((combined_text, credit))
+        entry = _salary_credit_entry(tx, target_net_pay)
+        if entry is not None:
+            salary_rows.append(entry)
     return salary_rows
+
+
+def _check_name_mismatches(summaries: list[_DocSummary]) -> list[FraudFinding]:
+    findings: list[FraudFinding] = []
+    for doc_a, doc_b in combinations(summaries, 2):
+        if not doc_a.norm_name or not doc_b.norm_name:
+            continue
+        similarity = float(fuzz.token_sort_ratio(doc_a.norm_name, doc_b.norm_name))
+        if similarity >= _NAME_SIMILARITY_THRESHOLD:
+            continue
+        findings.append(
+            FraudFinding(
+                detector="cross_document",
+                tier=2,
+                code="CROSS_DOC_NAME_MISMATCH",
+                severity="high",
+                title="Holder name disagrees across case documents",
+                detail=(
+                    f"[{doc_a.label} vs {doc_b.label}] '{doc_a.raw_name}' vs "
+                    f"'{doc_b.raw_name}' (token_sort_ratio={similarity:.1f} < "
+                    f"{_NAME_SIMILARITY_THRESHOLD:.0f})."
+                ),
+                signal_class="corroborating",
+                signal_family="cross_document",
+                confidence=0.85,
+                field_path=f"{doc_a.label}.holder_name",
+                evidence_data={
+                    "kind": "cross_doc_name_mismatch",
+                    "doc_a": doc_a.label,
+                    "name_a": doc_a.raw_name,
+                    "doc_b": doc_b.label,
+                    "name_b": doc_b.raw_name,
+                    "similarity": round(similarity, 2),
+                    "threshold": _NAME_SIMILARITY_THRESHOLD,
+                },
+            )
+        )
+    return findings
+
+
+def _check_iban_mismatches(
+    payslips: list[_DocSummary], statements: list[_DocSummary]
+) -> list[FraudFinding]:
+    findings: list[FraudFinding] = []
+    for ps, bs in product(payslips, statements):
+        if not (ps.iban and bs.iban and ps.iban != bs.iban):
+            continue
+        findings.append(
+            FraudFinding(
+                detector="cross_document",
+                tier=2,
+                code="CROSS_DOC_IBAN_MISMATCH",
+                severity="high",
+                title="Payslip payout IBAN disagrees with bank statement IBAN",
+                detail=(
+                    f"[{ps.label} vs {bs.label}] Payslip IBAN '{ps.iban}' != "
+                    f"bank statement IBAN '{bs.iban}'."
+                ),
+                signal_class="corroborating",
+                signal_family="cross_document",
+                confidence=0.88,
+                field_path=f"{ps.label}.iban",
+                evidence_data={
+                    "kind": "cross_doc_iban_mismatch",
+                    "payslip_doc": ps.label,
+                    "payslip_iban": ps.iban,
+                    "statement_doc": bs.label,
+                    "statement_iban": bs.iban,
+                },
+            )
+        )
+    return findings
+
+
+def _best_employer_similarity(norm_emp: str, salary_rows: list[tuple[str, Decimal]]) -> float:
+    best_sim = 0.0
+    for desc_text, _amt in salary_rows:
+        norm_desc = _normalize_text(desc_text)
+        sim = max(
+            float(fuzz.partial_ratio(norm_emp, norm_desc)),
+            float(fuzz.token_set_ratio(norm_emp, norm_desc)),
+        )
+        best_sim = max(best_sim, sim)
+    return best_sim
+
+
+def _check_employer_pair(ps: _DocSummary, norm_emp: str, bs: _DocSummary) -> FraudFinding | None:
+    salary_rows = _extract_salary_credits(bs, ps.net_pay)
+    if not salary_rows:
+        return None
+    best_sim = _best_employer_similarity(norm_emp, salary_rows)
+    if best_sim >= _EMPLOYER_SIMILARITY_THRESHOLD:
+        return None
+    return FraudFinding(
+        detector="cross_document",
+        tier=2,
+        code="CROSS_DOC_EMPLOYER_MISMATCH",
+        severity="high",
+        title="Payslip employer name disagrees with bank salary credit description",
+        detail=(
+            f"[{ps.label} vs {bs.label}] Employer '{ps.employer}' did not match "
+            f"salary credit description(s) (best similarity={best_sim:.1f} < "
+            f"{_EMPLOYER_SIMILARITY_THRESHOLD:.0f})."
+        ),
+        signal_class="corroborating",
+        signal_family="cross_document",
+        confidence=0.82,
+        field_path=f"{ps.label}.employer_name",
+        evidence_data={
+            "kind": "cross_doc_employer_mismatch",
+            "payslip_doc": ps.label,
+            "statement_doc": bs.label,
+            "employer_name": ps.employer,
+            "salary_descriptions": [text for text, _ in salary_rows],
+            "best_similarity": round(best_sim, 2),
+            "threshold": _EMPLOYER_SIMILARITY_THRESHOLD,
+        },
+    )
+
+
+def _check_employer_mismatches(
+    payslips: list[_DocSummary], statements: list[_DocSummary]
+) -> list[FraudFinding]:
+    findings: list[FraudFinding] = []
+    for ps in payslips:
+        norm_emp = _normalize_text(ps.employer) if ps.employer else ""
+        if not norm_emp:
+            continue
+        for bs in statements:
+            finding = _check_employer_pair(ps, norm_emp, bs)
+            if finding is not None:
+                findings.append(finding)
+    return findings
+
+
+def _check_birth_date_conflicts(summaries: list[_DocSummary]) -> list[FraudFinding]:
+    findings: list[FraudFinding] = []
+    for doc_a, doc_b in combinations(summaries, 2):
+        if not (doc_a.birth_date and doc_b.birth_date and doc_a.birth_date != doc_b.birth_date):
+            continue
+        findings.append(
+            FraudFinding(
+                detector="cross_document",
+                tier=2,
+                code="CROSS_DOC_CHRONOLOGY_CONFLICT",
+                severity="high",
+                title="Date of birth disagrees across case documents",
+                detail=(
+                    f"[{doc_a.label} vs {doc_b.label}] birth_date "
+                    f"{doc_a.birth_date.isoformat()} != {doc_b.birth_date.isoformat()}."
+                ),
+                signal_class="corroborating",
+                signal_family="cross_document",
+                confidence=0.90,
+                field_path=f"{doc_a.label}.birth_date",
+                evidence_data={
+                    "kind": "cross_doc_chronology_conflict",
+                    "conflict_type": "birth_date_mismatch",
+                    "doc_a": doc_a.label,
+                    "date_a": doc_a.birth_date.isoformat(),
+                    "doc_b": doc_b.label,
+                    "date_b": doc_b.birth_date.isoformat(),
+                },
+            )
+        )
+    return findings
+
+
+def _check_id_vs_financial_pair(id_doc: _DocSummary, fin_doc: _DocSummary) -> list[FraudFinding]:
+    if fin_doc.doc_date is None:
+        return []
+    findings: list[FraudFinding] = []
+    if id_doc.expiry_date is not None and id_doc.expiry_date < fin_doc.doc_date:
+        findings.append(
+            FraudFinding(
+                detector="cross_document",
+                tier=2,
+                code="CROSS_DOC_CHRONOLOGY_CONFLICT",
+                severity="medium",
+                title="Identity document expired prior to financial document date",
+                detail=(
+                    f"[{id_doc.label} vs {fin_doc.label}] ID expired on "
+                    f"{id_doc.expiry_date.isoformat()}, before {fin_doc.label} date "
+                    f"{fin_doc.doc_date.isoformat()}."
+                ),
+                signal_class="corroborating",
+                signal_family="cross_document",
+                confidence=0.80,
+                field_path=f"{id_doc.label}.expiry_date",
+                evidence_data={
+                    "kind": "cross_doc_chronology_conflict",
+                    "conflict_type": "id_expired_before_doc",
+                    "id_doc": id_doc.label,
+                    "expiry_date": id_doc.expiry_date.isoformat(),
+                    "other_doc": fin_doc.label,
+                    "other_date": fin_doc.doc_date.isoformat(),
+                },
+            )
+        )
+    if id_doc.birth_date is not None:
+        age_years = (fin_doc.doc_date - id_doc.birth_date).days / 365.25
+        if age_years < 14.0:
+            findings.append(
+                FraudFinding(
+                    detector="cross_document",
+                    tier=2,
+                    code="CROSS_DOC_CHRONOLOGY_CONFLICT",
+                    severity="high",
+                    title="Document date is chronologically incompatible with holder birth date",
+                    detail=(
+                        f"[{id_doc.label} vs {fin_doc.label}] Holder born "
+                        f"{id_doc.birth_date.isoformat()} cannot hold {fin_doc.label} "
+                        f"dated {fin_doc.doc_date.isoformat()}."
+                    ),
+                    signal_class="corroborating",
+                    signal_family="cross_document",
+                    confidence=0.88,
+                    field_path=f"{fin_doc.label}.date",
+                    evidence_data={
+                        "kind": "cross_doc_chronology_conflict",
+                        "conflict_type": "birth_date_vs_doc_date",
+                        "id_doc": id_doc.label,
+                        "birth_date": id_doc.birth_date.isoformat(),
+                        "other_doc": fin_doc.label,
+                        "other_date": fin_doc.doc_date.isoformat(),
+                    },
+                )
+            )
+    return findings
+
+
+def _check_id_vs_financial_dates(
+    identities: list[_DocSummary], non_identity: list[_DocSummary]
+) -> list[FraudFinding]:
+    findings: list[FraudFinding] = []
+    for id_doc, fin_doc in product(identities, non_identity):
+        findings.extend(_check_id_vs_financial_pair(id_doc, fin_doc))
+    return findings
+
+
+def _is_ytd_regression(earlier: _DocSummary, later: _DocSummary) -> bool:
+    if (
+        earlier.doc_date is None
+        or later.doc_date is None
+        or earlier.ytd_gross is None
+        or later.ytd_gross is None
+    ):
+        return False
+    return (
+        earlier.doc_date.year == later.doc_date.year
+        and later.doc_date > earlier.doc_date
+        and later.ytd_gross + Decimal("0.01") < earlier.ytd_gross
+    )
+
+
+def _check_payslip_ytd_monotonicity(payslips: list[_DocSummary]) -> list[FraudFinding]:
+    dated_payslips = [ps for ps in payslips if ps.doc_date is not None and ps.ytd_gross is not None]
+    dated_payslips.sort(key=lambda ps: ps.doc_date or date.min)
+    findings: list[FraudFinding] = []
+    for idx in range(1, len(dated_payslips)):
+        earlier, later = dated_payslips[idx - 1], dated_payslips[idx]
+        if not _is_ytd_regression(earlier, later):
+            continue
+        earlier_date = earlier.doc_date
+        later_date = later.doc_date
+        if earlier_date is None or later_date is None:
+            continue
+        findings.append(
+            FraudFinding(
+                detector="cross_document",
+                tier=2,
+                code="CROSS_DOC_CHRONOLOGY_CONFLICT",
+                severity="high",
+                title="Payslip YTD gross regressed chronologically within the same year",
+                detail=(
+                    f"[{earlier.label} ({earlier_date.isoformat()}) -> "
+                    f"{later.label} ({later_date.isoformat()})] ytd_gross decreased "
+                    f"from {earlier.ytd_gross} to {later.ytd_gross}."
+                ),
+                signal_class="corroborating",
+                signal_family="cross_document",
+                confidence=0.90,
+                field_path=f"{later.label}.ytd_gross",
+                evidence_data={
+                    "kind": "cross_doc_chronology_conflict",
+                    "conflict_type": "payslip_ytd_regression",
+                    "earlier_doc": earlier.label,
+                    "earlier_date": earlier_date.isoformat(),
+                    "earlier_ytd_gross": str(earlier.ytd_gross),
+                    "later_doc": later.label,
+                    "later_date": later_date.isoformat(),
+                    "later_ytd_gross": str(later.ytd_gross),
+                },
+            )
+        )
+    return findings
 
 
 def analyze_cross_document(documents: list[dict[str, Any]]) -> list[FraudFinding]:
@@ -215,261 +527,16 @@ def analyze_cross_document(documents: list[dict[str, Any]]) -> list[FraudFinding
     if len(summaries) < 2:
         return []
 
-    findings: list[FraudFinding] = []
-
-    # 1. Holder name fuzzy similarity (rapidfuzz token_sort_ratio < 75)
-    for i in range(len(summaries)):
-        for j in range(i + 1, len(summaries)):
-            doc_a, doc_b = summaries[i], summaries[j]
-            if not doc_a.norm_name or not doc_b.norm_name:
-                continue
-            similarity = float(fuzz.token_sort_ratio(doc_a.norm_name, doc_b.norm_name))
-            if similarity < _NAME_SIMILARITY_THRESHOLD:
-                findings.append(
-                    FraudFinding(
-                        detector="cross_document",
-                        tier=2,
-                        code="CROSS_DOC_NAME_MISMATCH",
-                        severity="high",
-                        title="Holder name disagrees across case documents",
-                        detail=(
-                            f"[{doc_a.label} vs {doc_b.label}] '{doc_a.raw_name}' vs "
-                            f"'{doc_b.raw_name}' (token_sort_ratio={similarity:.1f} < "
-                            f"{_NAME_SIMILARITY_THRESHOLD:.0f})."
-                        ),
-                        signal_class="corroborating",
-                        signal_family="cross_document",
-                        confidence=0.85,
-                        field_path=f"{doc_a.label}.holder_name",
-                        evidence_data={
-                            "kind": "cross_doc_name_mismatch",
-                            "doc_a": doc_a.label,
-                            "name_a": doc_a.raw_name,
-                            "doc_b": doc_b.label,
-                            "name_b": doc_b.raw_name,
-                            "similarity": round(similarity, 2),
-                            "threshold": _NAME_SIMILARITY_THRESHOLD,
-                        },
-                    )
-                )
-
     payslips = [s for s in summaries if s.kind == "payslip"]
     statements = [s for s in summaries if s.kind == "bank_statement"]
     identities = [s for s in summaries if s.kind == "identity_doc"]
-
-    # 2. IBAN mismatch between payslip and bank statement
-    for ps in payslips:
-        for bs in statements:
-            if ps.iban and bs.iban and ps.iban != bs.iban:
-                findings.append(
-                    FraudFinding(
-                        detector="cross_document",
-                        tier=2,
-                        code="CROSS_DOC_IBAN_MISMATCH",
-                        severity="high",
-                        title="Payslip payout IBAN disagrees with bank statement IBAN",
-                        detail=(
-                            f"[{ps.label} vs {bs.label}] Payslip IBAN '{ps.iban}' != "
-                            f"bank statement IBAN '{bs.iban}'."
-                        ),
-                        signal_class="corroborating",
-                        signal_family="cross_document",
-                        confidence=0.88,
-                        field_path=f"{ps.label}.iban",
-                        evidence_data={
-                            "kind": "cross_doc_iban_mismatch",
-                            "payslip_doc": ps.label,
-                            "payslip_iban": ps.iban,
-                            "statement_doc": bs.label,
-                            "statement_iban": bs.iban,
-                        },
-                    )
-                )
-
-    # 3. Employer name mismatch between payslip and bank salary credit description
-    for ps in payslips:
-        if not ps.employer:
-            continue
-        norm_emp = _normalize_text(ps.employer)
-        if not norm_emp:
-            continue
-        for bs in statements:
-            salary_rows = _extract_salary_credits(bs, ps.net_pay)
-            if not salary_rows:
-                continue
-            best_sim = 0.0
-            for desc_text, _amt in salary_rows:
-                norm_desc = _normalize_text(desc_text)
-                sim = max(
-                    float(fuzz.partial_ratio(norm_emp, norm_desc)),
-                    float(fuzz.token_set_ratio(norm_emp, norm_desc)),
-                )
-                best_sim = max(best_sim, sim)
-            if best_sim < _EMPLOYER_SIMILARITY_THRESHOLD:
-                findings.append(
-                    FraudFinding(
-                        detector="cross_document",
-                        tier=2,
-                        code="CROSS_DOC_EMPLOYER_MISMATCH",
-                        severity="high",
-                        title="Payslip employer name disagrees with bank salary credit description",
-                        detail=(
-                            f"[{ps.label} vs {bs.label}] Employer '{ps.employer}' did not match "
-                            f"salary credit description(s) (best similarity={best_sim:.1f} < "
-                            f"{_EMPLOYER_SIMILARITY_THRESHOLD:.0f})."
-                        ),
-                        signal_class="corroborating",
-                        signal_family="cross_document",
-                        confidence=0.82,
-                        field_path=f"{ps.label}.employer_name",
-                        evidence_data={
-                            "kind": "cross_doc_employer_mismatch",
-                            "payslip_doc": ps.label,
-                            "statement_doc": bs.label,
-                            "employer_name": ps.employer,
-                            "salary_descriptions": [text for text, _ in salary_rows],
-                            "best_similarity": round(best_sim, 2),
-                            "threshold": _EMPLOYER_SIMILARITY_THRESHOLD,
-                        },
-                    )
-                )
-
-    # 4. Chronology contradictions across documents
-    # 4a. Conflicting birth dates across any pair of documents
-    for i in range(len(summaries)):
-        for j in range(i + 1, len(summaries)):
-            doc_a, doc_b = summaries[i], summaries[j]
-            if doc_a.birth_date and doc_b.birth_date and doc_a.birth_date != doc_b.birth_date:
-                findings.append(
-                    FraudFinding(
-                        detector="cross_document",
-                        tier=2,
-                        code="CROSS_DOC_CHRONOLOGY_CONFLICT",
-                        severity="high",
-                        title="Date of birth disagrees across case documents",
-                        detail=(
-                            f"[{doc_a.label} vs {doc_b.label}] birth_date "
-                            f"{doc_a.birth_date.isoformat()} != {doc_b.birth_date.isoformat()}."
-                        ),
-                        signal_class="corroborating",
-                        signal_family="cross_document",
-                        confidence=0.90,
-                        field_path=f"{doc_a.label}.birth_date",
-                        evidence_data={
-                            "kind": "cross_doc_chronology_conflict",
-                            "conflict_type": "birth_date_mismatch",
-                            "doc_a": doc_a.label,
-                            "date_a": doc_a.birth_date.isoformat(),
-                            "doc_b": doc_b.label,
-                            "date_b": doc_b.birth_date.isoformat(),
-                        },
-                    )
-                )
-
-    # 4b. Identity document expiry/birth vs financial document dates
     non_identity = [s for s in summaries if s.kind != "identity_doc"]
-    for id_doc in identities:
-        for fin_doc in non_identity:
-            if fin_doc.doc_date is None:
-                continue
-            if id_doc.expiry_date is not None and id_doc.expiry_date < fin_doc.doc_date:
-                findings.append(
-                    FraudFinding(
-                        detector="cross_document",
-                        tier=2,
-                        code="CROSS_DOC_CHRONOLOGY_CONFLICT",
-                        severity="medium",
-                        title="Identity document expired prior to financial document date",
-                        detail=(
-                            f"[{id_doc.label} vs {fin_doc.label}] ID expired on "
-                            f"{id_doc.expiry_date.isoformat()}, before {fin_doc.label} date "
-                            f"{fin_doc.doc_date.isoformat()}."
-                        ),
-                        signal_class="corroborating",
-                        signal_family="cross_document",
-                        confidence=0.80,
-                        field_path=f"{id_doc.label}.expiry_date",
-                        evidence_data={
-                            "kind": "cross_doc_chronology_conflict",
-                            "conflict_type": "id_expired_before_doc",
-                            "id_doc": id_doc.label,
-                            "expiry_date": id_doc.expiry_date.isoformat(),
-                            "other_doc": fin_doc.label,
-                            "other_date": fin_doc.doc_date.isoformat(),
-                        },
-                    )
-                )
-            if id_doc.birth_date is not None:
-                age_years = (fin_doc.doc_date - id_doc.birth_date).days / 365.25
-                if age_years < 14.0:
-                    findings.append(
-                        FraudFinding(
-                            detector="cross_document",
-                            tier=2,
-                            code="CROSS_DOC_CHRONOLOGY_CONFLICT",
-                            severity="high",
-                            title="Document date is chronologically incompatible with holder birth date",
-                            detail=(
-                                f"[{id_doc.label} vs {fin_doc.label}] Holder born "
-                                f"{id_doc.birth_date.isoformat()} cannot hold {fin_doc.label} "
-                                f"dated {fin_doc.doc_date.isoformat()}."
-                            ),
-                            signal_class="corroborating",
-                            signal_family="cross_document",
-                            confidence=0.88,
-                            field_path=f"{fin_doc.label}.date",
-                            evidence_data={
-                                "kind": "cross_doc_chronology_conflict",
-                                "conflict_type": "birth_date_vs_doc_date",
-                                "id_doc": id_doc.label,
-                                "birth_date": id_doc.birth_date.isoformat(),
-                                "other_doc": fin_doc.label,
-                                "other_date": fin_doc.doc_date.isoformat(),
-                            },
-                        )
-                    )
 
-    # 4c. Multi-payslip YTD monotonicity within the same calendar year
-    dated_payslips = [ps for ps in payslips if ps.doc_date is not None and ps.ytd_gross is not None]
-    dated_payslips.sort(key=lambda ps: ps.doc_date or date.min)
-    for idx in range(1, len(dated_payslips)):
-        earlier, later = dated_payslips[idx - 1], dated_payslips[idx]
-        if (
-            earlier.doc_date is not None
-            and later.doc_date is not None
-            and earlier.doc_date.year == later.doc_date.year
-            and later.doc_date > earlier.doc_date
-            and earlier.ytd_gross is not None
-            and later.ytd_gross is not None
-            and later.ytd_gross + Decimal("0.01") < earlier.ytd_gross
-        ):
-            findings.append(
-                FraudFinding(
-                    detector="cross_document",
-                    tier=2,
-                    code="CROSS_DOC_CHRONOLOGY_CONFLICT",
-                    severity="high",
-                    title="Payslip YTD gross regressed chronologically within the same year",
-                    detail=(
-                        f"[{earlier.label} ({earlier.doc_date.isoformat()}) -> "
-                        f"{later.label} ({later.doc_date.isoformat()})] ytd_gross decreased "
-                        f"from {earlier.ytd_gross} to {later.ytd_gross}."
-                    ),
-                    signal_class="corroborating",
-                    signal_family="cross_document",
-                    confidence=0.90,
-                    field_path=f"{later.label}.ytd_gross",
-                    evidence_data={
-                        "kind": "cross_doc_chronology_conflict",
-                        "conflict_type": "payslip_ytd_regression",
-                        "earlier_doc": earlier.label,
-                        "earlier_date": earlier.doc_date.isoformat(),
-                        "earlier_ytd_gross": str(earlier.ytd_gross),
-                        "later_doc": later.label,
-                        "later_date": later.doc_date.isoformat(),
-                        "later_ytd_gross": str(later.ytd_gross),
-                    },
-                )
-            )
-
+    findings: list[FraudFinding] = []
+    findings.extend(_check_name_mismatches(summaries))
+    findings.extend(_check_iban_mismatches(payslips, statements))
+    findings.extend(_check_employer_mismatches(payslips, statements))
+    findings.extend(_check_birth_date_conflicts(summaries))
+    findings.extend(_check_id_vs_financial_dates(identities, non_identity))
+    findings.extend(_check_payslip_ytd_monotonicity(payslips))
     return findings

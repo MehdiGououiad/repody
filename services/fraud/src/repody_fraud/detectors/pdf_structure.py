@@ -7,6 +7,7 @@ import io
 import json
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -69,6 +70,20 @@ _PDF_DATE_RE = re.compile(
 _SUBSET_PREFIX_RE = re.compile(r"^[A-Z]{6}\+")
 _STRICT_INSTITUTIONAL_DOC_TYPES = frozenset({"bank_statement", "payslip", "identity_doc"})
 _DATE_DRIFT_TOLERANCE_SECONDS = 120.0
+_XMP_HISTORY_KEYS = frozenset({"action", "softwareAgent", "when", "changed", "instanceID"})
+_KEY_SUBTYPE = "/Subtype"
+
+
+@dataclass(frozen=True)
+class _PdfMetadataSnapshot:
+    info_producer: str
+    info_creator: str
+    info_created_raw: str
+    info_mod_raw: str
+    xmp_producer: str
+    xmp_creator: str
+    xmp_created_raw: str
+    xmp_mod_raw: str
 
 
 def _docinfo_str(pdf: pikepdf.Pdf, key: str) -> str:
@@ -148,6 +163,33 @@ def _local_tag(tag: str) -> str:
     return tag
 
 
+def _parse_xmp_history_item(li: Any) -> dict[str, str]:
+    event: dict[str, str] = {}
+    for attr_k, attr_v in li.attrib.items():
+        key = _local_tag(attr_k)
+        if key in _XMP_HISTORY_KEYS:
+            event[key] = attr_v.strip()
+    for child in li:
+        key = _local_tag(child.tag)
+        if key not in _XMP_HISTORY_KEYS:
+            continue
+        val = (child.text or "").strip()
+        if val:
+            event[key] = val
+    return event
+
+
+def _extract_history_element_events(history_elem: Any) -> list[dict[str, str]]:
+    events: list[dict[str, str]] = []
+    for li in history_elem.iter():
+        if _local_tag(li.tag) != "li":
+            continue
+        event = _parse_xmp_history_item(li)
+        if event:
+            events.append(event)
+    return events
+
+
 def _extract_xmp_history_events(xmp_bytes: bytes) -> list[dict[str, str]]:
     """Safely parse ``xmpMM:History`` edit events using ``defusedxml``."""
     try:
@@ -157,24 +199,8 @@ def _extract_xmp_history_events(xmp_bytes: bytes) -> list[dict[str, str]]:
 
     events: list[dict[str, str]] = []
     for elem in root.iter():
-        if _local_tag(elem.tag) != "History":
-            continue
-        for li in elem.iter():
-            if _local_tag(li.tag) != "li":
-                continue
-            event: dict[str, str] = {}
-            for attr_k, attr_v in li.attrib.items():
-                key = _local_tag(attr_k)
-                if key in ("action", "softwareAgent", "when", "changed", "instanceID"):
-                    event[key] = attr_v.strip()
-            for child in li:
-                key = _local_tag(child.tag)
-                if key in ("action", "softwareAgent", "when", "changed", "instanceID"):
-                    val = (child.text or "").strip()
-                    if val:
-                        event[key] = val
-            if event:
-                events.append(event)
+        if _local_tag(elem.tag) == "History":
+            events.extend(_extract_history_element_events(elem))
     return events
 
 
@@ -258,13 +284,7 @@ def _check_trailer_id(pdf: pikepdf.Pdf) -> list[FraudFinding]:
     return []
 
 
-def _check_metadata_and_producer(
-    pdf: pikepdf.Pdf,
-    *,
-    document_type: str = "generic",
-    allowed_producers: Sequence[str] | None = None,
-) -> list[FraudFinding]:
-    findings: list[FraudFinding] = []
+def _read_metadata_snapshot(pdf: pikepdf.Pdf) -> _PdfMetadataSnapshot:
     info_producer = _docinfo_str(pdf, "/Producer")
     info_creator = _docinfo_str(pdf, "/Creator")
     info_created_raw = _docinfo_str(pdf, "/CreationDate")
@@ -276,22 +296,43 @@ def _check_metadata_and_producer(
         xmp_created_raw = str(meta.get("xmp:CreateDate", "") or "").strip()
         xmp_mod_raw = str(meta.get("xmp:ModifyDate", "") or "").strip()
 
-    allowlist = {p.strip().lower() for p in (allowed_producers or ()) if p.strip()}
-    combined_tools = f"{info_producer} {info_creator} {xmp_producer} {xmp_creator}".lower()
-
-    matched_corroborating = sorted(
-        {
-            tool
-            for tool in CORROBORATING_EDITOR_PRODUCERS
-            if tool in combined_tools and tool not in allowlist
-        }
+    return _PdfMetadataSnapshot(
+        info_producer=info_producer,
+        info_creator=info_creator,
+        info_created_raw=info_created_raw,
+        info_mod_raw=info_mod_raw,
+        xmp_producer=xmp_producer,
+        xmp_creator=xmp_creator,
+        xmp_created_raw=xmp_created_raw,
+        xmp_mod_raw=xmp_mod_raw,
     )
-    matched_contextual = sorted(
-        {
-            tool
-            for tool in CONTEXTUAL_EDITOR_PRODUCERS
-            if tool in combined_tools and tool not in allowlist
-        }
+
+
+def _match_producer_list(
+    candidates: tuple[str, ...],
+    combined_tools: str,
+    allowlist: set[str],
+) -> list[str]:
+    return sorted({tool for tool in candidates if tool in combined_tools and tool not in allowlist})
+
+
+def _check_producer_findings(
+    snap: _PdfMetadataSnapshot,
+    *,
+    document_type: str,
+    allowed_producers: Sequence[str] | None,
+) -> list[FraudFinding]:
+    findings: list[FraudFinding] = []
+    allowlist = {p.strip().lower() for p in (allowed_producers or ()) if p.strip()}
+    combined_tools = (
+        f"{snap.info_producer} {snap.info_creator} {snap.xmp_producer} {snap.xmp_creator}".lower()
+    )
+
+    matched_corroborating = _match_producer_list(
+        CORROBORATING_EDITOR_PRODUCERS, combined_tools, allowlist
+    )
+    matched_contextual = _match_producer_list(
+        CONTEXTUAL_EDITOR_PRODUCERS, combined_tools, allowlist
     )
 
     if matched_corroborating:
@@ -307,16 +348,16 @@ def _check_metadata_and_producer(
                 title="PDF created or edited with high-risk tool",
                 detail=(
                     f"Authoring metadata references {', '.join(matched_corroborating)} "
-                    f"(Producer={info_producer or xmp_producer!r})."
+                    f"(Producer={snap.info_producer or snap.xmp_producer!r})."
                 ),
                 evidence_data={
                     "kind": "pdf_producer",
                     "matched_tools": matched_corroborating,
                     "producer_category": "editor_resaver",
-                    "info_producer": info_producer,
-                    "info_creator": info_creator,
-                    "xmp_producer": xmp_producer,
-                    "xmp_creator": xmp_creator,
+                    "info_producer": snap.info_producer,
+                    "info_creator": snap.info_creator,
+                    "xmp_producer": snap.xmp_producer,
+                    "xmp_creator": snap.xmp_creator,
                 },
             )
         )
@@ -335,22 +376,26 @@ def _check_metadata_and_producer(
                 title="PDF authored with consumer/desktop editor",
                 detail=(
                     f"Authoring metadata references {', '.join(matched_contextual)} "
-                    f"(Producer={info_producer or xmp_producer!r})."
+                    f"(Producer={snap.info_producer or snap.xmp_producer!r})."
                 ),
                 evidence_data={
                     "kind": "pdf_producer",
                     "matched_tools": matched_contextual,
                     "producer_category": "consumer_authoring",
                     "document_type": document_type,
-                    "info_producer": info_producer,
-                    "info_creator": info_creator,
-                    "xmp_producer": xmp_producer,
-                    "xmp_creator": xmp_creator,
+                    "info_producer": snap.info_producer,
+                    "info_creator": snap.info_creator,
+                    "xmp_producer": snap.xmp_producer,
+                    "xmp_creator": snap.xmp_creator,
                 },
             )
         )
 
-    if info_producer and xmp_producer and info_producer.lower() != xmp_producer.lower():
+    if (
+        snap.info_producer
+        and snap.xmp_producer
+        and snap.info_producer.lower() != snap.xmp_producer.lower()
+    ):
         findings.append(
             FraudFinding(
                 detector="pdf_structure",
@@ -362,23 +407,27 @@ def _check_metadata_and_producer(
                 confidence=0.82,
                 title="DocInfo and XMP metadata mismatch",
                 detail=(
-                    f"DocInfo /Producer ({info_producer!r}) conflicts with "
-                    f"XMP pdf:Producer ({xmp_producer!r})."
+                    f"DocInfo /Producer ({snap.info_producer!r}) conflicts with "
+                    f"XMP pdf:Producer ({snap.xmp_producer!r})."
                 ),
                 evidence_data={
                     "kind": "metadata_mismatch",
                     "field": "producer",
-                    "docinfo_value": info_producer,
-                    "xmp_value": xmp_producer,
+                    "docinfo_value": snap.info_producer,
+                    "xmp_value": snap.xmp_producer,
                 },
             )
         )
 
-    info_created = _parse_pdf_date(info_created_raw)
-    info_mod = _parse_pdf_date(info_mod_raw)
-    xmp_created = _parse_iso_date(xmp_created_raw)
-    xmp_mod = _parse_iso_date(xmp_mod_raw)
+    return findings
 
+
+def _check_timestamp_paradox(
+    info_created: datetime | None,
+    info_mod: datetime | None,
+    xmp_created: datetime | None,
+    xmp_mod: datetime | None,
+) -> FraudFinding | None:
     paradox_details: list[str] = []
     if info_created and info_mod and info_mod < info_created:
         paradox_details.append(
@@ -388,73 +437,106 @@ def _check_metadata_and_producer(
         paradox_details.append(
             f"XMP ModifyDate ({xmp_mod.isoformat()}) precedes CreateDate ({xmp_created.isoformat()})"
         )
-    if paradox_details:
-        findings.append(
-            FraudFinding(
-                detector="pdf_structure",
-                tier=1,
-                code="PDF_TIMESTAMP_PARADOX",
-                severity="high",
-                signal_class="corroborating",
-                signal_family="pdf_structure",
-                confidence=0.82,
-                title="PDF modification timestamp precedes creation timestamp",
-                detail="; ".join(paradox_details) + ".",
-                evidence_data={
-                    "kind": "timestamp_paradox",
-                    "docinfo_creation_date": info_created.isoformat() if info_created else None,
-                    "docinfo_mod_date": info_mod.isoformat() if info_mod else None,
-                    "xmp_create_date": xmp_created.isoformat() if xmp_created else None,
-                    "xmp_modify_date": xmp_mod.isoformat() if xmp_mod else None,
-                },
-            )
-        )
+    if not paradox_details:
+        return None
+    return FraudFinding(
+        detector="pdf_structure",
+        tier=1,
+        code="PDF_TIMESTAMP_PARADOX",
+        severity="high",
+        signal_class="corroborating",
+        signal_family="pdf_structure",
+        confidence=0.82,
+        title="PDF modification timestamp precedes creation timestamp",
+        detail="; ".join(paradox_details) + ".",
+        evidence_data={
+            "kind": "timestamp_paradox",
+            "docinfo_creation_date": info_created.isoformat() if info_created else None,
+            "docinfo_mod_date": info_mod.isoformat() if info_mod else None,
+            "xmp_create_date": xmp_created.isoformat() if xmp_created else None,
+            "xmp_modify_date": xmp_mod.isoformat() if xmp_mod else None,
+        },
+    )
 
-    date_conflicts: list[dict[str, Any]] = []
-    if info_created and xmp_created:
-        delta = abs((info_created - xmp_created).total_seconds())
-        if delta > _DATE_DRIFT_TOLERANCE_SECONDS:
-            date_conflicts.append(
-                {
-                    "field": "CreationDate",
-                    "docinfo": info_created.isoformat(),
-                    "xmp": xmp_created.isoformat(),
-                    "delta_seconds": round(delta, 1),
-                }
-            )
-    if info_mod and xmp_mod:
-        delta = abs((info_mod - xmp_mod).total_seconds())
-        if delta > _DATE_DRIFT_TOLERANCE_SECONDS:
-            date_conflicts.append(
-                {
-                    "field": "ModDate",
-                    "docinfo": info_mod.isoformat(),
-                    "xmp": xmp_mod.isoformat(),
-                    "delta_seconds": round(delta, 1),
-                }
-            )
-    if date_conflicts:
-        summary = "; ".join(
-            f"{c['field']} DocInfo={c['docinfo']} vs XMP={c['xmp']}" for c in date_conflicts
-        )
-        findings.append(
-            FraudFinding(
-                detector="pdf_structure",
-                tier=1,
-                code="PDF_METADATA_MISMATCH",
-                severity="high",
-                signal_class="corroborating",
-                signal_family="pdf_structure",
-                confidence=0.80,
-                title="DocInfo and XMP timestamp contradiction",
-                detail=f"DocInfo and XMP date metadata diverge: {summary}.",
-                evidence_data={
-                    "kind": "metadata_mismatch",
-                    "field": "timestamps",
-                    "conflicts": date_conflicts,
-                },
-            )
-        )
+
+def _date_drift_conflict(
+    field: str,
+    docinfo_dt: datetime | None,
+    xmp_dt: datetime | None,
+) -> dict[str, Any] | None:
+    if not docinfo_dt or not xmp_dt:
+        return None
+    delta = abs((docinfo_dt - xmp_dt).total_seconds())
+    if delta <= _DATE_DRIFT_TOLERANCE_SECONDS:
+        return None
+    return {
+        "field": field,
+        "docinfo": docinfo_dt.isoformat(),
+        "xmp": xmp_dt.isoformat(),
+        "delta_seconds": round(delta, 1),
+    }
+
+
+def _check_timestamp_drift(
+    info_created: datetime | None,
+    info_mod: datetime | None,
+    xmp_created: datetime | None,
+    xmp_mod: datetime | None,
+) -> FraudFinding | None:
+    candidates = [
+        _date_drift_conflict("CreationDate", info_created, xmp_created),
+        _date_drift_conflict("ModDate", info_mod, xmp_mod),
+    ]
+    date_conflicts = [c for c in candidates if c is not None]
+    if not date_conflicts:
+        return None
+
+    summary = "; ".join(
+        f"{c['field']} DocInfo={c['docinfo']} vs XMP={c['xmp']}" for c in date_conflicts
+    )
+    return FraudFinding(
+        detector="pdf_structure",
+        tier=1,
+        code="PDF_METADATA_MISMATCH",
+        severity="high",
+        signal_class="corroborating",
+        signal_family="pdf_structure",
+        confidence=0.80,
+        title="DocInfo and XMP timestamp contradiction",
+        detail=f"DocInfo and XMP date metadata diverge: {summary}.",
+        evidence_data={
+            "kind": "metadata_mismatch",
+            "field": "timestamps",
+            "conflicts": date_conflicts,
+        },
+    )
+
+
+def _check_metadata_and_producer(
+    pdf: pikepdf.Pdf,
+    *,
+    document_type: str = "generic",
+    allowed_producers: Sequence[str] | None = None,
+) -> list[FraudFinding]:
+    snap = _read_metadata_snapshot(pdf)
+    findings = _check_producer_findings(
+        snap,
+        document_type=document_type,
+        allowed_producers=allowed_producers,
+    )
+
+    info_created = _parse_pdf_date(snap.info_created_raw)
+    info_mod = _parse_pdf_date(snap.info_mod_raw)
+    xmp_created = _parse_iso_date(snap.xmp_created_raw)
+    xmp_mod = _parse_iso_date(snap.xmp_mod_raw)
+
+    paradox = _check_timestamp_paradox(info_created, info_mod, xmp_created, xmp_mod)
+    if paradox is not None:
+        findings.append(paradox)
+
+    drift = _check_timestamp_drift(info_created, info_mod, xmp_created, xmp_mod)
+    if drift is not None:
+        findings.append(drift)
 
     return findings
 
@@ -467,7 +549,7 @@ def _find_overlay_pages(pdf: pikepdf.Pdf) -> list[int]:
             continue
         has_overlay = any(
             isinstance(annot, pikepdf.Dictionary)
-            and str(annot.get("/Subtype", "")) in OVERLAY_SUBTYPES
+            and str(annot.get(_KEY_SUBTYPE, "")) in OVERLAY_SUBTYPES
             for annot in annots
         )
         if has_overlay:
@@ -480,57 +562,74 @@ def _normalize_font_family(base_font: str) -> str:
     return _SUBSET_PREFIX_RE.sub("", clean)
 
 
+def _extract_page_fonts(resources: pikepdf.Dictionary) -> list[str]:
+    fonts = resources.get("/Font")
+    if not isinstance(fonts, pikepdf.Dictionary):
+        return []
+    font_families: list[str] = []
+    for _k, fobj in fonts.items():
+        if not isinstance(fobj, pikepdf.Dictionary):
+            continue
+        subtype = str(fobj.get(_KEY_SUBTYPE, ""))
+        base = _normalize_font_family(str(fobj.get("/BaseFont", "")))
+        font_families.append(f"{subtype}:{base}")
+    return font_families
+
+
+def _extract_page_xobjects(resources: pikepdf.Dictionary) -> list[str]:
+    xobjs = resources.get("/XObject")
+    if not isinstance(xobjs, pikepdf.Dictionary):
+        return []
+    xobject_types: list[str] = []
+    for _k, xobj in xobjs.items():
+        if not isinstance(xobj, pikepdf.Stream):
+            continue
+        subtype = str(xobj.get(_KEY_SUBTYPE, ""))
+        flt = xobj.get("/Filter")
+        flt_str = (
+            ",".join(str(x) for x in flt) if isinstance(flt, pikepdf.Array) else str(flt or "")
+        )
+        xobject_types.append(f"{subtype}:{flt_str}")
+    return xobject_types
+
+
+def _extract_page_aspect(page: pikepdf.Page) -> str | None:
+    mediabox = page.obj.get("/MediaBox")
+    if not isinstance(mediabox, pikepdf.Array) or len(mediabox) != 4:
+        return None
+    try:
+        w = abs(float(mediabox[2]) - float(mediabox[0]))
+        h = abs(float(mediabox[3]) - float(mediabox[1]))
+    except (TypeError, ValueError):
+        return None
+    if h <= 0:
+        return None
+    return f"{round(w / h, 2):.2f}"
+
+
+def _extract_page_annot_subtypes(page: pikepdf.Page) -> list[str]:
+    annots = page.obj.get("/Annots")
+    if not isinstance(annots, pikepdf.Array):
+        return []
+    return [str(a.get(_KEY_SUBTYPE, "")) for a in annots if isinstance(a, pikepdf.Dictionary)]
+
+
 def _page_structural_signature(page: pikepdf.Page) -> dict[str, Any]:
     page_keys = sorted(str(k) for k in page.obj if str(k) not in ("/Parent", "/Contents"))
-    font_families: list[str] = []
-    xobject_types: list[str] = []
-
     resources = page.get("/Resources")
     if isinstance(resources, pikepdf.Dictionary):
-        fonts = resources.get("/Font")
-        if isinstance(fonts, pikepdf.Dictionary):
-            for _k, fobj in fonts.items():
-                if not isinstance(fobj, pikepdf.Dictionary):
-                    continue
-                subtype = str(fobj.get("/Subtype", ""))
-                base = _normalize_font_family(str(fobj.get("/BaseFont", "")))
-                font_families.append(f"{subtype}:{base}")
-        xobjs = resources.get("/XObject")
-        if isinstance(xobjs, pikepdf.Dictionary):
-            for _k, xobj in xobjs.items():
-                if isinstance(xobj, pikepdf.Stream):
-                    subtype = str(xobj.get("/Subtype", ""))
-                    flt = xobj.get("/Filter")
-                    if isinstance(flt, pikepdf.Array):
-                        flt_str = ",".join(str(x) for x in flt)
-                    else:
-                        flt_str = str(flt or "")
-                    xobject_types.append(f"{subtype}:{flt_str}")
-
-    mediabox = page.obj.get("/MediaBox")
-    aspect: str | None = None
-    if isinstance(mediabox, pikepdf.Array) and len(mediabox) == 4:
-        try:
-            w = abs(float(mediabox[2]) - float(mediabox[0]))
-            h = abs(float(mediabox[3]) - float(mediabox[1]))
-            if h > 0:
-                aspect = f"{round(w / h, 2):.2f}"
-        except (TypeError, ValueError):
-            aspect = None
-
-    annots = page.obj.get("/Annots")
-    annot_subtypes: list[str] = []
-    if isinstance(annots, pikepdf.Array):
-        for a in annots:
-            if isinstance(a, pikepdf.Dictionary):
-                annot_subtypes.append(str(a.get("/Subtype", "")))
+        font_families = _extract_page_fonts(resources)
+        xobject_types = _extract_page_xobjects(resources)
+    else:
+        font_families = []
+        xobject_types = []
 
     return {
         "keys": page_keys,
-        "aspect": aspect,
+        "aspect": _extract_page_aspect(page),
         "fonts": sorted(font_families),
         "xobjects": sorted(xobject_types),
-        "annots": sorted(annot_subtypes),
+        "annots": sorted(_extract_page_annot_subtypes(page)),
     }
 
 

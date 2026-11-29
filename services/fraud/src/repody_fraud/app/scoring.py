@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from repody_common.contracts import FraudFinding, FraudSeverity, SignalClass
 from repody_fraud.schemas.policy import (
     DecisionBand,
@@ -125,6 +127,133 @@ def _score_to_severity(score: int, *, has_hard: bool) -> FraudSeverity:
     return "high"
 
 
+@dataclass(frozen=True, slots=True)
+class _SoftFusionResult:
+    score_float: float = 0.0
+    family_scores: dict[str, float] = field(default_factory=dict)
+    noisy_or_score: float = 0.0
+    contextual_modifier: float = 0.0
+    single_family_cap_applied: bool = False
+    applied_colocation_boost: float = 0.0
+
+
+def _partition_findings(
+    findings: list[FraudFinding],
+    policy: FraudPolicy,
+    hard_short_circuit_confidence: float,
+) -> tuple[list[FraudFinding], dict[str, list[FraudFinding]], list[FraudFinding]]:
+    hard_qualifying: list[FraudFinding] = []
+    families: dict[str, list[FraudFinding]] = {}
+    contextual: list[FraudFinding] = []
+
+    for item in findings:
+        eff_class = _effective_signal_class(item, policy)
+        if eff_class == "hard" and item.confidence >= hard_short_circuit_confidence:
+            hard_qualifying.append(item)
+        elif eff_class == "contextual":
+            contextual.append(item)
+        else:
+            # Corroborating signals + sub-threshold hard signals fall into corroborating fusion.
+            fam = (item.signal_family or "general").strip() or "general"
+            families.setdefault(fam, []).append(item)
+
+    return hard_qualifying, families, contextual
+
+
+def _compute_corroborating_fusion(
+    families: dict[str, list[FraudFinding]],
+    *,
+    has_contextual: bool,
+    has_hard: bool,
+    has_colocation: bool,
+    policy: FraudPolicy,
+) -> _SoftFusionResult:
+    base_survival = 1.0
+    amp_survival = 1.0
+    amp_factor = policy.contextual_amplification_factor if has_contextual else 1.0
+    family_scores: dict[str, float] = {}
+
+    for fam, fam_items in sorted(families.items()):
+        collapsed = _damped_topk_collapse([f.confidence for f in fam_items])
+        base_w = _resolve_family_weight(fam, fam_items, policy)
+        eff_w = min(0.95, base_w * amp_factor)
+
+        base_prob = min(0.99, max(0.0, base_w * collapsed))
+        eff_prob = min(0.99, max(0.0, eff_w * collapsed))
+
+        base_survival *= 1.0 - base_prob
+        amp_survival *= 1.0 - eff_prob
+        family_scores[fam] = round(100.0 * eff_prob, 2)
+
+    base_noisy_or = 100.0 * (1.0 - base_survival)
+    amp_noisy_or = 100.0 * (1.0 - amp_survival)
+    contextual_modifier = round(amp_noisy_or - base_noisy_or, 2) if has_contextual else 0.0
+
+    score_float = amp_noisy_or
+    single_family_cap_applied = False
+    # Single-family cap: 1 family alone can never inflate past single_family_cap (default 55).
+    if len(families) == 1 and score_float > float(policy.single_family_cap):
+        score_float = float(policy.single_family_cap)
+        single_family_cap_applied = True
+
+    applied_colocation_boost = 0.0
+    # Spatial/field co-location boost when >= 2 independent families corroborate.
+    if has_colocation and (len(families) >= 2 or has_hard):
+        applied_colocation_boost = float(policy.colocation_boost)
+        score_float += applied_colocation_boost
+
+    return _SoftFusionResult(
+        score_float=score_float,
+        family_scores=family_scores,
+        noisy_or_score=round(amp_noisy_or, 2),
+        contextual_modifier=contextual_modifier,
+        single_family_cap_applied=single_family_cap_applied,
+        applied_colocation_boost=applied_colocation_boost,
+    )
+
+
+def _score_standalone_contextual(
+    contextual: list[FraudFinding],
+    policy: FraudPolicy,
+) -> _SoftFusionResult:
+    # Standalone contextual priors are strictly capped (default <= +10 -> auto_pass).
+    ctx_collapsed = _damped_topk_collapse([f.confidence for f in contextual])
+    ctx_points = min(
+        float(policy.contextual_standalone_cap),
+        round(float(policy.contextual_standalone_cap) * ctx_collapsed, 2),
+    )
+    return _SoftFusionResult(score_float=ctx_points, contextual_modifier=ctx_points)
+
+
+def _compute_soft_fusion(
+    families: dict[str, list[FraudFinding]],
+    contextual: list[FraudFinding],
+    *,
+    has_hard: bool,
+    has_colocation: bool,
+    policy: FraudPolicy,
+) -> _SoftFusionResult:
+    if families:
+        return _compute_corroborating_fusion(
+            families,
+            has_contextual=bool(contextual),
+            has_hard=has_hard,
+            has_colocation=has_colocation,
+            policy=policy,
+        )
+    if contextual and not has_hard:
+        return _score_standalone_contextual(contextual, policy)
+    return _SoftFusionResult()
+
+
+def _resolve_decision_band(short_circuit: bool, requires_four_eyes: bool) -> DecisionBand:
+    if short_circuit:
+        return "short_circuit_reject"
+    if requires_four_eyes:
+        return "four_eyes_review"
+    return "auto_pass"
+
+
 def score_findings(
     findings: list[FraudFinding],
     *,
@@ -157,83 +286,23 @@ def score_findings(
         )
         return 0, "clean", False, False, breakdown
 
-    hard_qualifying: list[FraudFinding] = []
-    corroborating: list[FraudFinding] = []
-    contextual: list[FraudFinding] = []
+    hard_qualifying, families, contextual = _partition_findings(
+        findings, pol, hard_short_circuit_confidence
+    )
+    has_hard = bool(hard_qualifying)
+    soft = _compute_soft_fusion(
+        families,
+        contextual,
+        has_hard=has_hard,
+        has_colocation=has_colocation,
+        policy=pol,
+    )
 
-    for item in findings:
-        eff_class = _effective_signal_class(item, pol)
-        if eff_class == "hard" and item.confidence >= hard_short_circuit_confidence:
-            hard_qualifying.append(item)
-        elif eff_class == "contextual":
-            contextual.append(item)
-        else:
-            # Corroborating signals + sub-threshold hard signals fall into corroborating fusion.
-            corroborating.append(item)
-
-    # Group corroborating signals by independent signal_family.
-    families: dict[str, list[FraudFinding]] = {}
-    for item in corroborating:
-        fam = (item.signal_family or "general").strip() or "general"
-        families.setdefault(fam, []).append(item)
-
-    corroborating_family_scores: dict[str, float] = {}
-    noisy_or_score = 0.0
-    contextual_modifier = 0.0
-    single_family_cap_applied = False
-    applied_colocation_boost = 0.0
+    score_float = soft.score_float
     soft_short_circuit_cap_applied = False
-    hard_floor_applied = False
-
-    score_float = 0.0
-
-    if families:
-        base_survival = 1.0
-        amp_survival = 1.0
-        amp_factor = pol.contextual_amplification_factor if contextual else 1.0
-
-        for fam, fam_items in sorted(families.items()):
-            collapsed = _damped_topk_collapse([f.confidence for f in fam_items])
-            base_w = _resolve_family_weight(fam, fam_items, pol)
-            eff_w = min(0.95, base_w * amp_factor)
-
-            base_prob = min(0.99, max(0.0, base_w * collapsed))
-            eff_prob = min(0.99, max(0.0, eff_w * collapsed))
-
-            base_survival *= 1.0 - base_prob
-            amp_survival *= 1.0 - eff_prob
-            corroborating_family_scores[fam] = round(100.0 * eff_prob, 2)
-
-        base_noisy_or = 100.0 * (1.0 - base_survival)
-        amp_noisy_or = 100.0 * (1.0 - amp_survival)
-        noisy_or_score = round(amp_noisy_or, 2)
-        if contextual:
-            contextual_modifier = round(amp_noisy_or - base_noisy_or, 2)
-
-        score_float = amp_noisy_or
-
-        # Single-family cap: 1 family alone can never inflate past single_family_cap (default 55).
-        if len(families) == 1 and score_float > float(pol.single_family_cap):
-            score_float = float(pol.single_family_cap)
-            single_family_cap_applied = True
-
-        # Spatial/field co-location boost when >= 2 independent families corroborate.
-        if has_colocation and (len(families) >= 2 or bool(hard_qualifying)):
-            applied_colocation_boost = float(pol.colocation_boost)
-            score_float += applied_colocation_boost
-    elif contextual and not hard_qualifying:
-        # Standalone contextual priors are strictly capped (default <= +10 -> auto_pass).
-        ctx_collapsed = _damped_topk_collapse([f.confidence for f in contextual])
-        ctx_points = min(
-            float(pol.contextual_standalone_cap),
-            round(float(pol.contextual_standalone_cap) * ctx_collapsed, 2),
-        )
-        contextual_modifier = ctx_points
-        score_float = ctx_points
-
     # Soft-only short-circuit guard: without a qualifying hard signal, cap at soft_only_cap (79).
     if (
-        not hard_qualifying
+        not has_hard
         and pol.require_hard_signal_for_short_circuit
         and score_float > float(pol.soft_only_cap)
     ):
@@ -242,8 +311,7 @@ def score_findings(
 
     # Deterministic hard signal floor (>= 85, short_circuit_reject).
     hard_signal_codes: list[str] = []
-    if hard_qualifying:
-        hard_floor_applied = True
+    if has_hard:
         hard_signal_codes = sorted({item.code for item in hard_qualifying})
         hard_floor = float(pol.hard_signal_floor) + min(
             15.0, 5.0 * max(0, len(hard_qualifying) - 1)
@@ -251,33 +319,25 @@ def score_findings(
         score_float = max(score_float, hard_floor)
 
     final_score = int(min(100, max(0, round(score_float))))
-
-    short_circuit = bool(hard_qualifying) or (
+    short_circuit = has_hard or (
         (not pol.require_hard_signal_for_short_circuit)
         and final_score >= pol.short_circuit_threshold
     )
     requires_four_eyes = short_circuit or final_score >= pol.four_eyes_threshold
-
-    if short_circuit:
-        decision_band: DecisionBand = "short_circuit_reject"
-    elif requires_four_eyes:
-        decision_band = "four_eyes_review"
-    else:
-        decision_band = "auto_pass"
-
-    severity = _score_to_severity(final_score, has_hard=bool(hard_qualifying))
+    decision_band = _resolve_decision_band(short_circuit, requires_four_eyes)
+    severity = _score_to_severity(final_score, has_hard=has_hard)
 
     breakdown = ScoreBreakdown(
         policy_version=pol.policy_version,
         document_type=pol.document_type,
         decision_band=decision_band,
         hard_signal_codes=hard_signal_codes,
-        hard_floor_applied=hard_floor_applied,
-        corroborating_family_scores=corroborating_family_scores,
-        noisy_or_score=round(min(100.0, max(0.0, noisy_or_score)), 2),
-        colocation_boost=round(min(100.0, max(0.0, applied_colocation_boost)), 2),
-        contextual_modifier=round(min(50.0, max(-50.0, contextual_modifier)), 2),
-        single_family_cap_applied=single_family_cap_applied,
+        hard_floor_applied=has_hard,
+        corroborating_family_scores=soft.family_scores,
+        noisy_or_score=round(min(100.0, max(0.0, soft.noisy_or_score)), 2),
+        colocation_boost=round(min(100.0, max(0.0, soft.applied_colocation_boost)), 2),
+        contextual_modifier=round(min(50.0, max(-50.0, soft.contextual_modifier)), 2),
+        single_family_cap_applied=soft.single_family_cap_applied,
         soft_short_circuit_cap_applied=soft_short_circuit_cap_applied,
         final_score=final_score,
     )

@@ -13,7 +13,7 @@ from repody_fraud.schemas.analyses import (
     FraudAnalysisListResponse,
     PageFingerprint,
 )
-from repody_fraud.schemas.policy import DecisionBand, DocumentType, FraudPolicy, ScoreBreakdown
+from repody_fraud.schemas.policy import FraudPolicy, ScoreBreakdown
 
 
 class FraudStore(Protocol):
@@ -43,9 +43,6 @@ class FraudStore(Protocol):
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
         explanation: str | None,
-        document_type: DocumentType = "generic",
-        policy_version: str | None = None,
-        decision_band: DecisionBand | None = None,
         score_breakdown: ScoreBreakdown | None = None,
     ) -> AnalysisResponse: ...
 

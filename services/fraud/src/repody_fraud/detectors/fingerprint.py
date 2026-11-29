@@ -103,6 +103,57 @@ def min_pdq_dihedral_distance(
     return min(hamming_distance_bits(h, target_bits) for h in dihedral_hashes)
 
 
+def _positive_dim(value: Any, fallback: int) -> int:
+    return value if isinstance(value, int) and value > 0 else fallback
+
+
+def _resolve_onnx_input_layout(shape: list[Any], default_size: int) -> tuple[int, int, bool]:
+    if len(shape) != 4:
+        return default_size, default_size, False
+    if shape[-1] == 3 and shape[1] != 3:
+        return (
+            _positive_dim(shape[1], default_size),
+            _positive_dim(shape[2], default_size),
+            True,
+        )
+    return (
+        _positive_dim(shape[2], default_size),
+        _positive_dim(shape[3], default_size),
+        False,
+    )
+
+
+def _prepare_onnx_batch(
+    rgb: np.ndarray,
+    target_w: int,
+    target_h: int,
+    *,
+    channels_last: bool,
+) -> np.ndarray:
+    pil_img = Image.fromarray(np.asarray(rgb, dtype=np.uint8)).convert("RGB")
+    resized = pil_img.resize((target_w, target_h), Image.Resampling.BICUBIC)
+    tensor = (np.asarray(resized, dtype=np.float32) / 255.0 - _IMAGENET_MEAN) / _IMAGENET_STD
+    if channels_last:
+        batch = np.expand_dims(tensor, axis=0)
+    else:
+        batch = np.expand_dims(np.transpose(tensor, (2, 0, 1)), axis=0)
+    return batch.astype(np.float32)
+
+
+def _normalize_onnx_output(raw_output: Any) -> list[float] | None:
+    vec = np.asarray(raw_output, dtype=np.float32)
+    if vec.ndim > 2:
+        # Pool token sequence if model outputs [B, tokens, dim] (e.g., ViT/DINOv2 CLS token).
+        vec = vec[:, 0, :]
+    flat = vec.reshape(-1)
+    if flat.size == 0:
+        return None
+    norm = float(np.linalg.norm(flat))
+    if norm > 1e-12:
+        flat = flat / norm
+    return [round(float(v), 6) for v in flat.tolist()]
+
+
 def compute_visual_embedding_onnx(
     rgb: np.ndarray,
     session: Any,
@@ -123,45 +174,12 @@ def compute_visual_embedding_onnx(
         input_meta = inputs[0]
         input_name = str(input_meta.name)
         shape = list(getattr(input_meta, "shape", []) or [])
-
-        target_h = input_size
-        target_w = input_size
-        channels_last = False
-        if len(shape) == 4:
-            if shape[-1] == 3 and shape[1] != 3:
-                channels_last = True
-                if isinstance(shape[1], int) and shape[1] > 0:
-                    target_h = shape[1]
-                if isinstance(shape[2], int) and shape[2] > 0:
-                    target_w = shape[2]
-            else:
-                if isinstance(shape[2], int) and shape[2] > 0:
-                    target_h = shape[2]
-                if isinstance(shape[3], int) and shape[3] > 0:
-                    target_w = shape[3]
-
-        pil_img = Image.fromarray(np.asarray(rgb, dtype=np.uint8)).convert("RGB")
-        resized = pil_img.resize((target_w, target_h), Image.Resampling.BICUBIC)
-        tensor = (np.asarray(resized, dtype=np.float32) / 255.0 - _IMAGENET_MEAN) / _IMAGENET_STD
-        if channels_last:
-            batch = np.expand_dims(tensor, axis=0)
-        else:
-            batch = np.expand_dims(np.transpose(tensor, (2, 0, 1)), axis=0)
-
-        outputs = session.run(None, {input_name: batch.astype(np.float32)})
+        target_h, target_w, channels_last = _resolve_onnx_input_layout(shape, input_size)
+        batch = _prepare_onnx_batch(rgb, target_w, target_h, channels_last=channels_last)
+        outputs = session.run(None, {input_name: batch})
         if not outputs:
             return None
-        vec = np.asarray(outputs[0], dtype=np.float32)
-        if vec.ndim > 2:
-            # Pool token sequence if model outputs [B, tokens, dim] (e.g., ViT/DINOv2 CLS token).
-            vec = vec[:, 0, :]
-        flat = vec.reshape(-1)
-        if flat.size == 0:
-            return None
-        norm = float(np.linalg.norm(flat))
-        if norm > 1e-12:
-            flat = flat / norm
-        return [round(float(v), 6) for v in flat.tolist()]
+        return _normalize_onnx_output(outputs[0])
     except Exception:
         return None
 

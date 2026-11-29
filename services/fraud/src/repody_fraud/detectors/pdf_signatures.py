@@ -40,28 +40,67 @@ def _load_trust_roots(trust_store_pem_path: str | None) -> list[Any] | None:
         return None
 
 
+def _extract_instruction_literals(operands: Any, operator: Any) -> list[str]:
+    if not operands:
+        return []
+    op = str(operator)
+    if op in ("Tj", "'", '"'):
+        return [str(operands[-1])]
+    if op == "TJ" and isinstance(operands[0], pikepdf.Array):
+        return [str(item) for item in operands[0] if isinstance(item, pikepdf.String)]
+    return []
+
+
 def _extract_stream_text_literals(stream: pikepdf.Stream) -> str:
     """Extract rendered string literals from a Form XObject ``/AP /N`` appearance stream."""
-    parts: list[str] = []
     try:
         instructions = pikepdf.parse_content_stream(stream)
     except Exception:
         return ""
+    parts: list[str] = []
     for operands, operator in instructions:
-        op = str(operator)
-        if op in ("Tj", "'", '"') and operands:
-            parts.append(str(operands[-1]))
-        elif op == "TJ" and operands:
-            arr = operands[0]
-            if isinstance(arr, pikepdf.Array):
-                for item in arr:
-                    if isinstance(item, pikepdf.String):
-                        parts.append(str(item))
+        parts.extend(_extract_instruction_literals(operands, operator))
     return " ".join(p.strip() for p in parts if p.strip()).strip()
 
 
 def _normalize_alnum(text: str) -> str:
     return "".join(_ALNUM_RE.findall(text)).lower()
+
+
+def _parse_byterange(sig: Any) -> tuple[int, int, int, int] | None:
+    sig_obj = getattr(sig, "sig_object", None)
+    if sig_obj is None:
+        return None
+    try:
+        raw_br = sig_obj.get("/ByteRange")
+        if raw_br is None or len(raw_br) != 4:
+            return None
+        return (int(raw_br[0]), int(raw_br[1]), int(raw_br[2]), int(raw_br[3]))
+    except Exception:
+        return None
+
+
+def _check_unsigned_tail_gap(
+    data: bytes,
+    signed_end: int,
+    revision_ends: set[int],
+) -> str | None:
+    # The signed revision should terminate at a legitimate %%EOF boundary (allowing trailing EOL/spaces).
+    tail_window = data[max(0, signed_end - 32) : signed_end]
+    near_eof = b"%%EOF" in tail_window
+    aligned_to_rev = any(abs(signed_end - rev_end) <= 4 for rev_end in revision_ends)
+    if near_eof or aligned_to_rev:
+        return None
+
+    # Check if there are substantial unsigned bytes before the next %%EOF in the same revision.
+    next_eof = data.find(b"%%EOF", signed_end)
+    gap_bytes = (next_eof - signed_end) if next_eof != -1 else (len(data) - signed_end)
+    if gap_bytes <= 16:
+        return None
+    return (
+        f"signed /ByteRange ends at byte {signed_end} leaving {gap_bytes} unsigned "
+        "byte(s) before revision %%EOF"
+    )
 
 
 def _check_byterange_shadow_attack(
@@ -72,17 +111,11 @@ def _check_byterange_shadow_attack(
     revision_ends: set[int],
 ) -> FraudFinding | None:
     """Detect Ruhr-University-Bochum ByteRange gaps / unsigned trailing payload inside a signed revision."""
-    sig_obj = getattr(sig, "sig_object", None)
-    if sig_obj is None:
-        return None
-    try:
-        raw_br = sig_obj.get("/ByteRange")
-        if raw_br is None or len(raw_br) != 4:
-            return None
-        o1, l1, o2, l2 = (int(raw_br[0]), int(raw_br[1]), int(raw_br[2]), int(raw_br[3]))
-    except Exception:
+    parsed = _parse_byterange(sig)
+    if parsed is None:
         return None
 
+    o1, l1, o2, l2 = parsed
     total_len = len(data)
     signed_end = o2 + l2
     reasons: list[str] = []
@@ -92,19 +125,9 @@ def _check_byterange_shadow_attack(
     if l1 <= 0 or l2 <= 0 or o2 <= o1 + l1 or signed_end > total_len:
         reasons.append(f"malformed /ByteRange intervals [{o1}, {l1}, {o2}, {l2}]")
     else:
-        # The signed revision should terminate at a legitimate %%EOF boundary (allowing trailing EOL/spaces).
-        tail_window = data[max(0, signed_end - 32) : signed_end]
-        near_eof = b"%%EOF" in tail_window
-        aligned_to_rev = any(abs(signed_end - rev_end) <= 4 for rev_end in revision_ends)
-        if not near_eof and not aligned_to_rev:
-            # Check if there are substantial unsigned bytes before the next %%EOF in the same revision.
-            next_eof = data.find(b"%%EOF", signed_end)
-            gap_bytes = (next_eof - signed_end) if next_eof != -1 else (total_len - signed_end)
-            if gap_bytes > 16:
-                reasons.append(
-                    f"signed /ByteRange ends at byte {signed_end} leaving {gap_bytes} unsigned "
-                    "byte(s) before revision %%EOF"
-                )
+        gap_reason = _check_unsigned_tail_gap(data, signed_end, revision_ends)
+        if gap_reason is not None:
+            reasons.append(gap_reason)
 
     if not reasons:
         return None
@@ -130,6 +153,68 @@ def _check_byterange_shadow_attack(
     )
 
 
+def _check_single_acroform_field(field_obj: pikepdf.Dictionary) -> FraudFinding | None:
+    raw_v = field_obj.get("/V")
+    ap = field_obj.get("/AP")
+    if raw_v is None or not isinstance(ap, pikepdf.Dictionary):
+        return None
+    normal_ap = ap.get("/N")
+    if not isinstance(normal_ap, pikepdf.Stream):
+        return None
+
+    v_text = str(raw_v).strip()
+    ap_text = _extract_stream_text_literals(normal_ap)
+    v_norm = _normalize_alnum(v_text)
+    ap_norm = _normalize_alnum(ap_text)
+    if not v_norm or not ap_norm:
+        return None
+    if v_norm == ap_norm or v_norm in ap_norm or ap_norm in v_norm:
+        return None
+
+    fname = str(field_obj.get("/T", "unnamed_field")).strip()
+    return FraudFinding(
+        detector="pdf_signatures",
+        tier=1,
+        code="PDF_SIG_SHADOW_ATTACK",
+        severity="critical",
+        signal_class="hard",
+        signal_family="pdf_signatures",
+        confidence=0.98,
+        title="AcroForm field value contradicts rendered appearance stream",
+        detail=(
+            f"Signed PDF AcroForm field '{fname}' stores /V={v_text!r} while "
+            f"/AP /N visually renders {ap_text!r} (Shadow Attack Replace vector)."
+        ),
+        field_path=fname,
+        evidence_data={
+            "kind": "signature_shadow_attack",
+            "attack_vector": "acroform_ap_mismatch",
+            "field_name": fname,
+            "field_value": v_text,
+            "appearance_text": ap_text,
+        },
+    )
+
+
+def _walk_acroform_field(
+    field_obj: Any,
+    findings: list[FraudFinding],
+    parent_ft: str = "",
+) -> None:
+    if not isinstance(field_obj, pikepdf.Dictionary):
+        return
+    ft = str(field_obj.get("/FT", parent_ft))
+    kids = field_obj.get("/Kids")
+    if isinstance(kids, pikepdf.Array) and len(kids) > 0:
+        for kid in kids:
+            _walk_acroform_field(kid, findings, ft)
+    if ft == "/Sig":
+        return
+    finding = _check_single_acroform_field(field_obj)
+    if finding is not None:
+        findings.append(finding)
+
+
 def _check_acroform_ap_shadow_attack(data: bytes) -> list[FraudFinding]:
     """Detect ``/AcroForm`` field value (``/V``) vs normal appearance stream (``/AP /N``) contradictions."""
     findings: list[FraudFinding] = []
@@ -146,64 +231,61 @@ def _check_acroform_ap_shadow_attack(data: bytes) -> list[FraudFinding]:
             fields = acroform.get("/Fields")
             if not isinstance(fields, pikepdf.Array):
                 return findings
-
-            def walk_field(field_obj: Any, parent_ft: str = "") -> None:
-                if not isinstance(field_obj, pikepdf.Dictionary):
-                    return
-                ft = str(field_obj.get("/FT", parent_ft))
-                kids = field_obj.get("/Kids")
-                if isinstance(kids, pikepdf.Array) and len(kids) > 0:
-                    for kid in kids:
-                        walk_field(kid, ft)
-                if ft == "/Sig":
-                    return
-                raw_v = field_obj.get("/V")
-                ap = field_obj.get("/AP")
-                if raw_v is None or not isinstance(ap, pikepdf.Dictionary):
-                    return
-                normal_ap = ap.get("/N")
-                if not isinstance(normal_ap, pikepdf.Stream):
-                    return
-
-                v_text = str(raw_v).strip()
-                ap_text = _extract_stream_text_literals(normal_ap)
-                v_norm = _normalize_alnum(v_text)
-                ap_norm = _normalize_alnum(ap_text)
-                if not v_norm or not ap_norm:
-                    return
-                if v_norm != ap_norm and v_norm not in ap_norm and ap_norm not in v_norm:
-                    fname = str(field_obj.get("/T", "unnamed_field")).strip()
-                    findings.append(
-                        FraudFinding(
-                            detector="pdf_signatures",
-                            tier=1,
-                            code="PDF_SIG_SHADOW_ATTACK",
-                            severity="critical",
-                            signal_class="hard",
-                            signal_family="pdf_signatures",
-                            confidence=0.98,
-                            title="AcroForm field value contradicts rendered appearance stream",
-                            detail=(
-                                f"Signed PDF AcroForm field '{fname}' stores /V={v_text!r} while "
-                                f"/AP /N visually renders {ap_text!r} (Shadow Attack Replace vector)."
-                            ),
-                            field_path=fname,
-                            evidence_data={
-                                "kind": "signature_shadow_attack",
-                                "attack_vector": "acroform_ap_mismatch",
-                                "field_name": fname,
-                                "field_value": v_text,
-                                "appearance_text": ap_text,
-                            },
-                        )
-                    )
-
-            for f in fields:
-                walk_field(f)
+            for field in fields:
+                _walk_acroform_field(field, findings)
     except Exception:
         return findings
 
     return findings
+
+
+def _validate_single_timestamp(
+    ts_sig: Any,
+    *,
+    ts_name: str,
+    vc: ValidationContext,
+    ltv_info: dict[str, Any],
+) -> FraudFinding | None:
+    try:
+        ts_status: Any = validate_pdf_timestamp(ts_sig, validation_context=vc)
+    except Exception as exc:
+        return FraudFinding(
+            detector="pdf_signatures",
+            tier=1,
+            code="PDF_SIG_TIMESTAMP_INVALID",
+            severity="critical",
+            signal_class="hard",
+            signal_family="pdf_signatures",
+            confidence=0.97,
+            title="Corrupted PDF document timestamp (/DocTimeStamp)",
+            detail=f"Document timestamp '{ts_name}' failed validation: {exc}",
+            evidence_data={
+                "kind": "signature_validation",
+                "field_name": ts_name,
+                "ltv": ltv_info,
+            },
+        )
+
+    if bool(getattr(ts_status, "intact", False)) and bool(getattr(ts_status, "valid", False)):
+        return None
+    return FraudFinding(
+        detector="pdf_signatures",
+        tier=1,
+        code="PDF_SIG_TIMESTAMP_INVALID",
+        severity="critical",
+        signal_class="hard",
+        signal_family="pdf_signatures",
+        confidence=0.97,
+        title="Cryptographically invalid PDF document timestamp (/DocTimeStamp)",
+        detail=(
+            f"Document timestamp '{ts_name}' failed integrity verification ({ts_status.summary()})."
+        ),
+        evidence_data={
+            "kind": "signature_validation",
+            "field_name": ts_name,
+            "ltv": ltv_info,
+        },
+    )
 
 
 def _inspect_ltv_and_timestamps(
@@ -248,53 +330,118 @@ def _inspect_ltv_and_timestamps(
     ltv_info["doc_timestamp_count"] = len(ts_sigs)
     for ts_idx, ts_sig in enumerate(ts_sigs, start=1):
         ts_name = ts_sig.field_name or f"doc_timestamp_{ts_idx}"
-        try:
-            ts_status: Any = validate_pdf_timestamp(ts_sig, validation_context=vc)
-            if not bool(getattr(ts_status, "intact", False)) or not bool(
-                getattr(ts_status, "valid", False)
-            ):
-                ts_findings.append(
-                    FraudFinding(
-                        detector="pdf_signatures",
-                        tier=1,
-                        code="PDF_SIG_TIMESTAMP_INVALID",
-                        severity="critical",
-                        signal_class="hard",
-                        signal_family="pdf_signatures",
-                        confidence=0.97,
-                        title="Cryptographically invalid PDF document timestamp (/DocTimeStamp)",
-                        detail=(
-                            f"Document timestamp '{ts_name}' failed integrity verification "
-                            f"({ts_status.summary()})."
-                        ),
-                        evidence_data={
-                            "kind": "signature_validation",
-                            "field_name": ts_name,
-                            "ltv": ltv_info,
-                        },
-                    )
-                )
-        except Exception as exc:
-            ts_findings.append(
-                FraudFinding(
-                    detector="pdf_signatures",
-                    tier=1,
-                    code="PDF_SIG_TIMESTAMP_INVALID",
-                    severity="critical",
-                    signal_class="hard",
-                    signal_family="pdf_signatures",
-                    confidence=0.97,
-                    title="Corrupted PDF document timestamp (/DocTimeStamp)",
-                    detail=f"Document timestamp '{ts_name}' failed validation: {exc}",
-                    evidence_data={
-                        "kind": "signature_validation",
-                        "field_name": ts_name,
-                        "ltv": ltv_info,
-                    },
-                )
-            )
+        finding = _validate_single_timestamp(ts_sig, ts_name=ts_name, vc=vc, ltv_info=ltv_info)
+        if finding is not None:
+            ts_findings.append(finding)
 
     return vc, ltv_info, ts_findings
+
+
+def _validate_single_signature(
+    sig: Any,
+    *,
+    field_name: str,
+    vc: ValidationContext,
+    ltv_info: dict[str, Any],
+    trust_store_configured: bool,
+) -> FraudFinding | None:
+    try:
+        status: Any = validate_pdf_signature(
+            sig,
+            signer_validation_context=vc,
+            diff_policy=DEFAULT_DIFF_POLICY,
+        )
+    except Exception as exc:
+        return FraudFinding(
+            detector="pdf_signatures",
+            tier=1,
+            code="PDF_SIG_INVALID",
+            severity="critical",
+            signal_class="hard",
+            signal_family="pdf_signatures",
+            confidence=0.98,
+            title="Corrupted PDF digital signature",
+            detail=f"Signature '{field_name}' failed validation: {exc}",
+            evidence_data={
+                "kind": "signature_validation",
+                "field_name": field_name,
+                "ltv": ltv_info,
+            },
+        )
+
+    intact = bool(getattr(status, "intact", False))
+    valid = bool(getattr(status, "valid", False))
+    if not intact or not valid:
+        return FraudFinding(
+            detector="pdf_signatures",
+            tier=1,
+            code="PDF_SIG_INVALID",
+            severity="critical",
+            signal_class="hard",
+            signal_family="pdf_signatures",
+            confidence=0.98,
+            title="Cryptographically invalid PDF digital signature",
+            detail=(
+                f"Signature '{field_name}' failed cryptographic integrity check "
+                f"({status.summary()})."
+            ),
+            evidence_data={
+                "kind": "signature_validation",
+                "field_name": field_name,
+                "intact": intact,
+                "valid": valid,
+                "ltv": ltv_info,
+            },
+        )
+
+    mod_level = getattr(status, "modification_level", None)
+    docmdp_ok = getattr(status, "docmdp_ok", True)
+    if mod_level == ModificationLevel.OTHER or docmdp_ok is False:
+        return FraudFinding(
+            detector="pdf_signatures",
+            tier=1,
+            code="PDF_SIG_MODIFIED_AFTER_SIGNING",
+            severity="critical",
+            signal_class="hard",
+            signal_family="pdf_signatures",
+            confidence=0.98,
+            title="PDF modified after digital signature",
+            detail=(
+                f"Signature '{field_name}' covers an earlier revision, and unauthorized "
+                "changes were appended afterward."
+            ),
+            evidence_data={
+                "kind": "signature_validation",
+                "field_name": field_name,
+                "modification_level": str(mod_level),
+                "docmdp_ok": bool(docmdp_ok),
+                "ltv": ltv_info,
+            },
+        )
+
+    if not bool(getattr(status, "trusted", False)):
+        return FraudFinding(
+            detector="pdf_signatures",
+            tier=1,
+            code="PDF_SIG_UNTRUSTED_CA",
+            severity="low",
+            signal_class="contextual",
+            signal_family="pdf_signatures",
+            confidence=0.40,
+            title="PDF signed by unverified or self-signed certificate",
+            detail=(
+                f"Signature '{field_name}' is intact, but its CA root is not in the "
+                "configured on-prem trust store."
+            ),
+            evidence_data={
+                "kind": "signature_validation",
+                "field_name": field_name,
+                "trust_store_configured": trust_store_configured,
+                "ltv": ltv_info,
+            },
+        )
+
+    return None
 
 
 def analyze_pdf_signatures(
@@ -351,107 +498,14 @@ def analyze_pdf_signatures(
         if br_shadow is not None:
             findings.append(br_shadow)
 
-        try:
-            status: Any = validate_pdf_signature(
-                sig,
-                signer_validation_context=vc,
-                diff_policy=DEFAULT_DIFF_POLICY,
-            )
-        except Exception as exc:
-            findings.append(
-                FraudFinding(
-                    detector="pdf_signatures",
-                    tier=1,
-                    code="PDF_SIG_INVALID",
-                    severity="critical",
-                    signal_class="hard",
-                    signal_family="pdf_signatures",
-                    confidence=0.98,
-                    title="Corrupted PDF digital signature",
-                    detail=f"Signature '{field_name}' failed validation: {exc}",
-                    evidence_data={
-                        "kind": "signature_validation",
-                        "field_name": field_name,
-                        "ltv": ltv_info,
-                    },
-                )
-            )
-            continue
-
-        if not bool(getattr(status, "intact", False)) or not bool(getattr(status, "valid", False)):
-            findings.append(
-                FraudFinding(
-                    detector="pdf_signatures",
-                    tier=1,
-                    code="PDF_SIG_INVALID",
-                    severity="critical",
-                    signal_class="hard",
-                    signal_family="pdf_signatures",
-                    confidence=0.98,
-                    title="Cryptographically invalid PDF digital signature",
-                    detail=(
-                        f"Signature '{field_name}' failed cryptographic integrity check "
-                        f"({status.summary()})."
-                    ),
-                    evidence_data={
-                        "kind": "signature_validation",
-                        "field_name": field_name,
-                        "intact": bool(getattr(status, "intact", False)),
-                        "valid": bool(getattr(status, "valid", False)),
-                        "ltv": ltv_info,
-                    },
-                )
-            )
-            continue
-
-        mod_level = getattr(status, "modification_level", None)
-        docmdp_ok = getattr(status, "docmdp_ok", True)
-        if mod_level == ModificationLevel.OTHER or docmdp_ok is False:
-            findings.append(
-                FraudFinding(
-                    detector="pdf_signatures",
-                    tier=1,
-                    code="PDF_SIG_MODIFIED_AFTER_SIGNING",
-                    severity="critical",
-                    signal_class="hard",
-                    signal_family="pdf_signatures",
-                    confidence=0.98,
-                    title="PDF modified after digital signature",
-                    detail=(
-                        f"Signature '{field_name}' covers an earlier revision, and unauthorized "
-                        "changes were appended afterward."
-                    ),
-                    evidence_data={
-                        "kind": "signature_validation",
-                        "field_name": field_name,
-                        "modification_level": str(mod_level),
-                        "docmdp_ok": bool(docmdp_ok),
-                        "ltv": ltv_info,
-                    },
-                )
-            )
-        elif not bool(getattr(status, "trusted", False)):
-            findings.append(
-                FraudFinding(
-                    detector="pdf_signatures",
-                    tier=1,
-                    code="PDF_SIG_UNTRUSTED_CA",
-                    severity="low",
-                    signal_class="contextual",
-                    signal_family="pdf_signatures",
-                    confidence=0.40,
-                    title="PDF signed by unverified or self-signed certificate",
-                    detail=(
-                        f"Signature '{field_name}' is intact, but its CA root is not in the "
-                        "configured on-prem trust store."
-                    ),
-                    evidence_data={
-                        "kind": "signature_validation",
-                        "field_name": field_name,
-                        "trust_store_configured": bool(trust_roots),
-                        "ltv": ltv_info,
-                    },
-                )
-            )
+        sig_finding = _validate_single_signature(
+            sig,
+            field_name=field_name,
+            vc=vc,
+            ltv_info=ltv_info,
+            trust_store_configured=bool(trust_roots),
+        )
+        if sig_finding is not None:
+            findings.append(sig_finding)
 
     return findings

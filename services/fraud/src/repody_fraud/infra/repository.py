@@ -25,8 +25,6 @@ from repody_fraud.schemas.analyses import (
     PageFingerprint,
 )
 from repody_fraud.schemas.policy import (
-    DecisionBand,
-    DocumentType,
     FraudPolicy,
     ScoreBreakdown,
     get_default_policy,
@@ -150,12 +148,12 @@ class SqlFraudStore:
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
         explanation: str | None,
-        document_type: DocumentType = "generic",
-        policy_version: str | None = None,
-        decision_band: DecisionBand | None = None,
         score_breakdown: ScoreBreakdown | None = None,
     ) -> AnalysisResponse:
         now = datetime.now(UTC)
+        resolved_doc_type = (
+            resolve_document_type(score_breakdown.document_type) if score_breakdown else "generic"
+        )
         row = FraudAnalysis(
             id=analysis_id,
             case_id=case_id,
@@ -168,9 +166,9 @@ class SqlFraudStore:
             explanation=explanation,
             generated_artifacts=[a.model_dump(mode="json") for a in generated_artifacts],
             source_filenames=list(source_filenames or []),
-            document_type=resolve_document_type(document_type),
-            policy_version=policy_version,
-            decision_band=decision_band,
+            document_type=resolved_doc_type,
+            policy_version=score_breakdown.policy_version if score_breakdown else None,
+            decision_band=score_breakdown.decision_band if score_breakdown else None,
             score_breakdown=score_breakdown.model_dump(mode="json") if score_breakdown else None,
             created_at=now,
             findings=[

@@ -40,10 +40,12 @@ _FIELD_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(date)\b", re.I), "date"),
 )
 
-_CURRENCY_AMOUNT_RE = re.compile(
-    r"(?:[$€£]|EUR|USD|GBP|CHF)\s*\d[\d,\.\s]*|\d[\d,\.]*\s*(?:[$€£]|EUR|USD|GBP|CHF)",
-    re.I,
-)
+_CURRENCY_PREFIX_RE = re.compile(r"(?:[$€£]|EUR|USD|GBP|CHF)\s*\d[\d,.\s]*", re.I)
+_CURRENCY_SUFFIX_RE = re.compile(r"\d[\d,.]*\s*(?:[$€£]|EUR|USD|GBP|CHF)", re.I)
+
+
+def _is_currency_amount(text: str) -> bool:
+    return bool(_CURRENCY_PREFIX_RE.search(text) or _CURRENCY_SUFFIX_RE.search(text))
 
 
 def _bbox_area(box: tuple[float, float, float, float]) -> float:
@@ -87,40 +89,53 @@ def bbox_containment(
     return inter / min_area if min_area > 0.0 else 0.0
 
 
+def _match_field_pattern(text: str) -> str | None:
+    for pattern, canonical in _FIELD_PATTERNS:
+        if pattern.search(text):
+            return canonical
+    return None
+
+
+def _collect_left_label_text(
+    anchor: PdfTextBlock,
+    page_blocks: Sequence[PdfTextBlock],
+) -> str:
+    ay1, ay2 = anchor.bbox[1], anchor.bbox[3]
+    ah = max(ay2 - ay1, 1e-4)
+    left_labels: list[tuple[float, PdfTextBlock]] = []
+    for candidate in page_blocks:
+        if candidate is anchor:
+            continue
+        cy1, cy2 = candidate.bbox[1], candidate.bbox[3]
+        v_overlap = max(0.0, min(ay2, cy2) - max(ay1, cy1)) / min(ah, max(cy2 - cy1, 1e-4))
+        if v_overlap < 0.45:
+            continue
+        gap = anchor.bbox[0] - candidate.bbox[2]
+        if -0.02 <= gap <= 0.35:
+            left_labels.append((max(0.0, gap), candidate))
+
+    left_labels.sort(key=lambda item: item[0])
+    return " ".join(blk.text for _gap, blk in left_labels[:2])
+
+
 def _infer_field_path(
     matched_blocks: Sequence[PdfTextBlock],
     page_blocks: Sequence[PdfTextBlock],
 ) -> str | None:
     """Infer a canonical ``field_path`` from overlapping text blocks and same-row left labels."""
     combined_matched = " ".join(block.text for block in matched_blocks)
-    for pattern, canonical in _FIELD_PATTERNS:
-        if pattern.search(combined_matched):
-            return canonical
+    matched = _match_field_pattern(combined_matched)
+    if matched is not None:
+        return matched
 
     # Check adjacent same-row label text immediately to the left of the matched value block.
     if matched_blocks:
-        anchor = matched_blocks[0]
-        ay1, ay2 = anchor.bbox[1], anchor.bbox[3]
-        ah = max(ay2 - ay1, 1e-4)
-        left_labels: list[tuple[float, PdfTextBlock]] = []
-        for candidate in page_blocks:
-            if candidate is anchor:
-                continue
-            cy1, cy2 = candidate.bbox[1], candidate.bbox[3]
-            v_overlap = max(0.0, min(ay2, cy2) - max(ay1, cy1)) / min(ah, max(cy2 - cy1, 1e-4))
-            if v_overlap < 0.45:
-                continue
-            gap = anchor.bbox[0] - candidate.bbox[2]
-            if -0.02 <= gap <= 0.35:
-                left_labels.append((max(0.0, gap), candidate))
+        label_text = _collect_left_label_text(matched_blocks[0], page_blocks)
+        label_match = _match_field_pattern(label_text)
+        if label_match is not None:
+            return label_match
 
-        left_labels.sort(key=lambda item: item[0])
-        label_text = " ".join(blk.text for _gap, blk in left_labels[:2])
-        for pattern, canonical in _FIELD_PATTERNS:
-            if pattern.search(label_text):
-                return canonical
-
-    if _CURRENCY_AMOUNT_RE.search(combined_matched):
+    if _is_currency_amount(combined_matched):
         return "amount"
     return None
 
@@ -153,6 +168,85 @@ def _spatially_colocated(
     return False
 
 
+def _normalized_family(finding: FraudFinding) -> str:
+    return (finding.signal_family or "general").strip() or "general"
+
+
+def _find_matching_text_blocks(
+    bbox: tuple[float, float, float, float],
+    page_blocks: Sequence[PdfTextBlock],
+) -> list[PdfTextBlock]:
+    scored_matches: list[tuple[float, PdfTextBlock]] = []
+    for blk in page_blocks:
+        iou = bbox_iou(bbox, blk.bbox)
+        cont = bbox_containment(bbox, blk.bbox)
+        if iou >= 0.12 or cont >= 0.35:
+            scored_matches.append((iou + cont, blk))
+    scored_matches.sort(key=lambda pair: pair[0], reverse=True)
+    return [blk for _score, blk in scored_matches[:5]]
+
+
+def _ground_finding_to_text_blocks(
+    item: FraudFinding,
+    page_blocks: Sequence[PdfTextBlock],
+) -> FraudFinding:
+    if item.page is None or item.bbox is None:
+        return item
+
+    matched_blocks = _find_matching_text_blocks(item.bbox, page_blocks)
+    if not matched_blocks:
+        return item
+
+    inferred_field = item.field_path or _infer_field_path(matched_blocks, page_blocks)
+    evidence_data: dict[str, Any] = dict(item.evidence_data or {})
+    evidence_data["matched_text_blocks"] = [
+        {
+            "text": blk.text,
+            "font_name": blk.font_name,
+            "font_size": blk.font_size,
+            "bbox": list(blk.bbox),
+        }
+        for blk in matched_blocks
+    ]
+    evidence_data["colocated_text"] = " ".join(blk.text for blk in matched_blocks)
+
+    updates: dict[str, Any] = {"evidence_data": evidence_data}
+    if inferred_field is not None and item.field_path is None:
+        updates["field_path"] = inferred_field
+    return item.model_copy(update=updates)
+
+
+def _find_colocated_peers(enriched: Sequence[FraudFinding]) -> dict[int, set[str]]:
+    non_contextual = [
+        (idx, item, _normalized_family(item))
+        for idx, item in enumerate(enriched)
+        if item.signal_class != "contextual"
+    ]
+    colocated_peers: dict[int, set[str]] = {}
+    for pos, (i, fi, fam_i) in enumerate(non_contextual):
+        for j, fj, fam_j in non_contextual[pos + 1 :]:
+            if fam_i != fam_j and _spatially_colocated(fi, fj):
+                colocated_peers.setdefault(i, set()).add(fam_j)
+                colocated_peers.setdefault(j, set()).add(fam_i)
+    return colocated_peers
+
+
+def _attach_colocated_families(
+    enriched: Sequence[FraudFinding],
+    colocated_peers: dict[int, set[str]],
+) -> list[FraudFinding]:
+    final_findings: list[FraudFinding] = []
+    for idx, item in enumerate(enriched):
+        peers = colocated_peers.get(idx)
+        if not peers:
+            final_findings.append(item)
+            continue
+        ev = dict(item.evidence_data or {})
+        ev["colocated_families"] = sorted(peers)
+        final_findings.append(item.model_copy(update={"evidence_data": ev}))
+    return final_findings
+
+
 def corroborate_and_elevate(
     findings: list[FraudFinding],
     text_blocks: list[PdfTextBlock],
@@ -174,76 +268,17 @@ def corroborate_and_elevate(
     for block in text_blocks:
         blocks_by_page.setdefault(block.page, []).append(block)
 
-    enriched: list[FraudFinding] = []
-    for item in findings:
-        if item.page is None or item.bbox is None:
-            enriched.append(item)
-            continue
-
-        page_blocks = blocks_by_page.get(item.page, [])
-        scored_matches: list[tuple[float, PdfTextBlock]] = []
-        for blk in page_blocks:
-            iou = bbox_iou(item.bbox, blk.bbox)
-            cont = bbox_containment(item.bbox, blk.bbox)
-            if iou >= 0.12 or cont >= 0.35:
-                scored_matches.append((iou + cont, blk))
-
-        if not scored_matches:
-            enriched.append(item)
-            continue
-
-        scored_matches.sort(key=lambda pair: pair[0], reverse=True)
-        matched_blocks = [blk for _score, blk in scored_matches[:5]]
-        inferred_field = item.field_path or _infer_field_path(matched_blocks, page_blocks)
-
-        evidence_data: dict[str, Any] = dict(item.evidence_data) if item.evidence_data else {}
-        evidence_data["matched_text_blocks"] = [
-            {
-                "text": blk.text,
-                "font_name": blk.font_name,
-                "font_size": blk.font_size,
-                "bbox": list(blk.bbox),
-            }
-            for blk in matched_blocks
-        ]
-        evidence_data["colocated_text"] = " ".join(blk.text for blk in matched_blocks)
-
-        updates: dict[str, Any] = {"evidence_data": evidence_data}
-        if inferred_field is not None and item.field_path is None:
-            updates["field_path"] = inferred_field
-        enriched.append(item.model_copy(update=updates))
+    enriched = [
+        _ground_finding_to_text_blocks(
+            item,
+            blocks_by_page.get(item.page, []) if item.page is not None else (),
+        )
+        for item in findings
+    ]
 
     # Detect >= 2 independent non-contextual signal families co-located on the same region/field.
-    colocated_peers: dict[int, set[str]] = {}
-    n = len(enriched)
-    for i in range(n):
-        fi = enriched[i]
-        if fi.signal_class == "contextual":
-            continue
-        fam_i = (fi.signal_family or "general").strip() or "general"
-        for j in range(i + 1, n):
-            fj = enriched[j]
-            if fj.signal_class == "contextual":
-                continue
-            fam_j = (fj.signal_family or "general").strip() or "general"
-            if fam_i == fam_j:
-                continue
-            if _spatially_colocated(fi, fj):
-                colocated_peers.setdefault(i, set()).add(fam_j)
-                colocated_peers.setdefault(j, set()).add(fam_i)
-
-    has_colocation = bool(colocated_peers)
-    if not has_colocation:
+    colocated_peers = _find_colocated_peers(enriched)
+    if not colocated_peers:
         return enriched, False
 
-    final_findings: list[FraudFinding] = []
-    for idx, item in enumerate(enriched):
-        peers = colocated_peers.get(idx)
-        if not peers:
-            final_findings.append(item)
-            continue
-        ev = dict(item.evidence_data) if item.evidence_data else {}
-        ev["colocated_families"] = sorted(peers)
-        final_findings.append(item.model_copy(update={"evidence_data": ev}))
-
-    return final_findings, True
+    return _attach_colocated_families(enriched, colocated_peers), True

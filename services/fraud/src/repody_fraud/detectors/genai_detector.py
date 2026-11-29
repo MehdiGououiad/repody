@@ -166,15 +166,37 @@ def analyze_radial_spectral_rolloff(rgb: np.ndarray) -> tuple[bool, dict[str, fl
     return anomalous, metrics
 
 
-def analyze_genai_spectral(
-    document: NormalizedDocument,
+def _build_spectral_finding(
+    page: int,
+    bbox: tuple[float, float, float, float],
+    metrics: dict[str, float],
     *,
-    max_pages: int = 5,
-) -> DetectorResult:
-    """Run zero-weight CPU radial-FFT spectral roll-off check emitting ``contextual`` priors."""
-    findings: list[FraudFinding] = []
+    subject: str,
+) -> FraudFinding:
+    return FraudFinding(
+        detector="genai_spectral",
+        tier=3,
+        code="GENAI_SPECTRAL_ANOMALY",
+        severity="low",
+        title="Anomalous radial-FFT spectral roll-off (contextual prior)",
+        detail=(
+            f"{subject} exhibits unusual high-frequency radial spectrum "
+            f"(slope={metrics['radial_slope']:.2f}, excess={metrics['high_freq_excess']:.1f})."
+        ),
+        page=page,
+        bbox=bbox,
+        signal_class="contextual",
+        signal_family="genai_synthetic",
+        confidence=0.40,
+        evidence_data={"kind": "genai_spectral", **metrics},
+    )
 
-    # Inspect embedded raster images first (photos inside PDFs), else standalone raster pages.
+
+def _scan_embedded_spectral(
+    document: NormalizedDocument,
+    max_pages: int,
+) -> tuple[list[FraudFinding], set[int]]:
+    findings: list[FraudFinding] = []
     inspected_pages: set[int] = set()
     for emb in document.embedded_images:
         if emb.page > max_pages or emb.page in inspected_pages:
@@ -186,50 +208,40 @@ def analyze_genai_spectral(
         if anomalous:
             inspected_pages.add(emb.page)
             findings.append(
-                FraudFinding(
-                    detector="genai_spectral",
-                    tier=3,
-                    code="GENAI_SPECTRAL_ANOMALY",
-                    severity="low",
-                    title="Anomalous radial-FFT spectral roll-off (contextual prior)",
-                    detail=(
-                        f"Page {emb.page} image exhibits unusual high-frequency radial spectrum "
-                        f"(slope={metrics['radial_slope']:.2f}, excess={metrics['high_freq_excess']:.1f})."
-                    ),
-                    page=emb.page,
-                    bbox=emb.bbox or (0.0, 0.0, 1.0, 1.0),
-                    signal_class="contextual",
-                    signal_family="genai_synthetic",
-                    confidence=0.40,
-                    evidence_data={"kind": "genai_spectral", **metrics},
+                _build_spectral_finding(
+                    emb.page,
+                    emb.bbox or (0.0, 0.0, 1.0, 1.0),
+                    metrics,
+                    subject=f"Page {emb.page} image",
                 )
             )
+    return findings, inspected_pages
 
-    if not document.is_pdf:
-        for page_num, rgb in enumerate(document.pages_rgb[:max_pages], start=1):
-            if page_num in inspected_pages:
-                continue
-            anomalous, metrics = analyze_radial_spectral_rolloff(rgb)
-            if anomalous:
-                findings.append(
-                    FraudFinding(
-                        detector="genai_spectral",
-                        tier=3,
-                        code="GENAI_SPECTRAL_ANOMALY",
-                        severity="low",
-                        title="Anomalous radial-FFT spectral roll-off (contextual prior)",
-                        detail=(
-                            f"Page {page_num} exhibits unusual high-frequency radial spectrum "
-                            f"(slope={metrics['radial_slope']:.2f}, excess={metrics['high_freq_excess']:.1f})."
-                        ),
-                        page=page_num,
-                        bbox=(0.0, 0.0, 1.0, 1.0),
-                        signal_class="contextual",
-                        signal_family="genai_synthetic",
-                        confidence=0.40,
-                        evidence_data={"kind": "genai_spectral", **metrics},
-                    )
+
+def analyze_genai_spectral(
+    document: NormalizedDocument,
+    *,
+    max_pages: int = 5,
+) -> DetectorResult:
+    """Run zero-weight CPU radial-FFT spectral roll-off check emitting ``contextual`` priors."""
+    # Inspect embedded raster images first (photos inside PDFs), else standalone raster pages.
+    findings, inspected_pages = _scan_embedded_spectral(document, max_pages)
+    if document.is_pdf:
+        return DetectorResult(findings=findings)
+
+    for page_num, rgb in enumerate(document.pages_rgb[:max_pages], start=1):
+        if page_num in inspected_pages:
+            continue
+        anomalous, metrics = analyze_radial_spectral_rolloff(rgb)
+        if anomalous:
+            findings.append(
+                _build_spectral_finding(
+                    page_num,
+                    (0.0, 0.0, 1.0, 1.0),
+                    metrics,
+                    subject=f"Page {page_num}",
                 )
+            )
 
     return DetectorResult(findings=findings)
 
@@ -365,6 +377,91 @@ class OnnxGenAiDetector:
             crops.append((page_num, rgb, (0.0, 0.0, 1.0, 1.0), "page"))
         return crops
 
+    def _run_genai_screening(
+        self,
+        crops: list[tuple[int, np.ndarray, tuple[float, float, float, float], str]],
+    ) -> list[FraudFinding]:
+        best_by_page: dict[
+            int, tuple[float, dict[str, float], tuple[float, float, float, float], str]
+        ] = {}
+        for page_num, rgb, bbox, source in crops:
+            prob, model_scores = self._score_genai_crop(rgb)
+            if prob < self._threshold:
+                continue
+            prev = best_by_page.get(page_num)
+            if prev is None or prob > prev[0]:
+                best_by_page[page_num] = (prob, model_scores, bbox, source)
+
+        return [
+            FraudFinding(
+                detector=self.name,
+                tier=3,
+                code="GENAI_NEURAL_SYNTHETIC",
+                severity="high" if prob >= 0.80 else "medium",
+                title="Potential AI-generated / synthetic visual content",
+                detail=(
+                    f"Page {page_num} ({source}) scored {prob:.2f} synthetic probability "
+                    f"(threshold={self._threshold:.2f})."
+                ),
+                page=page_num,
+                bbox=bbox,
+                signal_class="corroborating",
+                signal_family="genai_synthetic",
+                confidence=round(min(0.90, max(0.55, prob)), 4),
+                evidence_data={
+                    "kind": "genai_synthetic",
+                    "source": source,
+                    "synthetic_probability": round(prob, 4),
+                    "model_scores": {k: round(v, 4) for k, v in model_scores.items()},
+                    "threshold": self._threshold,
+                },
+            )
+            for page_num, (prob, model_scores, bbox, source) in sorted(best_by_page.items())
+        ]
+
+    def _run_kyc_pad_screening(
+        self,
+        crops: list[tuple[int, np.ndarray, tuple[float, float, float, float], str]],
+    ) -> list[FraudFinding]:
+        pad_best_by_page: dict[int, tuple[float, tuple[float, float, float, float], str]] = {}
+        for page_num, rgb, bbox, source in crops:
+            h, w = rgb.shape[:2]
+            if h < 48 or w < 48:
+                continue
+            spoof_prob = self._score_kyc_portrait(rgb)
+            if spoof_prob < self._kyc_pad_threshold:
+                continue
+            prev = pad_best_by_page.get(page_num)
+            if prev is None or spoof_prob > prev[0]:
+                pad_best_by_page[page_num] = (spoof_prob, bbox, source)
+
+        return [
+            FraudFinding(
+                detector=self.name,
+                tier=3,
+                code="KYC_PORTRAIT_SPOOF",
+                severity="high",
+                title="Potential ID portrait replay or print spoof detected",
+                detail=(
+                    f"Page {page_num} ({source}) MiniFASNetV2 PAD scored {spoof_prob:.2f} "
+                    f"(threshold={self._kyc_pad_threshold:.2f})."
+                ),
+                page=page_num,
+                bbox=bbox,
+                signal_class="corroborating",
+                signal_family="kyc_spoof",
+                confidence=round(min(0.90, max(0.60, spoof_prob)), 4),
+                evidence_data={
+                    "kind": "kyc_portrait_pad",
+                    "model": "MiniFASNetV2",
+                    "source": source,
+                    "spoof_probability": round(spoof_prob, 4),
+                    "threshold": self._kyc_pad_threshold,
+                },
+            )
+            for page_num, (spoof_prob, bbox, source) in sorted(pad_best_by_page.items())
+        ]
+
     def analyze_document_sync(
         self,
         document: NormalizedDocument,
@@ -377,82 +474,11 @@ class OnnxGenAiDetector:
 
         # 1. Neural GenAI classification (commfor-model-384 / RINE) — corroborating only!
         if self._has_genai_model():
-            best_by_page: dict[
-                int, tuple[float, dict[str, float], tuple[float, float, float, float], str]
-            ] = {}
-            for page_num, rgb, bbox, source in crops:
-                prob, model_scores = self._score_genai_crop(rgb)
-                if prob >= self._threshold:
-                    prev = best_by_page.get(page_num)
-                    if prev is None or prob > prev[0]:
-                        best_by_page[page_num] = (prob, model_scores, bbox, source)
-
-            for page_num, (prob, model_scores, bbox, source) in sorted(best_by_page.items()):
-                findings.append(
-                    FraudFinding(
-                        detector=self.name,
-                        tier=3,
-                        code="GENAI_NEURAL_SYNTHETIC",
-                        severity="high" if prob >= 0.80 else "medium",
-                        title="Potential AI-generated / synthetic visual content",
-                        detail=(
-                            f"Page {page_num} ({source}) scored {prob:.2f} synthetic probability "
-                            f"(threshold={self._threshold:.2f})."
-                        ),
-                        page=page_num,
-                        bbox=bbox,
-                        signal_class="corroborating",
-                        signal_family="genai_synthetic",
-                        confidence=round(min(0.90, max(0.55, prob)), 4),
-                        evidence_data={
-                            "kind": "genai_synthetic",
-                            "source": source,
-                            "synthetic_probability": round(prob, 4),
-                            "model_scores": {k: round(v, 4) for k, v in model_scores.items()},
-                            "threshold": self._threshold,
-                        },
-                    )
-                )
+            findings.extend(self._run_genai_screening(crops))
 
         # 2. Optional MiniFASNetV2 (Apache-2.0) portrait presentation-attack detection.
         if self._has_kyc_pad_model():
-            pad_best_by_page: dict[int, tuple[float, tuple[float, float, float, float], str]] = {}
-            for page_num, rgb, bbox, source in crops:
-                h, w = rgb.shape[:2]
-                if h < 48 or w < 48:
-                    continue
-                spoof_prob = self._score_kyc_portrait(rgb)
-                if spoof_prob >= self._kyc_pad_threshold:
-                    prev = pad_best_by_page.get(page_num)
-                    if prev is None or spoof_prob > prev[0]:
-                        pad_best_by_page[page_num] = (spoof_prob, bbox, source)
-
-            for page_num, (spoof_prob, bbox, source) in sorted(pad_best_by_page.items()):
-                findings.append(
-                    FraudFinding(
-                        detector=self.name,
-                        tier=3,
-                        code="KYC_PORTRAIT_SPOOF",
-                        severity="high",
-                        title="Potential ID portrait replay or print spoof detected",
-                        detail=(
-                            f"Page {page_num} ({source}) MiniFASNetV2 PAD scored {spoof_prob:.2f} "
-                            f"(threshold={self._kyc_pad_threshold:.2f})."
-                        ),
-                        page=page_num,
-                        bbox=bbox,
-                        signal_class="corroborating",
-                        signal_family="kyc_spoof",
-                        confidence=round(min(0.90, max(0.60, spoof_prob)), 4),
-                        evidence_data={
-                            "kind": "kyc_portrait_pad",
-                            "model": "MiniFASNetV2",
-                            "source": source,
-                            "spoof_probability": round(spoof_prob, 4),
-                            "threshold": self._kyc_pad_threshold,
-                        },
-                    )
-                )
+            findings.extend(self._run_kyc_pad_screening(crops))
 
         # 3. Lightweight CPU radial-FFT spectral roll-off contextual prior (< 30 ms).
         if self._enable_spectral_prior:
