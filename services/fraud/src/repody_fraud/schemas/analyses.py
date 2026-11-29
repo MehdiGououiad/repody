@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from repody_common.contracts import ArtifactKind, ArtifactRef, FraudFinding, FraudSeverity
+from repody_fraud.schemas.policy import DecisionBand, DocumentType, ScoreBreakdown
 
 AnalysisMode = Literal["standalone", "pre_check", "post_verify"]
 SEVERITY_KEYS: tuple[FraudSeverity, ...] = ("clean", "low", "medium", "high", "critical")
@@ -42,6 +43,10 @@ class AnalysisResponse(BaseModel):
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
     source_filenames: list[str] = Field(default_factory=list)
     explanation: str | None = None
+    document_type: DocumentType = "generic"
+    policy_version: str | None = None
+    decision_band: DecisionBand | None = None
+    score_breakdown: ScoreBreakdown | None = None
     created_at: datetime
 
 
@@ -59,6 +64,10 @@ class FraudAnalysisSummary(BaseModel):
     short_circuit_recommended: bool
     requires_four_eyes: bool
     artifact_count: int = Field(ge=0)
+    document_type: DocumentType = "generic"
+    policy_version: str | None = None
+    decision_band: DecisionBand | None = None
+    score_breakdown: ScoreBreakdown | None = None
 
 
 class FraudAnalysisListResponse(BaseModel):
@@ -78,11 +87,16 @@ class FingerprintMatch(BaseModel):
     prior_case_id: str | None
     page: int = Field(ge=1)
     hamming_distance: int = Field(ge=0)
+    prior_sha256: str | None = None
+    pdq_hamming_distance: int | None = None
+    object_graph_match: bool = False
 
 
 class PageFingerprint(BaseModel):
-    """Perceptual hashes formatted as 64-character bitstrings."""
+    """Perceptual hashes formatted as bitstrings (64-bit pHash/dHash + optional 256-bit PDQ)."""
 
     page: int = Field(ge=1)
     phash_bits: str
     dhash_bits: str
+    pdq_bits: str | None = None
+    object_graph_hash: str | None = None

@@ -12,6 +12,7 @@ from repody_common.contracts import (
     FraudPreCheckInput,
     FraudPreCheckOutput,
 )
+from repody_fraud.api.deps import get_genai_detector, get_tampering_detector, init_model_detectors
 from repody_fraud.app.service import FraudService
 from repody_fraud.infra import db
 from repody_fraud.infra.explainer import build_explainer
@@ -19,6 +20,19 @@ from repody_fraud.infra.queue import FRAUD_POST_VERIFY_TASK, FRAUD_PRE_CHECK_TAS
 from repody_fraud.infra.repository import SqlFraudStore
 from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.settings import get_settings
+
+
+def _build_worker_service(session: Any) -> FraudService:
+    settings = get_settings()
+    return FraudService(
+        store=SqlFraudStore(session),
+        storage=get_s3_storage(),
+        tampering_detector=get_tampering_detector(),
+        genai_detector=get_genai_detector(),
+        explainer=build_explainer(),
+        trust_store_pem_path=settings.trust_store_pem_path,
+        enable_ocr_diff=settings.enable_ocr_diff,
+    )
 
 
 def build_pre_check_workflow(
@@ -35,11 +49,7 @@ def build_pre_check_workflow(
     )
     async def pre_check(input: FraudPreCheckInput, _ctx: Context) -> FraudPreCheckOutput:
         async with db.get_session_factory()() as session:
-            service = FraudService(
-                store=SqlFraudStore(session),
-                storage=get_s3_storage(),
-                explainer=build_explainer(),
-            )
+            service = _build_worker_service(session)
             return await service.run_pre_check(input)
 
     return pre_check
@@ -59,11 +69,7 @@ def build_post_verify_workflow(
     )
     async def post_verify(input: FraudPostVerifyInput, _ctx: Context) -> FraudPostVerifyOutput:
         async with db.get_session_factory()() as session:
-            service = FraudService(
-                store=SqlFraudStore(session),
-                storage=get_s3_storage(),
-                explainer=build_explainer(),
-            )
+            service = _build_worker_service(session)
             return await service.run_post_verify(input)
 
     return post_verify
@@ -72,6 +78,9 @@ def build_post_verify_workflow(
 def main() -> None:
     """Start the configured Fraud Shield Hatchet worker pool."""
     settings = get_settings()
+    if settings.model_manifest_path:
+        init_model_detectors()
+
     client = hatchet()
     pool = settings.worker_pool.strip().lower()
 

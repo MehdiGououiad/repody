@@ -46,6 +46,7 @@ async def create_analysis(
     files: Annotated[list[UploadFile], File(default_factory=list)],
     extracted_data: Annotated[str | None, Form()] = None,
     case_id: Annotated[str | None, Form()] = None,
+    document_type: Annotated[str, Form()] = "generic",
 ) -> AnalysisResponse:
     """Analyze uploaded PDF/image documents and/or structured fields for fraud."""
     parsed_data: dict[str, Any] | None = None
@@ -69,6 +70,7 @@ async def create_analysis(
         extracted_data=parsed_data,
         account_id=user.account,
         case_id=case_id,
+        document_type=document_type,
     )
 
 

@@ -878,6 +878,10 @@ class SqliteFraudStore:
                     explanation TEXT,
                     generated_artifacts TEXT NOT NULL,
                     source_filenames TEXT NOT NULL,
+                    document_type TEXT NOT NULL DEFAULT 'generic',
+                    policy_version TEXT,
+                    decision_band TEXT,
+                    score_breakdown TEXT,
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS fraud_findings (
@@ -891,7 +895,12 @@ class SqliteFraudStore:
                     detail TEXT NOT NULL,
                     page INTEGER,
                     bbox TEXT,
-                    evidence_artifact_id TEXT
+                    evidence_artifact_id TEXT,
+                    signal_class TEXT NOT NULL DEFAULT 'corroborating',
+                    signal_family TEXT NOT NULL DEFAULT 'general',
+                    confidence REAL NOT NULL DEFAULT 0.8,
+                    field_path TEXT,
+                    evidence_data TEXT
                 );
                 CREATE TABLE IF NOT EXISTS document_fingerprints (
                     id TEXT PRIMARY KEY,
@@ -902,7 +911,16 @@ class SqliteFraudStore:
                     sha256 TEXT NOT NULL,
                     phash_bits TEXT NOT NULL,
                     dhash_bits TEXT NOT NULL,
+                    pdq_bits TEXT,
+                    object_graph_hash TEXT,
                     created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS fraud_policies (
+                    id TEXT PRIMARY KEY,
+                    account_id TEXT,
+                    document_type TEXT NOT NULL,
+                    config_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
                 );
                 """
             )
@@ -914,8 +932,48 @@ class SqliteFraudStore:
 
         return await asyncio.to_thread(_op)
 
+    async def get_policy(
+        self,
+        *,
+        account_id: str | None,
+        document_type: str,
+    ) -> Any:
+        from repody_fraud.schemas.policy import (
+            FraudPolicy,
+            get_default_policy,
+            resolve_document_type,
+        )
+
+        resolved = resolve_document_type(document_type)
+        default_policy = get_default_policy(resolved)
+
+        def _op() -> Any:
+            with self._lock:
+                row = None
+                if account_id is not None:
+                    row = self._conn.execute(
+                        "SELECT config_json FROM fraud_policies WHERE account_id = ? AND document_type = ? ORDER BY updated_at DESC LIMIT 1",
+                        (account_id, resolved),
+                    ).fetchone()
+                if row is None:
+                    row = self._conn.execute(
+                        "SELECT config_json FROM fraud_policies WHERE account_id IS NULL AND document_type = ? ORDER BY updated_at DESC LIMIT 1",
+                        (resolved,),
+                    ).fetchone()
+            if row is None:
+                return default_policy
+            loaded = json.loads(row["config_json"])
+            if not isinstance(loaded, dict):
+                return default_policy
+            return FraudPolicy.model_validate(
+                {**default_policy.model_dump(), **loaded, "document_type": resolved}
+            )
+
+        return await asyncio.to_thread(_op)
+
     def _row_to_analysis(self, row: sqlite3.Row) -> Any:
         from repody_fraud.schemas.analyses import AnalysisResponse
+        from repody_fraud.schemas.policy import ScoreBreakdown, resolve_document_type
 
         row_map: dict[str, Any] = dict(row)
         finding_rows = [
@@ -924,6 +982,7 @@ class SqliteFraudStore:
                 "SELECT * FROM fraud_findings WHERE analysis_id = ?", (row_map["id"],)
             ).fetchall()
         ]
+        raw_bd = json.loads(row_map["score_breakdown"]) if row_map.get("score_breakdown") else None
         return AnalysisResponse(
             id=row_map["id"],
             case_id=row_map["case_id"],
@@ -944,6 +1003,13 @@ class SqliteFraudStore:
                     page=int(f["page"]) if f["page"] is not None else None,
                     bbox=tuple(json.loads(f["bbox"])) if f["bbox"] else None,  # type: ignore[arg-type]
                     evidence_artifact_id=f["evidence_artifact_id"],
+                    signal_class=f.get("signal_class") or "corroborating",
+                    signal_family=f.get("signal_family") or "general",
+                    confidence=float(f["confidence"]) if f.get("confidence") is not None else 0.8,
+                    field_path=f.get("field_path"),
+                    evidence_data=(
+                        json.loads(f["evidence_data"]) if f.get("evidence_data") else None
+                    ),
                 )
                 for f in finding_rows
             ],
@@ -953,7 +1019,54 @@ class SqliteFraudStore:
             ],
             source_filenames=json.loads(row_map["source_filenames"]),
             explanation=row_map["explanation"],
+            document_type=resolve_document_type(row_map.get("document_type")),
+            policy_version=row_map.get("policy_version"),
+            decision_band=row_map.get("decision_band"),
+            score_breakdown=ScoreBreakdown.model_validate(raw_bd) if raw_bd else None,
             created_at=datetime.fromisoformat(row_map["created_at"]),
+        )
+
+    def _insert_findings_locked(self, analysis_id: str, findings: list[FraudFinding]) -> None:
+        for item in findings:
+            bbox_json = json.dumps(list(item.bbox)) if item.bbox else None
+            ev_json = json.dumps(item.evidence_data) if item.evidence_data is not None else None
+            self._conn.execute(
+                """
+                INSERT INTO fraud_findings (
+                    id, analysis_id, detector, tier, code, severity,
+                    title, detail, page, bbox, evidence_artifact_id,
+                    signal_class, signal_family, confidence, field_path, evidence_data
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    new_id("ff"),
+                    analysis_id,
+                    item.detector,
+                    item.tier,
+                    item.code,
+                    item.severity,
+                    item.title,
+                    item.detail,
+                    item.page,
+                    bbox_json,
+                    item.evidence_artifact_id,
+                    item.signal_class,
+                    item.signal_family,
+                    float(item.confidence),
+                    item.field_path,
+                    ev_json,
+                ),
+            )
+
+    @staticmethod
+    def _unpack_breakdown(score_breakdown: Any) -> tuple[str, str | None, str | None, str | None]:
+        if score_breakdown is None:
+            return "generic", None, None, None
+        return (
+            score_breakdown.document_type,
+            score_breakdown.policy_version,
+            score_breakdown.decision_band,
+            json.dumps(score_breakdown.model_dump(mode="json")),
         )
 
     async def save_analysis(
@@ -971,17 +1084,20 @@ class SqliteFraudStore:
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
         explanation: str | None,
+        score_breakdown: Any = None,
     ) -> Any:
         def _op() -> Any:
             now = datetime.now(UTC).isoformat()
+            doc_type, pol_ver, dec_band, bd_json = self._unpack_breakdown(score_breakdown)
             with self._lock, self._conn:
                 self._conn.execute(
                     """
                     INSERT INTO fraud_analyses (
                         id, case_id, account_id, mode, risk_score, severity,
                         short_circuit_recommended, requires_four_eyes, explanation,
-                        generated_artifacts, source_filenames, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        generated_artifacts, source_filenames, document_type,
+                        policy_version, decision_band, score_breakdown, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         analysis_id,
@@ -995,31 +1111,14 @@ class SqliteFraudStore:
                         explanation,
                         json.dumps([a.model_dump(mode="json") for a in generated_artifacts]),
                         json.dumps(list(source_filenames or [])),
+                        doc_type,
+                        pol_ver,
+                        dec_band,
+                        bd_json,
                         now,
                     ),
                 )
-                for item in findings:
-                    self._conn.execute(
-                        """
-                        INSERT INTO fraud_findings (
-                            id, analysis_id, detector, tier, code, severity,
-                            title, detail, page, bbox, evidence_artifact_id
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            new_id("ff"),
-                            analysis_id,
-                            item.detector,
-                            item.tier,
-                            item.code,
-                            item.severity,
-                            item.title,
-                            item.detail,
-                            item.page,
-                            json.dumps(list(item.bbox)) if item.bbox else None,
-                            item.evidence_artifact_id,
-                        ),
-                    )
+                self._insert_findings_locked(analysis_id, findings)
                 row = self._conn.execute(
                     "SELECT * FROM fraud_analyses WHERE id = ?", (analysis_id,)
                 ).fetchone()
@@ -1043,6 +1142,36 @@ class SqliteFraudStore:
 
         return await asyncio.to_thread(_op)
 
+    def _row_to_summary_locked(self, row: sqlite3.Row) -> Any:
+        from repody_fraud.schemas.analyses import FraudAnalysisSummary
+        from repody_fraud.schemas.policy import ScoreBreakdown, resolve_document_type
+
+        row_map: dict[str, Any] = dict(row)
+        fcnt = int(
+            self._conn.execute(
+                "SELECT COUNT(*) FROM fraud_findings WHERE analysis_id = ?",
+                (row_map["id"],),
+            ).fetchone()[0]
+        )
+        raw_bd = json.loads(row_map["score_breakdown"]) if row_map["score_breakdown"] else None
+        return FraudAnalysisSummary(
+            id=row_map["id"],
+            case_id=row_map["case_id"],
+            mode=row_map["mode"],
+            created_at=datetime.fromisoformat(row_map["created_at"]),
+            source_filenames=json.loads(row_map["source_filenames"]),
+            risk_score=int(row_map["risk_score"]),
+            severity=row_map["severity"],
+            findings_count=fcnt,
+            short_circuit_recommended=bool(row_map["short_circuit_recommended"]),
+            requires_four_eyes=bool(row_map["requires_four_eyes"]),
+            artifact_count=len(json.loads(row_map["generated_artifacts"])),
+            document_type=resolve_document_type(row_map["document_type"]),
+            policy_version=row_map["policy_version"],
+            decision_band=row_map["decision_band"],
+            score_breakdown=ScoreBreakdown.model_validate(raw_bd) if raw_bd else None,
+        )
+
     async def list_analyses(
         self,
         *,
@@ -1052,11 +1181,7 @@ class SqliteFraudStore:
         limit: int = 25,
         offset: int = 0,
     ) -> Any:
-        from repody_fraud.schemas.analyses import (
-            SEVERITY_KEYS,
-            FraudAnalysisListResponse,
-            FraudAnalysisSummary,
-        )
+        from repody_fraud.schemas.analyses import SEVERITY_KEYS, FraudAnalysisListResponse
 
         def _op() -> Any:
             pattern = f"%{q.lower()}%" if q else None
@@ -1072,38 +1197,12 @@ class SqliteFraudStore:
                     params,
                 ).fetchall()
                 counts: dict[FraudSeverity, int] = dict.fromkeys(SEVERITY_KEYS, 0)
-                four_eyes_count = 0
+                four_eyes_count = sum(1 for r in all_rows if r["requires_four_eyes"])
                 for r in all_rows:
-                    sev = r["severity"]
-                    if sev in counts:
-                        counts[sev] += 1
-                    if r["requires_four_eyes"]:
-                        four_eyes_count += 1
+                    if r["severity"] in counts:
+                        counts[r["severity"]] += 1
                 filtered = [r for r in all_rows if severity is None or r["severity"] == severity]
-                page_rows = filtered[offset : offset + limit]
-                items: list[FraudAnalysisSummary] = []
-                for r in page_rows:
-                    fcnt = int(
-                        self._conn.execute(
-                            "SELECT COUNT(*) FROM fraud_findings WHERE analysis_id = ?",
-                            (r["id"],),
-                        ).fetchone()[0]
-                    )
-                    items.append(
-                        FraudAnalysisSummary(
-                            id=r["id"],
-                            case_id=r["case_id"],
-                            mode=r["mode"],
-                            created_at=datetime.fromisoformat(r["created_at"]),
-                            source_filenames=json.loads(r["source_filenames"]),
-                            risk_score=int(r["risk_score"]),
-                            severity=r["severity"],
-                            findings_count=fcnt,
-                            short_circuit_recommended=bool(r["short_circuit_recommended"]),
-                            requires_four_eyes=bool(r["requires_four_eyes"]),
-                            artifact_count=len(json.loads(r["generated_artifacts"])),
-                        )
-                    )
+                items = [self._row_to_summary_locked(r) for r in filtered[offset : offset + limit]]
                 return FraudAnalysisListResponse(
                     items=items,
                     total=len(filtered),
@@ -1130,8 +1229,8 @@ class SqliteFraudStore:
                         """
                         INSERT INTO document_fingerprints (
                             id, analysis_id, case_id, account_id, page, sha256,
-                            phash_bits, dhash_bits, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            phash_bits, dhash_bits, pdq_bits, object_graph_hash, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             new_id("fp"),
@@ -1142,11 +1241,48 @@ class SqliteFraudStore:
                             sha256,
                             fp.phash_bits,
                             fp.dhash_bits,
+                            getattr(fp, "pdq_bits", None),
+                            getattr(fp, "object_graph_hash", None),
                             now,
                         ),
                     )
 
         await asyncio.to_thread(_op)
+
+    @staticmethod
+    def _match_fingerprint_row(
+        row: sqlite3.Row,
+        *,
+        phash_bits: str,
+        max_distance: int,
+        pdq_bits: str | None,
+        object_graph_hash: str | None,
+    ) -> Any:
+        from repody_fraud.detectors.fingerprint import hamming_distance
+        from repody_fraud.schemas.analyses import FingerprintMatch
+
+        row_map: dict[str, Any] = dict(row)
+        dist = hamming_distance(row_map["phash_bits"], phash_bits)
+        prior_pdq = row_map["pdq_bits"]
+        pdq_dist = (
+            hamming_distance(prior_pdq, pdq_bits)
+            if pdq_bits and prior_pdq and len(pdq_bits) == len(prior_pdq)
+            else None
+        )
+        if dist > max_distance and (pdq_dist is None or pdq_dist > 31):
+            return None
+        return FingerprintMatch(
+            fingerprint_id=row_map["id"],
+            prior_analysis_id=row_map["analysis_id"],
+            prior_case_id=row_map["case_id"],
+            page=int(row_map["page"]),
+            hamming_distance=dist,
+            prior_sha256=row_map["sha256"],
+            pdq_hamming_distance=pdq_dist,
+            object_graph_match=bool(
+                object_graph_hash and row_map["object_graph_hash"] == object_graph_hash
+            ),
+        )
 
     async def find_similar_fingerprints(
         self,
@@ -1155,30 +1291,27 @@ class SqliteFraudStore:
         account: str | None,
         max_distance: int,
         exclude_case_id: str | None,
+        pdq_bits: str | None = None,
+        object_graph_hash: str | None = None,
     ) -> list[Any]:
-        from repody_fraud.detectors.fingerprint import hamming_distance
-        from repody_fraud.schemas.analyses import FingerprintMatch
-
         def _op() -> list[Any]:
             with self._lock:
                 rows = self._conn.execute("SELECT * FROM document_fingerprints").fetchall()
-            matches: list[FingerprintMatch] = []
+            matches: list[Any] = []
             for row in rows:
                 if account is not None and row["account_id"] != account:
                     continue
                 if exclude_case_id is not None and row["case_id"] == exclude_case_id:
                     continue
-                dist = hamming_distance(row["phash_bits"], phash_bits)
-                if dist <= max_distance:
-                    matches.append(
-                        FingerprintMatch(
-                            fingerprint_id=row["id"],
-                            prior_analysis_id=row["analysis_id"],
-                            prior_case_id=row["case_id"],
-                            page=int(row["page"]),
-                            hamming_distance=dist,
-                        )
-                    )
+                hit = self._match_fingerprint_row(
+                    row,
+                    phash_bits=phash_bits,
+                    max_distance=max_distance,
+                    pdq_bits=pdq_bits,
+                    object_graph_hash=object_graph_hash,
+                )
+                if hit is not None:
+                    matches.append(hit)
             matches.sort(key=lambda m: m.hamming_distance)
             return matches[:5]
 

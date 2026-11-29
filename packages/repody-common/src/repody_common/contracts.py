@@ -10,6 +10,7 @@ CONTRACT_VERSION = "1.0"
 ModuleSource = Literal["core", "idp", "fraud", "operator"]
 ArtifactKind = Literal[
     "source_document",
+    "page_preview",
     "pdf_revision_diff",
     "forensic_heatmap",
     "browser_screenshot",
@@ -17,6 +18,7 @@ ArtifactKind = Literal[
     "json_report",
 ]
 FraudSeverity = Literal["clean", "low", "medium", "high", "critical"]
+SignalClass = Literal["hard", "corroborating", "contextual"]
 FourEyesDecision = Literal["approved", "rejected", "returned_to_maker"]
 
 
@@ -30,6 +32,7 @@ class ArtifactRef(BaseModel):
     sha256: str
     mime_type: str
     byte_size: int = Field(ge=0)
+    bucket: str | None = None
 
 
 class CaseRef(BaseModel):
@@ -59,6 +62,11 @@ class FraudFinding(BaseModel):
     page: int | None = Field(default=None, ge=1)
     bbox: tuple[float, float, float, float] | None = None
     evidence_artifact_id: str | None = None
+    signal_class: SignalClass = "corroborating"
+    signal_family: str = "general"
+    confidence: float = Field(default=0.8, ge=0.0, le=1.0)
+    field_path: str | None = None
+    evidence_data: dict[str, Any] | None = None
 
 
 class FraudPreCheckInput(BaseModel):
@@ -67,6 +75,7 @@ class FraudPreCheckInput(BaseModel):
     contract_version: str = CONTRACT_VERSION
     case: CaseRef
     artifacts: list[ArtifactRef]
+    document_type: str = "generic"
 
 
 class FraudPreCheckOutput(BaseModel):
@@ -109,6 +118,7 @@ class FraudPostVerifyInput(BaseModel):
     artifacts: list[ArtifactRef]
     extracted_data: dict[str, Any] = Field(default_factory=dict)
     pre_check_analysis_id: str | None = None
+    document_type: str = "generic"
 
 
 class FraudPostVerifyOutput(BaseModel):

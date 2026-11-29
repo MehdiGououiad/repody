@@ -6,15 +6,23 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from repody_fraud.api import analyses, health
+from repody_fraud.api.deps import init_model_detectors, reset_model_detectors
 from repody_fraud.infra import db
+from repody_fraud.infra.model_registry import reset_model_registry
 from repody_fraud.schemas.errors import FraudError
+from repody_fraud.settings import get_settings
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    if settings.model_manifest_path:
+        init_model_detectors()
     try:
         yield
     finally:
+        reset_model_detectors()
+        reset_model_registry()
         await db.get_engine().dispose()
 
 

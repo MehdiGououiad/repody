@@ -41,11 +41,18 @@ class FraudSettings(BaseSettings):
     # Forensics thresholds
     max_upload_bytes: PositiveInt = 25 * 1024 * 1024
     max_pages_to_analyze: PositiveInt = 10
+    max_pages: PositiveInt = 10
+    max_pixels_per_page: PositiveInt = 16_000_000
+    enable_ocr_diff: bool = True
     phash_max_hamming_distance: NonNegativeInt = 6
     short_circuit_score_threshold: NonNegativeInt = 80
     four_eyes_score_threshold: NonNegativeInt = 40
 
-    # Optional ONNX neural detector (MIT Mesorch / IML-ViT) — air-gap safe local path
+    # Optional on-prem PEM/DER trust store for PDF signature CA validation
+    trust_store_pem_path: str | None = None
+
+    # Optional air-gapped ONNX model manifest & legacy single-model path (CAT-Net v2 / SAFIRE)
+    model_manifest_path: str | None = None
     neural_model_path: str | None = None
 
     # Optional VLM hotspot explanation endpoint (Qwen3-VL Apache-2.0 via vLLM)

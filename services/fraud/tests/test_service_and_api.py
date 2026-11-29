@@ -1,20 +1,127 @@
 """Integration-style API and service pipeline tests for ``repody_fraud``."""
 
+from __future__ import annotations
+
 import hashlib
+import io
 import json
+from pathlib import Path
 from typing import Any
 
+import pikepdf
 from httpx import ASGITransport, AsyncClient
+from PIL import Image, ImageDraw
 from tests.conftest import make_clean_pdf, make_tampered_incremental_pdf
 
 from repody_common.contracts import (
     ArtifactRef,
     CaseRef,
+    FraudFinding,
     FraudPostVerifyInput,
     FraudPreCheckInput,
 )
 from repody_fraud.api.deps import get_storage, get_store
+from repody_fraud.app.service import FraudService
 from repody_fraud.main import create_app
+
+
+def _make_canva_invoice_pdf() -> bytes:
+    """Create a clean single-revision native-vector invoice PDF produced by Canva."""
+    pdf = pikepdf.Pdf.new()
+    page = pdf.add_blank_page(page_size=(595, 842))
+    font = pikepdf.Dictionary(
+        Type=pikepdf.Name.Font,
+        Subtype=pikepdf.Name.Type1,
+        BaseFont=pikepdf.Name("/Helvetica"),
+    )
+    page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
+    content = (
+        b"q 0.12 0.23 0.54 rg 0 740 595 102 re f Q\n"
+        b"BT /F1 18 Tf 1 1 1 rg 48 780 Td (ATELIER STUDIO - INVOICE 2026-042) Tj ET\n"
+        b"BT /F1 12 Tf 0.06 0.09 0.16 rg 48 660 Td (Design Consulting Services) Tj ET\n"
+        b"BT /F1 12 Tf 0.06 0.09 0.16 rg 48 630 Td (Subtotal: 100.00 EUR) Tj ET\n"
+        b"BT /F1 12 Tf 0.06 0.09 0.16 rg 48 605 Td (VAT 20%: 20.00 EUR) Tj ET\n"
+        b"BT /F1 14 Tf 0.06 0.09 0.16 rg 48 570 Td (Total Due: 120.00 EUR) Tj ET\n"
+    )
+    page.Contents = pikepdf.Stream(pdf, content)
+    pdf.docinfo["/Producer"] = "Canva"
+    with pdf.open_metadata(set_pikepdf_as_editor=False) as meta:
+        meta["pdf:Producer"] = "Canva"
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
+
+
+def _make_whiteout_pdf() -> bytes:
+    """Create a PDF with native text covered in Z-order by an opaque white filled rectangle."""
+    pdf = pikepdf.Pdf.new()
+    page = pdf.add_blank_page(page_size=(612, 792))
+    font = pikepdf.Dictionary(
+        Type=pikepdf.Name.Font,
+        Subtype=pikepdf.Name.Type1,
+        BaseFont=pikepdf.Name("/Helvetica"),
+    )
+    page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
+    # Draw original amount first, then paint an opaque white rectangle directly over it.
+    content = (
+        b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (Total Due: 1250.00 EUR) Tj ET\n"
+        b"q 1 1 1 rg 68 692 220 26 re f Q\n"
+        b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (Total Due: 9250.00 EUR) Tj ET\n"
+    )
+    page.Contents = pikepdf.Stream(pdf, content)
+    pdf.docinfo["/Producer"] = "RepodyERP 2.0"
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
+
+
+def _make_altered_template_pdf() -> bytes:
+    """Create a visually near-identical PDF with different SHA-256 bytes (altered template)."""
+    img = Image.new("RGB", (600, 300), color=(248, 250, 252))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([(24, 24), (576, 276)], outline=(30, 41, 59), width=3)
+    draw.text((48, 80), "RECYCLED INVOICE", fill=(15, 23, 42))
+    # Slight edit in one corner changes SHA-256 while preserving perceptual hash.
+    draw.point((550, 250), fill=(247, 249, 251))
+
+    pdf = pikepdf.Pdf.new()
+    width, height = img.size
+    page = pdf.add_blank_page(page_size=(width, height))
+    img_stream = pikepdf.Stream(
+        pdf,
+        img.convert("RGB").tobytes(),
+        Type=pikepdf.Name("/XObject"),
+        Subtype=pikepdf.Name("/Image"),
+        Width=width,
+        Height=height,
+        ColorSpace=pikepdf.Name("/DeviceRGB"),
+        BitsPerComponent=8,
+    )
+    page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Im0=img_stream))
+    page.Contents = pikepdf.Stream(pdf, f"q {width} 0 0 {height} 0 0 cm /Im0 Do Q".encode("ascii"))
+    pdf.docinfo["/Producer"] = "RepodyERP 2.0"
+    with pdf.open_metadata(set_pikepdf_as_editor=False) as meta:
+        meta["pdf:Producer"] = "RepodyERP 2.0"
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
+
+
+class _RecordingExplainer:
+    """Test double recording raw hotspot + same-row reference crops sent to Qwen3-VL."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[bytes, bytes | None, list[str]]] = []
+
+    async def explain_region(
+        self,
+        image_png: bytes,
+        findings: list[FraudFinding],
+        *,
+        reference_crop_png: bytes | None = None,
+    ) -> str | None:
+        self.calls.append((image_png, reference_crop_png, [f.code for f in findings]))
+        return "Hotspot crop shows altered ink stroke weight compared to adjacent reference."
 
 
 async def test_standalone_rest_api_analyzes_pdf_json_and_serves_artifacts(
@@ -37,14 +144,20 @@ async def test_standalone_rest_api_analyzes_pdf_json_and_serves_artifacts(
         )
         assert res.status_code == 201, res.text
         body = res.json()
-        assert body["risk_score"] >= 80
+        assert body["risk_score"] >= 85
         assert body["severity"] == "critical"
         assert body["short_circuit_recommended"] is True
         assert body["requires_four_eyes"] is True
+        assert body["decision_band"] == "short_circuit_reject"
+        assert body["score_breakdown"] is not None
+        assert body["score_breakdown"]["hard_floor_applied"] is True
         codes = {f["code"] for f in body["findings"]}
         assert "PDF_REVISION_VISUAL_CHANGE" in codes
         assert "INVALID_IBAN" in codes
         assert len(body["generated_artifacts"]) >= 1
+        kinds = {a["kind"] for a in body["generated_artifacts"]}
+        assert "page_preview" in kinds
+        assert "pdf_revision_diff" in kinds
 
         art_id = body["generated_artifacts"][0]["artifact_id"]
         art_res = await client.get(f"/v1/analyses/{body['id']}/artifacts/{art_id}")
@@ -54,6 +167,124 @@ async def test_standalone_rest_api_analyzes_pdf_json_and_serves_artifacts(
         fetched = await client.get(f"/v1/analyses/{body['id']}")
         assert fetched.status_code == 200
         assert fetched.json()["id"] == body["id"]
+        assert fetched.json()["score_breakdown"]["final_score"] == body["risk_score"]
+
+
+async def test_clean_pdf_and_canva_invoice_auto_pass_with_page_preview(
+    fraud_store: Any,
+    fraud_storage: Any,
+) -> None:
+    app = create_app()
+    app.dependency_overrides[get_store] = lambda: fraud_store
+    app.dependency_overrides[get_storage] = lambda: fraud_storage
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. Clean generic PDF emits page_preview artifact and auto-passes.
+        clean_res = await client.post(
+            "/v1/analyses",
+            files=[("files", ("clean.pdf", make_clean_pdf(), "application/pdf"))],
+            data={"document_type": "generic"},
+        )
+        assert clean_res.status_code == 201, clean_res.text
+        clean_body = clean_res.json()
+        assert clean_body["risk_score"] == 0
+        assert clean_body["severity"] == "clean"
+        assert clean_body["decision_band"] == "auto_pass"
+        assert clean_body["requires_four_eyes"] is False
+        assert clean_body["short_circuit_recommended"] is False
+        assert clean_body["document_type"] == "generic"
+        assert clean_body["score_breakdown"]["decision_band"] == "auto_pass"
+        previews = [a for a in clean_body["generated_artifacts"] if a["kind"] == "page_preview"]
+        assert len(previews) == 1
+        preview_bytes = await client.get(
+            f"/v1/analyses/{clean_body['id']}/artifacts/{previews[0]['artifact_id']}"
+        )
+        assert preview_bytes.status_code == 200
+        assert preview_bytes.content.startswith(b"\x89PNG")
+
+        # 2. Legitimate Canva SMB invoice stays contextual and auto-passes.
+        canva_res = await client.post(
+            "/v1/analyses",
+            files=[("files", ("canva_invoice.pdf", _make_canva_invoice_pdf(), "application/pdf"))],
+            data={
+                "document_type": "invoice",
+                "extracted_data": json.dumps(
+                    {"subtotal": "100.00", "tax": "20.00", "total": "120.00"}
+                ),
+            },
+        )
+        assert canva_res.status_code == 201, canva_res.text
+        canva_body = canva_res.json()
+        assert canva_body["document_type"] == "invoice"
+        assert canva_body["decision_band"] == "auto_pass"
+        assert canva_body["requires_four_eyes"] is False
+        assert canva_body["risk_score"] <= 10
+
+
+async def test_whiteout_pdf_and_bank_statement_running_balance_short_circuit(
+    fraud_store: Any,
+    fraud_storage: Any,
+) -> None:
+    app = create_app()
+    app.dependency_overrides[get_store] = lambda: fraud_store
+    app.dependency_overrides[get_storage] = lambda: fraud_storage
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. Whiteout vector mask over PDF text triggers deterministic hard short-circuit.
+        whiteout_res = await client.post(
+            "/v1/analyses",
+            files=[("files", ("whiteout.pdf", _make_whiteout_pdf(), "application/pdf"))],
+            data={"document_type": "invoice"},
+        )
+        assert whiteout_res.status_code == 201, whiteout_res.text
+        wo_body = whiteout_res.json()
+        assert wo_body["short_circuit_recommended"] is True
+        assert wo_body["decision_band"] == "short_circuit_reject"
+        assert wo_body["risk_score"] >= 85
+        assert any(f["code"] == "PDF_WHITEOUT_MASK_OVER_TEXT" for f in wo_body["findings"])
+
+        # 2. Bank statement running-balance tampering triggers hard short-circuit & persists breakdown.
+        bank_payload = {
+            "opening_balance": "1000.00",
+            "closing_balance": "5000.00",
+            "transactions": [
+                {
+                    "date": "2026-10-01",
+                    "description": "Salary",
+                    "amount": "500.00",
+                    "balance": "1500.00",
+                },
+                {
+                    "date": "2026-10-05",
+                    "description": "Rent",
+                    "amount": "-200.00",
+                    "balance": "5000.00",
+                },
+            ],
+        }
+        bank_res = await client.post(
+            "/v1/analyses",
+            data={
+                "document_type": "bank_statement",
+                "extracted_data": json.dumps(bank_payload),
+            },
+        )
+        assert bank_res.status_code == 201, bank_res.text
+        bank_body = bank_res.json()
+        assert bank_body["document_type"] == "bank_statement"
+        assert bank_body["decision_band"] == "short_circuit_reject"
+        assert bank_body["short_circuit_recommended"] is True
+        assert bank_body["score_breakdown"]["hard_floor_applied"] is True
+        assert (
+            "BANK_RUNNING_BALANCE_IMPOSSIBLE" in bank_body["score_breakdown"]["hard_signal_codes"]
+        )
+
+        # Verify list endpoint returns document_type, policy_version, decision_band, score_breakdown.
+        listed = (await client.get("/v1/analyses")).json()
+        bank_summary = next(item for item in listed["items"] if item["id"] == bank_body["id"])
+        assert bank_summary["document_type"] == "bank_statement"
+        assert bank_summary["decision_band"] == "short_circuit_reject"
+        assert bank_summary["score_breakdown"]["final_score"] == bank_body["risk_score"]
 
 
 async def test_pre_check_detects_template_reuse_and_chains_post_verify(
@@ -79,13 +310,42 @@ async def test_pre_check_detects_template_reuse_and_chains_post_verify(
     )
     assert first.risk_score == 0
     assert first.short_circuit_recommended is False
+    assert any(a.kind == "page_preview" for a in first.generated_artifacts)
 
-    # Submitting the exact same template on a different case triggers TEMPLATE_REUSE_DETECTED.
+    # Submitting the exact same bytes on a different case marks match_type="exact_resubmission".
     art2 = art1.model_copy(update={"artifact_id": "art-c2", "storage_key": "cases/c2/doc.pdf"})
     second = await fraud_service.run_pre_check(
         FraudPreCheckInput(case=CaseRef(case_id="case-2", artifacts=[art2]), artifacts=[art2])
     )
-    assert any(f.code == "TEMPLATE_REUSE_DETECTED" for f in second.findings)
+    exact_hits = [f for f in second.findings if f.code == "TEMPLATE_REUSE_DETECTED"]
+    assert exact_hits
+    assert exact_hits[0].evidence_data is not None
+    assert exact_hits[0].evidence_data["match_type"] == "exact_resubmission"
+    assert exact_hits[0].signal_class == "contextual"
+
+    # Submitting an altered version of the template on case-3 elevates to corroborating high.
+    altered_pdf = _make_altered_template_pdf()
+    altered_sha = hashlib.sha256(altered_pdf).hexdigest()
+    assert altered_sha != sha
+    await fraud_storage.put_bytes("cases/c3/doc.pdf", altered_pdf, "application/pdf")
+    art3 = ArtifactRef(
+        artifact_id="art-c3",
+        module="core",
+        kind="source_document",
+        storage_key="cases/c3/doc.pdf",
+        sha256=altered_sha,
+        mime_type="application/pdf",
+        byte_size=len(altered_pdf),
+    )
+    third = await fraud_service.run_pre_check(
+        FraudPreCheckInput(case=CaseRef(case_id="case-3", artifacts=[art3]), artifacts=[art3])
+    )
+    altered_hits = [f for f in third.findings if f.code == "TEMPLATE_REUSE_DETECTED"]
+    assert altered_hits
+    assert altered_hits[0].evidence_data is not None
+    assert altered_hits[0].evidence_data["match_type"] == "altered_template"
+    assert altered_hits[0].signal_class == "corroborating"
+    assert third.risk_score > second.risk_score
 
     post = await fraud_service.run_post_verify(
         FraudPostVerifyInput(
@@ -97,3 +357,76 @@ async def test_pre_check_detects_template_reuse_and_chains_post_verify(
     )
     assert post.requires_four_eyes is True
     assert any(f.code == "MATH_TOTAL_MISMATCH" for f in post.findings)
+
+
+async def test_cropped_explainer_receives_hotspot_and_reference_crops(
+    fraud_store: Any,
+    fraud_storage: Any,
+) -> None:
+    explainer = _RecordingExplainer()
+    service = FraudService(
+        store=fraud_store,
+        storage=fraud_storage,
+        explainer=explainer,
+        enable_ocr_diff=False,
+    )
+    resp = await service.run_standalone_analysis(
+        files=[("tampered.pdf", make_tampered_incremental_pdf(), "application/pdf")],
+        extracted_data=None,
+        account_id="client-bank",
+        document_type="invoice",
+    )
+    assert resp.explanation is not None
+    assert "Hotspot crop" in resp.explanation
+    assert len(explainer.calls) == 1
+    hotspot_png, ref_png, codes = explainer.calls[0]
+    assert hotspot_png.startswith(b"\x89PNG")
+    assert ref_png is not None
+    assert ref_png.startswith(b"\x89PNG")
+    assert "PDF_REVISION_VISUAL_CHANGE" in codes
+
+
+def test_fetch_models_cli_packages_and_verifies_manifest(tmp_path: Path) -> None:
+    import importlib.util
+    import sys
+
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "fetch_models.py"
+    spec = importlib.util.spec_from_file_location("fetch_models_cli", script_path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(spec.name, None)
+
+    (tmp_path / "catnet_v2.onnx").write_bytes(b"fake-catnet-onnx-payload")
+    (tmp_path / "commfor_model_384.onnx").write_bytes(b"fake-commfor-onnx-payload")
+
+    assert module.main(["catalog"]) == 0
+    assert module.main(["package", "--models-dir", str(tmp_path)]) == 0
+    manifest_file = tmp_path / "models.manifest.json"
+    assert manifest_file.is_file()
+    data = json.loads(manifest_file.read_text(encoding="utf-8"))
+    model_ids = {m["model_id"] for m in data["models"]}
+    assert model_ids == {"catnet-v2", "commfor-model-384"}
+    assert module.main(["verify", "--manifest", str(manifest_file)]) == 0
+
+
+def test_alembic_0003_chains_cleanly_from_0002() -> None:
+    import importlib.util
+
+    mig_path = (
+        Path(__file__).resolve().parents[1]
+        / "alembic"
+        / "versions"
+        / "0003_fraud_scoring_and_evidence.py"
+    )
+    spec = importlib.util.spec_from_file_location("alembic_0003", mig_path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "0003"
+    assert module.down_revision == "0002"

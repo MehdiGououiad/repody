@@ -9,7 +9,10 @@ from repody_common.contracts import (
     ArtifactRef,
     CaseRef,
     FourEyesApprovalEvent,
+    FraudFinding,
+    FraudPostVerifyInput,
     FraudPostVerifyOutput,
+    FraudPreCheckInput,
 )
 from repody_common.ids import new_id
 
@@ -71,3 +74,55 @@ def test_fraud_post_verify_contract_round_trip() -> None:
     )
     restored = FraudPostVerifyOutput.model_validate_json(out.model_dump_json())
     assert restored == out
+
+
+def test_phase_1f_contract_additions_backward_compatible() -> None:
+    preview = ArtifactRef(
+        artifact_id=new_id("art"),
+        module="fraud",
+        kind="page_preview",
+        storage_key="fraud/frd-1/page-preview-p1.png",
+        sha256="c" * 64,
+        mime_type="image/png",
+        byte_size=1024,
+        bucket="repody-artifacts",
+    )
+    assert preview.kind == "page_preview"
+    assert preview.bucket == "repody-artifacts"
+
+    legacy_finding = FraudFinding(
+        detector="pdf_structure",
+        tier=1,
+        code="PDF_SUSPICIOUS_PRODUCER",
+        severity="medium",
+        title="Suspicious producer",
+        detail="Produced by Canva.",
+    )
+    assert legacy_finding.signal_class == "corroborating"
+    assert legacy_finding.signal_family == "general"
+    assert legacy_finding.confidence == 0.8
+    assert legacy_finding.field_path is None
+    assert legacy_finding.evidence_data is None
+
+    rich_finding = FraudFinding(
+        detector="pdf_fonts",
+        tier=1,
+        code="PDF_FONT_SUBSET_DIVERGENCE",
+        severity="high",
+        title="Font subset divergence on amount line",
+        detail="Two Arial subsets detected on the same line.",
+        page=1,
+        bbox=(0.1, 0.2, 0.4, 0.25),
+        signal_class="hard",
+        signal_family="font_forensics",
+        confidence=0.96,
+        field_path="total_amount",
+        evidence_data={"type": "font_anomaly_table", "rows": [{"font": "ABCDEF+Arial"}]},
+    )
+    assert FraudFinding.model_validate_json(rich_finding.model_dump_json()) == rich_finding
+
+    case = CaseRef(case_id=new_id("case"))
+    pre = FraudPreCheckInput(case=case, artifacts=[preview])
+    post = FraudPostVerifyInput(case=case, artifacts=[preview], document_type="bank_statement")
+    assert pre.document_type == "generic"
+    assert post.document_type == "bank_statement"

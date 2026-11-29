@@ -17,6 +17,7 @@ from repody_common.contracts import (
     IdpStageInput,
     IdpStageOutput,
     ModuleSource,
+    SignalClass,
 )
 from repody_common.entitlements import (
     EntitlementState,
@@ -58,6 +59,7 @@ __all__ = [
     "LicenseStatus",
     "ModuleId",
     "ModuleSource",
+    "SignalClass",
     "VisualExplainer",
     "new_id",
     "sign_license_token",
