@@ -20,11 +20,15 @@ permissions: {}
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write # push the images and their build cache
       id-token: write # keyless cosign signatures
+    env:
+      DOCKER_BUILD_SUMMARY: "false"
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
+      SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
     outputs:
       tag: ${{ steps.images.outputs.tag }}
     steps:
@@ -41,6 +45,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # The runner is thrown away after the job: removing the builder only adds time.
+          cleanup: false
 
       - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -69,15 +76,20 @@ jobs:
           push: true
           provenance: mode=max
           sbom: true
-          # The layers CI's platform job built for this commit (its GitHub Actions cache, per
-          # image). No registry cache: it would store every build layer in GHCR, whose free
-          # storage for a private repository is 500 MB.
+          # Reuse and keep warm the per-image GitHub Actions caches for all five platform targets
+          # (including core and fraud, which CI's platform job does not build). Only master pushes
+          # export cache layers; pre-release tags read master's layers without overwriting them.
           set: |
             core.cache-from=type=gha,scope=core
             backend.cache-from=type=gha,scope=backend
             fraud.cache-from=type=gha,scope=fraud
             web.cache-from=type=gha,scope=web
             keycloak.cache-from=type=gha,scope=keycloak
+            ${{ env.SAVE_CACHE == 'true' && 'core.cache-to=type=gha,scope=core,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'backend.cache-to=type=gha,scope=backend,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'fraud.cache-to=type=gha,scope=fraud,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'web.cache-to=type=gha,scope=web,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'keycloak.cache-to=type=gha,scope=keycloak,mode=max' || '' }}
 
       - name: Install cosign
         uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3

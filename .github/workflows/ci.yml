@@ -5,14 +5,14 @@ name: CI
 # (v1.2.3-rc.1), then publishes its signed images and runs on staging (publish, deploy-staging
 # below). A release tag (v1.2.3) is release.yml's: it promotes those images to production.
 #
-# Each check is its own job, so lint, typecheck, tests and the build run side by side and CI
-# takes as long as the slowest one, not their sum (the repository is public: standard runners
-# cost no minutes). `ci` at the end is the one check that sums them up: a job that failed or was
-# cancelled fails it, a job skipped for unchanged files does not.
+# Slow stages (backend tests, services checks, frontend build, platform) run side by side while
+# fast checks (lint, typecheck, unit tests) share a runner to skip redundant VM/install overhead.
+# `ci` at the end is the one check that sums them up: a job that failed or was cancelled fails it,
+# a job skipped for unchanged files does not.
 #
-# The costly job (the platform: building every image and starting the stack) runs on a pull
-# request only when it changes how the images are built or deployed; every master commit still
-# runs it before it publishes.
+# The costly job (the platform: building the default images and starting the Compose stack) runs on
+# a pull request only when platform-relevant files change; every master commit still runs it before
+# it publishes.
 on:
   push:
     branches: [master]
@@ -42,6 +42,7 @@ jobs:
       services: ${{ steps.filter.outputs.services }}
       frontend: ${{ steps.filter.outputs.frontend }}
       deploy: ${{ steps.filter.outputs.deploy }}
+      platform: ${{ steps.filter.outputs.platform }}
     steps:
       # A push or a manual run compares with git history: full history keeps the base commit
       # local, so it needs no credentials to fetch it. A pull request asks the API and needs no
@@ -75,6 +76,8 @@ jobs:
               - 'components/**'
               - 'lib/**'
               - 'i18n/**'
+              - 'modules/**'
+              - 'messages/**'
               - 'proxy.ts'
               - 'next.config.ts'
               - 'package.json'
@@ -98,7 +101,14 @@ jobs:
               - 'Dockerfile*'
               - 'backend/Dockerfile'
               - 'services/*/Dockerfile'
-              - 'e2e/**'
+              - '.github/workflows/ci.yml'
+            platform:
+              - 'compose*.yaml'
+              - 'docker-bake.hcl'
+              - 'Dockerfile*'
+              - 'backend/Dockerfile'
+              - 'deploy/keycloak/**'
+              - 'deploy/scripts/platform-dev.mjs'
               - '.github/workflows/ci.yml'
 
   # ── Backend (FastAPI, backend/) ────────────────────────────────────────────────────────────
@@ -229,7 +239,9 @@ jobs:
   # ── Frontend (Next.js, repository root) ────────────────────────────────────────────────────
   # The frontend jobs also run for a backend change: the generated API types follow the backend.
 
-  frontend-lint:
+  # Lint, links, OpenAPI type drift, typecheck, dead code and unit tests in one runner (~15s),
+  # beside frontend-build: avoids repeating VM boot and package install across tiny checks.
+  frontend-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
@@ -243,8 +255,22 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
+      - name: Restore Bun package cache
+        id: bun-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
       - name: Install
         run: bun install --frozen-lockfile --ignore-scripts
+      - name: Save Bun package cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
       - name: Lint and format check (oxlint + oxfmt)
         run: bun lint
       - name: Markdown links and anchors
@@ -252,23 +278,6 @@ jobs:
         with:
           args: --offline --include-fragments --no-progress "*.md" "docs/**/*.md" "deploy/**/*.md" "e2e/**/*.md"
           fail: true
-
-  frontend-typecheck:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: changes
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Bun: the version package.json pins (packageManager). Node 26 runs Next.js and the tools.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26"
-      - name: Install
-        run: bun install --frozen-lockfile --ignore-scripts
       - name: Generate OpenAPI types
         run: bun run codegen:api:types
       - name: OpenAPI type drift check
@@ -277,23 +286,6 @@ jobs:
         run: bun check
       - name: Dead code check
         run: bun run deadcode
-
-  frontend-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: changes
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Bun: the version package.json pins (packageManager). Node 26 runs Next.js and the tools.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26"
-      - name: Install
-        run: bun install --frozen-lockfile --ignore-scripts
       - name: Unit tests (bun test)
         run: bun test
 
@@ -311,6 +303,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
+      # Read-only restore: frontend-checks saves ~/.bun/install/cache on master pushes.
+      - name: Restore Bun package cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
       - name: Install
         run: bun install --frozen-lockfile --ignore-scripts
       # Turbopack's build cache (.next/cache, Next.js docs: guides/ci-build-caching). Every run
@@ -366,10 +366,10 @@ jobs:
     if: |
       github.ref_type == 'tag' ||
       github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.deploy == 'true' ||
+      needs.changes.outputs.platform == 'true' ||
       (github.event_name == 'push' &&
         (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'))
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
       REPODY_IMAGE_TAG: ci-${{ github.sha }}
       REPODY_BACKEND_IMAGE: repody-backend:ci-${{ github.sha }}
@@ -436,9 +436,7 @@ jobs:
         backend-checks,
         backend-tests,
         services-checks,
-        frontend-lint,
-        frontend-typecheck,
-        frontend-tests,
+        frontend-checks,
         frontend-build,
         deploy-checks,
         platform,
