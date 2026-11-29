@@ -1,5 +1,7 @@
-{{- if .Values.migrations.enabled }}
+{{- if and .Values.modules.idp.enabled .Values.migrations.enabled }}
 {{- $ctx := dict "root" . "component" "migrations" }}
+{{- $dbSecret := include "repody.secretName" (dict "root" . "override" .Values.database.existingSecret) }}
+{{- $dbKey := default "AUDIT_DATABASE_URL" .Values.database.secretKey }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -43,8 +45,8 @@ spec:
             - name: AUDIT_DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ required "existingSecret is required" .Values.existingSecret }}
-                  key: AUDIT_DATABASE_URL
+                  name: {{ $dbSecret }}
+                  key: {{ $dbKey }}
           resources:
             {{- toYaml .Values.api.resources | nindent 12 }}
       volumes:

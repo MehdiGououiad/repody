@@ -1,3 +1,4 @@
+{{- if .Values.modules.idp.enabled }}
 {{- $ctx := dict "root" . "component" "api" }}
 apiVersion: apps/v1
 kind: Deployment
@@ -65,3 +66,4 @@ spec:
     - name: http
       port: 8000
       targetPort: http
+{{- end }}

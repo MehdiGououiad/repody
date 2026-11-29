@@ -1,10 +1,19 @@
 {{- /*
 Install-time guardrails (renders nothing). `config` becomes a plaintext ConfigMap, so
-credentials must never be put there; production also needs OIDC and immutable images.
+credentials must never be put there; at least one product module must be enabled; production
+also needs OIDC and immutable images.
 */ -}}
+{{- if not (or .Values.modules.idp.enabled .Values.modules.fraud.enabled) }}
+{{- fail "at least one product module must be enabled (modules.idp.enabled or modules.fraud.enabled)" }}
+{{- end }}
 {{- range $key, $_ := .Values.config }}
 {{- if regexMatch "(?i)(PASSWORD|SECRET|TOKEN|DSN|_KEY$|DATABASE_URL)" $key }}
 {{- fail (printf "config.%s is a credential: put it in the %q Secret, not in config (rendered as a plaintext ConfigMap)" $key $.Values.existingSecret) }}
+{{- end }}
+{{- end }}
+{{- range $key, $_ := .Values.fraud.config }}
+{{- if regexMatch "(?i)(PASSWORD|SECRET|TOKEN|DSN|_KEY$|DATABASE_URL)" $key }}
+{{- fail (printf "fraud.config.%s is a credential: put it in the %q Secret, not in fraud.config" $key $.Values.existingSecret) }}
 {{- end }}
 {{- end }}
 {{- if has (toString (index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT")) (list "production" "staging") }}
@@ -14,6 +23,12 @@ credentials must never be put there; production also needs OIDC and immutable im
 {{- range $name, $image := .Values.images }}
 {{- if and (not $image.digest) (has (toString $image.tag) (list "" "latest")) }}
 {{- fail (printf "production images.%s needs an immutable tag or a digest (not empty or latest)" $name) }}
+{{- end }}
+{{- end }}
+{{- if and .Values.modules.fraud.enabled .Values.fraud.gpuWorkers.enabled .Values.fraud.gpuWorkers.image }}
+{{- $gpuImg := merge (deepCopy .Values.fraud.gpuWorkers.image) .Values.images.fraud }}
+{{- if and (not $gpuImg.digest) (has (toString $gpuImg.tag) (list "" "latest")) }}
+{{- fail "production fraud.gpuWorkers.image needs an immutable tag or a digest (not empty or latest)" }}
 {{- end }}
 {{- end }}
 {{- end }}

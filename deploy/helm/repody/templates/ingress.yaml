@@ -1,8 +1,14 @@
 {{- if .Values.ingress.enabled }}
 {{- $fullname := include "repody.fullname" . }}
 {{- $routes := list (dict "host" .Values.ingress.host "service" (printf "%s-web" $fullname) "port" 3000) }}
-{{- with .Values.ingress.apiHost }}
-{{- $routes = append $routes (dict "host" . "service" (printf "%s-api" $fullname) "port" 8000) }}
+{{- if and .Values.modules.idp.enabled .Values.ingress.apiHost }}
+{{- $routes = append $routes (dict "host" .Values.ingress.apiHost "service" (printf "%s-api" $fullname) "port" 8000) }}
+{{- end }}
+{{- if and (include "repody.coreEnabled" .) .Values.ingress.coreHost }}
+{{- $routes = append $routes (dict "host" .Values.ingress.coreHost "service" (printf "%s-core" $fullname) "port" 8000) }}
+{{- end }}
+{{- if and .Values.modules.fraud.enabled .Values.ingress.fraudHost }}
+{{- $routes = append $routes (dict "host" .Values.ingress.fraudHost "service" (printf "%s-fraud" $fullname) "port" 8000) }}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress

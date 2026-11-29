@@ -48,6 +48,35 @@ bun run platform status
 
 These defaults are for a trusted laptop only: do not expose the Compose ports to a network.
 
+## Modular Compose profiles (Core + IDP + Fraud Shield)
+
+To run isolated product module combinations locally or on a single on-premises host with separate
+PostgreSQL databases (`repody_core`, `repody_idp`, `repody_fraud` + `pgvector`), use
+[`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml) with Compose profiles:
+
+```bash
+# 1. Build the module images you need with Buildx Bake:
+docker buildx bake -f docker-bake.hcl platform --load      # core, backend, fraud, web, keycloak
+docker buildx bake -f docker-bake.hcl fraud-only --load    # core, fraud, web, keycloak
+docker buildx bake -f docker-bake.hcl idp --load           # core, backend, web, keycloak
+
+# 2. Start one profile (unselected modules never start a container):
+# Fraud-only (Core Spine + Fraud Shield + Web; zero IDP containers):
+REPODY_ENABLED_MODULES=fraud INTERNAL_API_URL= \
+  docker compose -f deploy/compose.modules.yaml --profile fraud up -d
+
+# IDP-only (Core Spine + IDP Agent + Web; zero Fraud containers):
+REPODY_ENABLED_MODULES=idp INTERNAL_FRAUD_API_URL= \
+  docker compose -f deploy/compose.modules.yaml --profile idp up -d
+
+# Full Platform (Core Spine + IDP Agent + Fraud Shield + Web):
+REPODY_ENABLED_MODULES=idp,fraud \
+  docker compose -f deploy/compose.modules.yaml --profile idp --profile fraud up -d
+```
+
+Optional profiles add the Tier-3 GPU Fraud worker (`--profile fraud-gpu`) or bundled Keycloak OIDC
+(`--profile oidc`). For Kubernetes/OpenShift modular installs, see [CLUSTER.md](./CLUSTER.md#modular-deployment-profiles).
+
 ## Sign in
 
 | What       | Where                                                         |

@@ -3,19 +3,43 @@
 #   helm upgrade --install repody deploy/helm/repody -n repody -f values-production.yaml
 #
 # The Secret named by existingSecret must exist first (External Secrets / Vault / SOPS) with:
-#   AUDIT_DATABASE_URL       postgresql+asyncpg://repody:…@postgres-rw.db.svc:5432/repody
-#   HATCHET_CLIENT_TOKEN     a Hatchet API token (dashboard → Settings → API Tokens)
-#   AUDIT_S3_ACCESS_KEY      AUDIT_S3_SECRET_KEY
-#   AUTH_SECRET              (openssl rand -base64 32)
+#   AUDIT_DATABASE_URL           postgresql+asyncpg://repody_idp:…@postgres-rw.db.svc:5432/repody_idp
+#   REPODY_CORE_DATABASE_URL     postgresql+asyncpg://repody_core:…@postgres-rw.db.svc:5432/repody_core (when Core/Fraud enabled)
+#   FRAUD_DATABASE_URL           postgresql+asyncpg://repody_fraud:…@postgres-rw.db.svc:5432/repody_fraud (when Fraud enabled)
+#   HATCHET_CLIENT_TOKEN         a Hatchet API token (dashboard → Settings → API Tokens)
+#   AUDIT_S3_ACCESS_KEY          AUDIT_S3_SECRET_KEY
+#   AUTH_SECRET                  (openssl rand -base64 32)
 #   AUTH_KEYCLOAK_CLIENT_SECRET
-#   AUDIT_INFERENCE_API_KEY   (optional, when the inference endpoint needs a bearer token)
-#   BUGSINK_DSN              (optional)
+#   AUDIT_INFERENCE_API_KEY      (optional, when the inference endpoint needs a bearer token)
+#   REPODY_LICENSE_TOKEN         (optional, offline Ed25519 license JWT)
+#   REPODY_LICENSE_PUBLIC_KEY    (optional, offline Ed25519 public key PEM)
+#   FRAUD_EXPLAINER_API_KEY      (optional, when fraud.explainer.baseUrl is set)
+#   BUGSINK_DSN                  (optional)
+
+# Modular product toggles (ADR 013). Default matches single-module IDP production installs.
+# Fraud-only:     modules.idp.enabled=false, modules.fraud.enabled=true (auto-enables core)
+# Full platform:  modules.idp.enabled=true,  modules.core.enabled=true, modules.fraud.enabled=true
+modules:
+  idp:
+    enabled: true
+  core:
+    enabled: false
+  fraud:
+    enabled: false
 
 images:
   backend:
     repository: registry.example.com/repody/repody-backend
     tag: "1.0.0"
     digest: ""          # sha256:… from `bun run images:release`
+  core:
+    repository: registry.example.com/repody/repody-core
+    tag: "1.0.0"
+    digest: ""
+  fraud:
+    repository: registry.example.com/repody/repody-fraud
+    tag: "1.0.0"
+    digest: ""
   web:
     repository: registry.example.com/repody/repody-web
     tag: "1.0.0"
@@ -25,6 +49,34 @@ imagePullSecrets:
   - name: registry-pull
 
 existingSecret: repody-runtime-secrets
+
+# Tier-1 bank per-service Postgres cluster isolation (optional).
+# Leave existingSecret empty to read separate logical DB URLs from top-level existingSecret,
+# or point each service to its own CloudNativePG / Vault Secret:
+# database:
+#   existingSecret: pg-idp-app
+#   secretKey: uri
+# core:
+#   database:
+#     existingSecret: pg-core-app
+#     secretKey: uri
+#   worker:
+#     enabled: true
+# fraud:
+#   database:
+#     existingSecret: pg-fraud-app
+#     secretKey: uri
+#   gpuWorkers:
+#     enabled: false
+#     image:
+#       tag: "1.0.0-gpu"
+#     resources:
+#       requests: { cpu: 1, memory: 4Gi, nvidia.com/gpu: 1 }
+#       limits:   { memory: 8Gi, nvidia.com/gpu: 1 }
+
+# Optional dedicated Secret for offline Ed25519 license keys:
+# license:
+#   existingSecret: repody-license
 
 config:
   AUDIT_DEPLOYMENT_ENVIRONMENT: production
@@ -52,6 +104,8 @@ ingress:
   className: nginx          # or openshift-default
   host: app.example.com
   apiHost: api.example.com
+  # coreHost: core.example.com
+  # fraudHost: fraud.example.com
   tls:
     enabled: true
     secretName: repody-tls

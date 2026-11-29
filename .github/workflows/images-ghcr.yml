@@ -65,6 +65,7 @@ jobs:
           files: |
             ./docker-bake.hcl
             cwd://${{ steps.meta.outputs.bake-file-labels }}
+          targets: platform
           push: true
           provenance: mode=max
           sbom: true
@@ -72,7 +73,9 @@ jobs:
           # image). No registry cache: it would store every build layer in GHCR, whose free
           # storage for a private repository is 500 MB.
           set: |
+            core.cache-from=type=gha,scope=core
             backend.cache-from=type=gha,scope=backend
+            fraud.cache-from=type=gha,scope=fraud
             web.cache-from=type=gha,scope=web
             keycloak.cache-from=type=gha,scope=keycloak
 
@@ -89,7 +92,7 @@ jobs:
           mkdir -p dist
           {
             echo "images:"
-            for target in backend web keycloak; do
+            for target in core backend fraud web keycloak; do
               digest=$(jq -r --arg t "$target" '.[$t]["containerimage.digest"]' <<<"$METADATA")
               cosign sign --yes "${REGISTRY}/repody-${target}@${digest}"
               printf '  %s:\n    repository: %s/repody-%s\n    tag: "%s"\n    digest: %s\n' \

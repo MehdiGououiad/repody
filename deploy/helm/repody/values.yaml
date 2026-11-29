@@ -1,18 +1,40 @@
-# Repody app chart: API, web, Hatchet workers, migrations job and Ingress.
+# Repody app chart: modular APIs (IDP, Core Spine, Fraud Shield), web, Hatchet workers,
+# migrations jobs, and Ingress.
 # PostgreSQL, Hatchet (its Helm chart, https://docs.hatchet.run/self-hosting/kubernetes-quickstart,
-# or Hatchet Cloud), S3-compatible storage, the OIDC provider (Keycloak) and the NuExtract endpoint
-# are external services you point the chart at.
+# or Hatchet Cloud), S3-compatible storage, the OIDC provider (Keycloak), and optional model
+# endpoints are external services you point the chart at.
 
 nameOverride: ""
 fullnameOverride: ""
 
 imagePullSecrets: []
 
+# Modular deployment toggles (ADR 013).
+# At least one product module (idp or fraud) must be enabled.
+# core is automatically enabled whenever fraud is enabled, or may be enabled explicitly alongside idp.
+modules:
+  idp:
+    enabled: true
+  core:
+    enabled: false
+  fraud:
+    enabled: false
+
 images:
   backend:
     repository: repody-backend
     tag: "1.0.0"
     # Prefer a digest in GitOps (sha256:…); when set it wins over the tag.
+    digest: ""
+    pullPolicy: IfNotPresent
+  core:
+    repository: repody-core
+    tag: "1.0.0"
+    digest: ""
+    pullPolicy: IfNotPresent
+  fraud:
+    repository: repody-fraud
+    tag: "1.0.0"
     digest: ""
     pullPolicy: IfNotPresent
   web:
@@ -22,10 +44,26 @@ images:
     pullPolicy: IfNotPresent
 
 # Secret holding the runtime credentials (create it with External Secrets / Vault / SOPS):
-#   AUDIT_DATABASE_URL, HATCHET_CLIENT_TOKEN, AUDIT_S3_ACCESS_KEY, AUDIT_S3_SECRET_KEY,
+#   AUDIT_DATABASE_URL (IDP), REPODY_CORE_DATABASE_URL (Core), FRAUD_DATABASE_URL (Fraud),
+#   HATCHET_CLIENT_TOKEN, AUDIT_S3_ACCESS_KEY, AUDIT_S3_SECRET_KEY,
 #   AUTH_SECRET, AUTH_KEYCLOAK_CLIENT_SECRET, and optionally AUDIT_INFERENCE_API_KEY, BUGSINK_DSN,
-#   KEYCLOAK_ADMIN_CLIENT_SECRET (the admin area's Keycloak account: docs/CLUSTER.md).
+#   KEYCLOAK_ADMIN_CLIENT_SECRET, REPODY_LICENSE_TOKEN, REPODY_LICENSE_PUBLIC_KEY,
+#   FRAUD_EXPLAINER_API_KEY (docs/CLUSTER.md).
 existingSecret: repody-runtime-secrets
+
+# Per-service database Secret override for IDP (repody_idp). Leave existingSecret empty to read
+# AUDIT_DATABASE_URL from top-level existingSecret, or point it to a physically separate Postgres
+# cluster Secret (Tier-1 bank isolation, ADR 013).
+database:
+  existingSecret: ""
+  secretKey: AUDIT_DATABASE_URL
+
+# Optional offline Ed25519 license Secret. Leave existingSecret empty to read optional keys from
+# top-level existingSecret.
+license:
+  existingSecret: ""
+  tokenKey: REPODY_LICENSE_TOKEN
+  publicKeyKey: REPODY_LICENSE_PUBLIC_KEY
 
 # Non-secret settings, rendered into the ConfigMap as-is. Every key is documented in
 # deploy/ENV.md; anything not set here uses the application default.
@@ -75,10 +113,11 @@ config:
   # HATCHET_CLIENT_TLS_STRATEGY: none
 
 migrations:
-  # Pre-install/pre-upgrade Job running `alembic upgrade head`.
+  # Pre-install/pre-upgrade Jobs running `alembic upgrade head` for each enabled service.
   enabled: true
   backoffLimit: 3
 
+# IDP Agent API (rendered when modules.idp.enabled is true).
 api:
   replicas: 2
   # ephemeral-storage bounds /tmp, where uploads wait (up to AUDIT_MAX_REQUEST_BYTES each), so a
@@ -89,8 +128,9 @@ api:
   autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
   podDisruptionBudget: { enabled: true, minAvailable: 1 }
 
-# Hatchet workers: each runs `concurrency` runs at once (keep 1 per replica when replicas
-# share one GPU-backed inference endpoint); they also run the maintenance cron.
+# IDP Hatchet workers (rendered when modules.idp.enabled is true): each runs `concurrency` runs
+# at once (keep 1 per replica when replicas share one GPU-backed inference endpoint); they also
+# run the maintenance cron.
 worker:
   replicas: 2
   concurrency: 1
@@ -101,6 +141,102 @@ worker:
   autoscaling:
     { enabled: true, minReplicas: 1, maxReplicas: 10, targetCPUUtilizationPercentage: 75 }
   podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
+
+# Core Spine (rendered when modules.core.enabled or modules.fraud.enabled is true):
+# Case/Artifact registry, Four-Eyes Maker-Checker approvals, SHA-256 audit chain, licensing.
+core:
+  replicas: 2
+  # Optional OIDC audience override (defaults to config.AUDIT_OIDC_AUDIENCE).
+  oidcAudience: ""
+  approvalSlaHours: 72
+  # Logical DB `repody_core` on shared Postgres, or point existingSecret to a physically
+  # separate Postgres cluster Secret (Tier-1 bank isolation, ADR 013).
+  database:
+    existingSecret: ""
+    secretKey: REPODY_CORE_DATABASE_URL
+    poolSize: 10
+  resources:
+    requests: { cpu: 200m, memory: 256Mi, ephemeral-storage: 128Mi }
+    limits: { memory: 768Mi, ephemeral-storage: 512Mi }
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  podDisruptionBudget: { enabled: true, minAvailable: 1 }
+  # Optional Hatchet durable orchestrator worker (pool=core) for multi-module pipelines.
+  worker:
+    enabled: false
+    replicas: 2
+    concurrency: 8
+    terminationGracePeriodSeconds: 120
+    resources:
+      requests: { cpu: 200m, memory: 256Mi, ephemeral-storage: 128Mi }
+      limits: { memory: 768Mi, ephemeral-storage: 512Mi }
+    autoscaling:
+      { enabled: false, minReplicas: 1, maxReplicas: 6, targetCPUUtilizationPercentage: 75 }
+    podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
+
+# Fraud Shield Agent (rendered when modules.fraud.enabled is true):
+# Tier 1 PDF/C2PA/signature forensics, Tier 2 math/IBAN/MRZ checks, Tier 3 visual forensics.
+fraud:
+  replicas: 2
+  # Optional OIDC audience override (defaults to config.AUDIT_OIDC_AUDIENCE).
+  oidcAudience: ""
+  # Logical DB `repody_fraud` (with pgvector) on shared Postgres, or point existingSecret to a
+  # physically separate Postgres cluster Secret (Tier-1 bank isolation, ADR 013).
+  database:
+    existingSecret: ""
+    secretKey: FRAUD_DATABASE_URL
+    poolSize: 10
+  s3:
+    # Leave empty to reuse config.AUDIT_S3_ENDPOINT_URL and top-level existingSecret S3 keys.
+    endpointUrl: ""
+    region: us-east-1
+    bucket: fraud-artifacts
+    existingSecret: ""
+    accessKeySecretKey: AUDIT_S3_ACCESS_KEY
+    secretKeySecretKey: AUDIT_S3_SECRET_KEY
+  # Optional VLM hotspot explanation endpoint (Qwen3-VL Apache-2.0 via vLLM; off by default).
+  explainer:
+    baseUrl: ""
+    model: Qwen/Qwen3-VL-8B-Instruct
+    apiKeySecretKey: FRAUD_EXPLAINER_API_KEY
+  # Non-secret FRAUD_* tuning overrides (no secrets/passwords/tokens).
+  config: {}
+  resources:
+    requests: { cpu: 250m, memory: 512Mi, ephemeral-storage: 256Mi }
+    limits: { memory: 1Gi, ephemeral-storage: 2Gi }
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  podDisruptionBudget: { enabled: true, minAvailable: 1 }
+  # CPU Hatchet workers (pool=fraud-cpu, or `all` when running without a dedicated GPU pool).
+  workers:
+    enabled: true
+    replicas: 2
+    pool: fraud-cpu
+    concurrency: 4
+    terminationGracePeriodSeconds: 180
+    resources:
+      requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 256Mi }
+      limits: { memory: 2Gi, ephemeral-storage: 2Gi }
+    autoscaling:
+      { enabled: true, minReplicas: 1, maxReplicas: 8, targetCPUUtilizationPercentage: 75 }
+    podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
+  # Optional GPU Hatchet workers (pool=fraud-gpu) for deep visual tampering detectors.
+  gpuWorkers:
+    enabled: false
+    replicas: 1
+    concurrency: 1
+    terminationGracePeriodSeconds: 300
+    # Optional image override (e.g. tag: "1.0.0-gpu"); falls back to images.fraud when unset.
+    image: {}
+    # Optional air-gapped ONNX neural detector weights path inside the container.
+    neuralModelPath: ""
+    nodeSelector: {}
+    tolerations: []
+    resources:
+      requests: { cpu: 1, memory: 4Gi, ephemeral-storage: 512Mi }
+      limits: { memory: 8Gi, ephemeral-storage: 4Gi }
+      # Add `nvidia.com/gpu: 1` under requests/limits when scheduling onto GPU nodes.
+    autoscaling:
+      { enabled: false, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 75 }
+    podDisruptionBudget: { enabled: false, maxUnavailable: 1 }
 
 web:
   replicas: 2
@@ -130,17 +266,20 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "50m"
   host: app.example.com
-  # Optional: expose the API on its own host (integrators call /v1/... directly).
+  # Optional: expose enabled APIs on dedicated hosts (integrators call /v1/... directly).
   apiHost: api.example.com
+  coreHost: ""
+  fraudHost: ""
   tls:
     enabled: true
     secretName: repody-tls
 
 networkPolicy:
-  # Default-deny for the release; allows DNS, traffic inside the release, ingress to web/api,
-  # and egress to the CIDRs below (database, Hatchet, S3, OIDC, inference).
+  # Default-deny for the release; allows DNS, traffic inside the release (web -> idp/core/fraud),
+  # ingress to web and enabled APIs, and egress to the CIDRs below (Postgres, Hatchet, S3, OIDC,
+  # inference).
   enabled: false
   # Namespaces running cluster DNS (kube-system on Kubernetes, openshift-dns on OpenShift).
   dnsNamespaces: [kube-system, openshift-dns]
   egressCidrs: []
-  egressPorts: [443, 5432, 7070, 8080, 8081, 9000]
+  egressPorts: [443, 5432, 7070, 8080, 8081, 8333, 9000]

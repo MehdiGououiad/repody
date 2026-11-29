@@ -1,10 +1,19 @@
 Repody {{ .Chart.AppVersion }} installed as release {{ .Release.Name }} in {{ .Release.Namespace }}.
+
+Enabled modules: {{ include "repody.enabledModules" . }}
+Core Spine:      {{ ternary "enabled" "disabled" (not (empty (include "repody.coreEnabled" .))) }}
 {{- if .Values.ingress.enabled }}
 {{- $scheme := ternary "https" "http" .Values.ingress.tls.enabled }}
 
-UI:   {{ $scheme }}://{{ .Values.ingress.host }}
-{{- with .Values.ingress.apiHost }}
-API:  {{ $scheme }}://{{ . }}/v1/healthz
+UI:        {{ $scheme }}://{{ .Values.ingress.host }}
+{{- if and .Values.modules.idp.enabled .Values.ingress.apiHost }}
+IDP API:   {{ $scheme }}://{{ .Values.ingress.apiHost }}/v1/healthz
+{{- end }}
+{{- if and (include "repody.coreEnabled" .) .Values.ingress.coreHost }}
+Core API:  {{ $scheme }}://{{ .Values.ingress.coreHost }}/v1/healthz
+{{- end }}
+{{- if and .Values.modules.fraud.enabled .Values.ingress.fraudHost }}
+Fraud API: {{ $scheme }}://{{ .Values.ingress.fraudHost }}/v1/healthz
 {{- end }}
 {{- else }}
 
@@ -12,5 +21,7 @@ kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "repody.fullname
 {{- end }}
 
 Runtime credentials come from Secret {{ .Values.existingSecret | quote }}; settings from
-ConfigMap {{ include "repody.fullname" . }}-config. Inference runs outside this chart:
-AUDIT_LLAMACPP_BASE_URL = {{ index .Values.config "AUDIT_LLAMACPP_BASE_URL" }}
+ConfigMap {{ include "repody.fullname" . }}-config.
+{{- if .Values.modules.idp.enabled }}
+IDP inference runs outside this chart: AUDIT_INFERENCE_BASE_URL = {{ index .Values.config "AUDIT_INFERENCE_BASE_URL" }}
+{{- end }}

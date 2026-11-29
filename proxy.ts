@@ -49,6 +49,21 @@ function withCookies(response: NextResponse, token: Token): NextResponse {
 
 type UpstreamTarget = { origin: string; upstreamPath: string } | "unconfigured" | null;
 
+function isIdpExplicitlyDisabled(): boolean {
+  const raw = process.env.REPODY_ENABLED_MODULES?.trim();
+  if (!raw) return false;
+  const modules = raw
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  if (modules.length === 0 || modules.includes("idp")) return false;
+  return !(
+    process.env.INTERNAL_API_URL?.trim() ||
+    process.env.API_URL?.trim() ||
+    process.env.BACKEND_URL?.trim()
+  );
+}
+
 function resolveUpstream(path: string): UpstreamTarget {
   if (path.startsWith("/api/core/v1/")) {
     const origin = coreOrigin();
@@ -59,9 +74,11 @@ function resolveUpstream(path: string): UpstreamTarget {
     return origin ? { origin, upstreamPath: path.replace(/^\/api\/fraud/, "") } : "unconfigured";
   }
   if (path.startsWith("/api/idp/v1/")) {
+    if (isIdpExplicitlyDisabled()) return "unconfigured";
     return { origin: backendOrigin(), upstreamPath: path.replace(/^\/api\/idp/, "") };
   }
   if (path.startsWith("/api/v1/")) {
+    if (isIdpExplicitlyDisabled()) return "unconfigured";
     return { origin: backendOrigin(), upstreamPath: path.replace(/^\/api/, "") };
   }
   return null;

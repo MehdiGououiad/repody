@@ -1,4 +1,23 @@
-{{- $components := dict "api" .Values.api "web" .Values.web "worker" .Values.worker }}
+{{- $components := dict "web" .Values.web }}
+{{- if .Values.modules.idp.enabled }}
+{{- $_ := set $components "api" .Values.api }}
+{{- $_ := set $components "worker" .Values.worker }}
+{{- end }}
+{{- if include "repody.coreEnabled" . }}
+{{- $_ := set $components "core" .Values.core }}
+{{- if .Values.core.worker.enabled }}
+{{- $_ := set $components "core-worker" .Values.core.worker }}
+{{- end }}
+{{- end }}
+{{- if .Values.modules.fraud.enabled }}
+{{- $_ := set $components "fraud" .Values.fraud }}
+{{- if .Values.fraud.workers.enabled }}
+{{- $_ := set $components "fraud-worker" .Values.fraud.workers }}
+{{- end }}
+{{- if .Values.fraud.gpuWorkers.enabled }}
+{{- $_ := set $components "fraud-gpu-worker" .Values.fraud.gpuWorkers }}
+{{- end }}
+{{- end }}
 {{- range $component, $spec := $components }}
 {{- with $spec.podDisruptionBudget }}
 {{- if .enabled }}

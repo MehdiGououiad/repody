@@ -1,0 +1,124 @@
+{{- if include "repody.coreEnabled" . }}
+{{- $ctx := dict "root" . "component" "core" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "repody.fullname" . }}-core
+  labels:
+    {{- include "repody.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+spec:
+  {{- if not .Values.core.autoscaling.enabled }}
+  replicas: {{ .Values.core.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "repody.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "repody.selectorLabels" $ctx | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- include "repody.podDefaults" $ctx | nindent 6 }}
+      containers:
+        - name: core
+          image: {{ include "repody.image" (dict "image" .Values.images.core "root" .) | quote }}
+          imagePullPolicy: {{ .Values.images.core.pullPolicy }}
+          args: [uvicorn, repody_core.main:app, --host, 0.0.0.0, --port, "8000"]
+          securityContext:
+            {{- include "repody.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          ports:
+            - name: http
+              containerPort: 8000
+          {{- include "repody.backendEnvFrom" . | nindent 10 }}
+          env:
+            {{- include "repody.coreEnv" . | nindent 12 }}
+            - name: OTEL_SERVICE_NAME
+              value: repody-core
+          readinessProbe:
+            httpGet: { path: /v1/healthz, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /v1/healthz/live, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.core.resources | nindent 12 }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "repody.fullname" . }}-core
+  labels:
+    {{- include "repody.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+spec:
+  selector:
+    {{- include "repody.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+{{- if .Values.core.worker.enabled }}
+---
+{{- $worker := .Values.core.worker }}
+{{- $workerCtx := dict "root" . "component" "core-worker" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "repody.fullname" . }}-core-worker
+  labels:
+    {{- include "repody.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core-worker
+spec:
+  {{- if not $worker.autoscaling.enabled }}
+  replicas: {{ $worker.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "repody.selectorLabels" $workerCtx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "repody.selectorLabels" $workerCtx | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- include "repody.podDefaults" $workerCtx | nindent 6 }}
+      terminationGracePeriodSeconds: {{ $worker.terminationGracePeriodSeconds }}
+      containers:
+        - name: core-worker
+          image: {{ include "repody.image" (dict "image" .Values.images.core "root" .) | quote }}
+          imagePullPolicy: {{ .Values.images.core.pullPolicy }}
+          args: [python, -m, repody_core.worker]
+          securityContext:
+            {{- include "repody.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          {{- include "repody.backendEnvFrom" . | nindent 10 }}
+          env:
+            {{- include "repody.coreEnv" . | nindent 12 }}
+            - name: OTEL_SERVICE_NAME
+              value: repody-core-worker
+            - name: REPODY_CORE_WORKER_CONCURRENCY
+              value: {{ $worker.concurrency | quote }}
+            - name: HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED
+              value: "true"
+          livenessProbe:
+            httpGet: { path: /health, port: 8001 }
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            {{- toYaml $worker.resources | nindent 12 }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+{{- end }}
+{{- end }}
