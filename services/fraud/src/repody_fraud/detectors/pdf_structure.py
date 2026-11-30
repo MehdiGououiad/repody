@@ -265,14 +265,14 @@ def _check_trailer_id(pdf: pikepdf.Pdf) -> list[FraudFinding]:
                 detector="pdf_structure",
                 tier=1,
                 code="PDF_TRAILER_ID_MISMATCH",
-                severity="medium",
-                signal_class="corroborating",
+                severity="low",
+                signal_class="contextual",
                 signal_family="pdf_structure",
-                confidence=0.70,
-                title="PDF trailer ID indicates post-creation modification",
+                confidence=0.25,
+                title="PDF trailer has distinct permanent and current identifiers",
                 detail=(
-                    "Trailer /ID[0] (creation fingerprint) differs from /ID[1] "
-                    "(last-modified fingerprint), confirming the file was re-saved or edited."
+                    "The permanent and current identifiers may differ during normal PDF "
+                    "processing (ISO 32000-1, section 14.4)."
                 ),
                 evidence_data={
                     "kind": "trailer_id_drift",

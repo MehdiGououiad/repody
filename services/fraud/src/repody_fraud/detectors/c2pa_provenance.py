@@ -21,6 +21,19 @@ AI_SOURCE_MARKERS: tuple[str, ...] = (
     "c2pa.ai_generated",
 )
 
+# C2PA specification sections 15.6 and 15.12 distinguish cryptographic
+# mismatches from trust, access, and other verification failures.
+_HARD_FAILURES = frozenset(
+    {
+        "assertion.dataHash.mismatch",
+        "assertion.bmffHash.mismatch",
+        "assertion.boxesHash.mismatch",
+        "assertion.collectionHash.mismatch",
+        "assertion.hashedURI.mismatch",
+        "claimSignature.mismatch",
+    }
+)
+
 _EDIT_ACTIONS = frozenset(
     {
         "c2pa.edited",
@@ -231,7 +244,7 @@ def _collect_validation_error_codes(
     return list(dict.fromkeys(codes))
 
 
-def _build_tampered_finding(
+def _build_validation_finding(
     *,
     resolved_state: str | None,
     failed_codes: list[str],
@@ -243,6 +256,7 @@ def _build_tampered_finding(
     state_invalid = resolved_state is not None and resolved_state.strip().lower() == "invalid"
     if not failed_codes and not state_invalid:
         return None
+    integrity_failure = not _HARD_FAILURES.isdisjoint(failed_codes)
     detail_parts: list[str] = []
     if resolved_state:
         detail_parts.append(f"validation_state={resolved_state}")
@@ -251,11 +265,11 @@ def _build_tampered_finding(
     return FraudFinding(
         detector="c2pa_provenance",
         tier=1,
-        code="C2PA_MANIFEST_TAMPERED",
-        severity="critical",
-        signal_class="hard",
+        code="C2PA_MANIFEST_TAMPERED" if integrity_failure else "C2PA_MANIFEST_UNVERIFIED",
+        severity="critical" if integrity_failure else "low",
+        signal_class="hard" if integrity_failure else "contextual",
         signal_family="c2pa_provenance",
-        confidence=0.97,
+        confidence=0.97 if integrity_failure else 0.30,
         title="C2PA Content Credentials failed verification",
         detail=f"{location_prefix}Manifest validation failed ({'; '.join(detail_parts)}).",
         page=page,
@@ -308,7 +322,7 @@ def evaluate_c2pa_manifest(
     resolved_state = validation_state or str(manifest_store.get("validation_state") or "") or None
     location_prefix = f"[{source_label}] " if source_label else ""
 
-    tampered = _build_tampered_finding(
+    validation = _build_validation_finding(
         resolved_state=resolved_state,
         failed_codes=failed_codes,
         location_prefix=location_prefix,
@@ -316,14 +330,17 @@ def evaluate_c2pa_manifest(
         bbox=bbox,
         source_label=source_label,
     )
-    if tampered is not None:
-        findings.append(tampered)
+    if validation is not None:
+        findings.append(validation)
 
     ai_detected, ai_in_ingredient, ai_sources, edited_actions, ingredient_ids = (
         _aggregate_chain_provenance(chain)
     )
 
     if ai_detected:
+        trusted_active = (
+            resolved_state or ""
+        ).strip().lower() == "trusted" and not ai_in_ingredient
         scope_note = (
             "Nested ingredient Content Credentials"
             if ai_in_ingredient
@@ -334,10 +351,10 @@ def evaluate_c2pa_manifest(
                 detector="c2pa_provenance",
                 tier=1,
                 code="C2PA_AI_GENERATED_MEDIA",
-                severity="critical",
-                signal_class="hard",
+                severity="medium" if trusted_active else "low",
+                signal_class="corroborating" if trusted_active else "contextual",
                 signal_family="c2pa_provenance",
-                confidence=0.97,
+                confidence=0.72 if trusted_active else 0.30,
                 title="C2PA manifest declares AI-generated media",
                 detail=(
                     f"{location_prefix}{scope_note} assert algorithmic/generative synthesis "
@@ -363,10 +380,10 @@ def evaluate_c2pa_manifest(
                 detector="c2pa_provenance",
                 tier=1,
                 code="C2PA_EDITED_PROVENANCE",
-                severity="medium",
-                signal_class="corroborating",
+                severity="low",
+                signal_class="contextual",
                 signal_family="c2pa_provenance",
-                confidence=0.72,
+                confidence=0.30,
                 title="C2PA manifest records post-capture image editing",
                 detail=f"{location_prefix}Recorded C2PA actions: {', '.join(unique_actions)}.",
                 page=page,
@@ -389,6 +406,7 @@ def _read_c2pa_blob(
     mime_type: str,
     *,
     supported_mimes: set[str],
+    context: c2pa.Context,
     page: int | None = None,
     bbox: tuple[float, float, float, float] | None = None,
     source_label: str | None = None,
@@ -396,7 +414,9 @@ def _read_c2pa_blob(
     if not data or mime_type.lower() not in supported_mimes:
         return []
     try:
-        reader = c2pa.Reader.try_create(format_or_path=mime_type, stream=io.BytesIO(data))
+        reader = c2pa.Reader.try_create(
+            format_or_path=mime_type, stream=io.BytesIO(data), manifest_data=None, context=context
+        )
     except c2pa.C2paError:
         return []
     if reader is None:
@@ -434,6 +454,20 @@ def analyze_c2pa_provenance(
 ) -> list[FraudFinding]:
     """Read and validate C2PA Content Credentials in outer file bytes and embedded PDF XObjects."""
     supported = {m.lower() for m in c2pa.Reader.get_supported_mime_types()}
+    with c2pa.Context.from_dict(
+        {"verify": {"remote_manifest_fetch": False, "ocsp_fetch": False}}
+    ) as context:
+        return _scan_c2pa_assets(data, mime_type, supported, context, embedded_images, document)
+
+
+def _scan_c2pa_assets(
+    data: bytes,
+    mime_type: str,
+    supported: set[str],
+    context: c2pa.Context,
+    embedded_images: Sequence[EmbeddedImageInfo] | None,
+    document: NormalizedDocument | None,
+) -> list[FraudFinding]:
     findings: list[FraudFinding] = []
 
     raw_bytes = document.raw_bytes if document is not None else data
@@ -444,6 +478,7 @@ def analyze_c2pa_provenance(
             raw_bytes,
             effective_mime,
             supported_mimes=supported,
+            context=context,
         )
     )
 
@@ -463,6 +498,7 @@ def analyze_c2pa_provenance(
                 emb.raw_bytes,
                 emb.mime_type,
                 supported_mimes=supported,
+                context=context,
                 page=emb.page,
                 bbox=emb.bbox,
                 source_label=label,
