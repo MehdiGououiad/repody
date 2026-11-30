@@ -266,6 +266,26 @@ Tags → v1.6.2_) with that version and the target `production`.
 
 ## Staging
 
+The [modular staging overlay](compose.modular-staging.yaml) adds Core and Fraud to the existing
+IDP stack. IDP, Keycloak and Hatchet keep their existing database and shared storage. The new
+Core and Fraud logical databases have separate roles on a staging-only pgvector service and
+volume. The deploy verifies and pins the Core and Fraud image digests, checks both migrations,
+and retains pre-deploy database dumps for the modular service separately.
+
+Before the first modular staging deployment:
+
+1. Prepare the optional modular staging settings in [env.example](env.example) in staging's
+   protected environment file. Use a license that grants IDP and Fraud. The staging deploy
+   writes the pinned image settings to the release file.
+2. Set the GitHub **staging** environment variable `REPODY_MODULAR_STAGING` to `true` after the
+   staging settings are in place.
+3. Run the normal staging deployment. Confirm both modules appear after sign-in. In a test
+   client group, start an IDP-first Case, approve with separate operator and checker accounts,
+   and confirm a user outside the client group cannot read that company's cases and evidence.
+
+Set the staging variable to `false` to deploy the base stack on the next staging release.
+The module database volume is retained for re-enabling or restoring staging.
+
 Staging is a second, separate copy of the stack on the same server. It runs every commit merged
 to `master` a few minutes after the merge, so production only ever gets what has already run
 there. It shares nothing with production except the server and the Docker engine:
