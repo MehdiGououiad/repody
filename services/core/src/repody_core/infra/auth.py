@@ -113,4 +113,7 @@ def user_from_token(token: str) -> CoreUser:
         for name in (g.lower() for g in groups)
         if name.startswith(CLIENT_GROUP_PREFIX) and len(name) > len(CLIENT_GROUP_PREFIX)
     )
-    return CoreUser(subject=str(claims["sub"]), roles=roles, client=clients[0] if clients else None)
+    client = clients[0] if clients else None
+    if settings.require_client_group and client is None and "platform_admin" not in roles:
+        roles = frozenset()
+    return CoreUser(subject=str(claims["sub"]), roles=roles, client=client)

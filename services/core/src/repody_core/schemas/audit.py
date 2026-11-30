@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from repody_common.entitlements import LicenseStatus
+from repody_common.entitlements import LicenseStatus, ModuleId
 
 
 class AuditEventResponse(BaseModel):
@@ -38,6 +38,13 @@ class CoreHealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     database: bool | None = None
     oidc_enabled: bool = False
+
+
+class PlatformModulesResponse(BaseModel):
+    """Installation-wide module availability with no customer or license details."""
+
+    status: LicenseStatus
+    modules: tuple[ModuleId, ...]
 
 
 class PlatformCounts(BaseModel):

@@ -1,10 +1,16 @@
 """Use cases for domain-agnostic cases and operational platform summaries."""
 
+import hashlib
+from dataclasses import dataclass
+
+import structlog
+
 from repody_common.entitlements import LicenseStatus
 from repody_common.ids import new_id
-from repody_core.app.ports import CoreStore
+from repody_core.app.ports import CaseArtifactStorage, CoreStore
 from repody_core.schemas.audit import PlatformSummaryResponse
 from repody_core.schemas.cases import (
+    ArtifactCreate,
     CaseListResponse,
     CaseResponse,
     CaseStatus,
@@ -12,6 +18,15 @@ from repody_core.schemas.cases import (
     CreateCaseRequest,
 )
 from repody_core.schemas.errors import NotFoundError
+
+log = structlog.get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class SourceUpload:
+    file_name: str
+    data: bytes
+    mime_type: str
 
 
 def normalize_case_status(status: CaseStatusFilter | None) -> CaseStatus | None:
@@ -27,13 +42,46 @@ async def create_case(
     actor_sub: str,
     account_id: str | None,
     request: CreateCaseRequest,
+    uploads: tuple[SourceUpload, ...] = (),
+    storage: CaseArtifactStorage | None = None,
 ) -> CaseResponse:
     """Create a case with optional artifacts, JSON payload, or both."""
+    case_id = new_id("case")
+    artifacts = list(request.artifacts)
+    if uploads and storage is None:
+        raise RuntimeError("Source document storage is not configured.")
+    if uploads and storage is not None:
+        stored: list[str] = []
+        try:
+            for index, upload in enumerate(uploads):
+                name = upload.file_name.replace("\\", "/").rsplit("/", 1)[-1]
+                key = f"cases/{case_id}/{index}/{name[:200] or 'source'}"
+                bucket = await storage.put(key, upload.data, upload.mime_type)
+                stored.append(key)
+                artifacts.append(
+                    ArtifactCreate(
+                        storage_key=key,
+                        bucket=bucket,
+                        sha256=hashlib.sha256(upload.data).hexdigest(),
+                        mime_type=upload.mime_type,
+                        byte_size=len(upload.data),
+                    )
+                )
+        except Exception:
+            for key in stored:
+                try:
+                    await storage.delete(key)
+                except Exception:
+                    log.warning("case_upload_cleanup_failed", case_id=case_id)
+            raise
     scoped_request = request.model_copy(
-        update={"account_id": account_id if account_id is not None else request.account_id}
+        update={
+            "account_id": account_id if account_id is not None else request.account_id,
+            "artifacts": artifacts,
+        }
     )
     return await store.create_case(
-        case_id=new_id("case"),
+        case_id=case_id,
         actor_sub=actor_sub,
         request=scoped_request,
     )

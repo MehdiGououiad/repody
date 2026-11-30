@@ -39,7 +39,7 @@ class InMemoryArtifactStorage:
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> None:
         self.objects[key] = (data, content_type)
 
-    async def get_bytes(self, key: str) -> bytes:
+    async def get_bytes(self, key: str, *, bucket: str | None = None) -> bytes:
         return self.objects[key][0]
 
 
@@ -83,6 +83,7 @@ class InMemoryFraudStore:
         source_filenames: list[str] | None = None,
         explanation: str | None,
         score_breakdown: ScoreBreakdown | None = None,
+        fingerprint_batches: list[tuple[str, list[PageFingerprint]]] | None = None,
     ) -> AnalysisResponse:
         resp = AnalysisResponse(
             id=analysis_id,
@@ -108,6 +109,14 @@ class InMemoryFraudStore:
             created_at=datetime.now(UTC),
         )
         self.analyses[analysis_id] = resp
+        for sha256, fingerprints in fingerprint_batches or []:
+            await self._add_fingerprints(
+                analysis_id=analysis_id,
+                case_id=case_id,
+                account_id=account_id,
+                sha256=sha256,
+                fingerprints=fingerprints,
+            )
         return resp
 
     async def get_analysis(
@@ -180,7 +189,7 @@ class InMemoryFraudStore:
             requires_four_eyes_count=requires_four_eyes_count,
         )
 
-    async def store_fingerprints(
+    async def _add_fingerprints(
         self,
         *,
         analysis_id: str,

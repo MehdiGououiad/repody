@@ -1,5 +1,6 @@
 """Protocol ports for persistence, durable orchestration, and child stage execution."""
 
+from datetime import datetime
 from typing import Any, Protocol
 
 from repody_common.contracts import (
@@ -19,7 +20,13 @@ from repody_core.schemas.approvals import (
     FieldOverrideInput,
 )
 from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
-from repody_core.schemas.cases import CaseListResponse, CaseResponse, CaseStatus, CreateCaseRequest
+from repody_core.schemas.cases import (
+    CaseListResponse,
+    CaseResponse,
+    CaseStatus,
+    CreateCaseRequest,
+    PipelineStatus,
+)
 from repody_core.schemas.pipelines import PipelineRunResponse, PipelineTaskInput
 
 
@@ -54,7 +61,10 @@ class CoreStore(Protocol):
         stages: list[dict[str, Any]],
         actor_sub: str,
         account_id: str | None,
+        dispatch_input: PipelineTaskInput,
     ) -> PipelineRunResponse: ...
+
+    async def pending_pipeline_dispatches(self, limit: int) -> list[PipelineTaskInput]: ...
 
     async def set_pipeline_hatchet_run(
         self,
@@ -62,6 +72,8 @@ class CoreStore(Protocol):
         pipeline_id: str,
         hatchet_run_id: str,
     ) -> PipelineRunResponse: ...
+
+    async def set_pipeline_status(self, pipeline_id: str, status: PipelineStatus) -> None: ...
 
     async def get_pipeline_run(
         self,
@@ -97,6 +109,7 @@ class CoreStore(Protocol):
         self,
         *,
         approval_id: str,
+        expected_updated_at: datetime,
         maker_sub: str,
         next_status: ApprovalStatus,
         case_status: CaseStatus,
@@ -111,6 +124,7 @@ class CoreStore(Protocol):
         self,
         *,
         approval_id: str,
+        expected_updated_at: datetime,
         checker_sub: str,
         decision: FourEyesDecision,
         next_status: ApprovalStatus,
@@ -134,6 +148,14 @@ class EventPublisher(Protocol):
     """Port for notifying the Hatchet durable orchestrator of external decisions."""
 
     async def publish_approval_decision(self, event: FourEyesApprovalEvent) -> None: ...
+
+
+class CaseArtifactStorage(Protocol):
+    """Write immutable source documents for the Case registry."""
+
+    async def put(self, key: str, data: bytes, mime_type: str) -> str: ...
+
+    async def delete(self, key: str) -> None: ...
 
 
 class PipelineDispatcher(Protocol):

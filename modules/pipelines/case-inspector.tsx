@@ -29,7 +29,14 @@ import {
 } from "@/components/ui/timeline";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn, formatBytes } from "@/lib/utils";
-import { createApproval, fetchApproval, fetchCaseAuditEvents, verifyAuditChain } from "./api";
+import {
+  createApproval,
+  fetchApproval,
+  fetchCaseAuditEvents,
+  fetchPipeline,
+  listCases,
+  verifyAuditChain,
+} from "./api";
 import { FourEyesDrawer } from "./four-eyes-drawer";
 import {
   caseStatusToGlyph,
@@ -177,11 +184,13 @@ function AuditTrailTab({
 export function CaseInspector({
   initialCase,
   initialApproval,
+  pipelineId,
   currentActorSub,
   oidcEnabled,
 }: {
   initialCase: CaseRecord;
   initialApproval: ApprovalTask | null;
+  pipelineId?: string;
   currentActorSub: string | null;
   oidcEnabled: boolean;
 }) {
@@ -190,7 +199,7 @@ export function CaseInspector({
   const queryClient = useQueryClient();
   const isDesktop = useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
 
-  const [approval, setApproval] = useState<ApprovalTask | null>(initialApproval);
+  const [localApproval, setApproval] = useState<ApprovalTask | null>(initialApproval);
   const [leftTab, setLeftTab] = useState<"payload" | "audit">("payload");
   const [rawJsonOpen, setRawJsonOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -201,6 +210,30 @@ export function CaseInspector({
     value: unknown;
     seq: number;
   } | null>(null);
+
+  const pipelineQuery = useQuery({
+    queryKey: ["core", "case-pipeline", initialCase.id, pipelineId],
+    enabled: Boolean(pipelineId),
+    queryFn: async () => {
+      const run = await fetchPipeline(pipelineId ?? "");
+      if (run.case_id !== initialCase.id) throw new Error(t("actionFailed"));
+      let checkpoint: ApprovalTask | null = null;
+      if (run.status === "waiting_approval" || run.finished_at) {
+        const matches = await listCases({ q: initialCase.id, limit: 10 });
+        const approvalId = matches.items.find((item) => item.id === initialCase.id)?.approval_id;
+        if (approvalId) checkpoint = await fetchApproval(approvalId);
+      }
+      return { run, checkpoint };
+    },
+    refetchInterval: (query) => (query.state.data?.run.finished_at ? false : 5_000),
+  });
+  const checkpoint = pipelineQuery.data?.checkpoint;
+  const approval =
+    checkpoint &&
+    (localApproval?.id !== checkpoint.id || localApproval.updated_at < checkpoint.updated_at)
+      ? checkpoint
+      : (localApproval ?? checkpoint ?? null);
+  const waitingForPipeline = Boolean(pipelineId && !pipelineQuery.data?.run.finished_at);
 
   const activePayload = approval?.payload_snapshot ?? initialCase.input_payload;
   const flattened = useMemo(() => flattenPayload(activePayload), [activePayload]);
@@ -226,6 +259,7 @@ export function CaseInspector({
   function handleApprovalUpdated(next: ApprovalTask) {
     setApproval(next);
     void queryClient.invalidateQueries({ queryKey: ["core", "audit-events", initialCase.id] });
+    void queryClient.invalidateQueries({ queryKey: ["core", "case-pipeline", initialCase.id] });
   }
 
   async function handleOpenCheckpoint() {
@@ -430,6 +464,7 @@ export function CaseInspector({
 
   const rightPane = approval ? (
     <FourEyesDrawer
+      key={approval.id}
       caseRef={caseDisplayTitle}
       approval={approval}
       currentActorSub={currentActorSub}
@@ -437,6 +472,12 @@ export function CaseInspector({
       selectedOverrideField={selectedOverrideField}
       onUpdated={handleApprovalUpdated}
     />
+  ) : waitingForPipeline ? (
+    <div className="bg-ruled flex h-full min-h-64 items-center justify-center p-8 text-center">
+      <output className="max-w-sm text-xs text-ink-3">
+        {t(pipelineQuery.isError ? "actionFailed" : "pipelineReviewPending")}
+      </output>
+    </div>
   ) : (
     <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
       <p className="max-w-sm text-[13px] font-medium text-ink">{t("noCheckpointTitle")}</p>
@@ -481,7 +522,7 @@ export function CaseInspector({
             <ShieldCheck className="size-3.5 text-pass-ink" aria-hidden />
             <span>{t("verifyAuditChain")}</span>
           </Button>
-          {!approval ? (
+          {!approval && !waitingForPipeline ? (
             <Button
               variant="primary"
               size="sm"

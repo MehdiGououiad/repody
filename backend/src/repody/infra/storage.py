@@ -24,7 +24,7 @@ MISSING_BUCKET = {"404", "NoSuchBucket"}
 
 class Store(Protocol):
     async def put(self, key: str, file: BinaryIO, content_type: str) -> None: ...
-    async def get(self, key: str) -> bytes: ...
+    async def get(self, key: str, *, bucket: str | None = None) -> bytes: ...
     async def delete(self, keys: list[str]) -> None: ...
 
 
@@ -32,6 +32,7 @@ class S3Store:
     def __init__(self) -> None:
         settings = get_settings()
         self._bucket = settings.s3_bucket
+        self._source_buckets = {self._bucket, *settings.s3_source_buckets}
         self._client: Any = boto3.client(
             "s3",
             endpoint_url=settings.s3_endpoint_url,
@@ -62,9 +63,13 @@ class S3Store:
             ExtraArgs={"ContentType": content_type},
         )
 
-    async def get(self, key: str) -> bytes:
+    async def get(self, key: str, *, bucket: str | None = None) -> bytes:
+        source_bucket = bucket or self._bucket
+        if source_bucket not in self._source_buckets:
+            raise ValueError("Artifact bucket is not configured for this deployment.")
+
         def get() -> bytes:
-            return self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
+            return self._client.get_object(Bucket=source_bucket, Key=key)["Body"].read()
 
         return await asyncio.to_thread(get)
 

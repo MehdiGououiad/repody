@@ -17,6 +17,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusGlyph } from "@/components/ui/status-glyph";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { cn } from "@/lib/utils";
 import { fetchPlatformSummary, listCases, verifyAuditChain } from "./api";
 import { caseStatusToGlyph, matchesWorklistFilter, statusToneClass } from "./helpers";
@@ -140,6 +141,7 @@ function CaseRow({ item }: { item: CaseSummaryItem }) {
 export function CasesWorkspace() {
   const t = useTranslations("cases");
   const searchParams = useSearchParams();
+  const hydrated = useHydrated();
   const queryClient = useQueryClient();
   const listRef = useRef<HTMLDivElement>(null);
   useListKeys(listRef);
@@ -201,19 +203,21 @@ export function CasesWorkspace() {
     retry: 1,
   });
 
+  // Keep the streamed server markup stable until this workspace hydrates.
+  const cases = hydrated ? casesQuery.data : undefined;
   const visibleItems = useMemo(() => {
-    const raw = casesQuery.data?.items ?? [];
+    const raw = cases?.items ?? [];
     if (!usesClientBucket) return raw;
     return raw.filter((item) => matchesWorklistFilter(item, filter));
-  }, [casesQuery.data?.items, filter, usesClientBucket]);
+  }, [cases?.items, filter, usesClientBucket]);
 
-  const totalCount = usesClientBucket ? visibleItems.length : (casesQuery.data?.total ?? 0);
+  const totalCount = usesClientBucket ? visibleItems.length : (cases?.total ?? 0);
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const pagedItems = usesClientBucket
     ? visibleItems.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
     : visibleItems;
 
-  const summary = summaryQuery.data;
+  const summary = hydrated ? summaryQuery.data : undefined;
   const pendingMakerCount = summary ? summary.pending_maker + summary.returned_to_maker : null;
   const waitingCheckerCount = summary ? summary.waiting_checker : null;
   const approvedCount = summary ? summary.approved : null;
@@ -371,7 +375,7 @@ export function CasesWorkspace() {
           </div>
 
           <div ref={listRef} className="flex flex-1 flex-col">
-            {casesQuery.isLoading ? (
+            {!hydrated || casesQuery.isLoading ? (
               <Skeleton.Lines count={8} className="p-5" />
             ) : casesQuery.isError ? (
               <div className="bg-ruled flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-20 text-center">

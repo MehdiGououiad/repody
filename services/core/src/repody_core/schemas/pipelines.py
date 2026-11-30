@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field
 
 from repody_common.contracts import CaseRef
+from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import PipelineStatus
 
 
@@ -68,3 +69,25 @@ class PipelineTaskInput(BaseModel):
     case: CaseRef
     stages: list[PipelineStage] = Field(default_factory=list)
     approval_id: str | None = None
+
+
+class PipelineApprovalRequest(BaseModel):
+    """Resolve the recorded approval for a single pipeline checkpoint."""
+
+    approval_id: str
+    case_id: str
+    stage_name: str | None = None
+    initial_payload: dict[str, Any] | None = None
+
+
+class PipelineApprovalState(BaseModel):
+    """Checkpointed result from Core's authoritative approval store."""
+
+    status: ApprovalStatus | Literal["invalid", "timed_out"]
+    payload_snapshot: dict[str, Any] | None = None
+    checker_decided_at: datetime | None = None
+
+
+class PipelineStatusUpdate(BaseModel):
+    pipeline_id: str
+    status: PipelineStatus

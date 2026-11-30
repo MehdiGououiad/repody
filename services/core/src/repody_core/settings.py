@@ -1,9 +1,12 @@
 """Environment settings for ``repody-core`` (``REPODY_CORE_*``)."""
 
 from functools import lru_cache
+from typing import Annotated, get_args
 
-from pydantic import PositiveFloat, PositiveInt, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import PositiveFloat, PositiveInt, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from repody_common.entitlements import ModuleId
 
 
 class CoreSettings(BaseSettings):
@@ -21,9 +24,15 @@ class CoreSettings(BaseSettings):
     )
     db_pool_size: PositiveInt = 10
     health_timeout_seconds: PositiveFloat = 2.0
+    s3_endpoint_url: str = "http://localhost:8333"
+    s3_region: str = "us-east-1"
+    s3_bucket: str = "audit-documents"
+    s3_access_key: str = "repody"
+    s3_secret_key: SecretStr = SecretStr("")
 
     # Auth (Keycloak OIDC)
     oidc_enabled: bool = False
+    require_client_group: bool = False
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None
@@ -31,11 +40,21 @@ class CoreSettings(BaseSettings):
     # Offline Ed25519 license
     license_token: SecretStr | None = None
     license_public_key_pem: str | None = None
+    enabled_modules: Annotated[tuple[ModuleId, ...] | None, NoDecode] = None
+
+    @field_validator("enabled_modules", mode="before")
+    @classmethod
+    def parse_enabled_modules(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        module_ids = get_args(ModuleId)
+        selected = (part.strip().lower() for part in value.split(","))
+        return tuple(dict.fromkeys(module for module in selected if module in module_ids))
 
     # Hatchet orchestration
     hatchet_enabled: bool = False
     worker_concurrency: PositiveInt = 8
-    approval_sla_hours: PositiveInt = 72
+    approval_sla_hours: PositiveFloat = 72
 
 
 @lru_cache

@@ -29,7 +29,7 @@ banking, insurance, and telecom environments on-premises requires:
   immutable `field_overrides`, hash-chained `audit_events`, and generalized `usage_entries`.
 - **`repody-idp`** (DB `repody_idp`, Hatchet `pool=idp`): document extraction (`NuExtract3`) and
   validation workflows, callable standalone or as a Hatchet child workflow.
-- **`repody-fraud`** (DB `repody_fraud` + `pgvector`, Hatchet `pool=fraud-cpu` / `pool=fraud-gpu`):
+- **`repody-fraud`** (DB `repody_fraud` + `pgvector`, Hatchet `pool=fraud` with CPU and GPU labels):
   standalone REST API and Hatchet pre-check/post-verify workflows using commercially safe SOTA
   libraries (`pyHanko`, `pikepdf`, `pypdfium2`, `ImageHash` + `pgvector`, `PhotoHolmes` Apache-2.0
   with `CAT-Net v2` + classical detectors, and `Mesorch` MIT). `PyMuPDF` (`AGPL-3.0`), `TruFor`

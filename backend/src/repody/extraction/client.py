@@ -35,7 +35,7 @@ def _client() -> AsyncOpenAI:
     # the document reports its failure instead (the run's other documents go on).
     return AsyncOpenAI(
         base_url=settings.inference_base_url,
-        api_key=settings.inference_api_key.get_secret_value(),
+        api_key=settings.inference_api_key.get_secret_value() or "unused",
         timeout=settings.inference_timeout_seconds,
         max_retries=0,
     )

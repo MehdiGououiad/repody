@@ -41,10 +41,16 @@ x-app-hardening: &app-hardening
 x-core-env: &core-env
   REPODY_CORE_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
   REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core:${REPODY_CORE_DB_PASSWORD:?set in .env}@postgres:5432/repody_core
+  REPODY_CORE_S3_ENDPOINT_URL: http://seaweedfs:8333
+  REPODY_CORE_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
+  REPODY_CORE_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
+  REPODY_CORE_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
   REPODY_CORE_OIDC_ENABLED: ${OIDC_ENABLED:-false}
+  REPODY_CORE_REQUIRE_CLIENT_GROUP: ${REQUIRE_CLIENT_GROUP:-false}
   REPODY_CORE_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
   REPODY_CORE_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
   REPODY_CORE_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
+  REPODY_CORE_ENABLED_MODULES: ${REPODY_ENABLED_MODULES-${COMPOSE_PROFILES-idp,fraud}}
   REPODY_CORE_LICENSE_TOKEN: ${REPODY_LICENSE_TOKEN:-}
   REPODY_CORE_LICENSE_PUBLIC_KEY_PEM: ${REPODY_LICENSE_PUBLIC_KEY_PEM:-}
   REPODY_CORE_HATCHET_ENABLED: ${HATCHET_ENABLED:-true}
@@ -59,7 +65,10 @@ x-idp-env: &idp-env
   AUDIT_S3_ENDPOINT_URL: http://seaweedfs:8333
   AUDIT_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   AUDIT_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
+  AUDIT_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
+  AUDIT_S3_SOURCE_BUCKETS: ${AUDIT_S3_SOURCE_BUCKETS:-fraud-artifacts}
   AUDIT_OIDC_ENABLED: ${OIDC_ENABLED:-false}
+  AUDIT_REQUIRE_CLIENT_GROUP: ${REQUIRE_CLIENT_GROUP:-false}
   AUDIT_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
   AUDIT_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
   AUDIT_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
@@ -81,7 +90,9 @@ x-fraud-env: &fraud-env
   FRAUD_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   FRAUD_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
   FRAUD_S3_BUCKET: ${FRAUD_S3_BUCKET:-fraud-artifacts}
+  FRAUD_S3_SOURCE_BUCKETS: ${FRAUD_S3_SOURCE_BUCKETS:-${AUDIT_S3_BUCKET:-audit-documents}}
   FRAUD_OIDC_ENABLED: ${OIDC_ENABLED:-false}
+  FRAUD_REQUIRE_CLIENT_GROUP: ${REQUIRE_CLIENT_GROUP:-false}
   FRAUD_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
   FRAUD_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
   FRAUD_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
@@ -531,7 +542,7 @@ services:
       AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?set in .env}
       AUTH_KEYCLOAK_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
       AUTH_KEYCLOAK_INTERNAL_ISSUER: ${OIDC_INTERNAL_ISSUER:-http://keycloak:8080/realms/repody}
-      REPODY_ENABLED_MODULES: ${REPODY_ENABLED_MODULES:-${COMPOSE_PROFILES:-idp,fraud}}
+      REPODY_ENABLED_MODULES: ${REPODY_ENABLED_MODULES-${COMPOSE_PROFILES-idp,fraud}}
       INTERNAL_CORE_API_URL: http://core-api:8000
       INTERNAL_API_URL: ${INTERNAL_API_URL-http://idp-api:8000}
       INTERNAL_FRAUD_API_URL: ${INTERNAL_FRAUD_API_URL-http://fraud-api:8000}

@@ -111,6 +111,7 @@ class InMemoryCoreStore:
                     module=item.module,
                     kind=item.kind,
                     storage_key=item.storage_key,
+                    bucket=item.bucket,
                     sha256=item.sha256,
                     mime_type=item.mime_type,
                     byte_size=item.byte_size,
@@ -194,6 +195,7 @@ class InMemoryCoreStore:
         stages: list[dict[str, Any]],
         actor_sub: str,
         account_id: str | None,
+        dispatch_input: PipelineTaskInput,
     ) -> PipelineRunResponse:
         now = datetime.now(UTC)
         run = PipelineRunResponse(
@@ -310,6 +312,7 @@ class InMemoryCoreStore:
         self,
         *,
         approval_id: str,
+        expected_updated_at: datetime,
         maker_sub: str,
         next_status: ApprovalStatus,
         case_status: CaseStatus,
@@ -343,6 +346,9 @@ class InMemoryCoreStore:
                 "maker_sub": maker_sub,
                 "maker_note": note,
                 "maker_decided_at": now,
+                "checker_sub": None,
+                "checker_note": "",
+                "checker_decided_at": None,
                 "updated_at": now,
                 "overrides": [*existing.overrides, *new_overrides],
             }
@@ -370,6 +376,7 @@ class InMemoryCoreStore:
         self,
         *,
         approval_id: str,
+        expected_updated_at: datetime,
         checker_sub: str,
         decision: FourEyesDecision,
         next_status: ApprovalStatus,

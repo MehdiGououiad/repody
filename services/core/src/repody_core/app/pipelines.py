@@ -3,6 +3,8 @@
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import structlog
+
 from repody_common.contracts import (
     ArtifactRef,
     CaseRef,
@@ -14,12 +16,14 @@ from repody_common.entitlements import ModuleId
 from repody_common.ids import new_id
 from repody_common.ports import EntitlementProvider
 from repody_core.app.ports import CoreStore, PipelineDispatcher, StageInvoker
-from repody_core.schemas.errors import ForbiddenError, NotFoundError
+from repody_core.schemas.errors import ConflictError, CoreError, ForbiddenError, NotFoundError
 from repody_core.schemas.pipelines import (
     FourEyesGateStage,
     FraudPostVerifyStage,
     FraudPreCheckStage,
     IdpPipelineStage,
+    PipelineApprovalRequest,
+    PipelineApprovalState,
     PipelineRunResponse,
     PipelineTaskInput,
     StartPipelineRequest,
@@ -30,6 +34,7 @@ STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
     "fraud_pre_check": "fraud",
     "fraud_post_verify": "fraud",
 }
+log = structlog.get_logger(__name__)
 
 
 async def start_pipeline(
@@ -48,18 +53,28 @@ async def start_pipeline(
         raise NotFoundError(f"Case {case_id} was not found.")
 
     state = entitlements.current()
+    approval_ids: set[str] = set()
     for stage in request.stages:
         required = STAGE_REQUIRED_MODULE.get(stage.kind)
         if required is not None and not state.has_module(required):
-            raise ForbiddenError(f"Module '{required}' is not licensed for this installation.")
-
-    run = await store.create_pipeline_run(
-        pipeline_id=new_id("pipe"),
-        case_id=case.id,
-        stages=[stage.model_dump(mode="json") for stage in request.stages],
-        actor_sub=actor_sub,
-        account_id=case.account_id,
-    )
+            raise ForbiddenError(
+                f"Module '{required}' is not enabled and licensed for this installation."
+            )
+        if isinstance(stage, FourEyesGateStage) and stage.approval_id:
+            approval = await store.get_approval(stage.approval_id)
+            if (
+                approval is None
+                or approval.case_id != case_id
+                or approval.stage_name != stage.stage_name
+            ):
+                raise NotFoundError("Approval was not found for this case and stage.")
+            if stage.approval_id in approval_ids:
+                raise ConflictError("Each pipeline gate needs its own approval.")
+            approval_ids.add(stage.approval_id)
+    if any(
+        isinstance(stage, (IdpPipelineStage, FraudPreCheckStage)) for stage in request.stages
+    ) and not any(artifact.kind == "source_document" for artifact in case.artifacts):
+        raise CoreError(422, "Pre-check and extraction stages require a source document.")
 
     case_ref = CaseRef(
         case_id=case.id,
@@ -72,6 +87,7 @@ async def start_pipeline(
                 module=a.module,
                 kind=a.kind,
                 storage_key=a.storage_key,
+                bucket=a.bucket,
                 sha256=a.sha256,
                 mime_type=a.mime_type,
                 byte_size=a.byte_size,
@@ -79,12 +95,25 @@ async def start_pipeline(
             for a in case.artifacts
         ],
     )
+    pipeline_id = new_id("pipe")
     task_input = PipelineTaskInput(
-        pipeline_run_id=run.id,
+        pipeline_run_id=pipeline_id,
         case=case_ref,
         stages=request.stages,
     )
-    hatchet_run_id = await dispatcher.dispatch_pipeline(task_input)
+    run = await store.create_pipeline_run(
+        pipeline_id=pipeline_id,
+        case_id=case.id,
+        stages=[stage.model_dump(mode="json") for stage in request.stages],
+        actor_sub=actor_sub,
+        account_id=case.account_id,
+        dispatch_input=task_input,
+    )
+    try:
+        hatchet_run_id = await dispatcher.dispatch_pipeline(task_input)
+    except Exception:
+        log.warning("pipeline_dispatch_deferred", pipeline_id=run.id)
+        return run
     if hatchet_run_id:
         run = await store.set_pipeline_hatchet_run(
             pipeline_id=run.id,
@@ -110,81 +139,117 @@ async def execute_pipeline_stages(
     task_input: PipelineTaskInput,
     *,
     invoker: StageInvoker,
-    wait_for_approval: Callable[[str], Awaitable[dict[str, Any]]],
+    wait_for_approval: Callable[[PipelineApprovalRequest], Awaitable[PipelineApprovalState]],
 ) -> dict[str, Any]:
     """Execute ordered cross-module pipeline stages using child tasks and HITL waits."""
-    if not task_input.stages:
-        if not task_input.approval_id:
-            return {
-                "case_id": task_input.case.case_id,
-                "pipeline_run_id": task_input.pipeline_run_id,
-                "status": "completed",
-                "results": [],
-            }
-        wait_result = await wait_for_approval(task_input.approval_id)
+    results: list[dict[str, Any]] = []
+    pre_check_analysis_id: str | None = None
+    case = task_input.case
+    initial_fields = case.input_payload.get("extracted_data")
+    extracted_data: dict[str, Any] = initial_fields if isinstance(initial_fields, dict) else {}
+    artifacts = [artifact for artifact in case.artifacts if artifact.kind == "source_document"]
+
+    def finish(status: str) -> dict[str, Any]:
         return {
-            "case_id": task_input.case.case_id,
+            "case_id": case.case_id,
             "pipeline_run_id": task_input.pipeline_run_id,
-            "approval_id": task_input.approval_id,
-            "wait_result": wait_result,
+            "status": status,
+            "results": results,
         }
 
-    results: list[dict[str, Any]] = []
-    extracted_data: dict[str, Any] = {}
-    pre_check_analysis_id: str | None = None
-    artifacts = list(task_input.case.artifacts)
+    async def review(
+        position: int, stage: FourEyesGateStage, fraud_analysis_id: str | None = None
+    ) -> PipelineApprovalState:
+        approval_id = stage.approval_id
+        initial_payload = None
+        if approval_id is None:
+            if task_input.pipeline_run_id is None:
+                return PipelineApprovalState(status="invalid")
+            approval_id = f"{task_input.pipeline_run_id}:review:{position}"
+            initial_payload = dict(case.input_payload)
+            if extracted_data:
+                initial_payload["extracted_data"] = extracted_data
+            if fraud_analysis_id is not None:
+                initial_payload["fraud_analysis_id"] = fraud_analysis_id
+        decision = await wait_for_approval(
+            PipelineApprovalRequest(
+                approval_id=approval_id,
+                case_id=case.case_id,
+                stage_name=stage.stage_name,
+                initial_payload=initial_payload,
+            )
+        )
+        results.append(
+            {"stage": "four_eyes_gate", "approval_id": approval_id, "decision": decision.status}
+        )
+        return decision
 
-    for stage in task_input.stages:
+    stages = task_input.stages
+    if not stages and task_input.approval_id:
+        decision = await wait_for_approval(
+            PipelineApprovalRequest(approval_id=task_input.approval_id, case_id=case.case_id)
+        )
+        results.append(
+            {
+                "stage": "four_eyes_gate",
+                "approval_id": task_input.approval_id,
+                "decision": decision.status,
+            }
+        )
+        return finish("completed" if decision.status == "approved" else decision.status)
+
+    for position, stage in enumerate(stages):
+        gate = None
+        fraud_analysis_id = None
+        stage_id = (
+            f"{task_input.pipeline_run_id}:{position}" if task_input.pipeline_run_id else None
+        )
         if isinstance(stage, FraudPreCheckStage):
             pre = await invoker.run_fraud_pre_check(
-                FraudPreCheckInput(case=task_input.case, artifacts=artifacts)
+                FraudPreCheckInput(case=case, artifacts=artifacts, stage_id=stage_id)
             )
             pre_check_analysis_id = pre.analysis_id
-            artifacts.extend(pre.generated_artifacts)
             results.append({"stage": "fraud_pre_check", "output": pre.model_dump(mode="json")})
             if stage.short_circuit_on_critical and pre.short_circuit_recommended:
-                return {
-                    "case_id": task_input.case.case_id,
-                    "pipeline_run_id": task_input.pipeline_run_id,
-                    "status": "short_circuited",
-                    "results": results,
-                }
+                return finish("short_circuited")
         elif isinstance(stage, IdpPipelineStage):
             idp_out = await invoker.run_idp(
                 IdpStageInput(
-                    case=task_input.case,
+                    case=case,
                     workflow_id=stage.workflow_id,
                     artifacts=artifacts,
+                    stage_id=stage_id,
                 )
             )
             extracted_data = dict(idp_out.extracted_data)
             results.append({"stage": "idp", "output": idp_out.model_dump(mode="json")})
+            if idp_out.outcome == "failed":
+                return finish("failed")
         elif isinstance(stage, FraudPostVerifyStage):
             post = await invoker.run_fraud_post_verify(
                 FraudPostVerifyInput(
-                    case=task_input.case,
+                    case=case,
                     artifacts=artifacts,
                     extracted_data=extracted_data,
                     pre_check_analysis_id=pre_check_analysis_id,
+                    stage_id=stage_id,
                 )
             )
-            artifacts.extend(post.generated_artifacts)
             results.append({"stage": "fraud_post_verify", "output": post.model_dump(mode="json")})
+            if post.requires_four_eyes:
+                gate = FourEyesGateStage(stage_name="fraud_post_verify")
+                fraud_analysis_id = post.analysis_id
         elif isinstance(stage, FourEyesGateStage):
-            approval_id = stage.approval_id or task_input.approval_id
-            if approval_id:
-                wait_result = await wait_for_approval(approval_id)
-                results.append(
-                    {
-                        "stage": "four_eyes_gate",
-                        "approval_id": approval_id,
-                        "wait_result": wait_result,
-                    }
-                )
+            gate = stage
 
-    return {
-        "case_id": task_input.case.case_id,
-        "pipeline_run_id": task_input.pipeline_run_id,
-        "status": "completed",
-        "results": results,
-    }
+        if gate is not None:
+            decision = await review(position, gate, fraud_analysis_id)
+            if decision.status != "approved":
+                return finish(decision.status)
+            if decision.payload_snapshot is not None:
+                case = case.model_copy(update={"input_payload": decision.payload_snapshot})
+                reviewed_fields = decision.payload_snapshot.get("extracted_data")
+                if isinstance(reviewed_fields, dict):
+                    extracted_data = reviewed_fields
+
+    return finish("completed")

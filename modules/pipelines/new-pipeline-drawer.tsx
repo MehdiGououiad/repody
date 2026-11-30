@@ -18,6 +18,13 @@ import {
   DrawerHeader,
 } from "@/components/ui/drawer";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import {
+  FileInput,
+  FileInputItem,
+  FileInputItemRemove,
+  FileInputList,
+  FileInputTrigger,
+} from "@/components/ui/file-input";
 import { Input, Textarea } from "@/components/ui/input";
 import {
   Select,
@@ -27,6 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { StatusGlyph } from "@/components/ui/status-glyph";
+import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { cn, shortId } from "@/lib/utils";
 import { useHasModule } from "@/modules/core/entitlement-context";
 import { createApproval, createCase, fetchIdpWorkflows, startPipeline } from "./api";
@@ -106,6 +114,8 @@ export function NewPipelineDrawer({
   const hasFraud = useHasModule("fraud");
 
   const [externalRef, setExternalRef] = useState(initialRef ?? "");
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [rows, setRows] = useState<KeyValueRow[]>(() =>
     initialRowsForContext(fraudAnalysisId ?? null, auditId ?? null),
   );
@@ -117,9 +127,9 @@ export function NewPipelineDrawer({
   const [workflows, setWorkflows] = useState<IdpWorkflowOption[] | null>(null);
   const [workflowsOffline, setWorkflowsOffline] = useState(false);
   const [workflowId, setWorkflowId] = useState("");
-  const [enableFraudPre, setEnableFraudPre] = useState(hasFraud);
-  const [enableIdp, setEnableIdp] = useState(hasIdp);
-  const [enableFraudPost, setEnableFraudPost] = useState(hasFraud);
+  const [enableFraudPre, setEnableFraudPre] = useState(hasFraud && !fraudAnalysisId && !auditId);
+  const [enableIdp, setEnableIdp] = useState(hasIdp && !fraudAnalysisId && !auditId);
+  const [enableFraudPost, setEnableFraudPost] = useState(hasFraud && !fraudAnalysisId && !auditId);
   const [enableFourEyes, setEnableFourEyes] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,6 +143,9 @@ export function NewPipelineDrawer({
       setRows(initialRowsForContext(fraudAnalysisId ?? null, auditId ?? null));
       setJsonDirty(false);
       setRawJson("");
+      setEnableFraudPre(false);
+      setEnableIdp(false);
+      setEnableFraudPost(false);
     }
   }
 
@@ -240,6 +253,19 @@ export function NewPipelineDrawer({
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    if (((hasFraud && enableFraudPre) || (hasIdp && enableIdp)) && files.length === 0) {
+      setFileError(t("sourceDocumentsRequired"));
+      return;
+    }
+    if (files.reduce((total, file) => total + file.size, 0) > 25 * 1024 * 1024) {
+      setFileError(t("sourceDocumentsLimit"));
+      return;
+    }
+
+    if (hasIdp && enableIdp && !workflowId.trim()) {
+      setError(t("idpWorkflowRequired"));
+      return;
+    }
 
     let parsedPayload: Record<string, unknown> = structuredPayload;
     if (jsonDirty && rawJson.trim()) {
@@ -258,13 +284,19 @@ export function NewPipelineDrawer({
 
     setBusy(true);
     try {
-      const createdCase = await createCase({
-        external_ref: externalRef.trim() || null,
-        input_payload: parsedPayload,
-      });
+      const createdCase = await createCase(
+        { external_ref: externalRef.trim() || null, input_payload: parsedPayload },
+        files,
+      );
+
+      const stages: PipelineStageInput[] = [];
+      if (hasFraud && enableFraudPre) stages.push({ kind: "fraud_pre_check" });
+      if (hasIdp && enableIdp) stages.push({ kind: "idp", workflow_id: workflowId.trim() });
+      if (hasFraud && enableFraudPost) stages.push({ kind: "fraud_post_verify" });
 
       let approvalId: string | undefined;
-      if (enableFourEyes) {
+      const automated = stages.length > 0;
+      if (enableFourEyes && !automated) {
         const apr = await createApproval({
           case_id: createdCase.id,
           stage_name: "four_eyes_gate",
@@ -273,27 +305,22 @@ export function NewPipelineDrawer({
         approvalId = apr.id;
       }
 
-      const stages: PipelineStageInput[] = [];
-      if (hasFraud && enableFraudPre) stages.push({ kind: "fraud_pre_check" });
-      if (hasIdp && enableIdp && workflowId.trim()) {
-        stages.push({ kind: "idp", workflow_id: workflowId.trim() });
-      }
-      if (hasFraud && enableFraudPost) stages.push({ kind: "fraud_post_verify" });
-      if (enableFourEyes && approvalId) {
-        stages.push({ kind: "four_eyes_gate", approval_id: approvalId });
-      }
+      if (enableFourEyes) stages.push({ kind: "four_eyes_gate", approval_id: approvalId });
 
-      if (stages.length > 0) {
-        await startPipeline(createdCase.id, stages);
-      }
+      const run = stages.length > 0 ? await startPipeline(createdCase.id, stages) : null;
 
       toast.success(t("pipelineCreated"), {
         description: createdCase.external_ref || createdCase.id,
       });
       onOpenChange(false);
+      setFiles([]);
+      setFileError(null);
       onCreated?.();
-      const query = approvalId ? `?approvalId=${encodeURIComponent(approvalId)}` : "";
-      router.push(`/cases/${encodeURIComponent(createdCase.id)}${query}`);
+      const query = new URLSearchParams();
+      if (approvalId) query.set("approvalId", approvalId);
+      if (automated && run) query.set("pipelineId", run.id);
+      const path = `/cases/${encodeURIComponent(createdCase.id)}`;
+      router.push(query.size ? `${path}?${query.toString()}` : path);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("createFailed"));
     } finally {
@@ -318,6 +345,36 @@ export function NewPipelineDrawer({
                 autoComplete="off"
               />
               <FieldDescription>{t("externalRefHint")}</FieldDescription>
+            </Field>
+
+            <Field name="case_documents" invalid={Boolean(fileError)}>
+              <FieldLabel>{t("sourceDocuments")}</FieldLabel>
+              <FileInput
+                multiple
+                accept={UPLOAD_ACCEPT}
+                value={files}
+                disabled={busy}
+                onValueChange={(next) => {
+                  setFiles(next);
+                  setFileError(null);
+                }}
+                onReject={() => setFileError(t("sourceDocumentsInvalid"))}
+              >
+                <FileInputTrigger variant="secondary">{t("chooseDocuments")}</FileInputTrigger>
+                <FileInputList aria-label={t("sourceDocuments")}>
+                  <FileInputItem>
+                    {({ file }) => (
+                      <>
+                        <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                        <FileInputItemRemove
+                          aria-label={t("removeDocument", { name: file.name })}
+                        />
+                      </>
+                    )}
+                  </FileInputItem>
+                </FileInputList>
+              </FileInput>
+              {fileError ? <FieldError match>{fileError}</FieldError> : null}
             </Field>
 
             <section className="flex flex-col gap-3 rounded-lg border border-line bg-panel p-3.5">

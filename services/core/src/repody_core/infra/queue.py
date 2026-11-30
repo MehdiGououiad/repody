@@ -4,6 +4,7 @@ from functools import cache
 
 import structlog
 from hatchet_sdk import DesiredWorkerLabel, Hatchet
+from hatchet_sdk.exceptions import IdempotencyCollisionError
 
 from repody_common.contracts import (
     FourEyesApprovalEvent,
@@ -56,10 +57,14 @@ class HatchetEventPublisher:
             name=PIPELINE_WORKFLOW,
             input_validator=PipelineTaskInput,
         )
-        ref = await stub.aio_run_no_wait(
-            task_input,
-            desired_worker_labels=[DesiredWorkerLabel(key="pool", value="core", required=True)],
-        )
+        try:
+            ref = await stub.aio_run(
+                task_input,
+                wait_for_result=False,
+                desired_worker_labels=[DesiredWorkerLabel(key="pool", value="core", required=True)],
+            )
+        except IdempotencyCollisionError as exc:
+            return exc.existing_run_external_id
         log.info(
             "hatchet_pipeline_dispatched",
             pipeline_run_id=task_input.pipeline_run_id,
@@ -92,6 +97,7 @@ class HatchetStageInvoker:
         return await self._idp_stub.aio_run(
             payload,
             wait_for_result=True,
+            child_key=payload.stage_id,
             desired_worker_labels=[DesiredWorkerLabel(key="pool", value="idp", required=True)],
         )
 
@@ -99,8 +105,10 @@ class HatchetStageInvoker:
         return await self._fraud_pre_stub.aio_run(
             payload,
             wait_for_result=True,
+            child_key=payload.stage_id,
             desired_worker_labels=[
-                DesiredWorkerLabel(key="pool", value="fraud-cpu", required=True)
+                DesiredWorkerLabel(key="pool", value="fraud", required=True),
+                DesiredWorkerLabel(key="accelerator", value="cpu", required=True),
             ],
         )
 
@@ -108,7 +116,9 @@ class HatchetStageInvoker:
         return await self._fraud_post_stub.aio_run(
             payload,
             wait_for_result=True,
+            child_key=payload.stage_id,
             desired_worker_labels=[
-                DesiredWorkerLabel(key="pool", value="fraud-gpu", required=True)
+                DesiredWorkerLabel(key="pool", value="fraud", required=True),
+                DesiredWorkerLabel(key="accelerator", value="gpu", required=False, weight=100),
             ],
         )

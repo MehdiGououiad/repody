@@ -49,6 +49,7 @@ class IdpStageInput(BaseModel):
     case: CaseRef
     workflow_id: str
     artifacts: list[ArtifactRef]
+    stage_id: str | None = None
 
 
 class IdpStageOutput(BaseModel):

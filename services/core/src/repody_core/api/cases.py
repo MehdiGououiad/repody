@@ -2,11 +2,13 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from pydantic import ValidationError
 
 from repody_core.api.deps import StoreDep, require
 from repody_core.app import cases as app_cases
 from repody_core.infra.auth import CoreUser
+from repody_core.infra.storage import S3CaseStorage, get_case_storage
 from repody_core.schemas.cases import (
     CaseListResponse,
     CaseResponse,
@@ -15,6 +17,23 @@ from repody_core.schemas.cases import (
 )
 
 router = APIRouter(prefix="/cases", tags=["cases"])
+MAX_CASE_BYTES = 25 * 1024 * 1024
+MAX_CASE_FILES = 20
+
+
+def _upload_type(data: bytes) -> str:
+    for prefix, kind in (
+        (b"%PDF-", "application/pdf"),
+        (b"\x89PNG\r\n\x1a\n", "image/png"),
+        (b"\xff\xd8\xff", "image/jpeg"),
+        (b"II*\0", "image/tiff"),
+        (b"MM\0*", "image/tiff"),
+    ):
+        if data.startswith(prefix):
+            return kind
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    raise HTTPException(415, "Upload a PDF, PNG, JPEG, TIFF, or WebP document.")
 
 
 @router.get("")
@@ -60,3 +79,34 @@ async def get_case(
 ) -> CaseResponse:
     """Retrieve a case scoped to the caller's account."""
     return await app_cases.get_case(store, case_id=case_id, account_id=user.account)
+
+
+@router.post("/with-files", status_code=201, max_body_size=MAX_CASE_BYTES + 64 * 1024)
+async def upload_case(
+    case: Annotated[str, Form()],
+    files: Annotated[list[UploadFile], File(min_length=1, max_length=MAX_CASE_FILES)],
+    store: StoreDep,
+    storage: Annotated[S3CaseStorage, Depends(get_case_storage)],
+    user: Annotated[CoreUser, require("case:write")],
+) -> CaseResponse:
+    """Create a case and store its source documents in the configured bucket."""
+    try:
+        request = CreateCaseRequest.model_validate_json(case)
+    except ValidationError as exc:
+        raise HTTPException(422, "Invalid case metadata.") from exc
+    remaining = MAX_CASE_BYTES
+    uploads = []
+    for file in files:
+        data = await file.read(remaining + 1)
+        remaining -= len(data)
+        if remaining < 0:
+            raise HTTPException(413, "Case documents exceed the 25 MB upload limit.")
+        uploads.append(app_cases.SourceUpload(file.filename or "source", data, _upload_type(data)))
+    return await app_cases.create_case(
+        store,
+        actor_sub=user.subject,
+        account_id=user.account,
+        request=request,
+        uploads=tuple(uploads),
+        storage=storage,
+    )

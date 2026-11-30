@@ -26,9 +26,11 @@ class FraudSettings(BaseSettings):
     s3_access_key: str = "repody"
     s3_secret_key: SecretStr = SecretStr("")
     s3_bucket: str = "fraud-artifacts"
+    s3_source_buckets: str = ""
 
     # Auth (Keycloak OIDC)
     oidc_enabled: bool = False
+    require_client_group: bool = False
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None

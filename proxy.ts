@@ -9,6 +9,8 @@ import {
   safeCallbackUrl,
 } from "@/lib/auth/public-paths";
 import { accessToken, oidcEnabled } from "@/lib/auth/server";
+import { hasModule, type ModuleId } from "@/modules/core/entitlements";
+import { isModuleInstalled, moduleAvailability } from "@/modules/core/module-availability";
 
 type Token = Awaited<ReturnType<typeof accessToken>>;
 
@@ -49,19 +51,22 @@ function withCookies(response: NextResponse, token: Token): NextResponse {
 
 type UpstreamTarget = { origin: string; upstreamPath: string } | "unconfigured" | null;
 
-function isIdpExplicitlyDisabled(): boolean {
-  const raw = process.env.REPODY_ENABLED_MODULES?.trim();
-  if (!raw) return false;
-  const modules = raw
-    .split(",")
-    .map((part) => part.trim().toLowerCase())
-    .filter(Boolean);
-  if (modules.length === 0 || modules.includes("idp")) return false;
-  return !(
-    process.env.INTERNAL_API_URL?.trim() ||
-    process.env.API_URL?.trim() ||
-    process.env.BACKEND_URL?.trim()
-  );
+const IDP_PAGES = ["/dashboard", "/operations", "/workflows", "/audits", "/admin"];
+
+function pageAt(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`);
+}
+
+function moduleForPath(path: string): ModuleId | null {
+  if (path.startsWith("/api/fraud/v1/") || pageAt(path, "/fraud")) return "fraud";
+  if (
+    path.startsWith("/api/idp/v1/") ||
+    path.startsWith("/api/v1/") ||
+    IDP_PAGES.some((page) => pageAt(path, page))
+  ) {
+    return "idp";
+  }
+  return null;
 }
 
 function resolveUpstream(path: string): UpstreamTarget {
@@ -74,11 +79,9 @@ function resolveUpstream(path: string): UpstreamTarget {
     return origin ? { origin, upstreamPath: path.replace(/^\/api\/fraud/, "") } : "unconfigured";
   }
   if (path.startsWith("/api/idp/v1/")) {
-    if (isIdpExplicitlyDisabled()) return "unconfigured";
     return { origin: backendOrigin(), upstreamPath: path.replace(/^\/api\/idp/, "") };
   }
   if (path.startsWith("/api/v1/")) {
-    if (isIdpExplicitlyDisabled()) return "unconfigured";
     return { origin: backendOrigin(), upstreamPath: path.replace(/^\/api/, "") };
   }
   return null;
@@ -93,10 +96,14 @@ function resolveUpstream(path: string): UpstreamTarget {
 function toBackend(request: NextRequest, headers?: Headers): NextResponse {
   const upstream = resolveUpstream(request.nextUrl.pathname);
   if (upstream === "unconfigured" || upstream === null) {
-    return NextResponse.json({ detail: "Module service is not enabled." }, { status: 404 });
+    return disabledModule();
   }
   const target = new URL(`${upstream.upstreamPath}${request.nextUrl.search}`, upstream.origin);
   return NextResponse.rewrite(target, headers ? { request: { headers } } : undefined);
+}
+
+function disabledModule(): NextResponse {
+  return NextResponse.json({ detail: "Module service is not enabled." }, { status: 404 });
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -124,6 +131,10 @@ function redirectToLogin(request: NextRequest): NextResponse {
 export default async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isProxiedApi = resolveUpstream(path) !== null;
+  const product = moduleForPath(path);
+  if (product && (!isModuleInstalled(product) || !hasModule(await moduleAvailability(), product))) {
+    return disabledModule();
+  }
   if (!oidcEnabled) {
     return isProxiedApi ? toBackend(request) : NextResponse.next();
   }

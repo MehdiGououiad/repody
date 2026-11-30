@@ -46,6 +46,8 @@ PublisherDep = Annotated[EventPublisher, Depends(get_publisher)]
 
 def get_dispatcher() -> PipelineDispatcher:
     """Return the Hatchet durable pipeline dispatcher."""
+    if not get_settings().hatchet_enabled:
+        raise HTTPException(503, "Pipeline scheduling is disabled.")
     return HatchetEventPublisher()
 
 

@@ -253,7 +253,7 @@ export function FourEyesDrawer({
     try {
       const updated = await submitCheckerDecision(
         approval.id,
-        { decision, note: trimmedNote },
+        { decision, note: trimmedNote, expected_updated_at: approval.updated_at },
         devHeaders,
       );
       setCheckerNote("");

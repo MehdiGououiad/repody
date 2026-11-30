@@ -2,8 +2,10 @@
 
 from typing import Any
 
+import pytest
 from hatchet_sdk import DesiredWorkerLabel
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
 
 from repody_common.contracts import (
     CaseRef,
@@ -16,6 +18,7 @@ from repody_common.contracts import (
 )
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
 from repody_core.app.pipelines import execute_pipeline_stages
+from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import (
     FRAUD_POST_VERIFY_TASK,
     FRAUD_PRE_CHECK_TASK,
@@ -28,16 +31,27 @@ from repody_core.schemas.pipelines import (
     FraudPostVerifyStage,
     FraudPreCheckStage,
     IdpPipelineStage,
+    PipelineApprovalRequest,
+    PipelineApprovalState,
     PipelineTaskInput,
 )
+from repody_core.settings import get_settings
 
 
+@pytest.mark.parametrize("restrict_deployment", [False, True])
 async def test_pipeline_api_enforces_entitlements_and_audits(
     core_store: Any,
     core_gateway: Any,
     entitlement_factory: Any,
+    restrict_deployment: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    idp_only = entitlement_factory(("idp",))
+    license_fixture = entitlement_factory(("idp", "fraud") if restrict_deployment else ("idp",))
+    settings = get_settings()
+    monkeypatch.setattr(settings, "license_token", SecretStr(license_fixture.token))
+    monkeypatch.setattr(settings, "license_public_key_pem", license_fixture.public_pem)
+    monkeypatch.setattr(settings, "enabled_modules", ("idp",) if restrict_deployment else None)
+    idp_only = EnvEntitlementProvider()
 
     app = create_app()
     app.dependency_overrides[get_store] = lambda: core_store
@@ -45,10 +59,24 @@ async def test_pipeline_api_enforces_entitlements_and_audits(
     app.dependency_overrides[get_entitlement_provider] = lambda: idp_only
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        available = await client.get("/v1/platform/modules")
+        assert available.json() == {"status": "active", "modules": ["idp"]}
+
         case_res = await client.post(
             "/v1/cases",
             headers={"X-Dev-User": "alice-maker"},
-            json={"account_id": "acc-atlas", "external_ref": "CASE-100"},
+            json={
+                "account_id": "acc-atlas",
+                "external_ref": "CASE-100",
+                "artifacts": [
+                    {
+                        "storage_key": "source.pdf",
+                        "sha256": "0" * 64,
+                        "mime_type": "application/pdf",
+                        "byte_size": 100,
+                    }
+                ],
+            },
         )
         assert case_res.status_code == 201
         case_id = case_res.json()["id"]
@@ -128,9 +156,9 @@ async def test_execute_pipeline_short_circuits_on_critical_fraud() -> None:
     invoker = _FakeStageInvoker(critical_pre_check=True)
     waits: list[str] = []
 
-    async def wait_for_approval(approval_id: str) -> dict[str, Any]:
-        waits.append(approval_id)
-        return {"decision": "approved"}
+    async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        waits.append(request.approval_id)
+        return PipelineApprovalState(status="approved")
 
     result = await execute_pipeline_stages(
         PipelineTaskInput(
@@ -155,9 +183,9 @@ async def test_execute_pipeline_chains_data_across_all_stages() -> None:
     invoker = _FakeStageInvoker(critical_pre_check=False)
     waits: list[str] = []
 
-    async def wait_for_approval(approval_id: str) -> dict[str, Any]:
-        waits.append(approval_id)
-        return {"decision": "approved"}
+    async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        waits.append(request.approval_id)
+        return PipelineApprovalState(status="approved")
 
     result = await execute_pipeline_stages(
         PipelineTaskInput(
@@ -175,25 +203,46 @@ async def test_execute_pipeline_chains_data_across_all_stages() -> None:
     )
     assert result["status"] == "completed"
     assert invoker.calls == ["fraud_pre_check", "idp", "fraud_post_verify"]
-    assert waits == ["apr-2"]
+    assert waits == ["pipe-2:review:2", "apr-2"]
     assert invoker.post_verify_inputs[0].pre_check_analysis_id == "frd-pre-1"
     assert invoker.post_verify_inputs[0].extracted_data == {"Invoice": {"total": 100}}
+
+
+@pytest.mark.parametrize("status", ["rejected", "returned_to_maker", "timed_out", "invalid"])
+async def test_only_approval_can_advance_to_next_stage(status: str) -> None:
+    invoker = _FakeStageInvoker()
+
+    async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        return PipelineApprovalState.model_validate({"status": status})
+
+    result = await execute_pipeline_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-3",
+            case=CaseRef(case_id="case-3"),
+            stages=[FourEyesGateStage(), IdpPipelineStage(workflow_id="wf-1")],
+        ),
+        invoker=invoker,
+        wait_for_approval=wait_for_approval,
+    )
+    assert result["status"] == status
+    assert invoker.calls == []
 
 
 class _FakeStub:
     def __init__(self, name: str) -> None:
         self.name = name
-        self.calls: list[tuple[Any, list[DesiredWorkerLabel] | None]] = []
+        self.calls: list[tuple[Any, list[DesiredWorkerLabel] | None, str | None]] = []
 
     async def aio_run(
         self,
         payload: Any,
         *,
         wait_for_result: bool = True,
+        child_key: str | None = None,
         desired_worker_labels: list[DesiredWorkerLabel] | None = None,
     ) -> Any:
         assert wait_for_result is True
-        self.calls.append((payload, desired_worker_labels))
+        self.calls.append((payload, desired_worker_labels, child_key))
         if self.name == IDP_STAGE_TASK:
             return IdpStageOutput(idp_run_id="run-1", outcome="passed")
         if self.name == FRAUD_PRE_CHECK_TASK:
@@ -226,15 +275,33 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     invoker = HatchetStageInvoker(fake)  # type: ignore[arg-type]
 
     case = CaseRef(case_id="case-pool")
-    await invoker.run_fraud_pre_check(FraudPreCheckInput(case=case, artifacts=[]))
-    await invoker.run_idp(IdpStageInput(case=case, workflow_id="wf-1", artifacts=[]))
-    await invoker.run_fraud_post_verify(FraudPostVerifyInput(case=case, artifacts=[]))
+    await invoker.run_fraud_pre_check(
+        FraudPreCheckInput(case=case, artifacts=[], stage_id="pipe:0")
+    )
+    await invoker.run_idp(
+        IdpStageInput(case=case, workflow_id="wf-1", artifacts=[], stage_id="pipe:1")
+    )
+    await invoker.run_fraud_post_verify(
+        FraudPostVerifyInput(case=case, artifacts=[], stage_id="pipe:2")
+    )
 
     assert set(fake.stubs.registered) == {
         IDP_STAGE_TASK,
         FRAUD_PRE_CHECK_TASK,
         FRAUD_POST_VERIFY_TASK,
     }
-    assert fake.stubs.registered[IDP_STAGE_TASK].calls[0][1][0].value == "idp"  # type: ignore[index]
-    assert fake.stubs.registered[FRAUD_PRE_CHECK_TASK].calls[0][1][0].value == "fraud-cpu"  # type: ignore[index]
-    assert fake.stubs.registered[FRAUD_POST_VERIFY_TASK].calls[0][1][0].value == "fraud-gpu"  # type: ignore[index]
+    assert fake.stubs.registered[IDP_STAGE_TASK].calls[0][1] == [
+        DesiredWorkerLabel(key="pool", value="idp", required=True),
+    ]
+    assert fake.stubs.registered[FRAUD_PRE_CHECK_TASK].calls[0][1] == [
+        DesiredWorkerLabel(key="pool", value="fraud", required=True),
+        DesiredWorkerLabel(key="accelerator", value="cpu", required=True),
+    ]
+    assert fake.stubs.registered[FRAUD_POST_VERIFY_TASK].calls[0][1] == [
+        DesiredWorkerLabel(key="pool", value="fraud", required=True),
+        DesiredWorkerLabel(key="accelerator", value="gpu", required=False, weight=100),
+    ]
+
+    assert fake.stubs.registered[FRAUD_PRE_CHECK_TASK].calls[0][2] == "pipe:0"
+    assert fake.stubs.registered[IDP_STAGE_TASK].calls[0][2] == "pipe:1"
+    assert fake.stubs.registered[FRAUD_POST_VERIFY_TASK].calls[0][2] == "pipe:2"
