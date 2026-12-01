@@ -75,6 +75,14 @@ class S3ArtifactStorage:
 
         return await asyncio.to_thread(_get)
 
+    async def delete(self, key: str) -> None:
+        """Remove a temporary object from the Fraud bucket."""
+        try:
+            await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=key)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET:
+                raise
+
 
 @lru_cache
 def get_s3_storage() -> S3ArtifactStorage:

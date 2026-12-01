@@ -5,10 +5,15 @@ from typing import Any
 
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.dialects import postgresql
-from tests.conftest import make_clean_pdf, make_tampered_incremental_pdf
+from tests.conftest import (
+    InlineFraudJobs,
+    make_clean_pdf,
+    make_tampered_incremental_pdf,
+    read_submitted_report,
+)
 
 from repody_common.contracts import ArtifactRef, FraudFinding
-from repody_fraud.api.deps import get_storage, get_store, optional_user
+from repody_fraud.api.deps import get_jobs, get_service, get_storage, get_store, optional_user
 from repody_fraud.infra.auth import FraudUser
 from repody_fraud.infra.repository import SqlFraudStore
 from repody_fraud.main import create_app
@@ -22,6 +27,9 @@ def _build_app(
     app = create_app()
     app.dependency_overrides[get_store] = lambda: fraud_store
     app.dependency_overrides[get_storage] = lambda: fraud_storage
+    app.dependency_overrides[get_jobs] = lambda: InlineFraudJobs(
+        get_service(fraud_store, fraud_storage)
+    )
     if user_override != "default":
         app.dependency_overrides[optional_user] = lambda: user_override
     return app
@@ -142,8 +150,7 @@ async def test_list_analyses_filters_facets_pagination_and_source_filenames(
                 )
             ],
         )
-        assert upload_res.status_code == 201
-        uploaded = upload_res.json()
+        uploaded = await read_submitted_report(client, upload_res)
         assert uploaded["source_filenames"] == ["tampered_april.pdf"]
         assert uploaded["severity"] == "critical"
 
@@ -328,8 +335,7 @@ async def test_clean_pdf_standalone_upload_populates_list_summary(
             "/v1/analyses",
             files=[("files", ("clean_doc.pdf", make_clean_pdf(), "application/pdf"))],
         )
-        assert up.status_code == 201
-        created = up.json()
+        created = await read_submitted_report(client, up)
         listed = (await client.get("/v1/analyses")).json()
         assert listed["total"] == 1
         item = listed["items"][0]

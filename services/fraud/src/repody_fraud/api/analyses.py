@@ -3,13 +3,14 @@
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Response, UploadFile
 
 from repody_common.contracts import FraudSeverity
-from repody_fraud.api.deps import ServiceDep, require
+from repody_fraud.api.deps import JobsDep, ServiceDep, require
 from repody_fraud.infra.auth import FraudUser
 from repody_fraud.schemas.analyses import AnalysisResponse, FraudAnalysisListResponse
 from repody_fraud.schemas.errors import ValidationError
+from repody_fraud.schemas.jobs import ScanJobResponse
 from repody_fraud.settings import get_settings
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
@@ -40,22 +41,25 @@ async def list_analyses(
 
 @router.post(
     "",
-    status_code=201,
+    status_code=202,
     max_body_size=get_settings().max_upload_bytes + _FORM_OVERHEAD_BYTES,  # NOSONAR(S930)
     responses={
+        409: {"description": "The idempotency key was already used with different scan input."},
         413: {"description": "Analysis upload exceeds the size limit."},
         422: {"description": "Invalid upload or JSON payload."},
     },
 )
 async def create_analysis(
-    service: ServiceDep,
+    jobs: JobsDep,
+    response: Response,
     user: Annotated[FraudUser, require("fraud:write")],
     files: Annotated[list[UploadFile], File(default_factory=list, max_length=MAX_ANALYSIS_FILES)],
     extracted_data: Annotated[str | None, Form()] = None,
     case_id: Annotated[str | None, Form()] = None,
     document_type: Annotated[str, Form()] = "generic",
-) -> AnalysisResponse:
-    """Analyze uploaded PDF/image documents and/or structured fields for fraud."""
+    idempotency_key: Annotated[str | None, Header(min_length=1, max_length=128)] = None,
+) -> ScanJobResponse:
+    """Accept uploaded PDF/image documents or structured fields for a queued fraud scan."""
     parsed_data: dict[str, Any] | None = None
     if extracted_data:
         try:
@@ -76,13 +80,41 @@ async def create_analysis(
         mime = item.content_type or "application/octet-stream"
         blobs.append((item.filename or "document", raw, mime))
 
-    return await service.run_standalone_analysis(
+    job = await jobs.submit(
         files=blobs,
         extracted_data=parsed_data,
         account_id=user.account,
         case_id=case_id,
         document_type=document_type,
+        idempotency_key=idempotency_key,
     )
+    response.headers["Location"] = f"analyses/jobs/{job.id}"
+    response.headers["Cache-Control"] = "no-store"
+    return job
+
+
+@router.get("/jobs/{job_id}")
+async def get_analysis_job(
+    job_id: str,
+    jobs: JobsDep,
+    response: Response,
+    user: Annotated[FraudUser, require("fraud:read")],
+) -> ScanJobResponse:
+    """Fetch the state of a standalone scan in the caller's account."""
+    response.headers["Cache-Control"] = "no-store"
+    return await jobs.get(job_id, user.account)
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def cancel_analysis_job(
+    job_id: str,
+    jobs: JobsDep,
+    response: Response,
+    user: Annotated[FraudUser, require("fraud:write")],
+) -> ScanJobResponse:
+    """Cancel a queued or running scan and return its current state."""
+    response.headers["Cache-Control"] = "no-store"
+    return await jobs.cancel(job_id, user.account)
 
 
 @router.get("/{analysis_id}")

@@ -5,7 +5,12 @@ import pytest
 from hatchet_sdk import DesiredWorkerLabel
 
 from repody_fraud import worker
-from repody_fraud.infra.queue import FRAUD_POST_VERIFY_TASK, FRAUD_PRE_CHECK_TASK
+from repody_fraud.infra.queue import (
+    FRAUD_POST_VERIFY_TASK,
+    FRAUD_PRE_CHECK_TASK,
+    FRAUD_SCAN_UPKEEP,
+    FRAUD_SCAN_WORKFLOW,
+)
 
 
 @pytest.mark.parametrize(
@@ -24,6 +29,8 @@ def test_worker_registers_eligible_fraud_tasks(
 ) -> None:
     client = Mock()
     client.task.side_effect = lambda **options: lambda _task: options["name"]
+    workflows = {name: Mock(name=name) for name in (FRAUD_SCAN_WORKFLOW, FRAUD_SCAN_UPKEEP)}
+    client.workflow.side_effect = lambda **options: workflows[options["name"]]
     settings = SimpleNamespace(model_manifest_path=None, worker_pool=pool, worker_concurrency=2)
     monkeypatch.setattr(worker, "hatchet", lambda: client)
     monkeypatch.setattr(worker, "get_settings", lambda: settings)
@@ -32,7 +39,8 @@ def test_worker_registers_eligible_fraud_tasks(
 
     config = client.worker.call_args.kwargs
     assert config["labels"] == {"pool": "fraud", "accelerator": accelerator}
-    assert set(config["workflows"]) == task_names
+    expected = task_names | (set(workflows.values()) if accelerator == "cpu" else set())
+    assert set(config["workflows"]) == expected
     assert config["lifespan"] is worker.lifespan
     task_options = {call.kwargs["name"]: call.kwargs for call in client.task.call_args_list}
     if FRAUD_PRE_CHECK_TASK in task_names:

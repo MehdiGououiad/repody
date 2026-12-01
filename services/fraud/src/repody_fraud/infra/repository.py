@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
+from repody_fraud.infra.job_repository import SqlFraudJobStore
 from repody_fraud.infra.models import (
     DocumentFingerprint,
     FraudAnalysis,
@@ -93,8 +94,9 @@ def _analysis_to_schema(row: FraudAnalysis) -> AnalysisResponse:
 class SqlFraudStore:
     """Async SQLAlchemy 2.1 + pgvector persistence backend for Fraud Shield."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, scan_job_id: str | None = None) -> None:
         self._session = session
+        self._scan_job_id = scan_job_id
 
     async def ping(self) -> bool:
         await self._session.execute(text("SELECT 1"))
@@ -196,9 +198,9 @@ class SqlFraudStore:
             ],
         )
         self._session.add(row)
-        if fingerprint_batches:
+        if fingerprint_batches or self._scan_job_id is not None:
             await self._session.flush()
-            for sha256, fingerprints in fingerprint_batches:
+            for sha256, fingerprints in fingerprint_batches or []:
                 self._add_fingerprints(
                     analysis_id=analysis_id,
                     case_id=case_id,
@@ -206,6 +208,8 @@ class SqlFraudStore:
                     sha256=sha256,
                     fingerprints=fingerprints,
                 )
+        if self._scan_job_id is not None:
+            await SqlFraudJobStore(self._session).publish(self._scan_job_id, analysis_id)
         await self._session.commit()
         await self._session.refresh(row, attribute_names=["findings"])
         return _analysis_to_schema(row)

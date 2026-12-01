@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -142,10 +143,11 @@ def check_idp(client: httpx.Client, pdf: bytes) -> None:
     assert "123.45" in json.dumps(final["result"])
 
 
-def check_fraud(client: httpx.Client, pdf: bytes) -> None:
-    report = data(
-        client.post(
+def check_fraud(client: httpx.Client, pdf: bytes, compose: Callable[..., None]) -> None:
+    def submit(*, key: str, total: str = "999.00") -> httpx.Response:
+        return client.post(
             f"{FRAUD}/analyses",
+            headers={"Idempotency-Key": key},
             files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
             data={
                 "document_type": "invoice",
@@ -154,16 +156,68 @@ def check_fraud(client: httpx.Client, pdf: bytes) -> None:
                         "iban": "INVALID_IBAN",
                         "subtotal": "100.00",
                         "tax": "20.00",
-                        "total": "999.00",
+                        "total": total,
                     }
                 ),
             },
-        ),
-        201,
+        )
+
+    def wait_for_report(job: dict[str, Any]) -> dict[str, Any]:
+        job_url = f"{FRAUD}/analyses/jobs/{job['id']}"
+
+        def result() -> str | None:
+            status = data(client.get(job_url), 200)
+            assert status["status"] not in {"failed", "cancelled"}, status["error"]
+            return status["analysis_id"]
+
+        analysis_id = eventually(result, 180, "standalone Fraud scan")
+        return data(client.get(f"{FRAUD}/analyses/{analysis_id}"), 200)
+
+    accepted = submit(key="initial-invoice")
+    initial = data(accepted, 202)
+    assert accepted.url.join(accepted.headers["Location"]).path == (
+        f"{FRAUD}/analyses/jobs/{initial['id']}"
     )
+    report = wait_for_report(initial)
     codes = {finding["code"] for finding in report["findings"]}
     assert {"INVALID_IBAN", "MATH_TOTAL_MISMATCH"} <= codes
     assert report["requires_four_eyes"]
+
+    compose("stop", "fraud-worker")
+    cancelled = data(submit(key="cancel-invoice"), 202)
+    cancelled_url = f"{FRAUD}/analyses/jobs/{cancelled['id']}"
+    assert data(client.get(cancelled_url), 200)["status"] == "queued"
+    assert data(client.post(f"{cancelled_url}/cancel"), 200)["status"] == "cancelled"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(submit, key="restart-invoice") for _ in range(2)]
+        jobs = [data(request.result(), 202) for request in requests]
+    assert jobs[0]["id"] == jobs[1]["id"]
+    assert submit(key="restart-invoice", total="120.00").status_code == 409
+    retry_url = f"{FRAUD}/analyses/jobs/{jobs[0]['id']}"
+    assert data(client.get(retry_url), 200)["status"] == "queued"
+
+    def running() -> bool | None:
+        return True if data(client.get(retry_url), 200)["status"] == "running" else None
+
+    start_worker = ("up", "-d", "--no-deps", "--no-recreate", "fraud-worker")
+    # Stall the source read so the worker dies after claiming the job, before publication.
+    compose("pause", "seaweedfs")
+    try:
+        compose(*start_worker)
+        eventually(running, 90, "Fraud worker to claim the scan")
+        compose("kill", "fraud-worker")
+    finally:
+        compose("unpause", "seaweedfs")
+    compose(*start_worker)
+
+    recovered = wait_for_report(jobs[0])
+    assert "INVALID_IBAN" in {finding["code"] for finding in recovered["findings"]}
+    final = data(client.get(cancelled_url), 200)
+    assert final["status"] == "cancelled"
+    assert final["analysis_id"] is None
+    assert data(client.get(f"{FRAUD}/analyses"), 200)["total"] == 2
+    print("PASS Fraud queue, cancellation, deduplication, and worker crash recovery", flush=True)
 
 
 def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
@@ -349,7 +403,11 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
                     check_idp(client, pdf)
                 elif active == ("fraud",):
                     check_disabled_stage(client, {"kind": "idp", "workflow_id": "disabled"})
-                    check_fraud(client, pdf)
+
+                    def compose(*args: str) -> None:
+                        subprocess.run([*base, *args], cwd=ROOT, env=env, check=True)
+
+                    check_fraud(client, pdf, compose)
                 else:
                     check_pipeline(client, pdf)
                 print("PASS", "+".join(active), flush=True)

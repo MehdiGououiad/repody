@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pikepdf
 import pytest
+from httpx import AsyncClient, Response
 from PIL import Image, ImageDraw
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
@@ -22,12 +23,40 @@ from repody_fraud.schemas.analyses import (
     FraudAnalysisSummary,
     PageFingerprint,
 )
+from repody_fraud.schemas.jobs import ScanJobResponse
 from repody_fraud.schemas.policy import (
     FraudPolicy,
     ScoreBreakdown,
     get_default_policy,
     resolve_document_type,
 )
+
+
+class InlineFraudJobs:
+    """Run the analysis in-process so HTTP contract tests can read the completed report."""
+
+    def __init__(self, service: FraudService) -> None:
+        self._service = service
+
+    async def submit(self, *, idempotency_key: str | None, **kwargs: Any) -> ScanJobResponse:
+        report = await self._service.run_standalone_analysis(**kwargs)
+        return ScanJobResponse(
+            id=new_id("fjob"),
+            status="completed",
+            analysis_id=report.id,
+            error=None,
+            created_at=report.created_at,
+        )
+
+
+async def read_submitted_report(client: AsyncClient, accepted: Response) -> dict[str, Any]:
+    assert accepted.status_code == 202, accepted.text
+    job = ScanJobResponse.model_validate(accepted.json())
+    assert accepted.url.join(accepted.headers["Location"]).path == f"/v1/analyses/jobs/{job.id}"
+    assert job.status == "completed"
+    response = await client.get(f"/v1/analyses/{job.analysis_id}")
+    assert response.status_code == 200, response.text
+    return response.json()
 
 
 class InMemoryArtifactStorage:

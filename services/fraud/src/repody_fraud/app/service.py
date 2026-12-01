@@ -611,13 +611,14 @@ class FraudService:
         account_id: str | None,
         case_id: str | None = None,
         document_type: str = "generic",
+        analysis_id: str | None = None,
     ) -> AnalysisResponse:
         """Execute single-pass Stage 0 + Tier 1 + 2 + 3 verification for standalone uploads."""
         if not files and not extracted_data:
             raise ValidationError("Provide at least one file or extracted_data JSON.")
 
         settings = get_settings()
-        analysis_id = new_id("frd")
+        analysis_id = analysis_id or new_id("frd")
         effective_case = case_id or new_id("case")
         doc_type = resolve_document_type(document_type)
         policy = await self._store.get_policy(account_id=account_id, document_type=doc_type)
