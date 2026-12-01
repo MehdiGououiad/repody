@@ -24,6 +24,8 @@ from repody_fraud.infra.db import Base, CreatedAt
 from repody_fraud.schemas.analyses import AnalysisMode
 from repody_fraud.schemas.jobs import JobStatus
 
+_ANALYSIS_FK = "fraud_analyses.id"
+
 
 class FraudJob(Base):
     """Standalone scan request and its durable dispatch state."""
@@ -44,7 +46,7 @@ class FraudJob(Base):
     status: Mapped[JobStatus] = mapped_column(String(16))
     hatchet_run_id: Mapped[str | None]
     attempt_id: Mapped[str | None]
-    analysis_id: Mapped[str | None] = mapped_column(ForeignKey("fraud_analyses.id"))
+    analysis_id: Mapped[str | None] = mapped_column(ForeignKey(_ANALYSIS_FK))
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[CreatedAt]
 
@@ -89,7 +91,7 @@ class FraudFindingRow(Base):
 
     id: Mapped[str] = mapped_column(primary_key=True)
     analysis_id: Mapped[str] = mapped_column(
-        ForeignKey("fraud_analyses.id", ondelete="CASCADE"), index=True
+        ForeignKey(_ANALYSIS_FK, ondelete="CASCADE"), index=True
     )
     detector: Mapped[str]
     tier: Mapped[int] = mapped_column(Integer)
@@ -124,7 +126,7 @@ class DocumentFingerprint(Base):
 
     id: Mapped[str] = mapped_column(primary_key=True)
     analysis_id: Mapped[str] = mapped_column(
-        ForeignKey("fraud_analyses.id", ondelete="CASCADE"), index=True
+        ForeignKey(_ANALYSIS_FK, ondelete="CASCADE"), index=True
     )
     case_id: Mapped[str | None] = mapped_column(index=True)
     account_id: Mapped[str | None] = mapped_column(index=True)

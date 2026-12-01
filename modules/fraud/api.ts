@@ -19,6 +19,34 @@ async function extractErrorDetail(response: Response): Promise<string> {
   return `HTTP ${response.status}`;
 }
 
+function requestSignal(timeoutMs: number, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function waitForScan(accepted: FraudScanJob, signal?: AbortSignal): Promise<FraudScanJob> {
+  const statusUrl = `${ANALYSES_PATH}/jobs/${encodeURIComponent(accepted.id)}`;
+  const deadline = Date.now() + 95 * 60_000;
+
+  async function poll(job: FraudScanJob, interval: number): Promise<FraudScanJob> {
+    if (job.status !== "queued" && job.status !== "running") return job;
+    if (Date.now() >= deadline) throw new Error("The scan status could not be confirmed.");
+    await new Promise((resolve) => setTimeout(resolve, interval));
+    signal?.throwIfAborted();
+    const status = await fetch(statusUrl, {
+      cache: "no-store",
+      signal: requestSignal(15_000, signal),
+    }).catch(() => null);
+    const nextInterval = Math.min(interval * 2, 5_000);
+    if (!status || status.status >= 500) return poll(job, nextInterval);
+    if (!status.ok) throw new Error(await extractErrorDetail(status));
+    const updated = (await status.json()) as FraudScanJob;
+    return poll(updated, nextInterval);
+  }
+
+  return poll(accepted, 1_000);
+}
+
 export async function listAnalyses(
   params?: FraudListParams,
   signal?: AbortSignal,
@@ -54,47 +82,28 @@ export async function analyzeDocument(
   }
 
   const headers = { "Idempotency-Key": crypto.randomUUID() };
-  function requestSignal(timeoutMs: number) {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    return options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-  }
   function submit() {
     options?.signal?.throwIfAborted();
     return fetch(ANALYSES_PATH, {
       method: "POST",
       headers,
       body: form,
-      signal: requestSignal(120_000),
+      signal: requestSignal(120_000, options?.signal),
     });
   }
   const response = await submit().catch(submit);
   if (!response.ok) {
     throw new Error(await extractErrorDetail(response));
   }
-  let job = (await response.json()) as FraudScanJob;
-  const statusUrl = `${ANALYSES_PATH}/jobs/${encodeURIComponent(job.id)}`;
-  const deadline = Date.now() + 95 * 60_000;
-  let interval = 1_000;
-  while (job.status === "queued" || job.status === "running") {
-    if (Date.now() >= deadline) throw new Error("The scan status could not be confirmed.");
-    await new Promise((resolve) => setTimeout(resolve, interval));
-    options?.signal?.throwIfAborted();
-    interval = Math.min(interval * 2, 5_000);
-    const status = await fetch(statusUrl, {
-      cache: "no-store",
-      signal: requestSignal(15_000),
-    }).catch(() => null);
-    if (!status || status.status >= 500) continue;
-    if (!status.ok) throw new Error(await extractErrorDetail(status));
-    job = (await status.json()) as FraudScanJob;
-  }
+  const accepted = (await response.json()) as FraudScanJob;
+  const job = await waitForScan(accepted, options?.signal);
   if (!job.analysis_id) {
     const detail = job.status === "cancelled" ? "The scan was cancelled." : "The scan failed.";
     throw new Error(job.error ?? detail);
   }
   const report = await fetch(`${ANALYSES_PATH}/${encodeURIComponent(job.analysis_id)}`, {
     cache: "no-store",
-    signal: requestSignal(15_000),
+    signal: requestSignal(15_000, options?.signal),
   });
   if (!report.ok) throw new Error(await extractErrorDetail(report));
   return (await report.json()) as FraudAnalysis;
