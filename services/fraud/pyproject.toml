@@ -56,12 +56,11 @@ root_package = "repody_fraud"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Fraud layers: entry points -> HTTP routes -> composition -> use cases -> detectors -> infra -> schemas, settings"
+name = "Fraud layers: entry points -> HTTP routes -> use cases -> detectors -> infra -> schemas, settings"
 type = "layers"
 layers = [
   "repody_fraud.main | repody_fraud.worker",
   "repody_fraud.api",
-  "repody_fraud.composition",
   "repody_fraud.app",
   "repody_fraud.detectors",
   "repody_fraud.infra",

@@ -1,8 +1,8 @@
 """Stage 0 single-pass document normalization for pure forensic detectors.
 
 Renders each page at most once, generates clean ``page_preview`` PNG artifacts,
-and extracts PDF text blocks, embedded image XObjects, and font
-inventories into an immutable ``NormalizedDocument`` shared across Tiers 1-3.
+and extracts PDF text blocks and embedded image XObjects into an immutable
+``NormalizedDocument`` shared across Tiers 1-3.
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ log = structlog.get_logger(__name__)
 
 _HARD_DECOMPRESSION_BOMB_PIXELS = 100_000_000
 _DIRECT_LENGTH_RE = re.compile(rb"/Length\s+(\d+)(?!\s+\d+\s+R\b)")
-_SUBSET_FONT_RE = re.compile(r"^([A-Z]{6})\+(.+)$")
 _STREAM_PRECEDING_BYTES = frozenset(b" \t\r\n\f\x00>")
 _MIME_PNG = "image/png"
 _MIME_JPEG = "image/jpeg"
@@ -70,17 +69,6 @@ class EmbeddedImageInfo:
 
 
 @dataclass(frozen=True, slots=True)
-class FontUsage:
-    """Per-page font inventory entry with subset and embedding status."""
-
-    font_name: str
-    subset_tag: str | None
-    embedded: bool
-    page: int
-    char_count: int
-
-
-@dataclass(frozen=True, slots=True)
 class NormalizedDocument:
     """Immutable Stage 0 normalized representation of an uploaded document."""
 
@@ -96,7 +84,6 @@ class NormalizedDocument:
     pdf_revision_ends: list[int] = field(default_factory=list)
     pdf_text_blocks: list[PdfTextBlock] = field(default_factory=list)
     embedded_images: list[EmbeddedImageInfo] = field(default_factory=list)
-    font_inventory: list[FontUsage] = field(default_factory=list)
 
 
 def _clamp01(value: float) -> float:
@@ -306,42 +293,6 @@ def _decode_raster_image(
             return [rgb], [preview], [embedded]
     except Image.DecompressionBombError as exc:
         raise ValueError("Image rejected by Pillow decompression-bomb guard.") from exc
-
-
-def _font_has_embedded_stream(font_obj: Any) -> bool:
-    if not isinstance(font_obj, pikepdf.Dictionary):
-        return False
-    descriptor = font_obj.get("/FontDescriptor")
-    if isinstance(descriptor, pikepdf.Dictionary) and any(
-        key in descriptor for key in ("/FontFile", "/FontFile2", "/FontFile3")
-    ):
-        return True
-    descendants = font_obj.get("/DescendantFonts")
-    if isinstance(descendants, pikepdf.Array):
-        for desc in descendants:
-            if _font_has_embedded_stream(desc):
-                return True
-    return False
-
-
-def _collect_page_fonts_embedded(page: pikepdf.Page) -> dict[str, bool]:
-    embedded_map: dict[str, bool] = {}
-    resources = page.get("/Resources")
-    if not isinstance(resources, pikepdf.Dictionary):
-        return embedded_map
-    fonts = resources.get("/Font")
-    if not isinstance(fonts, pikepdf.Dictionary):
-        return embedded_map
-    for _key, font_obj in fonts.items():
-        if not isinstance(font_obj, pikepdf.Dictionary):
-            continue
-        base_font = font_obj.get("/BaseFont")
-        if base_font is None:
-            continue
-        name = str(base_font).lstrip("/")
-        is_embedded = _font_has_embedded_stream(font_obj)
-        embedded_map[name] = embedded_map.get(name, False) or is_embedded
-    return embedded_map
 
 
 def _parse_tr_mode(operands: Any, fallback: int) -> int:
@@ -737,52 +688,20 @@ def _extract_pdf_image_xobjects(
     return results
 
 
-def _build_page_font_inventory(
-    chars: list[dict[str, Any]],
-    embedded_map: dict[str, bool],
-    page_num: int,
-) -> list[FontUsage]:
-    char_counts: dict[str, int] = {}
-    for ch in chars:
-        fname = str(ch.get("fontname") or "")
-        if fname:
-            char_counts[fname] = char_counts.get(fname, 0) + 1
-
-    inventory: list[FontUsage] = []
-    all_fonts = set(char_counts.keys()) | set(embedded_map.keys())
-    for fname in sorted(all_fonts):
-        match = _SUBSET_FONT_RE.match(fname)
-        subset_tag = match.group(1) if match else None
-        is_embedded = embedded_map.get(fname, False)
-        if not is_embedded and match is not None:
-            is_embedded = embedded_map.get(match.group(2), False)
-        inventory.append(
-            FontUsage(
-                font_name=fname,
-                subset_tag=subset_tag,
-                embedded=is_embedded,
-                page=page_num,
-                char_count=char_counts.get(fname, 0),
-            )
-        )
-    return inventory
-
-
 def _extract_pdf_structure_artifacts(
     data: bytes,
     *,
     max_pages: int,
     max_embedded_pixels: int,
-) -> tuple[list[PdfTextBlock], list[EmbeddedImageInfo], list[FontUsage]]:
+) -> tuple[list[PdfTextBlock], list[EmbeddedImageInfo]]:
     text_blocks: list[PdfTextBlock] = []
     embedded_images: list[EmbeddedImageInfo] = []
-    font_inventory: list[FontUsage] = []
     budget = _EmbeddedImageBudget(max_embedded_pixels)
 
     try:
         pike_pdf = pikepdf.open(io.BytesIO(data))
     except Exception:
-        return text_blocks, embedded_images, font_inventory
+        return text_blocks, embedded_images
 
     try:
         with pdfplumber.open(io.BytesIO(data)) as plumber_pdf:
@@ -794,7 +713,6 @@ def _extract_pdf_structure_artifacts(
                 page_w = float(plumber_page.width or 0.0)
                 page_h = float(plumber_page.height or 0.0)
 
-                embedded_map = _collect_page_fonts_embedded(pike_page)
                 default_mode, mode_hints = _extract_render_mode_hints(pike_page)
                 chars = list(plumber_page.chars or [])
 
@@ -808,7 +726,6 @@ def _extract_pdf_structure_artifacts(
                         render_mode_hints=mode_hints,
                     )
                 )
-                font_inventory.extend(_build_page_font_inventory(chars, embedded_map, page_num))
                 embedded_images.extend(
                     _extract_pdf_image_xobjects(
                         pike_page,
@@ -820,11 +737,11 @@ def _extract_pdf_structure_artifacts(
                     )
                 )
     except Exception:
-        return text_blocks, embedded_images, font_inventory
+        return text_blocks, embedded_images
     finally:
         pike_pdf.close()
 
-    return text_blocks, embedded_images, font_inventory
+    return text_blocks, embedded_images
 
 
 def normalize_document(
@@ -864,7 +781,7 @@ def normalize_document(
             )
             for index, page in enumerate(pages_rgb, start=1)
         ]
-        text_blocks, embedded_images, font_inventory = _extract_pdf_structure_artifacts(
+        text_blocks, embedded_images = _extract_pdf_structure_artifacts(
             data,
             max_pages=max_pages,
             max_embedded_pixels=max_pixels_per_page,
@@ -882,7 +799,6 @@ def normalize_document(
             pdf_revision_ends=extract_pdf_revision_ends(data),
             pdf_text_blocks=text_blocks,
             embedded_images=embedded_images,
-            font_inventory=font_inventory,
         )
 
     pages_rgb, page_previews, embedded_images = _decode_raster_image(
@@ -902,5 +818,4 @@ def normalize_document(
         page_previews=page_previews,
         pdf_text_blocks=[],
         embedded_images=embedded_images,
-        font_inventory=[],
     )

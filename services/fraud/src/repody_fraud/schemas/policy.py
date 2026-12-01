@@ -49,9 +49,6 @@ class FraudPolicy(BaseModel):
     contextual_amplification_factor: float = Field(default=1.15, ge=1.0, le=2.0)
     family_weights: dict[str, float] = Field(default_factory=dict)
     allowed_producers: list[str] = Field(default_factory=list)
-    enable_benford_check: bool = False
-    benford_min_rows: int = Field(default=300, ge=50)
-    enable_mobile_kyc_spoof: bool = False
     enable_mrz_check: bool = False
 
 
@@ -78,8 +75,6 @@ DEFAULT_POLICIES: dict[DocumentType, FraudPolicy] = {
         four_eyes_threshold=35,
         require_hard_signal_for_short_circuit=True,
         allowed_producers=[],
-        enable_benford_check=True,
-        benford_min_rows=300,
     ),
     "payslip": FraudPolicy(
         policy_version=DEFAULT_POLICY_VERSION,
@@ -96,7 +91,6 @@ DEFAULT_POLICIES: dict[DocumentType, FraudPolicy] = {
         four_eyes_threshold=35,
         require_hard_signal_for_short_circuit=True,
         allowed_producers=[],
-        enable_mobile_kyc_spoof=True,
         enable_mrz_check=True,
     ),
     "generic": FraudPolicy(

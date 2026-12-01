@@ -17,20 +17,12 @@ from repody_common.contracts import (
     IdpDocumentContext,
 )
 from repody_common.ids import new_id
-from repody_common.ports import VisualExplainer
 from repody_fraud.app.corroboration import corroborate_and_elevate
-from repody_fraud.app.ports import (
-    ArtifactStorage,
-    FraudStore,
-    GenAiDetector,
-    VisualTamperingDetector,
-)
+from repody_fraud.app.ports import ArtifactStorage, FraudStore
 from repody_fraud.app.scoring import score_findings
 from repody_fraud.detectors.c2pa_provenance import analyze_c2pa_for_document
 from repody_fraud.detectors.cross_field import analyze_cross_field
-from repody_fraud.detectors.evidence import crop_hotspot_and_reference
 from repody_fraud.detectors.fingerprint import compute_page_hashes, compute_pdq_bits
-from repody_fraud.detectors.genai_detector import analyze_genai_spectral
 from repody_fraud.detectors.ingest import NormalizedDocument, PdfTextBlock, normalize_document
 from repody_fraud.detectors.pdf_fonts import analyze_pdf_fonts
 from repody_fraud.detectors.pdf_revision_diff import analyze_pdf_revision_diff
@@ -183,19 +175,58 @@ def _build_template_reuse_finding(
     )
 
 
-def _select_hotspot_crop(
-    severe_findings: list[FraudFinding],
-    docs: list[NormalizedDocument],
-) -> tuple[bytes, bytes | None] | None:
-    """Build a magnified hotspot and a nearby comparison crop for the top finding."""
-    for finding in severe_findings:
-        if finding.bbox is None or finding.page is None or finding.page < 1:
-            continue
-        page_idx = finding.page - 1
-        for doc in docs:
-            if page_idx < len(doc.pages_rgb):
-                return crop_hotspot_and_reference(doc.pages_rgb[page_idx], finding.bbox)
-    return None
+def _run_stage1_detectors_sync(
+    doc: NormalizedDocument,
+    policy: FraudPolicy,
+    *,
+    max_pages: int,
+    trust_store_pem_path: str | None,
+    enable_ocr_diff: bool,
+) -> tuple[list[FraudFinding], DetectorResult | None, list[PageFingerprint]]:
+    """Run Tier-1 detectors sequentially on a single worker thread to cap PDF parser RSS."""
+    findings: list[FraudFinding] = []
+    diff_result: DetectorResult | None = None
+    object_graph_hash: str | None = None
+
+    if doc.is_pdf:
+        findings.extend(
+            analyze_pdf_structure(
+                doc.raw_bytes,
+                document_type=policy.document_type,
+                allowed_producers=policy.allowed_producers,
+            )
+        )
+        font_findings = analyze_pdf_fonts(doc.raw_bytes, document=doc, max_pages=max_pages)
+        findings.extend(font_findings)
+        findings.extend(
+            analyze_pdf_xobjects(
+                doc,
+                max_pages=max_pages,
+                allowed_producers=policy.allowed_producers,
+            )
+        )
+        findings.extend(
+            analyze_pdf_text_mismatch(
+                doc,
+                max_pages=max_pages,
+                enable_ocr_diff=enable_ocr_diff,
+                has_font_anomaly=bool(font_findings),
+            )
+        )
+        findings.extend(
+            analyze_pdf_signatures(
+                doc.raw_bytes,
+                trust_store_pem_path=trust_store_pem_path,
+            )
+        )
+        findings.extend(analyze_c2pa_for_document(doc))
+        diff_result = analyze_pdf_revision_diff(doc.raw_bytes, max_pages=max_pages)
+        object_graph_hash = compute_pdf_object_graph_hash(doc.raw_bytes)
+    else:
+        findings.extend(analyze_c2pa_for_document(doc))
+
+    fingerprints = _compute_doc_fingerprints(doc, object_graph_hash)
+    return findings, diff_result, fingerprints
 
 
 class FraudService:
@@ -206,19 +237,12 @@ class FraudService:
         store: FraudStore,
         storage: ArtifactStorage,
         *,
-        neural_detector: VisualTamperingDetector | None = None,
-        tampering_detector: VisualTamperingDetector | None = None,
-        genai_detector: GenAiDetector | None = None,
-        explainer: VisualExplainer | None = None,
         trust_store_pem_path: str | None = None,
         enable_ocr_diff: bool | None = None,
     ) -> None:
         self._store = store
         self._storage = storage
         settings = get_settings()
-        self._tampering = tampering_detector if tampering_detector is not None else neural_detector
-        self._genai: GenAiDetector | None = genai_detector
-        self._explainer = explainer
         self._trust_store_pem_path = (
             trust_store_pem_path
             if trust_store_pem_path is not None
@@ -269,14 +293,12 @@ class FraudService:
         self,
         analysis_id: str,
         result: DetectorResult,
-        evidence_bytes: list[bytes],
     ) -> tuple[list[FraudFinding], list[ArtifactRef]]:
         findings = list(result.findings)
         artifacts: list[ArtifactRef] = []
 
         for finding_idx, item in result.evidence:
             ref = await self._persist_artifact(analysis_id, item)
-            evidence_bytes.append(item.data)
             artifacts.append(ref)
             if 0 <= finding_idx < len(findings):
                 findings[finding_idx] = findings[finding_idx].model_copy(
@@ -321,72 +343,22 @@ class FraudService:
         account_id: str | None,
         doc: NormalizedDocument,
         policy: FraudPolicy,
-        evidence_bytes: list[bytes],
     ) -> tuple[list[FraudFinding], list[ArtifactRef], list[PageFingerprint]]:
         settings = get_settings()
-        findings: list[FraudFinding] = []
+        findings, diff_result, fingerprints = await asyncio.to_thread(
+            _run_stage1_detectors_sync,
+            doc,
+            policy,
+            max_pages=settings.max_pages,
+            trust_store_pem_path=self._trust_store_pem_path,
+            enable_ocr_diff=self._enable_ocr_diff,
+        )
         artifacts: list[ArtifactRef] = []
-        object_graph_hash: str | None = None
-
-        if doc.is_pdf:
-            (
-                list_results,
-                diff_result,
-                spectral_result,
-                object_graph_hash,
-            ) = await asyncio.gather(
-                asyncio.gather(
-                    asyncio.to_thread(
-                        analyze_pdf_structure,
-                        doc.raw_bytes,
-                        document_type=policy.document_type,
-                        allowed_producers=policy.allowed_producers,
-                    ),
-                    asyncio.to_thread(
-                        analyze_pdf_fonts,
-                        doc.raw_bytes,
-                        document=doc,
-                        max_pages=settings.max_pages,
-                    ),
-                    asyncio.to_thread(analyze_pdf_xobjects, doc, max_pages=settings.max_pages),
-                    asyncio.to_thread(
-                        analyze_pdf_text_mismatch,
-                        doc,
-                        max_pages=settings.max_pages,
-                        enable_ocr_diff=self._enable_ocr_diff,
-                    ),
-                    asyncio.to_thread(
-                        analyze_pdf_signatures,
-                        doc.raw_bytes,
-                        trust_store_pem_path=self._trust_store_pem_path,
-                    ),
-                    asyncio.to_thread(analyze_c2pa_for_document, doc),
-                ),
-                asyncio.to_thread(
-                    analyze_pdf_revision_diff,
-                    doc.raw_bytes,
-                    max_pages=settings.max_pages,
-                ),
-                asyncio.to_thread(analyze_genai_spectral, doc, max_pages=settings.max_pages),
-                asyncio.to_thread(compute_pdf_object_graph_hash, doc.raw_bytes),
-            )
-            for batch in list_results:
-                findings.extend(batch)
-            diff_findings, diff_artifacts = await self._persist_evidence(
-                analysis_id, diff_result, evidence_bytes
-            )
+        if diff_result is not None:
+            diff_findings, diff_artifacts = await self._persist_evidence(analysis_id, diff_result)
             findings.extend(diff_findings)
             artifacts.extend(diff_artifacts)
-            findings.extend(spectral_result.findings)
-        else:
-            c2pa_findings, spectral_result = await asyncio.gather(
-                asyncio.to_thread(analyze_c2pa_for_document, doc),
-                asyncio.to_thread(analyze_genai_spectral, doc, max_pages=settings.max_pages),
-            )
-            findings.extend(c2pa_findings)
-            findings.extend(spectral_result.findings)
 
-        fingerprints = await asyncio.to_thread(_compute_doc_fingerprints, doc, object_graph_hash)
         findings.extend(
             await self._check_template_reuse(
                 doc,
@@ -402,45 +374,14 @@ class FraudService:
         *,
         analysis_id: str,
         doc: NormalizedDocument,
-        policy: FraudPolicy,
-        evidence_bytes: list[bytes],
     ) -> tuple[list[FraudFinding], list[ArtifactRef]]:
         settings = get_settings()
-        tasks: list[Any] = [
-            asyncio.to_thread(
-                analyze_visual_classical,
-                doc,
-                max_pages=settings.max_pages,
-                enable_mobile_kyc_spoof=policy.enable_mobile_kyc_spoof,
-            )
-        ]
-        if self._tampering is not None and self._tampering.is_available():
-            tasks.append(
-                asyncio.to_thread(
-                    self._tampering.analyze_document_sync,
-                    doc,
-                    max_pages=settings.max_pages,
-                )
-            )
-        if self._genai is not None and self._genai.is_available():
-            tasks.append(
-                asyncio.to_thread(
-                    self._genai.analyze_document_sync,
-                    doc,
-                    max_pages=settings.max_pages,
-                )
-            )
-
-        results: list[DetectorResult] = list(await asyncio.gather(*tasks))
-        merged_findings: list[FraudFinding] = []
-        merged_evidence: list[tuple[int, GeneratedEvidence]] = []
-        for res in results:
-            offset = len(merged_findings)
-            merged_findings.extend(res.findings)
-            merged_evidence.extend((idx + offset, ev) for idx, ev in res.evidence)
-
-        combined = DetectorResult(findings=merged_findings, evidence=merged_evidence)
-        return await self._persist_evidence(analysis_id, combined, evidence_bytes)
+        result = await asyncio.to_thread(
+            analyze_visual_classical,
+            doc,
+            max_pages=settings.max_pages,
+        )
+        return await self._persist_evidence(analysis_id, result)
 
     async def _download_verified(
         self, artifacts: list[ArtifactRef]
@@ -465,29 +406,6 @@ class FraudService:
                 raise ValidationError(f"Artifact {ref.artifact_id} SHA-256 mismatch.")
             blobs.append((ref, raw))
         return blobs
-
-    async def _maybe_explain(
-        self,
-        findings: list[FraudFinding],
-        docs: list[NormalizedDocument],
-        evidence_bytes: list[bytes],
-    ) -> str | None:
-        if self._explainer is None:
-            return None
-        severe = [f for f in findings if f.severity in ("high", "critical")]
-        if not severe:
-            return None
-        cropped = await asyncio.to_thread(_select_hotspot_crop, severe, docs)
-        if cropped is not None:
-            hotspot_png, ref_png = cropped
-            return await self._explainer.explain_region(
-                hotspot_png,
-                severe,
-                reference_crop_png=ref_png,
-            )
-        if evidence_bytes:
-            return await self._explainer.explain_region(evidence_bytes[0], severe)
-        return None
 
     async def run_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
         """Run Stage-0 normalization and Tier-1 pre-extraction forensics with short-circuit."""
@@ -516,7 +434,6 @@ class FraudService:
 
         findings: list[FraudFinding] = []
         generated: list[ArtifactRef] = []
-        evidence_bytes: list[bytes] = []
         all_text_blocks: list[PdfTextBlock] = []
         pending_fingerprints: list[tuple[str, list[PageFingerprint]]] = []
 
@@ -531,7 +448,6 @@ class FraudService:
                 account_id=payload.case.account_id,
                 doc=doc,
                 policy=policy,
-                evidence_bytes=evidence_bytes,
             )
             findings.extend(f_list)
             generated.extend(a_list)
@@ -575,7 +491,7 @@ class FraudService:
         )
 
     async def run_post_verify(self, payload: FraudPostVerifyInput) -> FraudPostVerifyOutput:
-        """Run Tier-2 semantic checks and Tier-3 visual/neural localization after IDP extraction."""
+        """Run Tier-2 semantic checks and Tier-3 classical visual forensics after IDP extraction."""
         analysis_id = new_id("frd")
         if payload.stage_id:
             analysis_id = "frd_" + hashlib.sha256(f"post:{payload.stage_id}".encode()).hexdigest()
@@ -607,21 +523,16 @@ class FraudService:
             )
         )
         generated: list[ArtifactRef] = []
-        evidence_bytes: list[bytes] = []
-        normalized_docs: list[NormalizedDocument] = []
         all_text_blocks: list[PdfTextBlock] = []
 
         for ref, raw in blobs:
             doc, preview_refs = await self._normalize_and_persist_previews(analysis_id, ref, raw)
-            normalized_docs.append(doc)
             generated.extend(preview_refs)
             all_text_blocks.extend(doc.pdf_text_blocks)
 
             f_list, a_list = await self._run_stage3_for_doc(
                 analysis_id=analysis_id,
                 doc=doc,
-                policy=policy,
-                evidence_bytes=evidence_bytes,
             )
             findings.extend(f_list)
             generated.extend(a_list)
@@ -634,7 +545,6 @@ class FraudService:
         )
         if sanitized_context:
             breakdown = breakdown.model_copy(update={"document_context": sanitized_context})
-        explanation = await self._maybe_explain(findings, normalized_docs, evidence_bytes)
 
         await self._store.save_analysis(
             analysis_id=analysis_id,
@@ -648,7 +558,7 @@ class FraudService:
             findings=findings,
             generated_artifacts=generated,
             source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _raw in blobs],
-            explanation=explanation,
+            explanation=None,
             score_breakdown=breakdown,
         )
         return FraudPostVerifyOutput(
@@ -686,8 +596,6 @@ class FraudService:
 
         findings: list[FraudFinding] = []
         generated: list[ArtifactRef] = []
-        evidence_bytes: list[bytes] = []
-        normalized_docs: list[NormalizedDocument] = []
         all_text_blocks: list[PdfTextBlock] = []
         pending_fingerprints: list[tuple[str, list[PageFingerprint]]] = []
 
@@ -718,7 +626,6 @@ class FraudService:
             )
 
             doc, preview_refs = await self._normalize_and_persist_previews(analysis_id, ref, raw)
-            normalized_docs.append(doc)
             generated.extend(preview_refs)
             all_text_blocks.extend(doc.pdf_text_blocks)
 
@@ -728,7 +635,6 @@ class FraudService:
                 account_id=account_id,
                 doc=doc,
                 policy=policy,
-                evidence_bytes=evidence_bytes,
             )
             findings.extend(f_t1)
             generated.extend(a_t1)
@@ -738,8 +644,6 @@ class FraudService:
             f_t3, a_t3 = await self._run_stage3_for_doc(
                 analysis_id=analysis_id,
                 doc=doc,
-                policy=policy,
-                evidence_bytes=evidence_bytes,
             )
             findings.extend(f_t3)
             generated.extend(a_t3)
@@ -752,7 +656,6 @@ class FraudService:
         )
         if standalone_context:
             breakdown = breakdown.model_copy(update={"document_context": standalone_context})
-        explanation = await self._maybe_explain(findings, normalized_docs, evidence_bytes)
 
         return await self._store.save_analysis(
             analysis_id=analysis_id,
@@ -766,7 +669,7 @@ class FraudService:
             findings=findings,
             generated_artifacts=generated,
             source_filenames=[file_name for file_name, _raw, _mime in files],
-            explanation=explanation,
+            explanation=None,
             score_breakdown=breakdown,
             fingerprint_batches=pending_fingerprints,
         )

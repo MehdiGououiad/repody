@@ -29,25 +29,18 @@ from repody_common.entitlements import (
     verify_license_token,
 )
 from repody_common.ids import new_id
-from repody_common.ports import (
-    AuditSink,
-    EntitlementProvider,
-    FraudDetector,
-    VisualExplainer,
-)
+from repody_common.ports import EntitlementProvider
 
 __all__ = [
     "CONTRACT_VERSION",
     "ArtifactKind",
     "ArtifactRef",
-    "AuditSink",
     "CaseRef",
     "EntitlementProvider",
     "EntitlementState",
     "FieldOverrideRecord",
     "FourEyesApprovalEvent",
     "FourEyesDecision",
-    "FraudDetector",
     "FraudFinding",
     "FraudPostVerifyInput",
     "FraudPostVerifyOutput",
@@ -62,7 +55,6 @@ __all__ = [
     "ModuleId",
     "ModuleSource",
     "SignalClass",
-    "VisualExplainer",
     "new_id",
     "sign_license_token",
     "verify_license_token",

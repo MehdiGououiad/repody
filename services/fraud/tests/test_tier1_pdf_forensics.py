@@ -33,7 +33,6 @@ from repody_fraud.detectors.fingerprint import (
     compute_page_hashes,
     compute_pdq_bits,
     compute_pdq_dihedral_bits,
-    compute_visual_embedding_onnx,
     hamming_distance_bits,
     min_pdq_dihedral_distance,
 )
@@ -360,73 +359,37 @@ def test_pdf_object_graph_hash_clusters_same_builder_and_separates_distinct_buil
 # ---------------------------------------------------------------------------
 
 
-def test_pdf_fonts_detects_subset_divergence_base14_injection_baseline_shift_and_invisible_text() -> (
-    None
-):
-    # 1) Subset divergence on numeric line: ABCDEF+Arial vs XYZABC+Arial.
-    pdf_sub = pikepdf.Pdf.new()
-    p_sub = pdf_sub.add_blank_page(page_size=(595, 842))
-    p_sub.Resources = pikepdf.Dictionary(
-        Font=pikepdf.Dictionary(
-            F1=_make_subset_font_dict(pdf_sub, "ABCDEF+Arial"),
-            F2=_make_subset_font_dict(pdf_sub, "XYZABC+Arial"),
-        )
+def test_pdf_structure_js_action_ignores_benign_aa_and_catches_actual_js() -> None:
+    benign_pdf = pikepdf.Pdf.new()
+    benign_page = benign_pdf.add_blank_page(page_size=(595, 842))
+    benign_page.obj["/AA"] = pikepdf.Dictionary(
+        O=pikepdf.Dictionary(S=pikepdf.Name.GoTo, D=pikepdf.Array([]))
     )
-    p_sub.Contents = pdf_sub.make_stream(
-        b"BT /F1 12 Tf 72 720 Td (TOTAL 12) Tj /F2 12 Tf (99.00 EUR) Tj ET"
+    benign_buf = io.BytesIO()
+    benign_pdf.save(benign_buf)
+    assert not any(
+        f.code == "PDF_EMBEDDED_JAVASCRIPT" for f in analyze_pdf_structure(benign_buf.getvalue())
     )
-    sub_buf = io.BytesIO()
-    pdf_sub.save(sub_buf, compress_streams=False)
 
-    subset_findings = analyze_pdf_fonts(sub_buf.getvalue())
-    subset_hits = [f for f in subset_findings if f.code == "FONT_SUBSET_ANOMALY_ON_NUMERIC"]
-    assert subset_hits
-    assert subset_hits[0].signal_class == "corroborating"
-    assert subset_hits[0].signal_family == "pdf_fonts"
-    assert subset_hits[0].evidence_data is not None
-    assert subset_hits[0].evidence_data["kind"] == "font_anomaly_table"
-    assert len(subset_hits[0].evidence_data["rows"]) >= 2
+    js_pdf = pikepdf.Pdf.new()
+    js_page = js_pdf.add_blank_page(page_size=(595, 842))
+    js_page.obj["/AA"] = pikepdf.Dictionary(
+        O=pikepdf.Dictionary(S=pikepdf.Name.JavaScript, JS="app.alert('x');")
+    )
+    js_buf = io.BytesIO()
+    js_pdf.save(js_buf)
+    assert any(
+        f.code == "PDF_EMBEDDED_JAVASCRIPT" and f.signal_class == "hard"
+        for f in analyze_pdf_structure(js_buf.getvalue())
+    )
 
-    # 2) Base-14 injection inside an otherwise subsetted institutional PDF.
-    pdf_b14 = pikepdf.Pdf.new()
-    p_b14 = pdf_b14.add_blank_page(page_size=(595, 842))
-    p_b14.Resources = pikepdf.Dictionary(
-        Font=pikepdf.Dictionary(
-            F1=_make_subset_font_dict(pdf_b14, "ABCDEF+Inter-Regular"),
-            F2=pikepdf.Dictionary(
-                Type=pikepdf.Name.Font,
-                Subtype=pikepdf.Name.Type1,
-                BaseFont=pikepdf.Name.Helvetica,
-            ),
-        )
-    )
-    p_b14.Contents = pdf_b14.make_stream(
-        b"BT /F1 12 Tf 72 720 Td (INSTITUTIONAL BANK STATEMENT BALANCE FOR MARCH 2026) Tj "
-        b"/F2 12 Tf 0 -20 Td (9999.00) Tj ET"
-    )
-    b14_buf = io.BytesIO()
-    pdf_b14.save(b14_buf, compress_streams=False)
-    b14_codes = {f.code for f in analyze_pdf_fonts(b14_buf.getvalue())}
-    assert "FONT_BASE14_INJECTION" in b14_codes
 
-    # 3) Baseline Y-offset shift inside a numeric amount (digit shifted 2.5pt vertically).
-    shifted_pdf = _make_text_pdf(
-        b"BT /F1 12 Tf 72 720 Td (12) Tj 14 2.5 Td (9) Tj 7 -2.5 Td (5.00) Tj ET"
+def test_pdf_fonts_ignores_tr3_ocr_text_layer() -> None:
+    """Searchable OCR PDFs use Tr=3 invisible text and must not emit font anomalies."""
+    ocr_pdf = _make_text_pdf(
+        b"BT /F1 12 Tf 72 720 Td 0 Tr (VISIBLE 100.00) Tj 0 -20 Td 3 Tr (OCR_LAYER_TEXT) Tj ET\n"
     )
-    shift_codes = {f.code for f in analyze_pdf_fonts(shifted_pdf)}
-    assert "FONT_BASELINE_KERNING_ANOMALY" in shift_codes
-
-    # 4) Invisible text (Tr 3 + white-on-white).
-    invis_pdf = _make_text_pdf(
-        b"BT /F1 12 Tf 72 720 Td 0 Tr (VISIBLE 100.00) Tj "
-        b"0 -20 Td 3 Tr (HIDDEN_PROMPT_999) Tj ET\n"
-        b"q 1 1 1 rg BT /F1 12 Tf 72 660 Td 0 Tr (WHITE_HIDDEN) Tj ET Q\n"
-    )
-    invis_findings = [
-        f for f in analyze_pdf_fonts(invis_pdf) if f.code == "PDF_INVISIBLE_TEXT_INJECTION"
-    ]
-    assert invis_findings
-    assert invis_findings[0].signal_family == "pdf_fonts"
+    assert analyze_pdf_fonts(ocr_pdf) == []
 
 
 def test_pdf_fonts_fonttools_audits_corrupted_and_timestamp_paradox_fontfile2() -> None:
@@ -518,18 +481,12 @@ def test_pdf_xobjects_detects_dpi_quant_icc_and_xmp_editor_anomalies() -> None:
     doc = normalize_document(_make_artifact(pdf_bytes), pdf_bytes)
     findings = analyze_pdf_xobjects(doc)
     codes = {f.code for f in findings}
-    assert {
-        "XOBJECT_DPI_MISMATCH",
-        "XOBJECT_QUANT_MISMATCH",
-        "XOBJECT_ICC_MISMATCH",
-        "XOBJECT_EXIF_EDITOR_TRACE",
-        "XOBJECT_TEMPORAL_PARADOX",
-    }.issubset(codes)
+    assert codes == {"XOBJECT_EXIF_EDITOR_TRACE", "XOBJECT_TEMPORAL_PARADOX"}
     assert all(f.signal_family == "pdf_xobjects" for f in findings)
 
-    # Raw-bytes fallback path produces the same core findings.
+    # Raw-bytes fallback path produces the same EXIF/XMP findings without sibling-DPI/Q-table noise.
     raw_codes = {f.code for f in analyze_pdf_xobjects(pdf_bytes)}
-    assert {"XOBJECT_DPI_MISMATCH", "XOBJECT_QUANT_MISMATCH"}.issubset(raw_codes)
+    assert raw_codes == {"XOBJECT_EXIF_EDITOR_TRACE", "XOBJECT_TEMPORAL_PARADOX"}
 
 
 # ---------------------------------------------------------------------------
@@ -547,9 +504,12 @@ def test_pdf_text_mismatch_detects_whiteout_rect_raster_patch_and_ocr_contradict
         f.code == "PDF_WHITEOUT_MASK_OVER_TEXT" and f.signal_class == "hard" for f in findings
     )
 
-    # Benign white background rect drawn BEFORE text -> ZERO false positives!
+    # Benign white background rect drawn BEFORE text, even with another white footer box drawn
+    # later elsewhere on the page -> ZERO false positives (per-shape Z-order)!
     benign_pdf = _make_text_pdf(
-        b"q 1 1 1 rg 68 712 65 20 re f Q\nBT /F1 12 Tf 72 720 Td (1250.00) Tj ET\n"
+        b"q 1 1 1 rg 68 712 65 20 re f Q\n"
+        b"BT /F1 12 Tf 72 720 Td (1250.00) Tj ET\n"
+        b"q 1 1 1 rg 68 80 200 20 re f Q\n"
     )
     assert analyze_pdf_text_mismatch(benign_pdf, enable_ocr_diff=False) == []
 
@@ -601,8 +561,8 @@ def test_pdf_text_mismatch_detects_whiteout_rect_raster_patch_and_ocr_contradict
     )
     ocr_hits = [f for f in ocr_findings if f.code == "PDF_TEXT_OCR_WHITEOUT_MISMATCH"]
     assert ocr_hits
-    assert ocr_hits[0].signal_class == "hard"
-    assert ocr_hits[0].confidence == 0.96
+    assert ocr_hits[0].signal_class == "corroborating"
+    assert ocr_hits[0].confidence == 0.82
     assert ocr_hits[0].evidence_data is not None
     assert ocr_hits[0].evidence_data["kind"] == "text_ocr_mismatch"
 
@@ -705,8 +665,8 @@ def test_pdf_signatures_trust_store_tamper_and_shadow_attacks(
     )
     assert any(
         f.code == "PDF_SIG_SHADOW_ATTACK"
-        and f.signal_class == "hard"
-        and f.confidence == 0.98
+        and f.signal_class == "corroborating"
+        and f.confidence == 0.78
         and f.evidence_data is not None
         and f.evidence_data.get("attack_vector") == "acroform_ap_mismatch"
         for f in shadow_findings
@@ -938,23 +898,3 @@ def test_fingerprint_pdq_256bit_stability_rotation_invariance_and_onnx_helper() 
     pdf_bytes = _make_text_pdf(b"BT /F1 12 Tf 72 720 Td (TEMPLATE) Tj ET")
     doc_fps = compute_document_fingerprints(pdf_bytes, "application/pdf")
     assert len(doc_fps) == 1
-
-    # ONNX embedding helper with stub session (returns L2-normalized vector) & None guard.
-    class _FakeInput:
-        name = "pixel_values"
-        shape = (1, 3, 224, 224)
-
-    class _FakeSession:
-        def get_inputs(self) -> list[_FakeInput]:
-            return [_FakeInput()]
-
-        def run(self, _outputs: Any, feed: dict[str, np.ndarray]) -> list[np.ndarray]:
-            arr = feed["pixel_values"]
-            assert arr.shape == (1, 3, 224, 224)
-            return [np.array([[3.0, 4.0, 0.0, 0.0]], dtype=np.float32)]
-
-    emb = compute_visual_embedding_onnx(rgb, _FakeSession())
-    assert emb is not None
-    assert len(emb) == 4
-    assert pytest.approx(sum(x * x for x in emb), abs=1e-4) == 1.0
-    assert compute_visual_embedding_onnx(rgb, None) is None

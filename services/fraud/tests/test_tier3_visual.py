@@ -1,16 +1,13 @@
-"""Tier-3 visual forensic tests (classical pixel checks + swappable ONNX session)."""
+"""Tier-3 classical visual forensic tests (native JPEG ELA + ZNCC copy-move)."""
 
 import io
 
-import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 from tests.conftest import make_clean_jpeg, make_tampered_copy_move_png
 
-from repody_common.contracts import ArtifactRef
 from repody_fraud.app.scoring import score_findings
 from repody_fraud.detectors.visual_classical import analyze_visual_classical
-from repody_fraud.detectors.visual_onnx import OnnxTamperingDetector
 from repody_fraud.schemas.policy import get_default_policy
 
 
@@ -44,52 +41,10 @@ def test_repeated_invoice_text_does_not_trigger_review(encoding: str, mime_type:
     image.save(buffer, encoding)
 
     policy = get_default_policy("invoice")
-    result = analyze_visual_classical(
-        buffer.getvalue(), mime_type, enable_mobile_kyc_spoof=policy.enable_mobile_kyc_spoof
-    )
+    result = analyze_visual_classical(buffer.getvalue(), mime_type)
     assert all(
         finding.signal_class == "contextual"
         for finding in result.findings
         if finding.code == "VISUAL_COPY_MOVE_CLONE"
     )
     assert not score_findings(result.findings, policy=policy)[3]
-
-
-class _FakeTensorMeta:
-    name = "input"
-
-
-class _FakeOnnxSession:
-    def get_inputs(self) -> list[_FakeTensorMeta]:
-        return [_FakeTensorMeta()]
-
-    def run(self, _output_names: None, feed: dict[str, np.ndarray]) -> list[np.ndarray]:
-        tensor = feed["input"]
-        _, _, h, w = tensor.shape
-        mask = np.zeros((1, 1, h, w), dtype=np.float32)
-        mask[:, :, 120:240, 120:260] = 0.95
-        return [mask]
-
-
-def test_onnx_detector_gracefully_skips_when_unconfigured_and_localizes_with_session() -> None:
-    ref = ArtifactRef(
-        artifact_id="art-1",
-        module="core",
-        kind="source_document",
-        storage_key="k",
-        sha256="a" * 64,
-        mime_type="image/jpeg",
-        byte_size=100,
-    )
-    img = make_clean_jpeg()
-
-    empty_detector = OnnxTamperingDetector(model_path=None)
-    assert empty_detector.analyze_sync(ref, img).findings == []
-
-    active_detector = OnnxTamperingDetector(model_path=None, session=_FakeOnnxSession())
-    res = active_detector.analyze_sync(ref, img)
-    assert len(res.findings) == 1
-    assert res.findings[0].code == "VISUAL_NEURAL_TAMPERING"
-    assert res.findings[0].bbox is not None
-    assert len(res.evidence) == 1
-    assert res.evidence[0][1].data.startswith(b"\x89PNG")

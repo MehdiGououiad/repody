@@ -24,14 +24,8 @@ from repody_common.contracts import (
 )
 from repody_fraud.app.jobs import FraudJobs
 from repody_fraud.app.service import FraudService
-from repody_fraud.composition import (
-    build_service,
-    init_model_detectors,
-    reset_model_detectors,
-)
 from repody_fraud.infra import db
 from repody_fraud.infra.job_repository import ScanAttemptLostError, SqlFraudJobStore
-from repody_fraud.infra.model_registry import reset_model_registry
 from repody_fraud.infra.queue import (
     FRAUD_POST_VERIFY_TASK,
     FRAUD_PRE_CHECK_TASK,
@@ -51,8 +45,11 @@ _CPU_LABELS = [
 ]
 
 
-def _build_worker_service(session: AsyncSession) -> FraudService:
-    return build_service(store=SqlFraudStore(session), storage=get_s3_storage())
+def _build_worker_service(session: AsyncSession, *, scan_job_id: str | None = None) -> FraudService:
+    return FraudService(
+        store=SqlFraudStore(session, scan_job_id=scan_job_id),
+        storage=get_s3_storage(),
+    )
 
 
 def build_pre_check_workflow(
@@ -78,17 +75,14 @@ def build_pre_check_workflow(
 def build_post_verify_workflow(
     client: Hatchet,
 ) -> Standalone[FraudPostVerifyInput, FraudPostVerifyOutput]:
-    """Register ``fraud.post_verify`` with a preference for GPU workers."""
+    """Register ``fraud.post_verify`` for the Fraud CPU worker."""
 
     @client.task(
         name=FRAUD_POST_VERIFY_TASK,
         input_validator=FraudPostVerifyInput,
         execution_timeout=timedelta(minutes=10),
         retries=2,
-        desired_worker_labels=[
-            DesiredWorkerLabel(key="pool", value="fraud", required=True),
-            DesiredWorkerLabel(key="accelerator", value="gpu", required=False, weight=100),
-        ],
+        desired_worker_labels=_CPU_LABELS,
     )
     async def post_verify(input: FraudPostVerifyInput, _ctx: Context) -> FraudPostVerifyOutput:
         async with db.get_session_factory()() as session:
@@ -130,10 +124,7 @@ def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Work
                     return
                 storage = get_s3_storage()
                 payload, files = await FraudJobs(jobs, storage).load_input(job)
-                service = build_service(
-                    store=SqlFraudStore(session, scan_job_id=job.id),
-                    storage=storage,
-                )
+                service = _build_worker_service(session, scan_job_id=job.id)
                 await service.run_standalone_analysis(
                     files=files,
                     extracted_data=payload.extracted_data,
@@ -180,37 +171,29 @@ def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Work
 
 
 async def lifespan() -> AsyncGenerator[None]:
-    """Initialize configured models and release worker resources at shutdown."""
-    if get_settings().model_manifest_path:
-        init_model_detectors()
+    """Release worker database resources at shutdown."""
     try:
         yield
     finally:
-        reset_model_detectors()
-        reset_model_registry()
         await db.get_engine().dispose()
 
 
 def main() -> None:
-    """Start the configured Fraud Shield Hatchet worker."""
+    """Start the Fraud Shield Hatchet CPU worker."""
     settings = get_settings()
     client = hatchet()
     pool = settings.worker_pool.strip().lower()
-
-    post_verify = build_post_verify_workflow(client)
-    if pool == "fraud-gpu":
-        workflows: list[BaseWorkflow[Any]] = [post_verify]
-        accelerator = "gpu"
-        name = "repody-fraud-gpu-worker"
-    else:
-        workflows = [build_pre_check_workflow(client), post_verify, *build_scan_workflows(client)]
-        accelerator = "cpu"
-        name = "repody-fraud-cpu-worker" if pool == "fraud-cpu" else "repody-fraud-worker"
+    workflows: list[BaseWorkflow[Any]] = [
+        build_pre_check_workflow(client),
+        build_post_verify_workflow(client),
+        *build_scan_workflows(client),
+    ]
+    name = "repody-fraud-cpu-worker" if pool == "fraud-cpu" else "repody-fraud-worker"
 
     worker = client.worker(
         name,
         slots=settings.worker_concurrency,
-        labels={"pool": "fraud", "accelerator": accelerator},
+        labels={"pool": "fraud", "accelerator": "cpu"},
         workflows=workflows,
         lifespan=lifespan,
     )
