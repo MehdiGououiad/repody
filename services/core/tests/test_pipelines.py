@@ -304,11 +304,9 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     ]
     assert fake.stubs.registered[FRAUD_PRE_CHECK_TASK].calls[0][1] == [
         DesiredWorkerLabel(key="pool", value="fraud", required=True),
-        DesiredWorkerLabel(key="accelerator", value="cpu", required=True),
     ]
     assert fake.stubs.registered[FRAUD_POST_VERIFY_TASK].calls[0][1] == [
         DesiredWorkerLabel(key="pool", value="fraud", required=True),
-        DesiredWorkerLabel(key="accelerator", value="gpu", required=False, weight=100),
     ]
 
     assert fake.stubs.registered[FRAUD_PRE_CHECK_TASK].calls[0][2] == "pipe:0"

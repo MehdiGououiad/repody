@@ -39,10 +39,7 @@ from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.schemas.jobs import SCAN_EXECUTION_TIMEOUT, ScanTaskInput
 from repody_fraud.settings import get_settings
 
-_CPU_LABELS = [
-    DesiredWorkerLabel(key="pool", value="fraud", required=True),
-    DesiredWorkerLabel(key="accelerator", value="cpu", required=True),
-]
+_FRAUD_POOL = [DesiredWorkerLabel(key="pool", value="fraud", required=True)]
 
 
 def _build_worker_service(session: AsyncSession, *, scan_job_id: str | None = None) -> FraudService:
@@ -55,14 +52,14 @@ def _build_worker_service(session: AsyncSession, *, scan_job_id: str | None = No
 def build_pre_check_workflow(
     client: Hatchet,
 ) -> Standalone[FraudPreCheckInput, FraudPreCheckOutput]:
-    """Register ``fraud.pre_check`` for the CPU worker."""
+    """Register ``fraud.pre_check``."""
 
     @client.task(
         name=FRAUD_PRE_CHECK_TASK,
         input_validator=FraudPreCheckInput,
         execution_timeout=timedelta(minutes=5),
         retries=2,
-        desired_worker_labels=_CPU_LABELS,
+        desired_worker_labels=_FRAUD_POOL,
     )
     async def pre_check(input: FraudPreCheckInput, _ctx: Context) -> FraudPreCheckOutput:
         async with db.get_session_factory()() as session:
@@ -75,14 +72,14 @@ def build_pre_check_workflow(
 def build_post_verify_workflow(
     client: Hatchet,
 ) -> Standalone[FraudPostVerifyInput, FraudPostVerifyOutput]:
-    """Register ``fraud.post_verify`` for the Fraud CPU worker."""
+    """Register ``fraud.post_verify``."""
 
     @client.task(
         name=FRAUD_POST_VERIFY_TASK,
         input_validator=FraudPostVerifyInput,
         execution_timeout=timedelta(minutes=10),
         retries=2,
-        desired_worker_labels=_CPU_LABELS,
+        desired_worker_labels=_FRAUD_POOL,
     )
     async def post_verify(input: FraudPostVerifyInput, _ctx: Context) -> FraudPostVerifyOutput:
         async with db.get_session_factory()() as session:
@@ -113,7 +110,7 @@ def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Work
         retries=2,
         backoff_factor=2.0,
         backoff_max_seconds=30,
-        desired_worker_labels=_CPU_LABELS,
+        desired_worker_labels=_FRAUD_POOL,
     )
     async def run_scan(input: ScanTaskInput, ctx: Context) -> None:
         try:
@@ -157,12 +154,12 @@ def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Work
         ),
     )
 
-    @upkeep.task(execution_timeout=timedelta(seconds=50), desired_worker_labels=_CPU_LABELS)
+    @upkeep.task(execution_timeout=timedelta(seconds=50), desired_worker_labels=_FRAUD_POOL)
     async def maintain_scans(_input: EmptyModel, _ctx: Context) -> None:
         async with db.get_session_factory()() as session:
             await FraudJobs(SqlFraudJobStore(session), get_s3_storage()).upkeep()
 
-    @upkeep.task(execution_timeout=timedelta(seconds=45), desired_worker_labels=_CPU_LABELS)
+    @upkeep.task(execution_timeout=timedelta(seconds=45), desired_worker_labels=_FRAUD_POOL)
     async def clean_attempt_evidence(_input: EmptyModel, _ctx: Context) -> None:
         async with db.get_session_factory()() as session:
             await FraudJobs(SqlFraudJobStore(session), get_s3_storage()).clean_abandoned_evidence()
@@ -179,21 +176,18 @@ async def lifespan() -> AsyncGenerator[None]:
 
 
 def main() -> None:
-    """Start the Fraud Shield Hatchet CPU worker."""
+    """Start the Fraud Shield Hatchet worker."""
     settings = get_settings()
     client = hatchet()
-    pool = settings.worker_pool.strip().lower()
     workflows: list[BaseWorkflow[Any]] = [
         build_pre_check_workflow(client),
         build_post_verify_workflow(client),
         *build_scan_workflows(client),
     ]
-    name = "repody-fraud-cpu-worker" if pool == "fraud-cpu" else "repody-fraud-worker"
-
     worker = client.worker(
-        name,
+        "repody-fraud-worker",
         slots=settings.worker_concurrency,
-        labels={"pool": "fraud", "accelerator": "cpu"},
+        labels={"pool": "fraud"},
         workflows=workflows,
         lifespan=lifespan,
     )

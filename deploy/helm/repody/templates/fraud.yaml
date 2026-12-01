@@ -107,8 +107,6 @@ spec:
             {{- include "repody.fraudEnv" . | nindent 12 }}
             - name: OTEL_SERVICE_NAME
               value: repody-fraud-worker
-            - name: FRAUD_WORKER_POOL
-              value: {{ $worker.pool | default "fraud-cpu" | quote }}
             - name: FRAUD_WORKER_CONCURRENCY
               value: {{ $worker.concurrency | quote }}
             - name: HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED
@@ -120,76 +118,6 @@ spec:
             failureThreshold: 4
           resources:
             {{- toYaml $worker.resources | nindent 12 }}
-      volumes:
-        - { name: tmp, emptyDir: {} }
-{{- end }}
-{{- if .Values.fraud.gpuWorkers.enabled }}
----
-{{- $gpu := .Values.fraud.gpuWorkers }}
-{{- $gpuImage := merge (deepCopy ($gpu.image | default dict)) .Values.images.fraud }}
-{{- $gpuCtx := dict "root" . "component" "fraud-gpu-worker" }}
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: {{ include "repody.fullname" . }}-fraud-gpu-worker
-  labels:
-    {{- include "repody.labels" . | nindent 4 }}
-    app.kubernetes.io/component: fraud-gpu-worker
-spec:
-  {{- if not $gpu.autoscaling.enabled }}
-  replicas: {{ $gpu.replicas }}
-  {{- end }}
-  selector:
-    matchLabels:
-      {{- include "repody.selectorLabels" $gpuCtx | nindent 6 }}
-  template:
-    metadata:
-      labels:
-        {{- include "repody.selectorLabels" $gpuCtx | nindent 8 }}
-      annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
-    spec:
-      {{- include "repody.podDefaults" $gpuCtx | nindent 6 }}
-      {{- with $gpu.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with $gpu.tolerations }}
-      tolerations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      terminationGracePeriodSeconds: {{ $gpu.terminationGracePeriodSeconds }}
-      containers:
-        - name: fraud-gpu-worker
-          image: {{ include "repody.image" (dict "image" $gpuImage "root" .) | quote }}
-          imagePullPolicy: {{ $gpuImage.pullPolicy }}
-          args: [python, -m, repody_fraud.worker]
-          securityContext:
-            {{- include "repody.containerSecurityContext" . | nindent 12 }}
-          volumeMounts:
-            - { name: tmp, mountPath: /tmp }
-          {{- include "repody.backendEnvFrom" . | nindent 10 }}
-          env:
-            {{- include "repody.fraudEnv" . | nindent 12 }}
-            - name: OTEL_SERVICE_NAME
-              value: repody-fraud-gpu-worker
-            - name: FRAUD_WORKER_POOL
-              value: "fraud-gpu"
-            - name: FRAUD_WORKER_CONCURRENCY
-              value: {{ $gpu.concurrency | quote }}
-            {{- with $gpu.neuralModelPath }}
-            - name: FRAUD_NEURAL_MODEL_PATH
-              value: {{ . | quote }}
-            {{- end }}
-            - name: HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED
-              value: "true"
-          livenessProbe:
-            httpGet: { path: /health, port: 8001 }
-            initialDelaySeconds: 45
-            periodSeconds: 15
-            failureThreshold: 4
-          resources:
-            {{- toYaml $gpu.resources | nindent 12 }}
       volumes:
         - { name: tmp, emptyDir: {} }
 {{- end }}

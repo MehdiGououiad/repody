@@ -108,7 +108,6 @@ class HatchetStageInvoker:
             child_key=payload.stage_id,
             desired_worker_labels=[
                 DesiredWorkerLabel(key="pool", value="fraud", required=True),
-                DesiredWorkerLabel(key="accelerator", value="cpu", required=True),
             ],
         )
 
@@ -119,6 +118,5 @@ class HatchetStageInvoker:
             child_key=payload.stage_id,
             desired_worker_labels=[
                 DesiredWorkerLabel(key="pool", value="fraud", required=True),
-                DesiredWorkerLabel(key="accelerator", value="gpu", required=False, weight=100),
             ],
         )

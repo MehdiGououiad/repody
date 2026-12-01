@@ -97,9 +97,6 @@ x-fraud-env: &fraud-env
   FRAUD_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
   FRAUD_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
   FRAUD_HATCHET_ENABLED: ${HATCHET_ENABLED:-true}
-  FRAUD_NEURAL_MODEL_PATH: ${FRAUD_NEURAL_MODEL_PATH:-}
-  FRAUD_EXPLAINER_BASE_URL: ${FRAUD_EXPLAINER_BASE_URL:-}
-  FRAUD_EXPLAINER_API_KEY: ${FRAUD_EXPLAINER_API_KEY:-}
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
   HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
   HATCHET_CLIENT_TLS_STRATEGY: none
@@ -456,7 +453,6 @@ services:
         condition: service_healthy
     environment:
       <<: *fraud-env
-      FRAUD_WORKER_POOL: fraud-cpu
       FRAUD_WORKER_CONCURRENCY: ${FRAUD_WORKER_CONCURRENCY:-4}
       HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
       HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
