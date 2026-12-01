@@ -65,6 +65,7 @@ jobs:
               - 'lib/api/catalog.json'
               - '.github/workflows/ci.yml'
             services:
+              - 'benchmarks/**'
               - 'packages/repody-common/**'
               - 'services/core/**'
               - 'services/fraud/**'
@@ -219,10 +220,11 @@ jobs:
           rm -rf "$wheels"
       - name: Lint and format check (ruff)
         run: |
-          uv run --no-sync --no-build ruff format --check packages/repody-common services/core services/fraud
-          uv run --no-sync --no-build ruff check packages/repody-common services/core services/fraud
+          uv run --no-sync --no-build ruff format --check benchmarks/fraud packages/repody-common services/core services/fraud
+          uv run --no-sync --no-build ruff check benchmarks/fraud packages/repody-common services/core services/fraud
       - name: Typecheck (pyright)
         run: |
+          uv run --no-sync --no-build pyright benchmarks/fraud
           uv run --no-sync --no-build pyright -p packages/repody-common
           uv run --no-sync --no-build pyright -p services/core
           uv run --no-sync --no-build pyright -p services/fraud
@@ -232,6 +234,7 @@ jobs:
           uv run --no-sync --no-build --directory services/fraud lint-imports
       - name: Pytest (repody-common, repody-core, repody-fraud)
         run: |
+          uv run --no-sync --no-build pytest -q --tb=short benchmarks/fraud
           uv run --no-sync --no-build --directory packages/repody-common pytest -q --tb=short
           uv run --no-sync --no-build --directory services/core pytest -q --tb=short
           uv run --no-sync --no-build --directory services/fraud pytest -q --tb=short

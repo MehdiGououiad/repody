@@ -77,8 +77,9 @@ class ScanError(ValueError):
 
 
 def sample_path(root: Path, sample: Sample) -> Path:
-    document = (root / sample.path).resolve()
-    if not document.is_relative_to(root) or not document.is_file():
+    resolved_root = root.resolve()
+    document = (resolved_root / sample.path).resolve()
+    if not document.is_relative_to(resolved_root) or not document.is_file():
         raise ValueError(
             f"Sample {sample.id} needs a readable document inside the corpus directory."
         )

@@ -1,0 +1,175 @@
+"""Unit tests for the Fraud decision benchmark runner and smoke corpus generator."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+_BENCH_DIR = Path(__file__).resolve().parent
+
+
+def _load(name: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, _BENCH_DIR / f"{name}.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+evaluate_mod = _load("evaluate")
+smoke_mod = _load("make_smoke_corpus")
+
+
+def _sample(**overrides: Any) -> Any:
+    base: dict[str, Any] = {
+        "id": "s1",
+        "path": "a.pdf",
+        "label": "genuine",
+        "group": "g1",
+        "document_type": "invoice",
+        "locale": "en-GB",
+        "variant": "digital",
+        "partition": "calibration",
+    }
+    base.update(overrides)
+    return evaluate_mod.Sample(**base)
+
+
+def test_smoke_corpus_is_deterministic_and_passes_validation(tmp_path: Path) -> None:
+    first_dir = tmp_path / "run1"
+    second_dir = tmp_path / "run2"
+    manifest_a = smoke_mod.generate(first_dir)
+    manifest_b = smoke_mod.generate(second_dir)
+
+    raw_a = manifest_a.read_bytes()
+    assert raw_a == manifest_b.read_bytes()
+
+    corpus = evaluate_mod.Corpus.model_validate_json(raw_a)
+    corpus.validate_partitions(first_dir)
+    labels = {sample.label for sample in corpus.samples}
+    assert labels == {"genuine", "fraud"}
+    assert len(corpus.samples) == 13
+
+
+def test_validate_partitions_rejects_duplicate_ids_and_cross_partition_leakage(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.pdf").write_bytes(b"%PDF-1.4 sample-a")
+    (tmp_path / "b.pdf").write_bytes(b"%PDF-1.4 sample-b")
+    (tmp_path / "a_copy.pdf").write_bytes(b"%PDF-1.4 sample-a")
+
+    with pytest.raises(ValueError, match="Duplicate sample ID"):
+        evaluate_mod.Corpus(
+            samples=[
+                _sample(id="dup", path="a.pdf", group="g1", partition="calibration"),
+                _sample(id="dup", path="b.pdf", group="g2", partition="holdout"),
+            ]
+        ).validate_partitions(tmp_path)
+
+    with pytest.raises(ValueError, match="more than one partition"):
+        evaluate_mod.Corpus(
+            samples=[
+                _sample(id="s1", path="a.pdf", group="shared", partition="calibration"),
+                _sample(id="s2", path="b.pdf", group="shared", partition="holdout"),
+            ]
+        ).validate_partitions(tmp_path)
+
+    with pytest.raises(ValueError, match="duplicates bytes"):
+        evaluate_mod.Corpus(
+            samples=[
+                _sample(id="s1", path="a.pdf", group="g1", partition="calibration"),
+                _sample(id="s2", path="a_copy.pdf", group="g2", partition="holdout"),
+            ]
+        ).validate_partitions(tmp_path)
+
+
+def test_sample_path_rejects_traversal_even_with_unresolved_root(tmp_path: Path) -> None:
+    corpus_dir = tmp_path / "corpus"
+    corpus_dir.mkdir()
+    secret = tmp_path / "secret.pdf"
+    secret.write_bytes(b"secret")
+
+    unresolved_root = corpus_dir / "."
+    with pytest.raises(ValueError, match="inside the corpus directory"):
+        evaluate_mod.sample_path(unresolved_root, _sample(path="../secret.pdf"))
+
+
+def test_summarize_preserves_unscored_coverage_and_missing_denominators() -> None:
+    rows = [
+        evaluate_mod.Observation(
+            id="g1",
+            label="genuine",
+            document_type="invoice",
+            locale="en-GB",
+            variant="digital",
+            decision="auto_pass",
+            risk_score=0,
+        ),
+        evaluate_mod.Observation(
+            id="g2",
+            label="genuine",
+            document_type="invoice",
+            locale="en-GB",
+            variant="scan",
+            decision="four_eyes_review",
+            risk_score=50,
+        ),
+        evaluate_mod.Observation(
+            id="f1",
+            label="fraud",
+            document_type="invoice",
+            locale="en-GB",
+            variant="changed_total",
+            decision="short_circuit_reject",
+            risk_score=90,
+        ),
+        evaluate_mod.Observation(
+            id="f2",
+            label="fraud",
+            document_type="invoice",
+            locale="en-GB",
+            variant="covered_total",
+            decision="unscored",
+            error="TimeoutError",
+        ),
+    ]
+    summary = evaluate_mod.summarize(rows)
+    assert summary["scored"] == {"count": 3, "total": 4, "rate": 0.75}
+    assert summary["genuine_reviewed"] == {"count": 1, "total": 2, "rate": 0.5}
+    assert summary["genuine_rejected"] == {"count": 0, "total": 2, "rate": 0.0}
+    assert summary["fraud_missed"] == {"count": 0, "total": 1, "rate": 0.0}
+    assert summary["escalation_precision"] == {"count": 1, "total": 2, "rate": 0.5}
+    assert summary["four_eyes_workload"] == {"count": 1, "total": 3, "rate": pytest.approx(1 / 3)}
+
+    only_unscored = evaluate_mod.summarize([rows[-1]])
+    assert only_unscored["scored"] == {"count": 0, "total": 1, "rate": 0.0}
+    assert only_unscored["genuine_reviewed"]["rate"] is None
+    assert only_unscored["fraud_missed"]["rate"] is None
+    assert only_unscored["escalation_precision"]["rate"] is None
+
+
+def test_evaluate_records_unscored_on_api_error_and_rejects_empty_partition(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.pdf").write_bytes(b"%PDF-1.4 sample")
+    corpus = evaluate_mod.Corpus(samples=[_sample(path="a.pdf", partition="smoke")])
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"detail": "queue down"})
+
+    with httpx.Client(
+        base_url="http://fraud.test/api/fraud/v1/",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        rows = evaluate_mod.evaluate(client, corpus, tmp_path, "smoke", timeout=5)
+        assert len(rows) == 1
+        assert rows[0].decision == "unscored"
+        assert rows[0].error == "Expected HTTP 202, got 503."
+
+        with pytest.raises(ValueError, match="No documents in the holdout partition"):
+            evaluate_mod.evaluate(client, corpus, tmp_path, "holdout", timeout=5)
