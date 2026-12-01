@@ -199,27 +199,33 @@ def _scan_assertions_for_provenance(
 
 
 def _extract_error_codes_from_entries(entries: Any) -> list[str]:
-    if not entries:
+    if not isinstance(entries, list):
         return []
     return [
         str(entry["code"]) for entry in entries if isinstance(entry, dict) and entry.get("code")
     ]
 
 
-def _collect_validation_results_codes(val_results: Any) -> list[str]:
+def _collect_validation_results_codes(val_results: Any) -> tuple[list[str], list[str]]:
     if not isinstance(val_results, dict):
-        return []
-    codes: list[str] = []
+        return [], []
     active_res = val_results.get("activeManifest")
-    if isinstance(active_res, dict):
-        codes.extend(_extract_error_codes_from_entries(active_res.get("failure")))
-    for ing_delta in val_results.get("ingredientDeltas") or []:
+    active = (
+        _extract_error_codes_from_entries(active_res.get("failure"))
+        if isinstance(active_res, dict)
+        else []
+    )
+    ingredients: list[str] = []
+    ingredient_deltas = val_results.get("ingredientDeltas")
+    if not isinstance(ingredient_deltas, list):
+        return active, ingredients
+    for ing_delta in ingredient_deltas:
         if not isinstance(ing_delta, dict):
             continue
         deltas = ing_delta.get("validationDeltas")
         if isinstance(deltas, dict):
-            codes.extend(_extract_error_codes_from_entries(deltas.get("failure")))
-    return codes
+            ingredients.extend(_extract_error_codes_from_entries(deltas.get("failure")))
+    return active, ingredients
 
 
 def _collect_ingredient_validation_codes(
@@ -236,27 +242,34 @@ def _collect_ingredient_validation_codes(
 def _collect_validation_error_codes(
     manifest_store: dict[str, Any],
     chain: list[tuple[str, dict[str, Any], bool]],
-) -> list[str]:
-    codes = _extract_error_codes_from_entries(manifest_store.get("validation_status"))
-    codes.extend(_collect_validation_results_codes(manifest_store.get("validation_results")))
-    codes.extend(_collect_ingredient_validation_codes(chain))
-    # Preserve order while deduplicating.
-    return list(dict.fromkeys(codes))
+) -> dict[str, list[str]]:
+    active, ingredients = _collect_validation_results_codes(
+        manifest_store.get("validation_results")
+    )
+    ingredients.extend(_collect_ingredient_validation_codes(chain))
+    unscoped = _extract_error_codes_from_entries(manifest_store.get("validation_status"))
+    return {
+        "active_manifest": list(dict.fromkeys(active)),
+        "ingredients": list(dict.fromkeys(ingredients)),
+        "unscoped": list(dict.fromkeys(unscoped)),
+    }
 
 
 def _build_validation_finding(
     *,
     resolved_state: str | None,
-    failed_codes: list[str],
+    failures: dict[str, list[str]],
     location_prefix: str,
     page: int | None,
     bbox: tuple[float, float, float, float] | None,
     source_label: str | None,
 ) -> FraudFinding | None:
+    failed_codes = list(dict.fromkeys(code for codes in failures.values() for code in codes))
     state_invalid = resolved_state is not None and resolved_state.strip().lower() == "invalid"
     if not failed_codes and not state_invalid:
         return None
-    integrity_failure = not _HARD_FAILURES.isdisjoint(failed_codes)
+    # Ingredient and legacy unscoped errors cannot establish an active asset mismatch.
+    integrity_failure = not _HARD_FAILURES.isdisjoint(failures["active_manifest"])
     detail_parts: list[str] = []
     if resolved_state:
         detail_parts.append(f"validation_state={resolved_state}")
@@ -278,6 +291,7 @@ def _build_validation_finding(
             "kind": "c2pa_provenance",
             "validation_state": resolved_state,
             "failed_codes": failed_codes,
+            "failed_by_scope": failures,
             "source_label": source_label,
         },
     )
@@ -318,13 +332,13 @@ def evaluate_c2pa_manifest(
     """Evaluate a parsed C2PA manifest store dict (including nested ingredients) into findings."""
     findings: list[FraudFinding] = []
     chain = _collect_manifest_chain(manifest_store)
-    failed_codes = _collect_validation_error_codes(manifest_store, chain)
+    failures = _collect_validation_error_codes(manifest_store, chain)
     resolved_state = validation_state or str(manifest_store.get("validation_state") or "") or None
     location_prefix = f"[{source_label}] " if source_label else ""
 
     validation = _build_validation_finding(
         resolved_state=resolved_state,
-        failed_codes=failed_codes,
+        failures=failures,
         location_prefix=location_prefix,
         page=page,
         bbox=bbox,
