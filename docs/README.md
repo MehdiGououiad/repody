@@ -10,6 +10,7 @@
 | Deploy to a VPS (Docker Compose, Tailscale, Cloudflare Tunnel) | [../deploy/vps/README.md](../deploy/vps/README.md)                                                                      |
 | NuExtract3 on a serverless GPU (vLLM on Modal, free tier)      | [../deploy/modal/README.md](../deploy/modal/README.md)                                                                  |
 | Understand product / architecture (map, request flow, layers)  | [../CONTEXT.md](../CONTEXT.md)                                                                                          |
+| Understand Fraud Shield and its validation roadmap             | [FRAUD.md](./FRAUD.md)                                                                                                  |
 | Document extraction / VLM / OCR                                | [EXTRACTION.md](./EXTRACTION.md)                                                                                        |
 | Run, workflow and builder states (state machines)              | [LIFECYCLES.md](./LIFECYCLES.md)                                                                                        |
 | Backend, tests, scripts                                        | [DEVELOPMENT.md](./DEVELOPMENT.md)                                                                                      |

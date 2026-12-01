@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 DocumentType = Literal["invoice", "bank_statement", "payslip", "identity_doc", "generic"]
 DecisionBand = Literal["auto_pass", "four_eyes_review", "short_circuit_reject"]
 
-DEFAULT_POLICY_VERSION = "2026.11-1f1"
+DEFAULT_POLICY_VERSION = "2026.11-1f2"
 
 
 class ScoreBreakdown(BaseModel):

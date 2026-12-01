@@ -286,7 +286,9 @@ def test_pdf_structure_detects_timestamp_paradox_xmp_history_and_trailer_id_drif
     edited_bytes = buf.getvalue()
     inc_by_code = {f.code: f for f in analyze_pdf_structure(edited_bytes)}
     assert "PDF_TRAILER_ID_MISMATCH" in inc_by_code
-    assert inc_by_code["PDF_TRAILER_ID_MISMATCH"].signal_class == "corroborating"
+    trailer_finding = inc_by_code["PDF_TRAILER_ID_MISMATCH"]
+    assert trailer_finding.signal_class == "contextual"
+    assert trailer_finding.severity == "low"
 
 
 def test_pdf_structure_producer_matrix_contextual_vs_corroborating() -> None:
@@ -806,14 +808,21 @@ def test_c2pa_nested_ingredients_v2_actions_validation_state_and_embedded_images
     findings = evaluate_c2pa_manifest(manifest_store, validation_state="Invalid")
     by_code = {f.code: f for f in findings}
     assert set(by_code.keys()) == {
-        "C2PA_MANIFEST_TAMPERED",
+        "C2PA_MANIFEST_UNVERIFIED",
         "C2PA_AI_GENERATED_MEDIA",
         "C2PA_EDITED_PROVENANCE",
     }
-    assert by_code["C2PA_MANIFEST_TAMPERED"].signal_class == "hard"
-    assert by_code["C2PA_MANIFEST_TAMPERED"].confidence == 0.97
-    assert by_code["C2PA_AI_GENERATED_MEDIA"].signal_class == "hard"
-    assert by_code["C2PA_AI_GENERATED_MEDIA"].confidence == 0.97
+    assert by_code["C2PA_MANIFEST_UNVERIFIED"].signal_class == "contextual"
+    assert by_code["C2PA_AI_GENERATED_MEDIA"].signal_class == "contextual"
+    failed_binding = {
+        **manifest_store,
+        "validation_status": [{"code": "assertion.dataHash.mismatch"}],
+    }
+    assert (
+        evaluate_c2pa_manifest(failed_binding, validation_state="Invalid")[0].signal_class == "hard"
+    )
+    untrusted = {**manifest_store, "validation_status": [{"code": "signingCredential.untrusted"}]}
+    assert all(f.signal_class == "contextual" for f in evaluate_c2pa_manifest(untrusted))
     assert by_code["C2PA_AI_GENERATED_MEDIA"].evidence_data is not None
     assert by_code["C2PA_AI_GENERATED_MEDIA"].evidence_data["detected_in_ingredient"] is True
 
@@ -831,7 +840,9 @@ def test_c2pa_nested_ingredients_v2_actions_validation_state_and_embedded_images
         def json(self) -> str:
             return json.dumps(manifest_store)
 
-    def fake_try_create(format_or_path: str, stream: Any) -> Any:
+    def fake_try_create(format_or_path: str, stream: Any, manifest_data: Any, context: Any) -> Any:
+        assert manifest_data is None
+        assert context is not None
         if format_or_path == "image/jpeg":
             return FakeReader()
         return None
