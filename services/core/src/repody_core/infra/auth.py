@@ -1,10 +1,9 @@
 """Caller identity and RBAC for ``repody_core`` (Keycloak RS256 JWKS)."""
 
 from dataclasses import dataclass
-from functools import lru_cache
 
-import jwt
-
+from repody_common.keycloak import InvalidTokenError as InvalidTokenError
+from repody_common.keycloak import verify_keycloak_identity
 from repody_core.settings import get_settings
 
 CORE_PERMISSIONS: dict[str, frozenset[str]] = {
@@ -50,8 +49,6 @@ CORE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
 }
 
-CLIENT_GROUP_PREFIX = "client-"
-
 
 @dataclass(frozen=True, slots=True)
 class CoreUser:
@@ -76,44 +73,15 @@ class CoreUser:
 DEV_USER = CoreUser(subject="dev-local", roles=frozenset({"platform_admin"}))
 
 
-class InvalidTokenError(Exception):
-    """Raised when a bearer token fails verification."""
-
-
-@lru_cache
-def _jwks(url: str) -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(url, cache_keys=True, timeout=5)
-
-
 def user_from_token(token: str) -> CoreUser:
-    """Verify a Keycloak RS256 bearer access token against JWKS."""
+    """Verify a Keycloak access token and construct the service's caller."""
     settings = get_settings()
-    issuer = (settings.oidc_issuer or "").rstrip("/")
-    jwks_url = settings.oidc_jwks_url or f"{issuer}/protocol/openid-connect/certs"
-    try:
-        key = _jwks(jwks_url).get_signing_key_from_jwt(token).key
-        claims = jwt.decode(
-            token,
-            key,
-            algorithms=["RS256"],
-            issuer=issuer,
-            audience=settings.oidc_audience,
-            options={"verify_aud": bool(settings.oidc_audience), "require": ["sub", "exp"]},
-        )
-    except jwt.PyJWTError as exc:
-        raise InvalidTokenError(str(exc)) from exc
-    if claims.get("typ") != "Bearer":
-        raise InvalidTokenError("Not an access token.")
-    roles = (
-        frozenset((claims.get("realm_access") or {}).get("roles") or ()) & CORE_PERMISSIONS.keys()
+    identity = verify_keycloak_identity(
+        token,
+        issuer=settings.oidc_issuer,
+        jwks_url=settings.oidc_jwks_url,
+        audience=settings.oidc_audience,
+        allowed_roles=CORE_PERMISSIONS.keys(),
+        require_client_group=settings.require_client_group,
     )
-    groups = {str(group).strip("/").rsplit("/", 1)[-1] for group in claims.get("groups") or []}
-    clients = sorted(
-        name
-        for name in (g.lower() for g in groups)
-        if name.startswith(CLIENT_GROUP_PREFIX) and len(name) > len(CLIENT_GROUP_PREFIX)
-    )
-    client = clients[0] if clients else None
-    if settings.require_client_group and client is None and "platform_admin" not in roles:
-        roles = frozenset()
-    return CoreUser(subject=str(claims["sub"]), roles=roles, client=client)
+    return CoreUser(subject=identity.subject, roles=identity.roles, client=identity.client)

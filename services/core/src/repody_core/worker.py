@@ -48,6 +48,109 @@ async def lifespan() -> AsyncGenerator[None]:
     await db.get_engine().dispose()
 
 
+async def recover_dispatches(_input: EmptyModel, _ctx: Any) -> None:
+    async with db.get_session_factory()() as session:
+        pending = await SqlCoreStore(session).pending_pipeline_dispatches(20)
+    dispatcher = HatchetEventPublisher()
+    for item in pending:
+        pipeline_id = item.pipeline_run_id
+        if pipeline_id is None:
+            continue
+        try:
+            run_id = await dispatcher.dispatch_pipeline(item)
+            if run_id:
+                async with db.get_session_factory()() as session:
+                    await SqlCoreStore(session).set_pipeline_hatchet_run(
+                        pipeline_id=pipeline_id, hatchet_run_id=run_id
+                    )
+        except Exception:
+            log.warning("pipeline_dispatch_still_pending", pipeline_id=item.pipeline_run_id)
+
+
+async def read_pipeline_approval(
+    input: PipelineApprovalRequest, _ctx: Any
+) -> PipelineApprovalState:
+    async with db.get_session_factory()() as session:
+        store = SqlCoreStore(session)
+        approval = await store.get_approval(input.approval_id)
+        if approval is None and input.initial_payload is not None and input.stage_name:
+            case = await store.get_case(input.case_id, account=None)
+            if case is None:
+                return PipelineApprovalState(status="invalid")
+            try:
+                approval = await store.create_approval(
+                    approval_id=input.approval_id,
+                    case_id=case.id,
+                    stage_name=input.stage_name,
+                    payload_snapshot=input.initial_payload,
+                    payload_sha256=canonical_sha256(input.initial_payload),
+                    actor_sub="system:pipeline",
+                    account_id=case.account_id,
+                )
+            except IntegrityError:
+                await session.rollback()
+                approval = await store.get_approval(input.approval_id)
+        if (
+            approval is None
+            or approval.case_id != input.case_id
+            or (input.stage_name is not None and approval.stage_name != input.stage_name)
+        ):
+            return PipelineApprovalState(status="invalid")
+        if approval.status == "approved":
+            if (
+                not approval.maker_sub
+                or not approval.checker_sub
+                or approval.maker_sub == approval.checker_sub
+                or canonical_sha256(approval.payload_snapshot) != approval.payload_sha256
+            ):
+                return PipelineApprovalState(status="invalid")
+            return PipelineApprovalState(
+                status="approved",
+                payload_snapshot=approval.payload_snapshot,
+                checker_decided_at=approval.checker_decided_at,
+            )
+        return PipelineApprovalState(
+            status=approval.status, checker_decided_at=approval.checker_decided_at
+        )
+
+
+async def record_pipeline_status(input: PipelineStatusUpdate, _ctx: Any) -> None:
+    async with db.get_session_factory()() as session:
+        await SqlCoreStore(session).set_pipeline_status(input.pipeline_id, input.status)
+
+
+async def wait_for_pipeline_approval(
+    request: PipelineApprovalRequest,
+    ctx: DurableContext,
+    read_approval: Standalone[PipelineApprovalRequest, PipelineApprovalState],
+    approval_sla: timedelta,
+) -> PipelineApprovalState:
+    deadline = await ctx.aio_now() + approval_sla
+    attempt = 0
+    while True:
+        state = await read_approval.aio_run(
+            request, child_key=f"approval:{request.approval_id}:{attempt}"
+        )
+        if state.status == "invalid":
+            return state
+        if state.status in ("approved", "rejected"):
+            if state.checker_decided_at is None or state.checker_decided_at > deadline:
+                return PipelineApprovalState(status="timed_out")
+            return state
+        remaining = deadline - await ctx.aio_now()
+        if remaining <= timedelta():
+            return PipelineApprovalState(status="timed_out")
+        # An event speeds up the read. The timer covers races and missed notifications.
+        await ctx.aio_wait_for(
+            f"four-eyes:{request.approval_id}:{attempt}",
+            or_(
+                SleepCondition(min(remaining, timedelta(seconds=30))),
+                UserEventCondition(event_key=APPROVAL_DECIDED_EVENT, scope=request.approval_id),
+            ),
+        )
+        attempt += 1
+
+
 def build_pipeline_workflows(
     client: Hatchet,
 ) -> tuple[
@@ -70,84 +173,21 @@ def build_pipeline_workflows(
         ),
     )
 
-    @upkeep.task(execution_timeout=timedelta(seconds=50), desired_worker_labels=core_pool)
-    async def recover_dispatches(_input: EmptyModel, _ctx: Any) -> None:
-        async with db.get_session_factory()() as session:
-            pending = await SqlCoreStore(session).pending_pipeline_dispatches(20)
-        dispatcher = HatchetEventPublisher()
-        for item in pending:
-            pipeline_id = item.pipeline_run_id
-            if pipeline_id is None:
-                continue
-            try:
-                run_id = await dispatcher.dispatch_pipeline(item)
-                if run_id:
-                    async with db.get_session_factory()() as session:
-                        await SqlCoreStore(session).set_pipeline_hatchet_run(
-                            pipeline_id=pipeline_id, hatchet_run_id=run_id
-                        )
-            except Exception:
-                log.warning("pipeline_dispatch_still_pending", pipeline_id=item.pipeline_run_id)
-
-    @client.task(
+    upkeep.task(execution_timeout=timedelta(seconds=50), desired_worker_labels=core_pool)(
+        recover_dispatches
+    )
+    read_approval = client.task(
         name="core.pipeline_approval",
         input_validator=PipelineApprovalRequest,
         desired_worker_labels=core_pool,
         retries=2,
-    )
-    async def read_approval(input: PipelineApprovalRequest, _ctx: Any) -> PipelineApprovalState:
-        async with db.get_session_factory()() as session:
-            store = SqlCoreStore(session)
-            approval = await store.get_approval(input.approval_id)
-            if approval is None and input.initial_payload is not None and input.stage_name:
-                case = await store.get_case(input.case_id, account=None)
-                if case is None:
-                    return PipelineApprovalState(status="invalid")
-                try:
-                    approval = await store.create_approval(
-                        approval_id=input.approval_id,
-                        case_id=case.id,
-                        stage_name=input.stage_name,
-                        payload_snapshot=input.initial_payload,
-                        payload_sha256=canonical_sha256(input.initial_payload),
-                        actor_sub="system:pipeline",
-                        account_id=case.account_id,
-                    )
-                except IntegrityError:
-                    await session.rollback()
-                    approval = await store.get_approval(input.approval_id)
-            if (
-                approval is None
-                or approval.case_id != input.case_id
-                or (input.stage_name is not None and approval.stage_name != input.stage_name)
-            ):
-                return PipelineApprovalState(status="invalid")
-            if approval.status == "approved":
-                if (
-                    not approval.maker_sub
-                    or not approval.checker_sub
-                    or approval.maker_sub == approval.checker_sub
-                    or canonical_sha256(approval.payload_snapshot) != approval.payload_sha256
-                ):
-                    return PipelineApprovalState(status="invalid")
-                return PipelineApprovalState(
-                    status="approved",
-                    payload_snapshot=approval.payload_snapshot,
-                    checker_decided_at=approval.checker_decided_at,
-                )
-            return PipelineApprovalState(
-                status=approval.status, checker_decided_at=approval.checker_decided_at
-            )
-
-    @client.task(
+    )(read_pipeline_approval)
+    record_status = client.task(
         name="core.pipeline_status",
         input_validator=PipelineStatusUpdate,
         desired_worker_labels=core_pool,
         retries=2,
-    )
-    async def record_status(input: PipelineStatusUpdate, _ctx: Any) -> None:
-        async with db.get_session_factory()() as session:
-            await SqlCoreStore(session).set_pipeline_status(input.pipeline_id, input.status)
+    )(record_pipeline_status)
 
     @client.durable_task(
         name=PIPELINE_WORKFLOW,
@@ -170,34 +210,12 @@ def build_pipeline_workflows(
 
         async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
             await set_status("waiting_approval")
-            deadline = await ctx.aio_now() + timedelta(hours=settings.approval_sla_hours)
-            attempt = 0
-            while True:
-                state = await read_approval.aio_run(
-                    request, child_key=f"approval:{request.approval_id}:{attempt}"
-                )
-                if state.status == "invalid":
-                    return state
-                if state.status in ("approved", "rejected"):
-                    if state.checker_decided_at is None or state.checker_decided_at > deadline:
-                        return PipelineApprovalState(status="timed_out")
-                    if state.status == "approved":
-                        await set_status("running")
-                    return state
-                remaining = deadline - await ctx.aio_now()
-                if remaining <= timedelta():
-                    return PipelineApprovalState(status="timed_out")
-                # An event speeds up the read. The timer covers races and missed notifications.
-                await ctx.aio_wait_for(
-                    f"four-eyes:{request.approval_id}:{attempt}",
-                    or_(
-                        SleepCondition(min(remaining, timedelta(seconds=30))),
-                        UserEventCondition(
-                            event_key=APPROVAL_DECIDED_EVENT, scope=request.approval_id
-                        ),
-                    ),
-                )
-                attempt += 1
+            state = await wait_for_pipeline_approval(
+                request, ctx, read_approval, timedelta(hours=settings.approval_sla_hours)
+            )
+            if state.status == "approved":
+                await set_status("running")
+            return state
 
         await set_status("running")
         try:
