@@ -1,5 +1,8 @@
 # ADR 013: Modular three-agent sovereign enterprise architecture
 
+> **Partly superseded by [ADR 014](./014-core-orchestrates-agents.md):** modules are Hatchet worker
+> agents behind Core, without their own APIs; the GPU, ONNX and visual-explainer plans are dropped.
+
 Extends [ADR 004](./004-cloud-kubernetes-packaging.md),
 [ADR 010](./010-explicit-lifecycles.md), and [ADR 011](./011-hatchet.md).
 
