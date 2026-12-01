@@ -46,6 +46,7 @@ class CheckerDecisionRequest(BaseModel):
 
     decision: FourEyesDecision
     note: str = ""
+    expected_updated_at: datetime | None = None
 
 
 class FieldOverrideResponse(BaseModel):

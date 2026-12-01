@@ -12,7 +12,11 @@ from repody_core.api.deps import EntitlementDep, StoreDep, require
 from repody_core.app import cases as app_cases
 from repody_core.infra import db
 from repody_core.infra.auth import CoreUser
-from repody_core.schemas.audit import CoreHealthResponse, PlatformSummaryResponse
+from repody_core.schemas.audit import (
+    CoreHealthResponse,
+    PlatformModulesResponse,
+    PlatformSummaryResponse,
+)
 from repody_core.settings import get_settings
 
 log = structlog.get_logger(__name__)
@@ -47,10 +51,26 @@ async def ready(response: Response) -> CoreHealthResponse:
     )
 
 
+@router.get("/platform/modules")
+async def get_available_modules(provider: EntitlementDep) -> PlatformModulesResponse:
+    """Return the operational module IDs for internal routing and navigation."""
+    state = provider.current()
+    return PlatformModulesResponse(
+        status=state.status,
+        modules=state.modules if state.is_operational else (),
+    )
+
+
 @router.get("/platform/entitlements", dependencies=[require("case:read")])
 async def get_entitlements(provider: EntitlementDep) -> EntitlementState:
     """Return the verified offline Ed25519 license state and active modules."""
     return provider.current()
+
+
+@router.get("/platform/me")
+async def get_actor(user: Annotated[CoreUser, require("case:read")]) -> dict[str, str]:
+    """Return the same actor subject the approval API records."""
+    return {"subject": user.subject}
 
 
 @router.get("/platform/summary")

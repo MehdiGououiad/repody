@@ -20,6 +20,7 @@ default there. Locally, copy `deploy/env/compose.env.example` to `backend/.env` 
 | `AUDIT_S3_ENDPOINT_URL`                                  | `http://localhost:8333`     | S3-compatible storage for uploaded documents                                                                                                            |
 | `AUDIT_S3_ACCESS_KEY` / `AUDIT_S3_SECRET_KEY`            | Compose: SeaweedFS dev keys | Storage credentials (secret)                                                                                                                            |
 | `AUDIT_S3_BUCKET`                                        | `audit-documents`           | Created at API start when missing                                                                                                                       |
+| `AUDIT_S3_SOURCE_BUCKETS`                                | empty                       | Comma-separated additional source buckets IDP may read. Source files without a bucket use `AUDIT_S3_BUCKET`.                                            |
 | `AUDIT_S3_REGION`                                        | `us-east-1`                 | The storage's region (SeaweedFS ignores it)                                                                                                             |
 
 ## Platform

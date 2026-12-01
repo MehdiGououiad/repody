@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Text, case, cast, func, or_, select, text
+from sqlalchemy.dialects.postgresql import BIT
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -149,6 +150,7 @@ class SqlFraudStore:
         source_filenames: list[str] | None = None,
         explanation: str | None,
         score_breakdown: ScoreBreakdown | None = None,
+        fingerprint_batches: list[tuple[str, list[PageFingerprint]]] | None = None,
     ) -> AnalysisResponse:
         now = datetime.now(UTC)
         resolved_doc_type = (
@@ -194,6 +196,16 @@ class SqlFraudStore:
             ],
         )
         self._session.add(row)
+        if fingerprint_batches:
+            await self._session.flush()
+            for sha256, fingerprints in fingerprint_batches:
+                self._add_fingerprints(
+                    analysis_id=analysis_id,
+                    case_id=case_id,
+                    account_id=account_id,
+                    sha256=sha256,
+                    fingerprints=fingerprints,
+                )
         await self._session.commit()
         await self._session.refresh(row, attribute_names=["findings"])
         return _analysis_to_schema(row)
@@ -327,7 +339,7 @@ class SqlFraudStore:
             requires_four_eyes_count=requires_four_eyes_count,
         )
 
-    async def store_fingerprints(
+    def _add_fingerprints(
         self,
         *,
         analysis_id: str,
@@ -346,14 +358,13 @@ class SqlFraudStore:
                     account_id=account_id,
                     page=fp.page,
                     sha256=sha256,
-                    phash_bits=fp.phash_bits,
-                    dhash_bits=fp.dhash_bits,
+                    phash_bits=cast(fp.phash_bits, BIT(64)),
+                    dhash_bits=cast(fp.dhash_bits, BIT(64)),
                     pdq_bits=fp.pdq_bits,
                     object_graph_hash=fp.object_graph_hash,
                     created_at=now,
                 )
             )
-        await self._session.commit()
 
     async def find_similar_fingerprints(
         self,
@@ -365,7 +376,9 @@ class SqlFraudStore:
         pdq_bits: str | None = None,
         object_graph_hash: str | None = None,
     ) -> list[FingerprintMatch]:
-        distance_expr: Any = func.hamming_distance(DocumentFingerprint.phash_bits, phash_bits)
+        distance_expr: Any = func.hamming_distance(
+            DocumentFingerprint.phash_bits, cast(phash_bits, BIT(64))
+        )
         stmt = (
             select(
                 DocumentFingerprint.id,

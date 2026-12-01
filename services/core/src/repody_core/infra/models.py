@@ -42,6 +42,7 @@ class Artifact(Base):
     module: Mapped[ModuleSource] = mapped_column(default="core")
     kind: Mapped[ArtifactKind] = mapped_column(default="source_document")
     storage_key: Mapped[str]
+    bucket: Mapped[str | None]
     sha256: Mapped[str]
     mime_type: Mapped[str]
     byte_size: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -60,6 +61,7 @@ class PipelineRun(Base):
     stages: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     status: Mapped[PipelineStatus] = mapped_column(default="queued")
     hatchet_run_id: Mapped[str | None]
+    dispatch_input: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[CreatedAt]
     finished_at: Mapped[UtcDateTime | None]
 

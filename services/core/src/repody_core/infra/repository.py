@@ -33,10 +33,11 @@ from repody_core.schemas.cases import (
     CaseStatus,
     CaseSummaryOut,
     CreateCaseRequest,
+    PipelineStatus,
 )
 from repody_core.schemas.errors import ConflictError, FourEyesViolationError, NotFoundError
 from repody_core.schemas.hashing import GENESIS_HASH, compute_event_hash
-from repody_core.schemas.pipelines import PipelineRunResponse
+from repody_core.schemas.pipelines import PipelineRunResponse, PipelineTaskInput
 
 
 def _like_pattern(term: str) -> str:
@@ -61,6 +62,7 @@ def _case_to_schema(case: Case) -> CaseResponse:
                 module=a.module,
                 kind=a.kind,
                 storage_key=a.storage_key,
+                bucket=a.bucket,
                 sha256=a.sha256,
                 mime_type=a.mime_type,
                 byte_size=a.byte_size,
@@ -195,6 +197,7 @@ class SqlCoreStore:
                     module=item.module,
                     kind=item.kind,
                     storage_key=item.storage_key,
+                    bucket=item.bucket,
                     sha256=item.sha256,
                     mime_type=item.mime_type,
                     byte_size=item.byte_size,
@@ -325,6 +328,7 @@ class SqlCoreStore:
         stages: list[dict[str, Any]],
         actor_sub: str,
         account_id: str | None,
+        dispatch_input: PipelineTaskInput,
     ) -> PipelineRunResponse:
         now = datetime.now(UTC)
         run = PipelineRun(
@@ -333,6 +337,7 @@ class SqlCoreStore:
             stages=stages,
             status="queued",
             hatchet_run_id=None,
+            dispatch_input=dispatch_input.model_dump(mode="json"),
             created_at=now,
             finished_at=None,
         )
@@ -348,6 +353,15 @@ class SqlCoreStore:
         await self._session.commit()
         return _pipeline_to_schema(run)
 
+    async def pending_pipeline_dispatches(self, limit: int) -> list[PipelineTaskInput]:
+        inputs = await self._session.scalars(
+            select(PipelineRun.dispatch_input)
+            .where(PipelineRun.hatchet_run_id.is_(None), PipelineRun.dispatch_input.is_not(None))
+            .order_by(PipelineRun.created_at)
+            .limit(limit)
+        )
+        return [PipelineTaskInput.model_validate(payload) for payload in inputs]
+
     async def set_pipeline_hatchet_run(
         self,
         *,
@@ -358,8 +372,22 @@ class SqlCoreStore:
         if run is None:
             raise NotFoundError(f"Pipeline {pipeline_id} was not found.")
         run.hatchet_run_id = hatchet_run_id
+        run.dispatch_input = None
         await self._session.commit()
         return _pipeline_to_schema(run)
+
+    async def set_pipeline_status(self, pipeline_id: str, status: PipelineStatus) -> None:
+        run = await self._session.get(PipelineRun, pipeline_id, with_for_update=True)
+        if run is None:
+            raise NotFoundError(f"Pipeline {pipeline_id} was not found.")
+        if run.status == status:
+            return
+        if run.finished_at is not None:
+            raise ConflictError("Pipeline already reached a terminal state.")
+        run.status = status
+        if status in ("done", "rejected", "failed"):
+            run.finished_at = datetime.now(UTC)
+        await self._session.commit()
 
     async def get_pipeline_run(
         self,
@@ -476,6 +504,7 @@ class SqlCoreStore:
         self,
         *,
         approval_id: str,
+        expected_updated_at: datetime,
         maker_sub: str,
         next_status: ApprovalStatus,
         case_status: CaseStatus,
@@ -485,11 +514,9 @@ class SqlCoreStore:
         note: str,
         account_id: str | None,
     ) -> ApprovalTaskResponse:
-        task = await self._session.scalar(
-            select(ApprovalTask).where(ApprovalTask.id == approval_id).with_for_update()
-        )
-        if task is None:
-            raise NotFoundError(f"Approval {approval_id} was not found.")
+        task = await self._lock_approval(approval_id, expected_updated_at)
+        if task.status not in ("waiting_maker", "returned_to_maker"):
+            raise ConflictError("Approval is not ready for Maker review.")
         case = await self._session.get(Case, task.case_id)
         if case is None:
             raise NotFoundError(f"Case {task.case_id} was not found.")
@@ -501,6 +528,9 @@ class SqlCoreStore:
         task.maker_sub = maker_sub
         task.maker_note = note
         task.maker_decided_at = now
+        task.checker_sub = None
+        task.checker_note = ""
+        task.checker_decided_at = None
         task.updated_at = now
         case.status = case_status
         case.updated_at = now
@@ -539,6 +569,7 @@ class SqlCoreStore:
         self,
         *,
         approval_id: str,
+        expected_updated_at: datetime,
         checker_sub: str,
         decision: FourEyesDecision,
         next_status: ApprovalStatus,
@@ -546,11 +577,11 @@ class SqlCoreStore:
         note: str,
         account_id: str | None,
     ) -> ApprovalTaskResponse:
-        task = await self._session.scalar(
-            select(ApprovalTask).where(ApprovalTask.id == approval_id).with_for_update()
-        )
-        if task is None:
-            raise NotFoundError(f"Approval {approval_id} was not found.")
+        task = await self._lock_approval(approval_id, expected_updated_at)
+        if task.status != "waiting_checker" or task.maker_sub is None:
+            raise ConflictError("Approval is not ready for Checker review.")
+        if task.maker_sub == checker_sub:
+            raise FourEyesViolationError()
         case = await self._session.get(Case, task.case_id)
         if case is None:
             raise NotFoundError(f"Case {task.case_id} was not found.")
@@ -584,6 +615,19 @@ class SqlCoreStore:
                 raise FourEyesViolationError() from exc
             raise ConflictError("Approval decision conflicted with existing state.") from exc
         return await self.get_approval(approval_id)  # type: ignore[return-value]
+
+    async def _lock_approval(self, approval_id: str, expected_updated_at: datetime) -> ApprovalTask:
+        task = await self._session.scalar(
+            select(ApprovalTask)
+            .where(ApprovalTask.id == approval_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if task is None:
+            raise NotFoundError(f"Approval {approval_id} was not found.")
+        if task.updated_at != expected_updated_at:
+            raise ConflictError("Approval changed during review. Reload it before trying again.")
+        return task
 
     async def list_audit_events(
         self,

@@ -36,6 +36,7 @@ class ArtifactCreate(BaseModel):
     module: ModuleSource = "core"
     kind: ArtifactKind = "source_document"
     storage_key: str = Field(min_length=1)
+    bucket: str | None = Field(default=None, min_length=1)
     sha256: str = Field(min_length=64, max_length=64)
     mime_type: str = Field(min_length=1)
     byte_size: int = Field(ge=0)

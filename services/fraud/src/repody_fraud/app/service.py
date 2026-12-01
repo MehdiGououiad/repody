@@ -401,7 +401,7 @@ class FraudService:
         for ref in artifacts:
             if ref.kind != "source_document":
                 continue
-            raw = await self._storage.get_bytes(ref.storage_key)
+            raw = await self._storage.get_bytes(ref.storage_key, bucket=ref.bucket)
             if hashlib.sha256(raw).hexdigest().lower() != ref.sha256.lower():
                 raise ValidationError(f"Artifact {ref.artifact_id} SHA-256 mismatch.")
             blobs.append((ref, raw))
@@ -433,6 +433,18 @@ class FraudService:
     async def run_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
         """Run Stage-0 normalization and Tier-1 pre-extraction forensics with short-circuit."""
         analysis_id = new_id("frd")
+        if payload.stage_id:
+            analysis_id = "frd_" + hashlib.sha256(f"pre:{payload.stage_id}".encode()).hexdigest()
+            existing = await self._store.get_analysis(analysis_id, account=payload.case.account_id)
+            if existing is not None:
+                return FraudPreCheckOutput(
+                    analysis_id=analysis_id,
+                    risk_score=existing.risk_score,
+                    severity=existing.severity,
+                    short_circuit_recommended=existing.short_circuit_recommended,
+                    findings=existing.findings,
+                    generated_artifacts=existing.generated_artifacts,
+                )
         doc_type = resolve_document_type(payload.document_type)
         policy = await self._store.get_policy(
             account_id=payload.case.account_id,
@@ -440,6 +452,8 @@ class FraudService:
         )
         artifacts_in = payload.artifacts or payload.case.artifacts
         blobs = await self._download_verified(artifacts_in)
+        if not blobs:
+            raise ValidationError("Fraud pre-check requires a source document.")
 
         findings: list[FraudFinding] = []
         generated: list[ArtifactRef] = []
@@ -490,15 +504,8 @@ class FraudService:
             source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _raw in blobs],
             explanation=None,
             score_breakdown=breakdown,
+            fingerprint_batches=pending_fingerprints,
         )
-        for sha256_hex, fps in pending_fingerprints:
-            await self._store.store_fingerprints(
-                analysis_id=analysis_id,
-                case_id=payload.case.case_id,
-                account_id=payload.case.account_id,
-                sha256=sha256_hex,
-                fingerprints=fps,
-            )
         return FraudPreCheckOutput(
             analysis_id=analysis_id,
             risk_score=score,
@@ -511,6 +518,18 @@ class FraudService:
     async def run_post_verify(self, payload: FraudPostVerifyInput) -> FraudPostVerifyOutput:
         """Run Tier-2 semantic checks and Tier-3 visual/neural localization after IDP extraction."""
         analysis_id = new_id("frd")
+        if payload.stage_id:
+            analysis_id = "frd_" + hashlib.sha256(f"post:{payload.stage_id}".encode()).hexdigest()
+            existing = await self._store.get_analysis(analysis_id, account=payload.case.account_id)
+            if existing is not None:
+                return FraudPostVerifyOutput(
+                    analysis_id=analysis_id,
+                    risk_score=existing.risk_score,
+                    severity=existing.severity,
+                    requires_four_eyes=existing.requires_four_eyes,
+                    findings=existing.findings,
+                    generated_artifacts=existing.generated_artifacts,
+                )
         doc_type = resolve_document_type(payload.document_type)
         policy = await self._store.get_policy(
             account_id=payload.case.account_id,
@@ -664,7 +683,7 @@ class FraudService:
         )
         explanation = await self._maybe_explain(findings, normalized_docs, evidence_bytes)
 
-        response = await self._store.save_analysis(
+        return await self._store.save_analysis(
             analysis_id=analysis_id,
             case_id=effective_case,
             account_id=account_id,
@@ -678,16 +697,8 @@ class FraudService:
             source_filenames=[file_name for file_name, _raw, _mime in files],
             explanation=explanation,
             score_breakdown=breakdown,
+            fingerprint_batches=pending_fingerprints,
         )
-        for sha256_hex, fps in pending_fingerprints:
-            await self._store.store_fingerprints(
-                analysis_id=analysis_id,
-                case_id=effective_case,
-                account_id=account_id,
-                sha256=sha256_hex,
-                fingerprints=fps,
-            )
-        return response
 
     async def list_analyses(
         self,

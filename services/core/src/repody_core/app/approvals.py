@@ -4,6 +4,8 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
+import structlog
+
 from repody_common.contracts import FourEyesApprovalEvent
 from repody_common.ids import new_id
 from repody_core.app.lifecycle import assert_approval_transition
@@ -20,6 +22,8 @@ from repody_core.schemas.approvals import (
 from repody_core.schemas.audit import AuditChainVerificationResponse, AuditEventResponse
 from repody_core.schemas.errors import ConflictError, FourEyesViolationError, NotFoundError
 from repody_core.schemas.hashing import AuditChainItem, canonical_sha256, verify_audit_chain
+
+log = structlog.get_logger(__name__)
 
 
 def apply_field_override(
@@ -111,6 +115,7 @@ async def submit_maker_review(
     case = await store.get_case(task.case_id, account=account_id)
     return await store.apply_maker_review(
         approval_id=task.id,
+        expected_updated_at=task.updated_at,
         maker_sub=maker_sub,
         next_status="waiting_checker",
         case_status="waiting_checker",
@@ -135,6 +140,8 @@ async def submit_checker_decision(
     task = await get_approval(store, approval_id=approval_id, account_id=account_id)
     if task.status != "waiting_checker" or task.maker_sub is None:
         raise ConflictError("Approval is not ready for Checker review.")
+    if request.expected_updated_at is not None and request.expected_updated_at != task.updated_at:
+        raise ConflictError("Approval changed during review. Reload it before trying again.")
     if checker_sub == task.maker_sub:
         raise FourEyesViolationError()
 
@@ -152,6 +159,7 @@ async def submit_checker_decision(
     case = await store.get_case(task.case_id, account=account_id)
     updated = await store.apply_checker_decision(
         approval_id=task.id,
+        expected_updated_at=task.updated_at,
         checker_sub=checker_sub,
         decision=request.decision,
         next_status=request.decision,
@@ -170,7 +178,11 @@ async def submit_checker_decision(
         note=request.note,
         decided_at=updated.checker_decided_at or datetime.now(UTC),
     )
-    await publisher.publish_approval_decision(event)
+    try:
+        await publisher.publish_approval_decision(event)
+    except Exception:
+        # The durable waiter also reads the committed decision on its next timer.
+        log.warning("approval_notification_failed", approval_id=updated.id)
     return updated
 
 

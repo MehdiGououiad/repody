@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     s3_access_key: str = "repody"
     s3_secret_key: SecretStr = SecretStr("s3-local-dev")
     s3_bucket: str = "audit-documents"
+    s3_source_buckets: CommaList = []
 
     # Auth (Keycloak). Issuer aliases cover the same realm reached by another host name.
     oidc_enabled: bool = False

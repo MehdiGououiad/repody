@@ -1,9 +1,8 @@
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { coreOrigin } from "@/lib/api/backend-origin";
 import { verifySession } from "@/lib/auth/dal";
-import { currentAccount, oidcEnabled } from "@/lib/auth/server";
+import { oidcEnabled } from "@/lib/auth/server";
 import { showModuleSwitcher } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 import { CaseInspector } from "@/modules/pipelines/case-inspector";
@@ -37,20 +36,19 @@ export default async function CaseDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ approvalId?: string }>;
+  searchParams: Promise<{ approvalId?: string; pipelineId?: string }>;
 }) {
   const entitlements = await fetchEntitlements();
   if (!showModuleSwitcher(entitlements) && !coreOrigin()) {
     notFound();
   }
-  const [{ id }, { approvalId }, hdrs, token] = await Promise.all([
+  const [{ id }, { approvalId, pipelineId }, token] = await Promise.all([
     params,
     searchParams,
-    headers(),
     verifySession(),
   ]);
 
-  const [caseRecord, directApproval, caseLookup, account] = await Promise.all([
+  const [caseRecord, directApproval, caseLookup, actor] = await Promise.all([
     loadCoreJson<CaseRecord>(`/v1/cases/${encodeURIComponent(id)}`, token),
     approvalId
       ? loadCoreJson<ApprovalTask>(`/v1/approvals/${encodeURIComponent(approvalId)}`, token)
@@ -58,7 +56,7 @@ export default async function CaseDetailPage({
     approvalId
       ? null
       : loadCoreJson<CaseListResponse>(`/v1/cases?q=${encodeURIComponent(id)}&limit=10`, token),
-    currentAccount(hdrs),
+    token ? loadCoreJson<{ subject: string }>("/v1/platform/me", token) : null,
   ]);
 
   if (!caseRecord) {
@@ -80,7 +78,8 @@ export default async function CaseDetailPage({
     <CaseInspector
       initialCase={caseRecord}
       initialApproval={approval}
-      currentActorSub={account?.email ?? account?.name ?? null}
+      pipelineId={pipelineId}
+      currentActorSub={actor?.subject ?? null}
       oidcEnabled={oidcEnabled}
     />
   );

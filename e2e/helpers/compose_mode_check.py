@@ -1,0 +1,375 @@
+# ruff: noqa: S101, S603, T201 - assertions and fixed Docker commands in a smoke test
+"""Verify independently deployed Repody modules against real Compose services.
+
+Build the platform images before running this script. IDP modes need a reachable
+OpenAI-compatible NuExtract3 endpoint; the isolated fixture never calls Modal.
+"""
+
+import argparse
+import io
+import json
+import os
+import secrets
+import subprocess
+import tempfile
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import httpx
+import pikepdf
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from repody_common.entitlements import LicenseClaims, sign_license_token
+
+ROOT = Path(__file__).resolve().parents[2]
+PROFILES = ("idp", "fraud")
+INVOICE_NAME = "invoice.pdf"
+PDF_MIME_TYPE = "application/pdf"
+CORE = "/api/core/v1"
+IDP = "/api/v1"
+FRAUD = "/api/fraud/v1"
+
+
+def eventually[T](check: Callable[[], T | None], timeframe: int, label: str) -> T:
+    deadline = time.monotonic() + timeframe
+    while time.monotonic() < deadline:
+        result = check()
+        if result is not None:
+            return result
+        time.sleep(1)
+    raise AssertionError(f"Timed out waiting for {label}")
+
+
+def data(response: httpx.Response, expected: int) -> Any:
+    if response.status_code != expected:
+        raise AssertionError(
+            f"{response.request.method} {response.request.url.path}: "
+            f"expected {expected}, got {response.status_code}"
+        )
+    return response.json()
+
+
+def invoice() -> bytes:
+    with pikepdf.Pdf.new() as pdf:
+        page = pdf.add_blank_page()
+        font = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica
+            )
+        )
+        page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
+        page.Contents = pdf.make_stream(
+            b"BT /F1 22 Tf 64 720 Td (INVOICE) Tj 0 -42 Td (Total amount: 123.45 EUR) Tj ET"
+        )
+        file = io.BytesIO()
+        pdf.save(file)
+        return file.getvalue()
+
+
+def setup_workflow(client: httpx.Client) -> str:
+    workflow = data(client.post(f"{IDP}/workflows", json={"name": "Compose test invoice"}), 201)
+    workflow_id = workflow["id"]
+    data(
+        client.put(
+            f"{IDP}/workflows/{workflow_id}",
+            json={
+                "name": "Compose test invoice",
+                "documents": [
+                    {
+                        "id": "invoice",
+                        "documentType": "Invoice",
+                        "schema": [
+                            {
+                                "id": "total",
+                                "name": "Total Amount",
+                                "templateType": "number",
+                                "description": "The total amount in EUR printed after Total amount",
+                            },
+                        ],
+                    }
+                ],
+                "rules": [],
+            },
+        ),
+        200,
+    )
+    data(client.post(f"{IDP}/workflows/{workflow_id}/deploy"), 200)
+    return workflow_id
+
+
+def check_entitlements(client: httpx.Client, active: tuple[str, ...]) -> None:
+    assert data(client.get(f"{CORE}/platform/modules"), 200)["modules"] == list(active)
+    expected_home = (
+        "/hub" if len(active) > 1 else {"idp": "/dashboard", "fraud": "/fraud"}[active[0]]
+    )
+    res = client.get("/")
+    assert res.is_redirect
+    assert res.headers["location"].endswith(expected_home)
+    for module, prefix, page in (("idp", IDP, "/dashboard"), ("fraud", FRAUD, "/fraud")):
+        expected = 200 if module in active else 404
+        assert client.get(f"{prefix}/healthz").status_code == expected
+        assert client.get(page).status_code == expected
+
+
+def check_disabled_stage(client: httpx.Client, stage: dict[str, str]) -> None:
+    case = data(client.post(f"{CORE}/cases", json={}), 201)
+    denied = client.post(f"{CORE}/cases/{case['id']}/pipelines", json={"stages": [stage]})
+    assert denied.status_code == 403
+
+
+def check_idp(client: httpx.Client, pdf: bytes) -> None:
+    workflow_id = setup_workflow(client)
+    started = data(
+        client.post(
+            f"{IDP}/workflows/{workflow_id}/runs",
+            files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
+            data={"documents": "Invoice"},
+        ),
+        202,
+    )
+
+    def result() -> dict[str, Any] | None:
+        run = data(client.get(f"{IDP}/runs/{started['runId']}"), 200)
+        assert run["status"] != "failed"
+        return run if run["status"] == "done" else None
+
+    final = eventually(result, 360, "standalone IDP extraction")
+    assert "123.45" in json.dumps(final["result"])
+
+
+def check_fraud(client: httpx.Client, pdf: bytes) -> None:
+    report = data(
+        client.post(
+            f"{FRAUD}/analyses",
+            files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
+            data={
+                "document_type": "invoice",
+                "extracted_data": json.dumps(
+                    {
+                        "iban": "INVALID_IBAN",
+                        "subtotal": "100.00",
+                        "tax": "20.00",
+                        "total": "999.00",
+                    }
+                ),
+            },
+        ),
+        201,
+    )
+    codes = {finding["code"] for finding in report["findings"]}
+    assert {"INVALID_IBAN", "MATH_TOTAL_MISMATCH"} <= codes
+    assert report["requires_four_eyes"]
+
+
+def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
+    workflow_id = setup_workflow(client)
+    case = data(
+        client.post(
+            f"{CORE}/cases/with-files",
+            data={"case": "{}"},
+            files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
+        ),
+        201,
+    )
+    run = data(
+        client.post(
+            f"{CORE}/cases/{case['id']}/pipelines",
+            json={
+                "stages": [
+                    {"kind": "idp", "workflow_id": workflow_id},
+                    {"kind": "fraud_post_verify"},
+                    {"kind": "four_eyes_gate"},
+                ]
+            },
+        ),
+        202,
+    )
+    run_id = run["id"]
+    seen: set[str] = set()
+
+    def finished() -> dict[str, Any] | None:
+        state = data(client.get(f"{CORE}/pipelines/{run_id}"), 200)
+        assert state["status"] not in {"rejected", "failed"}
+        # Fraud may insert a review at position 1 before the explicit gate at position 2.
+        for position in (1, 2):
+            approval = f"{run_id}:review:{position}"
+            if approval in seen:
+                continue
+            path = f"{CORE}/approvals/{approval}"
+            response = client.get(path)
+            if response.status_code == 404:
+                continue
+            assert "123.45" in json.dumps(data(response, 200)["payload_snapshot"])
+            maker = data(client.post(path + "/make", json={}, headers={"X-Dev-User": "maker"}), 200)
+            checker = {"decision": "approved", "expected_updated_at": maker["updated_at"]}
+            assert (
+                client.post(
+                    path + "/check", json=checker, headers={"X-Dev-User": "maker"}
+                ).status_code
+                == 403
+            )
+            data(client.post(path + "/check", json=checker, headers={"X-Dev-User": "checker"}), 200)
+            seen.add(approval)
+        return state if state["status"] == "done" else None
+
+    assert eventually(finished, 420, "IDP to Fraud pipeline")["finished_at"]
+    assert f"{run_id}:review:2" in seen
+    reports = data(client.get(f"{FRAUD}/analyses"), 200)["items"]
+    matches = [report for report in reports if report["case_id"] == case["id"]]
+    assert [report["mode"] for report in matches] == ["post_verify"]
+
+
+def build_environment(image_tag: str, model_url: str) -> dict[str, str]:
+    key = Ed25519PrivateKey.generate()
+    private_pem = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    public_pem = (
+        key.public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        .decode()
+    )
+    now = datetime.now(UTC)
+    license_token = sign_license_token(
+        LicenseClaims(
+            customer_id="compose-fixture",
+            modules=PROFILES,
+            issued_at=now - timedelta(minutes=2),
+            expires_at=now + timedelta(days=1),
+        ),
+        private_pem,
+    )
+    return {
+        **{
+            name: secrets.token_hex(24)
+            for name in (
+                "POSTGRES_PASSWORD",
+                "REPODY_CORE_DB_PASSWORD",
+                "REPODY_IDP_DB_PASSWORD",
+                "REPODY_FRAUD_DB_PASSWORD",
+                "HATCHET_DB_PASSWORD",
+                "KEYCLOAK_DB_PASSWORD",
+                "S3_SECRET_KEY",
+                "AUTH_SECRET",
+                "AUTH_KEYCLOAK_CLIENT_SECRET",
+            )
+        },
+        "HATCHET_ADMIN_PASSWORD": "Aa!" + secrets.token_hex(24),
+        "KEYCLOAK_BOOTSTRAP_PASSWORD": secrets.token_hex(24),
+        "OIDC_ENABLED": "false",
+        "DEPLOYMENT_ENVIRONMENT": "development",
+        "REPODY_LICENSE_TOKEN": license_token,
+        "REPODY_LICENSE_PUBLIC_KEY_PEM": public_pem,
+        "AUDIT_INFERENCE_BASE_URL": model_url,
+        "AUDIT_INFERENCE_MODEL": "nuextract3-q8_0",
+        **{
+            f"REPODY_{name.upper()}_IMAGE": f"repody-{name}:{image_tag}"
+            for name in ("core", "backend", "fraud", "web")
+        },
+    }
+
+
+def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, str]) -> None:
+    project = "repody-mode-test-" + uuid4().hex[:10]
+    with tempfile.TemporaryDirectory(prefix=project) as temp:
+        ports = Path(temp) / "ports.yaml"
+        ports.write_text(
+            'services:\n  web:\n    ports: !override ["127.0.0.1::3000"]\n'
+            '  hatchet-lite:\n    ports: !override ["127.0.0.1::8888"]\n',
+            encoding="utf-8",
+        )
+        base = [
+            "docker",
+            "compose",
+            "-p",
+            project,
+            "-f",
+            "deploy/compose.modules.yaml",
+            "-f",
+            str(ports),
+        ]
+        # Exercise the single selector. Ignore local application configuration.
+        env_file = Path(temp) / "empty.env"
+        env_file.touch()
+        base[2:2] = ["--env-file", str(env_file)]
+        env = {**os.environ, **configuration, "COMPOSE_PROFILES": ",".join(active)}
+        env.pop("REPODY_ENABLED_MODULES", None)
+        try:
+            startup = subprocess.run(
+                [*base, "up", "-d", "--pull", "missing"], cwd=ROOT, env=env, check=False
+            )
+            if startup.returncode:
+                migrations = ["core-migrate", *(f"{module}-migrate" for module in active)]
+                result = subprocess.run(
+                    [*base, "logs", "--no-color", "--tail", "12", *migrations],
+                    cwd=ROOT,
+                    env=env,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                diagnostic = result.stdout
+                for value in configuration.values():
+                    diagnostic = diagnostic.replace(value, "<fixture-value>")
+                print(diagnostic)
+                startup.check_returncode()
+            port = subprocess.check_output(
+                [*base, "port", "web", "3000"], cwd=ROOT, env=env, text=True
+            ).strip()
+            services = set(
+                subprocess.check_output(
+                    [*base, "ps", "--status", "running", "--services"], cwd=ROOT, env=env, text=True
+                ).split()
+            )
+            for module in PROFILES:
+                assert (f"{module}-api" in services) == (module in active)
+                assert (f"{module}-worker" in services) == (module in active)
+            host, _, mapped_port = port.rpartition(":")
+            if host != "127.0.0.1" or not mapped_port.isdecimal():
+                raise RuntimeError("Compose must publish the smoke test on IPv4 loopback.")
+            # The disposable web container is accessible only on the host loopback.
+            endpoint = httpx.URL(scheme="http", host=host, port=int(mapped_port))
+            with httpx.Client(base_url=endpoint, timeout=35, trust_env=False) as client:
+
+                def ready() -> bool | None:
+                    try:
+                        return True if client.get(f"{CORE}/healthz").status_code == 200 else None
+                    except httpx.TransportError:
+                        return None
+
+                eventually(ready, 120, "Core through the web proxy")
+                check_entitlements(client, active)
+                if active == ("idp",):
+                    check_disabled_stage(client, {"kind": "fraud_post_verify"})
+                    check_idp(client, pdf)
+                elif active == ("fraud",):
+                    check_disabled_stage(client, {"kind": "idp", "workflow_id": "disabled"})
+                    check_fraud(client, pdf)
+                else:
+                    check_pipeline(client, pdf)
+                print("PASS", "+".join(active), flush=True)
+        finally:
+            subprocess.run(
+                [*base, "down", "--volumes", "--timeout", "15"], cwd=ROOT, env=env, check=True
+            )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image-tag", default="dev")
+    parser.add_argument("--model-url", default="http://host.docker.internal:8081/v1")
+    parser.add_argument("--mode", choices=("idp", "fraud", "both"), action="append")
+    args = parser.parse_args()
+    configuration = build_environment(args.image_tag, args.model_url)
+    pdf = invoice()
+    for mode in args.mode or ("fraud", "idp", "both"):
+        run_edition(PROFILES if mode == "both" else (mode,), pdf, configuration)
+
+
+if __name__ == "__main__":
+    main()

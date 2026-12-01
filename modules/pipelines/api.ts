@@ -63,15 +63,24 @@ export async function fetchIdpWorkflows(): Promise<IdpWorkflowOption[]> {
 
 export async function createCase(
   payload: { external_ref?: string | null; input_payload: Record<string, unknown> },
-  headers?: HeadersInit,
+  files: readonly File[] = [],
 ): Promise<CaseRecord> {
-  const res = await fetch("/api/core/v1/cases", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify({ ...payload, artifacts: [] }),
-  });
+  const res = files.length
+    ? await uploadCase(payload, files)
+    : await fetch("/api/core/v1/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
   if (!res.ok) throw new Error(await readError(res));
   return (await res.json()) as CaseRecord;
+}
+
+function uploadCase(payload: object, files: readonly File[]) {
+  const form = new FormData();
+  form.set("case", JSON.stringify(payload));
+  for (const file of files) form.append("files", file);
+  return fetch("/api/core/v1/cases/with-files", { method: "POST", body: form });
 }
 
 export async function startPipeline(
@@ -85,6 +94,26 @@ export async function startPipeline(
   });
   if (!res.ok) throw new Error(await readError(res));
   return (await res.json()) as PipelineRun;
+}
+
+async function fetchPipeline(pipelineId: string): Promise<PipelineRun> {
+  const res = await fetch(`/api/core/v1/pipelines/${encodeURIComponent(pipelineId)}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return (await res.json()) as PipelineRun;
+}
+
+export async function fetchCasePipeline(pipelineId: string, caseId: string) {
+  const run = await fetchPipeline(pipelineId);
+  if (run.case_id !== caseId) throw new Error("The pipeline belongs to a different case.");
+  if (run.status !== "waiting_approval" && !run.finished_at) {
+    return { run, checkpoint: null };
+  }
+
+  const matches = await listCases({ q: caseId, limit: 10 });
+  const approvalId = matches.items.find((item) => item.id === caseId)?.approval_id;
+  return { run, checkpoint: approvalId ? await fetchApproval(approvalId) : null };
 }
 
 export async function createApproval(
@@ -131,7 +160,7 @@ export async function submitMakerReview(
 
 export async function submitCheckerDecision(
   approvalId: string,
-  payload: { decision: FourEyesDecision; note: string },
+  payload: { decision: FourEyesDecision; note: string; expected_updated_at: string },
   headers?: HeadersInit,
 ): Promise<ApprovalTask> {
   const res = await fetch(`/api/core/v1/approvals/${encodeURIComponent(approvalId)}/check`, {

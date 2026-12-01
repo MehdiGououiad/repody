@@ -10,4 +10,10 @@ class EnvEntitlementProvider:
     def current(self) -> EntitlementState:
         settings = get_settings()
         token = settings.license_token.get_secret_value() if settings.license_token else None
-        return verify_license_token(token, settings.license_public_key_pem)
+        state = verify_license_token(token, settings.license_public_key_pem)
+        installed = settings.enabled_modules
+        if installed is None:
+            return state
+        return state.model_copy(
+            update={"modules": tuple(module for module in state.modules if module in installed)}
+        )

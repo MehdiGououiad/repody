@@ -411,6 +411,7 @@ class SqliteCoreStore:
         stages: list[dict[str, Any]],
         actor_sub: str,
         account_id: str | None,
+        dispatch_input: Any,  # noqa: ARG002
     ) -> Any:
         from repody_core.schemas.pipelines import PipelineRunResponse
 
@@ -600,6 +601,7 @@ class SqliteCoreStore:
         self,
         *,
         approval_id: str,
+        expected_updated_at: datetime,  # noqa: ARG002
         maker_sub: str,
         next_status: str,
         case_status: str,
@@ -681,6 +683,7 @@ class SqliteCoreStore:
         self,
         *,
         approval_id: str,
+        expected_updated_at: datetime,  # noqa: ARG002
         checker_sub: str,
         decision: FourEyesDecision,
         next_status: str,
@@ -843,7 +846,7 @@ class InMemoryArtifactStorage:
             self._blobs[key] = data
         await asyncio.sleep(0)
 
-    async def get_bytes(self, key: str) -> bytes:
+    async def get_bytes(self, key: str, *, bucket: str | None = None) -> bytes:  # noqa: ARG002
         await asyncio.sleep(0)
         with self._lock:
             if key not in self._blobs:
@@ -1085,6 +1088,7 @@ class SqliteFraudStore:
         source_filenames: list[str] | None = None,
         explanation: str | None,
         score_breakdown: Any = None,
+        fingerprint_batches: list[tuple[str, list[Any]]] | None = None,
     ) -> Any:
         def _op() -> Any:
             now = datetime.now(UTC).isoformat()
@@ -1124,7 +1128,16 @@ class SqliteFraudStore:
                 ).fetchone()
                 return self._row_to_analysis(row)
 
-        return await asyncio.to_thread(_op)
+        response = await asyncio.to_thread(_op)
+        for sha256, fingerprints in fingerprint_batches or []:
+            await self._add_fingerprints(
+                analysis_id=analysis_id,
+                case_id=case_id,
+                account_id=account_id,
+                sha256=sha256,
+                fingerprints=fingerprints,
+            )
+        return response
 
     async def get_analysis(self, analysis_id: str, *, account: str | None) -> Any:
         def _op() -> Any:
@@ -1212,7 +1225,7 @@ class SqliteFraudStore:
 
         return await asyncio.to_thread(_op)
 
-    async def store_fingerprints(
+    async def _add_fingerprints(
         self,
         *,
         analysis_id: str,
@@ -1373,6 +1386,7 @@ def run_core(port: int, modules: tuple[ModuleId, ...]) -> None:
 
     app = create_app()
     app.dependency_overrides[deps.get_store] = lambda: store
+    app.dependency_overrides[deps.get_dispatcher] = deps.HatchetEventPublisher
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 

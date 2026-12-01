@@ -44,6 +44,7 @@ class FraudStore(Protocol):
         source_filenames: list[str] | None = None,
         explanation: str | None,
         score_breakdown: ScoreBreakdown | None = None,
+        fingerprint_batches: list[tuple[str, list[PageFingerprint]]] | None = None,
     ) -> AnalysisResponse: ...
 
     async def get_analysis(
@@ -63,16 +64,6 @@ class FraudStore(Protocol):
         offset: int = 0,
     ) -> FraudAnalysisListResponse: ...
 
-    async def store_fingerprints(
-        self,
-        *,
-        analysis_id: str,
-        case_id: str | None,
-        account_id: str | None,
-        sha256: str,
-        fingerprints: list[PageFingerprint],
-    ) -> None: ...
-
     async def find_similar_fingerprints(
         self,
         *,
@@ -90,7 +81,7 @@ class ArtifactStorage(Protocol):
 
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> None: ...
 
-    async def get_bytes(self, key: str) -> bytes: ...
+    async def get_bytes(self, key: str, *, bucket: str | None = None) -> bytes: ...
 
 
 class VisualTamperingDetector(Protocol):

@@ -76,6 +76,7 @@ class FraudPreCheckInput(BaseModel):
     case: CaseRef
     artifacts: list[ArtifactRef]
     document_type: str = "generic"
+    stage_id: str | None = None
 
 
 class FraudPreCheckOutput(BaseModel):
@@ -97,6 +98,7 @@ class IdpStageInput(BaseModel):
     case: CaseRef
     workflow_id: str
     artifacts: list[ArtifactRef]
+    stage_id: str | None = None
 
 
 class IdpStageOutput(BaseModel):
@@ -119,6 +121,7 @@ class FraudPostVerifyInput(BaseModel):
     extracted_data: dict[str, Any] = Field(default_factory=dict)
     pre_check_analysis_id: str | None = None
     document_type: str = "generic"
+    stage_id: str | None = None
 
 
 class FraudPostVerifyOutput(BaseModel):

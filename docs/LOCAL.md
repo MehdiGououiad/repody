@@ -60,19 +60,32 @@ docker buildx bake -f docker-bake.hcl platform --load      # core, backend, frau
 docker buildx bake -f docker-bake.hcl fraud-only --load    # core, fraud, web, keycloak
 docker buildx bake -f docker-bake.hcl idp --load           # core, backend, web, keycloak
 
-# 2. Start one profile (unselected modules never start a container):
-# Fraud-only (Core Spine + Fraud Shield + Web; zero IDP containers):
-REPODY_ENABLED_MODULES=fraud INTERNAL_API_URL= \
-  docker compose -f deploy/compose.modules.yaml --profile fraud up -d
+# 2. Pick the local module set (Core and the web run in all three modes):
+DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=fraud \
+  docker compose -f deploy/compose.modules.yaml up -d
 
-# IDP-only (Core Spine + IDP Agent + Web; zero Fraud containers):
-REPODY_ENABLED_MODULES=idp INTERNAL_FRAUD_API_URL= \
-  docker compose -f deploy/compose.modules.yaml --profile idp up -d
+DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=idp \
+  docker compose -f deploy/compose.modules.yaml up -d
 
-# Full Platform (Core Spine + IDP Agent + Fraud Shield + Web):
-REPODY_ENABLED_MODULES=idp,fraud \
-  docker compose -f deploy/compose.modules.yaml --profile idp --profile fraud up -d
+DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=idp,fraud \
+  docker compose -f deploy/compose.modules.yaml up -d
 ```
+
+Compose uses `COMPOSE_PROFILES` to start containers and tell Core which product modules are
+installed. Core intersects that selection with the signed license. An explicit
+`REPODY_ENABLED_MODULES` overrides the list passed to the application, for example when starting
+profiles through command-line flags. Keep the two selections aligned. When changing an already
+running project, stop the module containers you are disabling. [Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
+
+With built images and NuExtract3 reachable from Docker, run the three isolated mode checks:
+
+```bash
+uv run --locked python e2e/helpers/compose_mode_check.py
+```
+
+The test creates a temporary dual-module license and an isolated Compose project per mode.
+It exercises both standalone modules and IDP-first orchestration through the actual web and
+service containers, then removes the fixture projects and volumes.
 
 Optional profiles add the Tier-3 GPU Fraud worker (`--profile fraud-gpu`) or bundled Keycloak OIDC
 (`--profile oidc`). For Kubernetes/OpenShift modular installs, see [CLUSTER.md](./CLUSTER.md#modular-deployment-profiles).

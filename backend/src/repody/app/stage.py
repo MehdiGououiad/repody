@@ -75,7 +75,7 @@ async def _load_verified_uploads(artifacts: list[ArtifactRef]) -> list[runs.Uplo
     store = get_store()
     uploads: list[runs.Upload] = []
     for artifact in artifacts:
-        raw = await store.get(artifact.storage_key)
+        raw = await store.get(artifact.storage_key, bucket=artifact.bucket)
         digest = hashlib.sha256(raw).hexdigest().lower()
         if digest != artifact.sha256.lower():
             raise AppError(422, f"Artifact {artifact.artifact_id} SHA-256 mismatch.")
@@ -88,7 +88,11 @@ async def execute_idp_stage(payload: IdpStageInput) -> IdpStageOutput:
     """Execute ``idp.extract_and_validate`` idempotently against immutable S3 artifacts."""
     account = payload.case.account_id
     client_key = f"core:{account or 'system'}"
-    idempotency_key = f"core:{payload.case.case_id}:{payload.workflow_id}"
+    idempotency_key = (
+        f"core:stage:{payload.stage_id}"
+        if payload.stage_id
+        else f"core:{payload.case.case_id}:{payload.workflow_id}"
+    )
 
     existing = await _find_existing_run(client_key, idempotency_key)
     if existing is not None:

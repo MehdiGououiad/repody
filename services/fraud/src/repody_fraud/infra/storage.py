@@ -19,6 +19,10 @@ class S3ArtifactStorage:
     def __init__(self) -> None:
         settings = get_settings()
         self._bucket = settings.s3_bucket
+        self._source_buckets = {
+            self._bucket,
+            *(name.strip() for name in settings.s3_source_buckets.split(",") if name.strip()),
+        }
         self._client: Any = boto3.client(
             "s3",
             endpoint_url=settings.s3_endpoint_url,
@@ -49,9 +53,13 @@ class S3ArtifactStorage:
             ExtraArgs={"ContentType": content_type},
         )
 
-    async def get_bytes(self, key: str) -> bytes:
+    async def get_bytes(self, key: str, *, bucket: str | None = None) -> bytes:
+        source_bucket = bucket or self._bucket
+        if source_bucket not in self._source_buckets:
+            raise ValueError("Artifact bucket is not configured for this deployment.")
+
         def _get() -> bytes:
-            return self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
+            return self._client.get_object(Bucket=source_bucket, Key=key)["Body"].read()
 
         return await asyncio.to_thread(_get)
 

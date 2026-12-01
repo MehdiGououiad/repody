@@ -55,7 +55,7 @@ class MemoryStore:
     async def put(self, key: str, file: BinaryIO, content_type: str) -> None:
         self.objects[key] = file.read()
 
-    async def get(self, key: str) -> bytes:
+    async def get(self, key: str, *, bucket: str | None = None) -> bytes:
         return self.objects[key]
 
     async def delete(self, keys: list[str]) -> None:

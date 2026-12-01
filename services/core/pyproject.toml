@@ -6,6 +6,7 @@ requires-python = ">=3.14"
 dependencies = [
   "repody-common",
   "fastapi>=0.162.3",
+  "python-multipart>=0.0.33",
   "uvicorn[standard]>=0.54.0",
   "pydantic>=2.14.3",
   "pydantic-settings>=2.16.2",
@@ -16,6 +17,7 @@ dependencies = [
   "jcs>=0.2.1",
   "structlog>=26.1.0",
   "httpx>=0.28.1",
+  "boto3>=1.43.127",
 ]
 
 [tool.uv.sources]
