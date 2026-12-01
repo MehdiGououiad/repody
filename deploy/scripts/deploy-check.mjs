@@ -151,10 +151,11 @@ function modulesComposeCheck(profiles, { mustInclude = [], mustExclude = [] } = 
 const PYTHON = process.platform === "win32" ? "python" : "python3";
 
 /** The stack as the deploy renders it, through the gate deploy.yml runs before starting it. */
-function stackGate() {
+function stackGate(extraFiles = []) {
+  const files = ["deploy/vps/compose.yaml", ...extraFiles];
   const config = run(
     "docker",
-    ["compose", "-f", "deploy/vps/compose.yaml", "config", "--format", "json"],
+    ["compose", ...files.flatMap((file) => ["-f", file]), "config", "--format", "json"],
     undefined,
     stackEnv(),
   );
@@ -272,6 +273,10 @@ const steps = [
       ),
   ],
   ["the deploy's gate passes the VPS stack (check_compose.py)", stackGate],
+  [
+    "VPS modular staging Compose isolation",
+    () => stackGate(["deploy/vps/compose.modular-staging.yaml"]),
+  ],
   ["the deploy's gate refuses an escaping stack", gateRefuses],
   ["docs links and commands", () => run("node", ["deploy/scripts/check-command-docs.mjs"])],
   ["backup restore test uses the stack's Postgres", samePostgres],

@@ -70,6 +70,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       TARGET: ${{ inputs.target || 'production' }}
+      MODULAR_STAGING: ${{ (inputs.target || 'production') == 'staging' && vars.REPODY_MODULAR_STAGING == 'true' }}
       HOST: ${{ vars.DEPLOY_HOST }}
       APP_HOST: ${{ vars.APP_HOST }}
       # Each stack's directory and Compose project on the server (staging: /home/deploy/repody-staging,
@@ -134,7 +135,9 @@ jobs:
           fi
           : > release.env
           printf 'REPODY_VERSION=%s\n' "${VERSION}" >> release.env
-          for target in backend web keycloak; do
+          targets=(backend web keycloak)
+          if [[ "$MODULAR_STAGING" == true ]]; then targets+=(core fraud); fi
+          for target in "${targets[@]}"; do
             image="${registry}/repody-${target}"
             verified="$(cosign verify "${image}:${VERSION}" --certificate-identity-regexp "${signer}" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com --output json)"
@@ -143,6 +146,17 @@ jobs:
             printf 'REPODY_%s_IMAGE=%s:%s@%s\n' "${target^^}" "${image}" "${VERSION}" "${digest}" >> release.env
             echo "signed: ${image}:${VERSION}@${digest}"
           done
+
+      - name: Check the Compose manifests for stack isolation
+        run: |
+          if [[ ! -f deploy/vps/check_compose.py ]]; then exit 0; fi
+          fixture="$(mktemp)"
+          trap 'rm -f "$fixture"' EXIT
+          awk '/^[A-Z][A-Z0-9_]*=/ { print ($0 ~ /=$/) ? $0 "fixture-value" : $0 }' deploy/vps/env.example > "$fixture"
+          files=(-f deploy/vps/compose.yaml)
+          if [[ "$MODULAR_STAGING" == true ]]; then files+=(-f deploy/vps/compose.modular-staging.yaml); fi
+          docker compose "${files[@]}" --env-file "$fixture" --env-file release.env config --format json \
+            | python3 deploy/vps/check_compose.py
 
       - name: Join the tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
@@ -165,7 +179,7 @@ jobs:
       - name: Back up the databases
         run: |
           remote() { tailscale ssh "deploy@${HOST}" "$@"; }
-          compose="docker compose -p ${PROJECT} --env-file .env --env-file release.env"
+          compose="docker compose -p ${PROJECT} --env-file .env --env-file release.env -f compose.yaml"
           # Every database of the stack's Postgres (Repody, Keycloak, Hatchet), when it runs; the
           # newest 10 dumps are kept.
           remote "set -o pipefail; cd ${DIR} && mkdir -p backups && chmod 700 backups \
@@ -174,28 +188,37 @@ jobs:
                  && ${compose} exec -T postgres pg_dumpall -U repody | gzip > \$f \
                  && chmod 600 \$f && test -s \$f && echo \"backed up: \$f (\$(stat -c %s \$f) bytes)\"; \
                else echo 'no running Postgres: nothing to back up'; fi \
-            && ls -1t backups/*.sql.gz 2>/dev/null | tail -n +11 | xargs -r rm --"
+            && ls -1t backups/pre-*.sql.gz 2>/dev/null | tail -n +11 | xargs -r rm --"
+
+          if [[ "$TARGET" == staging ]]; then
+            modular_compose="${compose} -f compose.modular-staging.yaml"
+            remote "set -o pipefail; cd ${DIR} \
+              && if [ -f compose.modular-staging.yaml ] \
+                && ${modular_compose} ps --status running --services 2>/dev/null | grep -qx module-postgres; then \
+                   f=backups/module-pre-${VERSION}-\$(date -u +%Y%m%dT%H%M%SZ).sql.gz \
+                   && ${modular_compose} exec -T module-postgres pg_dumpall -U repody_modules | gzip > \$f \
+                   && chmod 600 \$f && test -s \$f \
+                   && ls -1t backups/module-pre-*.sql.gz | tail -n +11 | xargs -r rm --; fi"
+          fi
 
       - name: Deploy
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           remote() { tailscale ssh "deploy@${HOST}" "$@"; }
-          compose="docker compose -p ${PROJECT} --env-file .env --env-file release.env"
+          compose="docker compose -p ${PROJECT} --env-file .env --env-file release.env -f compose.yaml"
 
           remote "cat > ${DIR}/compose.yaml" < deploy/vps/compose.yaml
+          if [[ "$MODULAR_STAGING" == true ]]; then
+            remote "cat > ${DIR}/compose.modular-staging.yaml" < deploy/vps/compose.modular-staging.yaml
+            compose+=" -f compose.modular-staging.yaml"
+          fi
           # The server's tools, as this release has them (deploy/vps/README.md, "Tools").
           remote "mkdir -p ${DIR}/tools && chmod 700 ${DIR}/tools"
           for tool in deploy/keycloak/setup-admin-client.sh deploy/keycloak/setup-tester-client.sh deploy/keycloak/setup-realm-audit.sh deploy/vps/smoke_test.py deploy/vps/backup.sh deploy/vps/recreate_changed_configs.py; do
             [ -f "${tool}" ] && remote "cat > ${DIR}/tools/${tool##*/}" < "${tool}"
           done
           remote "cat > ${DIR}/release.env" < release.env
-          # The stack stays inside itself (two stacks share the server). Releases before the
-          # check have none.
-          if [ -f deploy/vps/check_compose.py ]; then
-            remote "cd ${DIR} && ${compose} config --format json" | python3 deploy/vps/check_compose.py
-          fi
-
           # The token is valid for this run only, and the login is removed once the images are pulled.
           printf '%s' "${GH_TOKEN}" | remote "docker login ghcr.io -u '${GITHUB_ACTOR}' --password-stdin > /dev/null \
             && cd ${DIR} && ${compose} pull --quiet; status=\$?; docker logout ghcr.io > /dev/null; exit \$status"
@@ -211,7 +234,7 @@ jobs:
       - name: Check the release
         run: |
           remote() { tailscale ssh "deploy@${HOST}" "$@"; }
-          compose="docker compose -p ${PROJECT} --env-file .env --env-file release.env"
+          compose="docker compose -p ${PROJECT} --env-file .env --env-file release.env -f compose.yaml"
           fail() { local message="$1"; echo "::error::${message}"; exit 1; }
           access=()
           if [ -n "${CF_ACCESS_CLIENT_ID}" ]; then
@@ -221,14 +244,33 @@ jobs:
 
           running="$(remote "head -n 1 ${DIR}/release.env")"
           # The server runs the verified digests (releases before 1.7 have no pinning to check).
-          grep -q REPODY_BACKEND_IMAGE deploy/vps/compose.yaml && for target in backend web keycloak; do
-            want="$(grep "^REPODY_${target^^}_IMAGE=" release.env | cut -d@ -f2)"
-            got="$(remote "cd ${DIR} && ${compose} config --images" | grep "/repody-${target}:" | sort -u)"
-            [[ "${got}" == *"@${want}" ]] || fail "repody-${target} runs ${got}, not the verified ${want}"
+          targets=(backend web keycloak)
+          if [[ "$MODULAR_STAGING" == true ]]; then
+            compose+=" -f compose.modular-staging.yaml"
+            targets+=(core fraud)
+          fi
+          grep -q REPODY_BACKEND_IMAGE deploy/vps/compose.yaml && for target in "${targets[@]}"; do
+            want="$(grep "^REPODY_${target^^}_IMAGE=" release.env | cut -d= -f2-)"
+            case "$target" in
+              backend) services=(api worker migrate) ;;
+              core|fraud) services=("${target}-api" "${target}-worker" "${target}-migrate") ;;
+              *) services=("$target") ;;
+            esac
+            for service in "${services[@]}"; do
+              got="$(remote "cd ${DIR} && docker inspect --format '{{.Config.Image}}' \$(${compose} ps -a -q ${service})")"
+              [[ "$got" == "$want" ]] || fail "${service} runs ${got}, not the verified ${want}"
+            done
           done
           [ "${running}" = "REPODY_VERSION=${VERSION}" ] || fail "the server runs '${running}', not ${VERSION}"
           migrate="$(remote "cd ${DIR} && ${compose} ps -a migrate --format '{{.ExitCode}}'")"
           [ "${migrate}" = "0" ] || fail "the migrations exited with ${migrate}"
+          if [[ "$MODULAR_STAGING" == true ]]; then
+            for module in core fraud; do
+              migrate="$(remote "cd ${DIR} && ${compose} ps -a ${module}-migrate --format '{{.ExitCode}}'")"
+              [ "${migrate}" = "0" ] || fail "${module} migration exited with ${migrate}"
+            done
+            remote "cd ${DIR} && ${compose} exec -T core-api python -c \"import json, urllib.request; d = json.load(urllib.request.urlopen('http://127.0.0.1:8000/v1/platform/modules', timeout=5)); assert set(d['modules']) == {'idp', 'fraud'}, 'Both staging modules must be licensed and enabled'\""
+          fi
 
           app="https://${APP_HOST}"
           for _ in $(seq 1 12); do
