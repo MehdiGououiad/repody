@@ -9,6 +9,7 @@
 | [011](./011-hatchet.md)                            | Hatchet runs the queue, its limits and the maintenance cron                 |
 | [012](./012-hosted-demo-on-a-vps.md)               | The hosted demo runs on one VPS with Compose; client installations use Helm |
 | [013](./013-modular-three-agent-platform.md)       | Core spine + three isolated modules (IDP, Fraud Shield, Operator)           |
+| [014](./014-core-orchestrates-agents.md)           | Core orchestrates; IDP, Fraud and Operator are Hatchet worker agents        |
 
 Current backend shape: [ADR 009](./009-simple-backend.md).
 
