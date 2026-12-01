@@ -19,12 +19,12 @@ Laptop Compose: [LOCAL.md](./LOCAL.md). Commands: [COMMANDS.md](./COMMANDS.md). 
 Repody deploys only the licensed product modules (`modules.*` in `values.yaml`). Unselected modules
 emit zero Deployments, Services, Jobs, HPAs, PDBs, or Ingress rules.
 
-| Profile                | Helm flags / values                                                                     | Workloads rendered                                                                                  | `REPODY_ENABLED_MODULES` |
-| ---------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------ |
-| **IDP-only (default)** | `modules.idp.enabled=true`, `modules.core.enabled=false`, `modules.fraud.enabled=false` | `api`, `worker`, `migrations`, `web`                                                                | `idp`                    |
-| **IDP + Governance**   | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=false`  | `api`, `worker`, `core`, optional `core-worker`, `web`                                              | `idp`                    |
-| **Fraud-only**         | `modules.idp.enabled=false`, `modules.fraud.enabled=true` (`core` auto-enables)         | `core`, `fraud`, `fraud-worker`, optional `fraud-gpu-worker`, `web` (zero IDP workloads)            | `fraud`                  |
-| **Full platform**      | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=true`   | `api`, `worker`, `core`, `core-worker`, `fraud`, `fraud-worker`, optional `fraud-gpu-worker`, `web` | `idp,fraud`              |
+| Profile                | Helm flags / values                                                                     | Workloads rendered                                                     | `REPODY_ENABLED_MODULES` |
+| ---------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------ |
+| **IDP-only (default)** | `modules.idp.enabled=true`, `modules.core.enabled=false`, `modules.fraud.enabled=false` | `api`, `worker`, `migrations`, `web`                                   | `idp`                    |
+| **IDP + Governance**   | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=false`  | `api`, `worker`, `core`, optional `core-worker`, `web`                 | `idp`                    |
+| **Fraud-only**         | `modules.idp.enabled=false`, `modules.fraud.enabled=true` (`core` auto-enables)         | `core`, `fraud`, `fraud-worker`, `web` (zero IDP workloads)            | `fraud`                  |
+| **Full platform**      | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=true`   | `api`, `worker`, `core`, `core-worker`, `fraud`, `fraud-worker`, `web` | `idp,fraud`              |
 
 The chart refuses an installation with both `modules.idp.enabled=false` and
 `modules.fraud.enabled=false`.
@@ -45,10 +45,6 @@ helm upgrade --install repody deploy/helm/repody -n repody -f values-production.
   --set modules.fraud.enabled=true \
   --set core.worker.enabled=true
 ```
-
-To enable the dedicated Tier-3 visual forensics GPU worker pool (`pool=fraud-gpu`), set
-`fraud.gpuWorkers.enabled=true`, override `fraud.gpuWorkers.image.tag` (e.g. `"1.2.3-gpu"`), and
-request `nvidia.com/gpu: 1` under `fraud.gpuWorkers.resources`.
 
 ### Per-service PostgreSQL isolation (Tier-1 banks)
 
@@ -177,7 +173,6 @@ ExternalSecret example is [`deploy/client/secrets/runtime.externalsecret.example
 | `AUTH_KEYCLOAK_CLIENT_SECRET`                       | web (Keycloak confidential client)                                                          |
 | `AUDIT_INFERENCE_API_KEY`                           | IDP workers, optional bearer token for the inference endpoint                               |
 | `REPODY_LICENSE_TOKEN`, `REPODY_LICENSE_PUBLIC_KEY` | Core Spine and web, optional offline Ed25519 license JWT and public key PEM                 |
-| `FRAUD_EXPLAINER_API_KEY`                           | Fraud workers, optional bearer token when `fraud.explainer.baseUrl` is set                  |
 | `BUGSINK_DSN`                                       | optional error tracking                                                                     |
 | `KEYCLOAK_ADMIN_CLIENT_SECRET`                      | IDP API, optional: the admin area's Keycloak account (`repody-admin`)                       |
 

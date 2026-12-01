@@ -25,10 +25,4 @@ also needs OIDC and immutable images.
 {{- fail (printf "production images.%s needs an immutable tag or a digest (not empty or latest)" $name) }}
 {{- end }}
 {{- end }}
-{{- if and .Values.modules.fraud.enabled .Values.fraud.gpuWorkers.enabled .Values.fraud.gpuWorkers.image }}
-{{- $gpuImg := merge (deepCopy .Values.fraud.gpuWorkers.image) .Values.images.fraud }}
-{{- if and (not $gpuImg.digest) (has (toString $gpuImg.tag) (list "" "latest")) }}
-{{- fail "production fraud.gpuWorkers.image needs an immutable tag or a digest (not empty or latest)" }}
-{{- end }}
-{{- end }}
 {{- end }}

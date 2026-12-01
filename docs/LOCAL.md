@@ -98,8 +98,7 @@ with the worker stopped, replay and conflict handling, cancellation, and recover
 between writing evidence and publishing the report. The Fraud worker sweeps abandoned attempt
 evidence after the settling window and preserves evidence attached to completed reports.
 
-Optional profiles add the Tier-3 GPU Fraud worker (`--profile fraud-gpu`) or bundled Keycloak OIDC
-(`--profile oidc`). For Kubernetes/OpenShift modular installs, see [CLUSTER.md](./CLUSTER.md#modular-deployment-profiles).
+The optional `oidc` profile adds a bundled Keycloak. For Kubernetes/OpenShift modular installs, see [CLUSTER.md](./CLUSTER.md#modular-deployment-profiles).
 
 ## Sign in
 

@@ -231,27 +231,15 @@ envFrom:
   value: {{ . | toString | quote }}
 {{- end }}
 - name: FRAUD_HATCHET_ENABLED
-  value: {{ ternary "true" "false" (or .Values.fraud.workers.enabled .Values.fraud.gpuWorkers.enabled) | quote }}
+  value: {{ ternary "true" "false" .Values.fraud.workers.enabled | quote }}
 - name: HATCHET_CLIENT_TOKEN
   valueFrom:
     secretKeyRef:
       name: {{ $secret }}
       key: HATCHET_CLIENT_TOKEN
-      {{- if not (or .Values.fraud.workers.enabled .Values.fraud.gpuWorkers.enabled) }}
+      {{- if not .Values.fraud.workers.enabled }}
       optional: true
       {{- end }}
-{{- with .Values.fraud.explainer.baseUrl }}
-- name: FRAUD_EXPLAINER_BASE_URL
-  value: {{ . | quote }}
-- name: FRAUD_EXPLAINER_MODEL
-  value: {{ $.Values.fraud.explainer.model | default "Qwen/Qwen3-VL-8B-Instruct" | quote }}
-- name: FRAUD_EXPLAINER_API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ $secret }}
-      key: {{ $.Values.fraud.explainer.apiKeySecretKey | default "FRAUD_EXPLAINER_API_KEY" }}
-      optional: true
-{{- end }}
 {{- range $k, $v := .Values.fraud.config }}
 - name: {{ $k }}
   value: {{ $v | toString | quote }}

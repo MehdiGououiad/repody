@@ -14,9 +14,6 @@
 {{- if .Values.fraud.workers.enabled }}
 {{- $_ := set $components "fraud-worker" .Values.fraud.workers }}
 {{- end }}
-{{- if .Values.fraud.gpuWorkers.enabled }}
-{{- $_ := set $components "fraud-gpu-worker" .Values.fraud.gpuWorkers }}
-{{- end }}
 {{- end }}
 {{- range $component, $spec := $components }}
 {{- with $spec.autoscaling }}

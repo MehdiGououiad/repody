@@ -239,8 +239,6 @@ const steps = [
           "--set",
           "core.worker.enabled=true",
           "--set",
-          "fraud.gpuWorkers.enabled=true",
-          "--set",
           "networkPolicy.enabled=true",
         ],
         {
@@ -250,7 +248,6 @@ const steps = [
             /\bname: repody-core-worker\b/,
             /\bname: repody-fraud\b/,
             /\bname: repody-fraud-worker\b/,
-            /\bname: repody-fraud-gpu-worker\b/,
             'REPODY_ENABLED_MODULES: "idp,fraud"',
             "INTERNAL_API_URL",
             "INTERNAL_CORE_API_URL",

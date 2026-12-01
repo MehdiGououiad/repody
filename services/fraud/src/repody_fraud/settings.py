@@ -37,9 +37,8 @@ class FraudSettings(BaseSettings):
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None
 
-    # Hatchet worker routing (`fraud-cpu` or `all`)
+    # Hatchet worker
     hatchet_enabled: bool = False
-    worker_pool: str = "all"
     worker_concurrency: PositiveInt = 4
 
     # Forensics thresholds
