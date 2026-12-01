@@ -176,3 +176,17 @@ class FraudJobs:
                 )
                 continue
             await self._store.clear_input(job.id)
+
+    async def clean_abandoned_evidence(self) -> None:
+        for attempt_id in await self._store.abandoned_attempts():
+            try:
+                async with asyncio.timeout(3):
+                    complete = await self._storage.delete_attempt_evidence(attempt_id)
+            except Exception as exc:
+                log.warning(
+                    "fraud_scan_evidence_cleanup_failed",
+                    attempt_id=attempt_id,
+                    kind=type(exc).__name__,
+                )
+                complete = False
+            await self._store.finish_evidence_cleanup(attempt_id, complete=complete)

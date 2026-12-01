@@ -12,6 +12,10 @@ AnalysisMode = Literal["standalone", "pre_check", "post_verify"]
 SEVERITY_KEYS: tuple[FraudSeverity, ...] = ("clean", "low", "medium", "high", "critical")
 
 
+def evidence_storage_prefix(analysis_id: str) -> str:
+    return f"fraud/{analysis_id}/"
+
+
 class GeneratedEvidence(BaseModel):
     """In-memory visual evidence image emitted by a pure forensic detector."""
 

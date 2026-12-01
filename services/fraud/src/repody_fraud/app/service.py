@@ -48,6 +48,7 @@ from repody_fraud.schemas.analyses import (
     FraudAnalysisListResponse,
     GeneratedEvidence,
     PageFingerprint,
+    evidence_storage_prefix,
 )
 from repody_fraud.schemas.errors import NotFoundError, ValidationError
 from repody_fraud.schemas.policy import FraudPolicy, resolve_document_type
@@ -181,7 +182,7 @@ class FraudService:
         item: GeneratedEvidence,
     ) -> ArtifactRef:
         art_id = new_id("art")
-        key = f"fraud/{analysis_id}/{art_id}-{item.file_name}"
+        key = f"{evidence_storage_prefix(analysis_id)}{art_id}-{item.file_name}"
         await self._storage.put_bytes(key, item.data, item.mime_type)
         return ArtifactRef(
             artifact_id=art_id,

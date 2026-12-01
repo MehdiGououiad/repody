@@ -94,7 +94,9 @@ to `POST /api/fraud/v1/analyses` and expect `202 Accepted` with a job ID. Keep t
 `analysis_id` for the existing report endpoint. Use `POST /api/fraud/v1/analyses/jobs/{id}/cancel`
 to cancel a queued or running scan. Run the queue checks with
 `uv run --locked python e2e/helpers/compose_mode_check.py --mode fraud`. They cover acceptance
-with the worker stopped, replay and conflict handling, cancellation, and recovery after a worker crash.
+with the worker stopped, replay and conflict handling, cancellation, and recovery after a worker crash
+between writing evidence and publishing the report. The Fraud worker sweeps abandoned attempt
+evidence after the settling window and preserves evidence attached to completed reports.
 
 Optional profiles add the Tier-3 GPU Fraud worker (`--profile fraud-gpu`) or bundled Keycloak OIDC
 (`--profile oidc`). For Kubernetes/OpenShift modular installs, see [CLUSTER.md](./CLUSTER.md#modular-deployment-profiles).

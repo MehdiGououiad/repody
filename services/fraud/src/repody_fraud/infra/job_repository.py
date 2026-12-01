@@ -3,13 +3,18 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, or_, select, update
+from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ids import new_id
-from repody_fraud.infra.models import FraudJob
-from repody_fraud.schemas.jobs import ACTIVE_JOB_STATES, JOB_TIMEOUT_MINUTES, UPLOAD_TIMEOUT_MINUTES
+from repody_fraud.infra.models import FraudAnalysis, FraudJob, FraudScanAttempt
+from repody_fraud.schemas.jobs import (
+    ACTIVE_JOB_STATES,
+    EVIDENCE_CLEANUP_DELAY,
+    JOB_TIMEOUT_MINUTES,
+    UPLOAD_TIMEOUT_MINUTES,
+)
 
 _ACTIVE = FraudJob.status.in_(ACTIVE_JOB_STATES)
 
@@ -90,12 +95,21 @@ class SqlFraudJobStore:
         await self._session.commit()
 
     async def claim(self, job_id: str, run_id: str) -> FraudJob | None:
+        attempt_id = new_id("frd")
         job = await self._session.scalar(
             update(FraudJob)
             .where(FraudJob.id == job_id, _ACTIVE, FraudJob.upload_finished)
-            .values(status="running", attempt_id=new_id("frd"), hatchet_run_id=run_id)
+            .values(status="running", attempt_id=attempt_id, hatchet_run_id=run_id)
             .returning(FraudJob)
         )
+        if job is not None:
+            self._session.add(
+                FraudScanAttempt(
+                    id=attempt_id,
+                    job_id=job_id,
+                    cleanup_after=datetime.now(UTC) + EVIDENCE_CLEANUP_DELAY,
+                )
+            )
         await self._session.commit()
         return job
 
@@ -113,6 +127,41 @@ class SqlFraudJobStore:
         )
         if published is None:
             raise ScanAttemptLostError
+        await self._session.execute(
+            delete(FraudScanAttempt).where(FraudScanAttempt.id == analysis_id)
+        )
+
+    async def abandoned_attempts(self) -> list[str]:
+        """Only consider attempts that can no longer publish a report."""
+        published_report = select(FraudAnalysis.id).where(FraudAnalysis.id == FraudScanAttempt.id)
+        attempt_is_inactive = or_(
+            ~_ACTIVE, FraudJob.attempt_id.is_distinct_from(FraudScanAttempt.id)
+        )
+        return list(
+            await self._session.scalars(
+                select(FraudScanAttempt.id)
+                .join(FraudJob, FraudJob.id == FraudScanAttempt.job_id)
+                .where(
+                    FraudScanAttempt.cleanup_after <= datetime.now(UTC),
+                    attempt_is_inactive,
+                    ~published_report.exists(),
+                )
+                .order_by(FraudScanAttempt.cleanup_after, FraudScanAttempt.id)
+                .limit(10)
+            )
+        )
+
+    async def finish_evidence_cleanup(self, attempt_id: str, *, complete: bool) -> None:
+        if complete:
+            statement = delete(FraudScanAttempt).where(FraudScanAttempt.id == attempt_id)
+            await self._session.execute(statement)
+        else:
+            await self._session.execute(
+                update(FraudScanAttempt)
+                .where(FraudScanAttempt.id == attempt_id)
+                .values(cleanup_after=datetime.now(UTC) + timedelta(minutes=2))
+            )
+        await self._session.commit()
 
     async def fail(self, job_id: str, run_id: str, detail: str) -> None:
         await self._session.execute(
