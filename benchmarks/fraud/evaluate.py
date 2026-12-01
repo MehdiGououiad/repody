@@ -102,6 +102,7 @@ def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout:
                 headers={"Idempotency-Key": f"{run_id}-{sample.id}"},
                 data={
                     "document_type": sample.document_type,
+                    "locale": sample.locale,
                     "extracted_data": json.dumps(sample.extracted_data, allow_nan=False),
                     "case_id": f"eval-{run_id}-{sample.group}",
                 },

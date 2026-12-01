@@ -21,14 +21,16 @@ For an isolated Compose project with a different web port, pass
 `REPODY_FRAUD_BENCHMARK_TOKEN` environment variable supplies a tester token when targeting an
 authenticated Fraud API directly.
 
-The fictional smoke corpus contains supported PDF and JPEG formats, English and French invoices,
-a bank statement with consistent and inconsistent balances, a payslip, and a fictional identity
-specimen. The fraud labels refer to the known edits in the synthetic invoices and statement.
+The fictional smoke corpus contains supported PDF and JPEG formats, UK/US English and French
+invoices (including ambiguous US `MM/DD/YYYY` dates), a bank statement with consistent and
+inconsistent balances, a payslip, and a fictional identity specimen. The runner forwards each
+sample's `document_type` and `locale` to the Fraud API. The fraud labels refer to the known edits
+in the synthetic invoices and statement.
 
-The first run used the `fraud-jobs-20261201` build with policy `2026.11-1f2` on an isolated CPU
-Compose stack. All eight genuine specimens auto-passed. Two altered specimens were sent to
-Four-Eyes and three were rejected. All 13 were scored. The manifest SHA-256 was
-`7a360beb1537188de6694f7b6bc3f3e96dcad07053d531df3d53b08548cd93c6`.
+The baseline run on `fraud-context-v2` with policy `2026.11-1f2` on an isolated CPU Compose stack
+scored all 14 specimens: all nine genuine specimens auto-passed (including `inv-us-digital` with
+`en-US` dates), two altered specimens went to Four-Eyes, and three were rejected. The manifest
+SHA-256 was `d8090b39fa1235f05e3e279b96ff406797a6d9571dc3990741e02ffa027057c3`.
 
 ## Evaluate a held-out corpus
 

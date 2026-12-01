@@ -53,7 +53,7 @@ def test_smoke_corpus_is_deterministic_and_passes_validation(tmp_path: Path) -> 
     corpus.validate_partitions(first_dir)
     labels = {sample.label for sample in corpus.samples}
     assert labels == {"genuine", "fraud"}
-    assert len(corpus.samples) == 13
+    assert len(corpus.samples) == 14
 
 
 def test_validate_partitions_rejects_duplicate_ids_and_cross_partition_leakage(
@@ -159,7 +159,10 @@ def test_evaluate_records_unscored_on_api_error_and_rejects_empty_partition(
     (tmp_path / "a.pdf").write_bytes(b"%PDF-1.4 sample")
     corpus = evaluate_mod.Corpus(samples=[_sample(path="a.pdf", partition="smoke")])
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    seen_requests: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append(request.read())
         return httpx.Response(503, json={"detail": "queue down"})
 
     with httpx.Client(
@@ -170,6 +173,8 @@ def test_evaluate_records_unscored_on_api_error_and_rejects_empty_partition(
         assert len(rows) == 1
         assert rows[0].decision == "unscored"
         assert rows[0].error == "Expected HTTP 202, got 503."
+        assert b'name="locale"' in seen_requests[0]
+        assert b"en-GB" in seen_requests[0]
 
         with pytest.raises(ValueError, match="No documents in the holdout partition"):
             evaluate_mod.evaluate(client, corpus, tmp_path, "holdout", timeout=5)
