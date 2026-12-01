@@ -33,7 +33,6 @@ CORE_PERMISSIONS: dict[str, frozenset[str]] = {
             "approval:make",
             "approval:check",
             "audit:read",
-            "audit:verify",
         }
     ),
     "platform_admin": frozenset(

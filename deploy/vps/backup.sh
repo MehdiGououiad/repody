@@ -29,6 +29,9 @@ HEALTHCHECK_URL="$(. "${CONFIG}" && echo "${HEALTHCHECK_URL:-}")"
 project="$(grep '^COMPOSE_PROJECT_NAME=' .env | cut -d= -f2- || true)"
 project="${project:-repody}"
 compose=(docker compose --env-file .env --env-file release.env)
+if [ -f compose.modular-staging.yaml ] && docker ps --format '{{.Names}}' | grep -qx "${project}-module-postgres-1"; then
+  compose+=(-f compose.yaml -f compose.modular-staging.yaml)
+fi
 work="$(mktemp -d "${HOME}/.repody-backup.XXXXXX")"
 trap 'rm -rf "${work}"' EXIT
 mkdir -p "${HOME}/.cache/restic"
@@ -48,6 +51,11 @@ backup() {
   "${compose[@]}" exec -T postgres pg_dumpall -U repody > "${work}/postgres.sql"
   test -s "${work}/postgres.sql"
   restic backup --tag postgres --host "${project}" /data/dump/postgres.sql
+  if docker ps --format '{{.Names}}' | grep -qx "${project}-module-postgres-1"; then
+    "${compose[@]}" exec -T module-postgres pg_dumpall -U repody_modules > "${work}/module-postgres.sql"
+    test -s "${work}/module-postgres.sql"
+    restic backup --tag module-postgres --host "${project}" /data/dump/module-postgres.sql
+  fi
   restic backup --tag documents --host "${project}" /data/documents
   restic forget --host "${project}" --group-by host,tags \
     --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune

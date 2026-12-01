@@ -29,7 +29,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 # npm ships brace-expansion, tar, ip-address, and undici. The server only needs node.
-RUN apk upgrade --no-cache \
+RUN apk upgrade --no-cache --available \
   && apk add --no-cache libc6-compat \
   && rm -rf /usr/local/lib/node_modules/npm \
   && rm -f /usr/local/bin/npm /usr/local/bin/npx \

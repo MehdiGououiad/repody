@@ -16,15 +16,23 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=0 \
+    MALLOC_ARENA_MAX=2 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    OPENCV_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1 \
     PATH="/opt/venv/bin:$PATH"
 
 # Upgrade Debian security packages, install minimal shared libs required by opencv-python-headless,
-# onnxruntime, pypdfium2, and Pillow, then drop base-image pip (vendored msgpack/setuptools).
+# onnxruntime, pypdfium2, and Pillow, plus jemalloc to prevent glibc arena RSS retention,
+# then drop base-image pip (vendored msgpack/setuptools).
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       libglib2.0-0 \
       libgomp1 \
+      libjemalloc2 \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/python3.14/site-packages/pip \
       /usr/local/lib/python3.14/site-packages/pip-*.dist-info \

@@ -138,6 +138,7 @@ class CoreStore(Protocol):
         *,
         account_id: str | None = None,
         case_id: str | None = None,
+        after_seq: int = 0,
         limit: int = 200,
     ) -> list[AuditEventResponse]: ...
 

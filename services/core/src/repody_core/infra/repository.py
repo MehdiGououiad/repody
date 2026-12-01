@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -127,6 +127,14 @@ class SqlCoreStore:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def _lock_audit_chain(self) -> None:
+        """Serialize hash-chain appends on PostgreSQL so concurrent writers cannot fork."""
+        bind = self._session.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext('repody_core_audit_events'))")
+            )
+
     async def _append_audit(
         self,
         *,
@@ -137,12 +145,10 @@ class SqlCoreStore:
         resource_id: str,
         detail: dict[str, Any],
     ) -> AuditEvent:
+        await self._lock_audit_chain()
         prev_hash = (
             await self._session.scalar(
-                select(AuditEvent.event_hash)
-                .order_by(AuditEvent.seq.desc())
-                .limit(1)
-                .with_for_update()
+                select(AuditEvent.event_hash).order_by(AuditEvent.seq.desc()).limit(1)
             )
         ) or GENESIS_HASH
         event_id = new_id("evt")
@@ -634,9 +640,12 @@ class SqlCoreStore:
         *,
         account_id: str | None = None,
         case_id: str | None = None,
+        after_seq: int = 0,
         limit: int = 200,
     ) -> list[AuditEventResponse]:
         stmt = select(AuditEvent).order_by(AuditEvent.seq.asc()).limit(limit)
+        if after_seq > 0:
+            stmt = stmt.where(AuditEvent.seq > after_seq)
         if account_id is not None:
             stmt = stmt.where(AuditEvent.account_id == account_id)
         if case_id is not None:

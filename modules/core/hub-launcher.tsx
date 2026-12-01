@@ -136,6 +136,7 @@ export function HubLauncher() {
   const hasCore = useHasCore();
   const canReadMetrics = useCan("metrics:read");
   const canWriteWorkflow = useCan("workflow:write");
+  const canVerifyAudit = useCan("clients:manage");
   const t = useTranslations("workspaces");
   const format = useFormatter();
 
@@ -213,7 +214,7 @@ export function HubLauncher() {
       description={t("hubSubtitle")}
       status={licensePill}
       actions={
-        hasCore ? (
+        hasCore && canVerifyAudit ? (
           <Button
             variant="secondary"
             size="sm"
