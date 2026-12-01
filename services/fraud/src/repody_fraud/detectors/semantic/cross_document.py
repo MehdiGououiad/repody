@@ -113,6 +113,8 @@ def _extract_iban(fields: dict[str, Any]) -> str | None:
 
 
 def _unpack_document(idx: int, doc: dict[str, Any]) -> _DocSummary:
+    raw_locale = doc.get("locale")
+    locale = raw_locale if isinstance(raw_locale, str) else None
     if isinstance(doc.get("fields"), dict):
         fields: dict[str, Any] = doc["fields"]
         label = str(doc.get("doc_name") or doc.get("document_type") or f"doc_{idx}")
@@ -144,7 +146,8 @@ def _unpack_document(idx: int, doc: dict[str, Any]) -> _DocSummary:
                 "period_end",
                 "date",
             ),
-        )
+        ),
+        locale=locale,
     )
     return _DocSummary(
         label=label,
@@ -154,8 +157,12 @@ def _unpack_document(idx: int, doc: dict[str, Any]) -> _DocSummary:
         norm_name=norm_name or None,
         iban=_extract_iban(fields),
         employer=employer,
-        birth_date=parse_date(first_field(fields, ("birth_date", "date_of_birth", "dob"))),
-        expiry_date=parse_date(first_field(fields, ("expiry_date", "expiration_date"))),
+        birth_date=parse_date(
+            first_field(fields, ("birth_date", "date_of_birth", "dob")), locale=locale
+        ),
+        expiry_date=parse_date(
+            first_field(fields, ("expiry_date", "expiration_date")), locale=locale
+        ),
         doc_date=doc_date,
         net_pay=to_decimal(
             first_field(fields, ("net_pay", "net_salary", "net_a_payer", "salaire_net"))

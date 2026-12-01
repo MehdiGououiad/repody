@@ -13,6 +13,7 @@ from repody_common.contracts import (
     FraudPostVerifyOutput,
     FraudPreCheckInput,
     FraudPreCheckOutput,
+    IdpDocumentContext,
     IdpStageInput,
     IdpStageOutput,
 )
@@ -138,6 +139,11 @@ class _FakeStageInvoker:
             idp_run_id="run-idp-1",
             outcome="passed",
             extracted_data={"Invoice": {"total": 100}},
+            document_context={
+                "Invoice": IdpDocumentContext(
+                    document_type="Invoice", locale="en-GB", second_read="agreed"
+                )
+            },
             pages_processed=1,
         )
 
@@ -206,6 +212,9 @@ async def test_execute_pipeline_chains_data_across_all_stages() -> None:
     assert waits == ["pipe-2:review:2", "apr-2"]
     assert invoker.post_verify_inputs[0].pre_check_analysis_id == "frd-pre-1"
     assert invoker.post_verify_inputs[0].extracted_data == {"Invoice": {"total": 100}}
+    assert invoker.post_verify_inputs[0].document_context == {
+        "Invoice": IdpDocumentContext(document_type="Invoice", locale="en-GB", second_read="agreed")
+    }
 
 
 @pytest.mark.parametrize("status", ["rejected", "returned_to_maker", "timed_out", "invalid"])

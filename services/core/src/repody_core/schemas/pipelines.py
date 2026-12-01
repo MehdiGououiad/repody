@@ -28,6 +28,7 @@ class FraudPostVerifyStage(BaseModel):
     """Run post-extraction Fraud Shield logic and visual localization."""
 
     kind: Literal["fraud_post_verify"] = "fraud_post_verify"
+    document_type: str = Field(default="generic", max_length=80)
 
 
 class FourEyesGateStage(BaseModel):

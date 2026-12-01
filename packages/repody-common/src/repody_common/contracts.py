@@ -101,6 +101,15 @@ class IdpStageInput(BaseModel):
     stage_id: str | None = None
 
 
+class IdpDocumentContext(BaseModel):
+    """Context for one key in the IDP stage's extracted data."""
+
+    document_type: str | None = None
+    locale: str | None = None
+    second_read: Literal["agreed", "disagreed", "failed"] | None = None
+    unconfirmed_fields: list[str] = Field(default_factory=list)
+
+
 class IdpStageOutput(BaseModel):
     """Structured extraction and rule-evaluation summary returned to core."""
 
@@ -108,6 +117,7 @@ class IdpStageOutput(BaseModel):
     idp_run_id: str
     outcome: Literal["passed", "warning", "failed"]
     extracted_data: dict[str, Any] = Field(default_factory=dict)
+    document_context: dict[str, IdpDocumentContext] = Field(default_factory=dict)
     flagged_fields: list[str] = Field(default_factory=list)
     pages_processed: int = Field(default=0, ge=0)
 
@@ -119,6 +129,7 @@ class FraudPostVerifyInput(BaseModel):
     case: CaseRef
     artifacts: list[ArtifactRef]
     extracted_data: dict[str, Any] = Field(default_factory=dict)
+    document_context: dict[str, IdpDocumentContext] = Field(default_factory=dict)
     pre_check_analysis_id: str | None = None
     document_type: str = "generic"
     stage_id: str | None = None

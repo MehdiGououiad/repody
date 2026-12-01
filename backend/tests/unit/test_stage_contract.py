@@ -3,7 +3,7 @@
 import pytest
 
 from repody.app.errors import AppError
-from repody.app.stage import build_stage_output
+from repody.app.stage import _normalize_locale, build_stage_output
 from repody.infra.models import ExtractedField, Run, RunDocument
 from repody.schemas.stage import CONTRACT_VERSION, ArtifactRef, CaseRef, IdpStageInput
 
@@ -50,7 +50,12 @@ def test_build_stage_output_handles_unique_and_duplicate_document_types() -> Non
             file_name="inv.pdf",
             mime_type="application/pdf",
             storage_key="runs/run-1/0",
-            extraction={"pages_sent": 2, "fields_extracted": 1},
+            extraction={
+                "pages_sent": 2,
+                "fields_extracted": 1,
+                "second_read": "disagreed",
+                "unconfirmed": {"total_amount": 5000},
+            },
             fields=[
                 ExtractedField(
                     id="f1",
@@ -106,7 +111,7 @@ def test_build_stage_output_handles_unique_and_duplicate_document_types() -> Non
         ),
     ]
 
-    output = build_stage_output(run)
+    output = build_stage_output(run, locale="fr-FR")
     assert output.idp_run_id == "run-1"
     assert output.outcome == "warning"
     assert output.pages_processed == 4
@@ -116,6 +121,13 @@ def test_build_stage_output_handles_unique_and_duplicate_document_types() -> Non
         "IDCard_1": {"full_name": "Alice"},
         "IDCard_2": {"mrz": "P<FRA"},
     }
+    assert output.document_context.keys() == output.extracted_data.keys()
+    invoice = output.document_context["Invoice"]
+    assert invoice.document_type == "Invoice"
+    assert invoice.locale == "fr-FR"
+    assert invoice.second_read == "disagreed"
+    assert invoice.unconfirmed_fields == ["total_amount"]
+    assert output.document_context["IDCard_2"].second_read is None
 
 
 def test_build_stage_output_requires_done_run() -> None:
@@ -132,3 +144,11 @@ def test_build_stage_output_requires_done_run() -> None:
         build_stage_output(run)
     assert exc_info.value.status_code == 500
     assert "Model timeout" in exc_info.value.detail
+
+
+def test_normalize_locale_accepts_bcp47_and_rejects_garbage() -> None:
+    assert _normalize_locale(" en_GB ") == "en-GB"
+    assert _normalize_locale("fr-FR") == "fr-FR"
+    assert _normalize_locale("not a locale!!!") is None
+    assert _normalize_locale("x" * 40) is None
+    assert _normalize_locale(123) is None

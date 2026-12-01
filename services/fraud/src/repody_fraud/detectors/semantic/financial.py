@@ -9,9 +9,18 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from repody_common.contracts import FraudFinding
-from repody_fraud.schemas.policy import FraudPolicy
+from repody_fraud.schemas.policy import FraudPolicy, locale_to_country_code
 
 _DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d", "%Y%m%d", "%m/%d/%Y")
+_US_DATE_FORMATS = (
+    "%Y-%m-%d",
+    "%m/%d/%Y",
+    "%m-%d-%Y",
+    "%Y/%m/%d",
+    "%Y%m%d",
+    "%d/%m/%Y",
+    "%d-%m-%Y",
+)
 _ISO_DATE_RE = re.compile(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$")
 _DMY_OR_MDY_RE = re.compile(r"^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$")
 
@@ -131,7 +140,7 @@ def _is_valid_ymd(year: int, month: int, day: int) -> bool:
         return False
 
 
-def parse_date(val: Any) -> date | None:
+def parse_date(val: Any, *, locale: str | None = None) -> date | None:
     """Parse ISO or common regional date strings into ``datetime.date``."""
     if isinstance(val, datetime):
         return val.date()
@@ -147,7 +156,8 @@ def parse_date(val: Any) -> date | None:
             return datetime.fromisoformat(text.replace("Z", "+00:00")).date()
         except ValueError:
             pass
-    for fmt in _DATE_FORMATS:
+    formats = _US_DATE_FORMATS if locale_to_country_code(locale) == "US" else _DATE_FORMATS
+    for fmt in formats:
         try:
             return datetime.strptime(text, fmt).replace(tzinfo=UTC).date()
         except ValueError:
@@ -457,7 +467,11 @@ def _check_vat_buckets(
 
 
 def _check_declared_vat_rate(
-    doc_name: str, fields: dict[str, Any], explicit_pct: Decimal
+    doc_name: str,
+    fields: dict[str, Any],
+    explicit_pct: Decimal,
+    *,
+    country_fallback: str | None = None,
 ) -> list[FraudFinding]:
     if explicit_pct < Decimal("0") or explicit_pct > Decimal("32"):
         return [
@@ -483,7 +497,7 @@ def _check_declared_vat_rate(
         str(first_field(fields, ("country", "country_code", "issuer_country")) or "")
         .strip()
         .upper()
-    )
+    ) or (country_fallback or "")
     if country not in _STATUTORY_VAT_RATES or explicit_pct in _STATUTORY_VAT_RATES[country]:
         return []
 
@@ -552,11 +566,18 @@ def _check_statutory_vat_sanity(
     fields: dict[str, Any],
     subtotal: Decimal | None,
     tax: Decimal | None,
+    *,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
     explicit_rate_raw = first_field(fields, ("vat_rate", "tax_rate", "tva_rate"))
     explicit_pct = _parse_rate_percent(explicit_rate_raw)
     if explicit_pct is not None:
-        return _check_declared_vat_rate(doc_name, fields, explicit_pct)
+        return _check_declared_vat_rate(
+            doc_name,
+            fields,
+            explicit_pct,
+            country_fallback=locale_to_country_code(locale),
+        )
     return _check_effective_vat_rate(doc_name, subtotal, tax)
 
 
@@ -718,7 +739,12 @@ def _check_invoice_line_items(
     return findings, item_amounts
 
 
-def analyze_invoice(doc_name: str, fields: dict[str, Any]) -> list[FraudFinding]:
+def analyze_invoice(
+    doc_name: str,
+    fields: dict[str, Any],
+    *,
+    locale: str | None = None,
+) -> list[FraudFinding]:
     """Verify invoice line-item arithmetic, totals, multi-rate VAT buckets, and sign coherence."""
     subtotal = to_decimal(first_field(fields, ("subtotal", "amount_ht", "net_amount")))
     tax = to_decimal(first_field(fields, ("tax", "tva", "vat", "tax_amount", "vat_amount")))
@@ -731,7 +757,7 @@ def analyze_invoice(doc_name: str, fields: dict[str, Any]) -> list[FraudFinding]
     item_findings, item_amounts = _check_invoice_line_items(doc_name, raw_items, subtotal, total)
     findings.extend(item_findings)
     findings.extend(_check_vat_buckets(doc_name, fields, subtotal, tax))
-    findings.extend(_check_statutory_vat_sanity(doc_name, fields, subtotal, tax))
+    findings.extend(_check_statutory_vat_sanity(doc_name, fields, subtotal, tax, locale=locale))
     findings.extend(_check_credit_note_signs(doc_name, fields, subtotal, tax, total, item_amounts))
     return findings
 
@@ -1149,6 +1175,8 @@ def _extract_and_check_issue_dates(
     fields: dict[str, Any],
     today: date,
     future_cutoff: date,
+    *,
+    locale: str | None = None,
 ) -> tuple[str | None, date | None, list[FraudFinding]]:
     issue_candidates = (
         "invoice_date",
@@ -1167,7 +1195,7 @@ def _extract_and_check_issue_dates(
         if cand not in lowered_fields:
             continue
         orig_key, raw_val = lowered_fields[cand]
-        parsed_cand = parse_date(raw_val)
+        parsed_cand = parse_date(raw_val, locale=locale)
         if parsed_cand is None:
             continue
         if issue_dt is None:
@@ -1270,9 +1298,13 @@ def _check_id_date_chronology(
 
 
 def _check_due_date_chronology(
-    doc_name: str, fields: dict[str, Any], issue_dt: date | None
+    doc_name: str,
+    fields: dict[str, Any],
+    issue_dt: date | None,
+    *,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
-    due_dt = parse_date(first_field(fields, ("due_date", "payment_due_date")))
+    due_dt = parse_date(first_field(fields, ("due_date", "payment_due_date")), locale=locale)
     if issue_dt is None or due_dt is None or due_dt >= issue_dt:
         return []
     return [
@@ -1296,9 +1328,16 @@ def _check_due_date_chronology(
     ]
 
 
-def _check_period_chronology(doc_name: str, fields: dict[str, Any]) -> list[FraudFinding]:
-    period_start = parse_date(first_field(fields, ("pay_period_start", "period_start")))
-    period_end = parse_date(first_field(fields, ("pay_period_end", "period_end")))
+def _check_period_chronology(
+    doc_name: str,
+    fields: dict[str, Any],
+    *,
+    locale: str | None = None,
+) -> list[FraudFinding]:
+    period_start = parse_date(
+        first_field(fields, ("pay_period_start", "period_start")), locale=locale
+    )
+    period_end = parse_date(first_field(fields, ("pay_period_end", "period_end")), locale=locale)
     if period_start is None or period_end is None or period_end >= period_start:
         return []
     return [
@@ -1327,6 +1366,7 @@ def analyze_dates(
     fields: dict[str, Any],
     *,
     reference_date: date | None = None,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
     """Check impossible calendar dates, future issue dates, and date chronology errors."""
     today = reference_date or datetime.now(UTC).date()
@@ -1334,15 +1374,17 @@ def analyze_dates(
 
     findings = _check_impossible_date_fields(doc_name, fields)
     issue_key, issue_dt, issue_findings = _extract_and_check_issue_dates(
-        doc_name, fields, today, future_cutoff
+        doc_name, fields, today, future_cutoff, locale=locale
     )
     findings.extend(issue_findings)
-    findings.extend(_check_due_date_chronology(doc_name, fields, issue_dt))
+    findings.extend(_check_due_date_chronology(doc_name, fields, issue_dt, locale=locale))
 
-    birth_dt = parse_date(first_field(fields, ("birth_date", "date_of_birth", "dob")))
-    expiry_dt = parse_date(first_field(fields, ("expiry_date", "expiration_date")))
+    birth_dt = parse_date(
+        first_field(fields, ("birth_date", "date_of_birth", "dob")), locale=locale
+    )
+    expiry_dt = parse_date(first_field(fields, ("expiry_date", "expiration_date")), locale=locale)
     findings.extend(_check_id_date_chronology(doc_name, birth_dt, expiry_dt, issue_key, issue_dt))
-    findings.extend(_check_period_chronology(doc_name, fields))
+    findings.extend(_check_period_chronology(doc_name, fields, locale=locale))
     return findings
 
 
@@ -1353,16 +1395,17 @@ def analyze_financial(
     document_type: str = "generic",
     policy: FraudPolicy | None = None,
     reference_date: date | None = None,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
     """Run Tier-2 invoice, payslip, and calendar/date sanity checks on extracted fields."""
     _ = policy
     findings: list[FraudFinding] = []
     if document_type != "payslip":
-        findings.extend(analyze_invoice(doc_name, fields))
+        findings.extend(analyze_invoice(doc_name, fields, locale=locale))
     if document_type in ("payslip", "generic") or any(
         k.lower() in ("gross_pay", "net_pay", "salaire_brut", "salaire_net", "ytd_gross")
         for k in fields
     ):
         findings.extend(analyze_payslip(doc_name, fields))
-    findings.extend(analyze_dates(doc_name, fields, reference_date=reference_date))
+    findings.extend(analyze_dates(doc_name, fields, reference_date=reference_date, locale=locale))
     return findings

@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import re
 from collections import Counter
 from typing import Any
 
@@ -15,10 +16,21 @@ from repody.infra import db
 from repody.infra.models import Run, RunDocument
 from repody.infra.storage import get_store
 from repody.schemas.run import ExtractionMeta
-from repody.schemas.stage import ArtifactRef, IdpStageInput, IdpStageOutput
+from repody.schemas.stage import ArtifactRef, IdpDocumentContext, IdpStageInput, IdpStageOutput
+
+_LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
 
 
-def build_stage_output(run: Run) -> IdpStageOutput:
+def _normalize_locale(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    normalized = raw.strip().replace("_", "-")
+    if not normalized or len(normalized) > 35 or not _LOCALE_RE.match(normalized):
+        return None
+    return normalized
+
+
+def build_stage_output(run: Run, *, locale: str | None = None) -> IdpStageOutput:
     """Convert a completed ``Run`` (with documents and fields loaded) to ``IdpStageOutput``."""
     if run.status != "done" or run.outcome is None:
         raise AppError(
@@ -28,7 +40,9 @@ def build_stage_output(run: Run) -> IdpStageOutput:
 
     type_counts = Counter(doc.document_type for doc in run.documents if doc.document_type)
     extracted_data: dict[str, Any] = {}
+    document_context: dict[str, IdpDocumentContext] = {}
     flagged_fields: list[str] = []
+    pages_processed = 0
 
     for doc in run.documents:
         if doc.document_type and type_counts[doc.document_type] == 1:
@@ -39,21 +53,24 @@ def build_stage_output(run: Run) -> IdpStageOutput:
             doc_key = doc.document_id
 
         extracted_data[doc_key] = {field.key: field.value for field in doc.fields}
+        meta = ExtractionMeta.model_validate(doc.extraction or {})
+        pages_processed += meta.pages_sent
+        document_context[doc_key] = IdpDocumentContext(
+            document_type=doc.document_type or None,
+            locale=locale,
+            second_read=meta.second_read,
+            unconfirmed_fields=sorted(meta.unconfirmed),
+        )
         for field in doc.fields:
             if field.flagged:
                 prefix = f"{doc.document_type}." if doc.document_type else ""
                 flagged_fields.append(f"{prefix}{field.key}")
 
-    pages_processed = sum(
-        ExtractionMeta.model_validate(doc.extraction).pages_sent
-        for doc in run.documents
-        if doc.extraction
-    )
-
     return IdpStageOutput(
         idp_run_id=run.id,
         outcome=run.outcome,
         extracted_data=extracted_data,
+        document_context=document_context,
         flagged_fields=flagged_fields,
         pages_processed=pages_processed,
     )
@@ -87,6 +104,7 @@ async def _load_verified_uploads(artifacts: list[ArtifactRef]) -> list[runs.Uplo
 async def execute_idp_stage(payload: IdpStageInput) -> IdpStageOutput:
     """Execute ``idp.extract_and_validate`` idempotently against immutable S3 artifacts."""
     account = payload.case.account_id
+    locale = _normalize_locale(payload.case.input_payload.get("document_locale"))
     client_key = f"core:{account or 'system'}"
     idempotency_key = (
         f"core:stage:{payload.stage_id}"
@@ -97,7 +115,7 @@ async def execute_idp_stage(payload: IdpStageInput) -> IdpStageOutput:
     existing = await _find_existing_run(client_key, idempotency_key)
     if existing is not None:
         if existing.status == "done":
-            return build_stage_output(existing)
+            return build_stage_output(existing, locale=locale or None)
         if existing.status == "failed":
             raise AppError(500, existing.error or "IDP stage run failed.")
         run_id = existing.id
@@ -142,4 +160,4 @@ async def execute_idp_stage(payload: IdpStageInput) -> IdpStageOutput:
         )
     if completed is None:
         raise AppError(500, f"IDP run {run_id} disappeared after processing.")
-    return build_stage_output(completed)
+    return build_stage_output(completed, locale=locale or None)

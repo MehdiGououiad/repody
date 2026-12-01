@@ -1,13 +1,18 @@
 """Document-type fraud policy profiles and calibrated risk score breakdown schemas."""
 
+import re
+import unicodedata
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+from repody_common.contracts import IdpDocumentContext
 
 DocumentType = Literal["invoice", "bank_statement", "payslip", "identity_doc", "generic"]
 DecisionBand = Literal["auto_pass", "four_eyes_review", "short_circuit_reject"]
 
 DEFAULT_POLICY_VERSION = "2026.11-1f2"
+_LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
 
 
 class ScoreBreakdown(BaseModel):
@@ -25,6 +30,7 @@ class ScoreBreakdown(BaseModel):
     single_family_cap_applied: bool = False
     soft_short_circuit_cap_applied: bool = False
     final_score: int = Field(default=0, ge=0, le=100)
+    document_context: dict[str, IdpDocumentContext] = Field(default_factory=dict)
 
 
 class FraudPolicy(BaseModel):
@@ -104,11 +110,51 @@ DEFAULT_POLICIES: dict[DocumentType, FraudPolicy] = {
 }
 
 
+def normalize_locale(raw: str | None) -> str | None:
+    """Validate and normalize a BCP-47 locale tag, returning ``None`` when blank or invalid."""
+    if not raw:
+        return None
+    normalized = raw.strip().replace("_", "-")
+    if not normalized or len(normalized) > 35 or not _LOCALE_RE.match(normalized):
+        return None
+    return normalized
+
+
+def locale_to_country_code(locale: str | None) -> str | None:
+    """Extract an ISO 3166-1 alpha-2 region subtag (e.g. ``fr-FR`` -> ``FR``) when present."""
+    normalized = normalize_locale(locale)
+    if not normalized:
+        return None
+    for part in normalized.split("-")[1:]:
+        if len(part) == 2 and part.isalpha():
+            return part.upper()
+    return None
+
+
 def resolve_document_type(raw: str | None) -> DocumentType:
     """Normalize an untrusted document-type string into a known ``DocumentType``."""
     if not raw:
         return "generic"
-    normalized = raw.strip().lower().replace("-", "_").replace(" ", "_")
+    ascii_folded = "".join(
+        ch for ch in unicodedata.normalize("NFKD", raw) if not unicodedata.combining(ch)
+    )
+    normalized = re.sub(r"[\s\-']+", "_", ascii_folded.strip().lower()).strip("_")
+    aliases: dict[str, DocumentType] = {
+        "facture": "invoice",
+        "releve_bancaire": "bank_statement",
+        "bulletin_de_paie": "payslip",
+        "fiche_de_paie": "payslip",
+        "identity_document": "identity_doc",
+        "id_card": "identity_doc",
+        "idcard": "identity_doc",
+        "carte_identite": "identity_doc",
+        "carte_d_identite": "identity_doc",
+        "carte_nationale_d_identite": "identity_doc",
+        "passport": "identity_doc",
+        "passeport": "identity_doc",
+    }
+    if normalized in aliases:
+        return aliases[normalized]
     if normalized in DEFAULT_POLICIES:
         return normalized  # type: ignore[return-value]
     return "generic"

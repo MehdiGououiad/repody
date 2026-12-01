@@ -25,6 +25,7 @@ from repody_common.contracts import (
     FraudFinding,
     FraudPostVerifyInput,
     FraudPreCheckInput,
+    IdpDocumentContext,
 )
 from repody_fraud.api.deps import get_jobs, get_service, get_storage, get_store
 from repody_fraud.app.service import FraudService
@@ -316,6 +317,218 @@ async def test_whiteout_pdf_and_bank_statement_running_balance_short_circuit(
         assert bank_summary["document_type"] == "bank_statement"
         assert bank_summary["decision_band"] == "short_circuit_reject"
         assert bank_summary["score_breakdown"]["final_score"] == bank_body["risk_score"]
+
+
+@pytest.mark.parametrize(
+    ("explicit", "types", "expected"),
+    [
+        ("generic", {"document": "Facture"}, "invoice"),
+        ("generic", {"document": "Invoice", "second": "Bank Statement"}, "generic"),
+        ("generic", {"document": "unknown"}, "generic"),
+        ("bank_statement", {"document": "Invoice"}, "bank_statement"),
+        ("generic", {}, "generic"),
+    ],
+)
+async def test_post_verify_selects_policy_from_document_context(
+    fraud_service: FraudService,
+    explicit: str,
+    types: dict[str, str],
+    expected: str,
+) -> None:
+    documents = types or {"document": ""}
+    result = await fraud_service.run_post_verify(
+        FraudPostVerifyInput(
+            case=CaseRef(case_id="case-context"),
+            artifacts=[],
+            document_type=explicit,
+            extracted_data={key: {"total": 100} for key in documents},
+            document_context={
+                key: IdpDocumentContext(document_type=doc_type, locale="fr-FR")
+                for key, doc_type in types.items()
+            },
+        )
+    )
+    report = await fraud_service.get_analysis(result.analysis_id, account_id=None)
+    assert report.document_type == expected
+    assert report.score_breakdown is not None
+    assert set(report.score_breakdown.document_context.keys()) == set(types.keys())
+
+
+async def test_post_verify_downgrades_hard_semantic_signal_on_unconfirmed_field(
+    fraud_service: FraudService,
+) -> None:
+    statement = {
+        "Statement": {
+            "opening_balance": "1000.00",
+            "closing_balance": "7500.00",
+            "transactions": [
+                {
+                    "date": "2026-10-01",
+                    "description": "Deposit",
+                    "amount": "500.00",
+                    "balance": "7500.00",
+                }
+            ],
+        }
+    }
+
+    confirmed = await fraud_service.run_post_verify(
+        FraudPostVerifyInput(
+            case=CaseRef(case_id="case-confirmed"),
+            artifacts=[],
+            extracted_data=statement,
+            document_context={
+                "Statement": IdpDocumentContext(
+                    document_type="Bank Statement",
+                    locale="en-GB",
+                    second_read="agreed",
+                    unconfirmed_fields=[],
+                )
+            },
+        )
+    )
+    confirmed_report = await fraud_service.get_analysis(confirmed.analysis_id, account_id=None)
+    assert confirmed_report.decision_band == "short_circuit_reject"
+    assert confirmed_report.short_circuit_recommended is True
+
+    disagreed = await fraud_service.run_post_verify(
+        FraudPostVerifyInput(
+            case=CaseRef(case_id="case-disagreed"),
+            artifacts=[],
+            extracted_data=statement,
+            document_context={
+                "Statement": IdpDocumentContext(
+                    document_type="Bank Statement",
+                    locale="en-GB",
+                    second_read="disagreed",
+                    unconfirmed_fields=["closing_balance"],
+                )
+            },
+        )
+    )
+    disagreed_report = await fraud_service.get_analysis(disagreed.analysis_id, account_id=None)
+    assert disagreed_report.decision_band == "four_eyes_review"
+    assert disagreed_report.short_circuit_recommended is False
+    assert disagreed_report.requires_four_eyes is True
+    assert disagreed_report.score_breakdown is not None
+    assert disagreed_report.score_breakdown.document_context["Statement"].second_read == "disagreed"
+    assert any(
+        f.code == "BANK_RUNNING_BALANCE_IMPOSSIBLE"
+        and f.signal_class == "corroborating"
+        and (f.evidence_data or {}).get("extraction_unconfirmed") is True
+        for f in disagreed_report.findings
+    )
+
+    failed_second_read = await fraud_service.run_post_verify(
+        FraudPostVerifyInput(
+            case=CaseRef(case_id="case-failed-second-read"),
+            artifacts=[],
+            extracted_data=statement,
+            document_context={
+                "Statement": IdpDocumentContext(
+                    document_type="Bank Statement",
+                    locale="en-GB",
+                    second_read="failed",
+                    unconfirmed_fields=[],
+                )
+            },
+        )
+    )
+    failed_report = await fraud_service.get_analysis(
+        failed_second_read.analysis_id, account_id=None
+    )
+    assert failed_report.decision_band == "four_eyes_review"
+    assert failed_report.short_circuit_recommended is False
+
+
+async def test_locale_drives_us_dates_and_vat_schedule_in_post_verify_and_standalone(
+    fraud_service: FraudService,
+    fraud_store: Any,
+    fraud_storage: Any,
+) -> None:
+    us_invoice = {
+        "Invoice": {
+            "invoice_date": "03/05/2026",
+            "due_date": "03/15/2026",
+            "subtotal": "100.00",
+            "tax": "10.00",
+            "total": "110.00",
+        }
+    }
+
+    without_locale = await fraud_service.run_post_verify(
+        FraudPostVerifyInput(
+            case=CaseRef(case_id="case-us-no-locale"),
+            artifacts=[],
+            extracted_data=us_invoice,
+            document_context={"Invoice": IdpDocumentContext(document_type="Invoice")},
+        )
+    )
+    assert any(f.code == "DATE_CHRONOLOGY_ERROR" for f in without_locale.findings)
+
+    with_us_locale = await fraud_service.run_post_verify(
+        FraudPostVerifyInput(
+            case=CaseRef(case_id="case-us-locale"),
+            artifacts=[],
+            extracted_data=us_invoice,
+            document_context={
+                "Invoice": IdpDocumentContext(document_type="Invoice", locale="en-US")
+            },
+        )
+    )
+    assert not any(f.code == "DATE_CHRONOLOGY_ERROR" for f in with_us_locale.findings)
+
+    fr_vat = await fraud_service.run_post_verify(
+        FraudPostVerifyInput(
+            case=CaseRef(case_id="case-fr-vat"),
+            artifacts=[],
+            extracted_data={
+                "Facture": {
+                    "subtotal": "100.00",
+                    "vat_rate": "15%",
+                    "tax": "15.00",
+                    "total": "115.00",
+                }
+            },
+            document_context={
+                "Facture": IdpDocumentContext(document_type="Facture", locale="fr-FR")
+            },
+        )
+    )
+    assert any(
+        f.code == "VAT_RATE_NON_STATUTORY" and (f.evidence_data or {}).get("country") == "FR"
+        for f in fr_vat.findings
+    )
+
+    app = create_app()
+    app.dependency_overrides[get_store] = lambda: fraud_store
+    app.dependency_overrides[get_storage] = lambda: fraud_storage
+    app.dependency_overrides[get_jobs] = lambda: InlineFraudJobs(
+        get_service(fraud_store, fraud_storage)
+    )
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        bad_locale = await client.post(
+            "/v1/analyses",
+            data={
+                "document_type": "invoice",
+                "locale": "not a locale!!!",
+                "extracted_data": json.dumps(us_invoice["Invoice"]),
+            },
+        )
+        assert bad_locale.status_code == 422
+
+        accepted = await client.post(
+            "/v1/analyses",
+            data={
+                "document_type": "invoice",
+                "locale": "en-US",
+                "extracted_data": json.dumps(us_invoice["Invoice"]),
+            },
+        )
+        report = await read_submitted_report(client, accepted)
+        assert report["decision_band"] == "auto_pass"
+        assert report["score_breakdown"]["document_context"]["invoice"]["locale"] == "en-US"
 
 
 async def test_pre_check_detects_template_reuse_and_chains_post_verify(

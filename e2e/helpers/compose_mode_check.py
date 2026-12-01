@@ -324,7 +324,7 @@ def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
     case = data(
         client.post(
             f"{CORE}/cases/with-files",
-            data={"case": "{}"},
+            data={"case": json.dumps({"input_payload": {"document_locale": "en-GB"}})},
             files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
         ),
         201,
@@ -375,6 +375,9 @@ def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
     reports = data(client.get(f"{FRAUD}/analyses"), 200)["items"]
     matches = [report for report in reports if report["case_id"] == case["id"]]
     assert [report["mode"] for report in matches] == ["post_verify"]
+    assert matches[0]["document_type"] == "invoice"
+    doc_context = (matches[0].get("score_breakdown") or {}).get("document_context") or {}
+    assert doc_context.get("Invoice", {}).get("locale") == "en-GB"
 
 
 def build_environment(image_tag: str, model_url: str) -> dict[str, str]:

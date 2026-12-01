@@ -11,6 +11,7 @@ from repody_fraud.infra.auth import FraudUser
 from repody_fraud.schemas.analyses import AnalysisResponse, FraudAnalysisListResponse
 from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.schemas.jobs import ScanJobResponse
+from repody_fraud.schemas.policy import normalize_locale
 from repody_fraud.settings import get_settings
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
@@ -57,9 +58,16 @@ async def create_analysis(
     extracted_data: Annotated[str | None, Form()] = None,
     case_id: Annotated[str | None, Form()] = None,
     document_type: Annotated[str, Form()] = "generic",
+    locale: Annotated[str | None, Form()] = None,
     idempotency_key: Annotated[str | None, Header(min_length=1, max_length=128)] = None,
 ) -> ScanJobResponse:
     """Accept uploaded PDF/image documents or structured fields for a queued fraud scan."""
+    normalized_locale: str | None = None
+    if locale is not None and locale.strip():
+        normalized_locale = normalize_locale(locale)
+        if normalized_locale is None:
+            raise ValidationError("locale must be a valid BCP-47 tag (for example en-GB or fr-FR).")
+
     parsed_data: dict[str, Any] | None = None
     if extracted_data:
         try:
@@ -86,6 +94,7 @@ async def create_analysis(
         account_id=user.account,
         case_id=case_id,
         document_type=document_type,
+        locale=normalized_locale,
         idempotency_key=idempotency_key,
     )
     response.headers["Location"] = f"analyses/jobs/{job.id}"
