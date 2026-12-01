@@ -14,9 +14,10 @@ from repody_common.contracts import ArtifactRef, FraudFinding
 from repody_fraud.app.ports import GenAiDetector, VisualExplainer, VisualTamperingDetector
 from repody_fraud.detectors.ingest import (
     NormalizedDocument,
-    extract_pdf_revisions_safe,
+    extract_pdf_revision_ends,
     normalize_document,
 )
+from repody_fraud.detectors.render import render_pdf_pages
 from repody_fraud.schemas.analyses import AnalysisResponse, DetectorResult, FraudAnalysisSummary
 from repody_fraud.schemas.policy import (
     DEFAULT_POLICIES,
@@ -82,17 +83,32 @@ def _make_rich_text_and_jpeg_pdf() -> bytes:
     return buf.getvalue()
 
 
-def test_extract_pdf_revisions_safe_ignores_eof_inside_streams() -> None:
+def test_pdf_revision_offsets_ignore_eof_inside_streams() -> None:
     single = _make_rich_text_and_jpeg_pdf()
     # Confirm raw bytes actually contain more than one %%EOF token (one inside decoy stream).
     assert single.count(b"%%EOF") >= 2
-    revs = extract_pdf_revisions_safe(single)
+    revs = extract_pdf_revision_ends(single)
     assert len(revs) == 1
 
     incremental = make_tampered_incremental_pdf()
-    inc_revs = extract_pdf_revisions_safe(incremental)
+    inc_revs = extract_pdf_revision_ends(incremental)
     assert len(inc_revs) == 2
-    assert len(inc_revs[0]) < len(inc_revs[1])
+    assert inc_revs[0] < inc_revs[1]
+
+
+def test_pdf_render_budget_preserves_multiple_pages() -> None:
+    buffer = io.BytesIO()
+    with pikepdf.Pdf.new() as pdf:
+        for _ in range(3):
+            pdf.add_blank_page(page_size=(600, 1200))
+        pdf.save(buffer)
+    total, rasters = render_pdf_pages(
+        buffer.getvalue(), max_pages=3, dpi=150, max_pixels_per_page=20_000, max_total_pixels=40_000
+    )
+    assert total == len(rasters) == 3
+    counts = [page.shape[0] * page.shape[1] for page in rasters]
+    assert max(counts) <= 20_000
+    assert sum(counts) <= 40_000
 
 
 def test_normalize_document_pdf_single_pass_extracts_all_layers() -> None:
@@ -109,7 +125,7 @@ def test_normalize_document_pdf_single_pass_extracts_all_layers() -> None:
     assert len(doc.page_previews) == 1
     assert doc.page_previews[0].kind == "page_preview"
     assert doc.page_previews[0].data.startswith(b"\x89PNG")
-    assert len(doc.pdf_revisions) == 1
+    assert len(doc.pdf_revision_ends) == 1
 
     # Text blocks include both visible and Tr=3 invisible text with normalized bboxes.
     visible = [b for b in doc.pdf_text_blocks if "TOTAL" in b.text]

@@ -84,6 +84,19 @@ async def start_pipeline(
         raise NotFoundError(f"Case {case_id} was not found.")
 
     await _validate_stages(store, case, request, entitlements.current())
+    if (
+        account_id is not None
+        and any(stage.kind in STAGE_REQUIRED_MODULE for stage in request.stages)
+        and any(
+            artifact.kind == "source_document"
+            and (
+                artifact.module != "core"
+                or not artifact.storage_key.startswith(f"cases/{case.id}/")
+            )
+            for artifact in case.artifacts
+        )
+    ):
+        raise ForbiddenError("Client pipeline sources must be uploaded to this case.")
 
     case_ref = CaseRef(
         case_id=case.id,

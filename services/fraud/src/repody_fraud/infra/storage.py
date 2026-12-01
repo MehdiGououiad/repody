@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+from contextlib import closing
 from functools import lru_cache
 from typing import Any
 
@@ -53,13 +54,24 @@ class S3ArtifactStorage:
             ExtraArgs={"ContentType": content_type},
         )
 
-    async def get_bytes(self, key: str, *, bucket: str | None = None) -> bytes:
+    async def get_bytes(
+        self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
+    ) -> bytes:
         source_bucket = bucket or self._bucket
         if source_bucket not in self._source_buckets:
             raise ValueError("Artifact bucket is not configured for this deployment.")
 
         def _get() -> bytes:
-            return self._client.get_object(Bucket=source_bucket, Key=key)["Body"].read()
+            response = self._client.get_object(Bucket=source_bucket, Key=key)
+            with closing(response["Body"]) as body:
+                if max_bytes is None:
+                    return body.read()
+                if response.get("ContentLength", 0) > max_bytes:
+                    raise ValueError("Artifact exceeds the read limit.")
+                data = body.read(max_bytes + 1)
+                if len(data) > max_bytes:
+                    raise ValueError("Artifact exceeds the read limit.")
+                return data
 
         return await asyncio.to_thread(_get)
 

@@ -15,7 +15,7 @@ import defusedxml.ElementTree as DefusedET
 import pikepdf
 
 from repody_common.contracts import FraudFinding, SignalClass
-from repody_fraud.detectors.ingest import extract_pdf_revisions_safe
+from repody_fraud.detectors.ingest import extract_pdf_revision_ends
 
 # High-risk PDF/image editors and online re-savers that strongly indicate post-generation editing.
 CORROBORATING_EDITOR_PRODUCERS: tuple[str, ...] = (
@@ -677,7 +677,7 @@ def analyze_pdf_structure(
 ) -> list[FraudFinding]:
     """Inspect PDF incremental revisions, authoring tools, Info/XMP lineage, trailer ID, and JS."""
     findings: list[FraudFinding] = []
-    revisions = extract_pdf_revisions_safe(data)
+    revisions = extract_pdf_revision_ends(data)
     if len(revisions) > 1:
         strict_doc = document_type in _STRICT_INSTITUTIONAL_DOC_TYPES
         findings.append(

@@ -39,8 +39,13 @@ class InMemoryArtifactStorage:
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> None:
         self.objects[key] = (data, content_type)
 
-    async def get_bytes(self, key: str, *, bucket: str | None = None) -> bytes:
-        return self.objects[key][0]
+    async def get_bytes(
+        self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
+    ) -> bytes:
+        data = self.objects[key][0]
+        if max_bytes is not None and len(data) > max_bytes:
+            raise ValueError("Artifact exceeds the read limit.")
+        return data
 
 
 class InMemoryFraudStore:

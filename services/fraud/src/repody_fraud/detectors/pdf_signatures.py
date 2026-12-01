@@ -20,7 +20,7 @@ from pyhanko.sign.validation.errors import NoDSSFoundError
 from pyhanko_certvalidator import ValidationContext
 
 from repody_common.contracts import FraudFinding
-from repody_fraud.detectors.ingest import extract_pdf_revisions_safe
+from repody_fraud.detectors.ingest import extract_pdf_revision_ends
 
 log = structlog.get_logger(__name__)
 _ALNUM_RE = re.compile(r"[A-Za-z0-9]+")
@@ -480,7 +480,7 @@ def analyze_pdf_signatures(
     vc, ltv_info, ts_findings = _inspect_ltv_and_timestamps(reader, trust_roots=trust_roots)
     findings.extend(ts_findings)
 
-    revision_ends = {len(rev) for rev in extract_pdf_revisions_safe(data)}
+    revision_ends = set(extract_pdf_revision_ends(data))
 
     # Shadow Attack check: AcroForm /V vs /AP /N contradictions inside a signed PDF.
     findings.extend(_check_acroform_ap_shadow_attack(data))

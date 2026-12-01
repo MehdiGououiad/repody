@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 from skimage.metrics import structural_similarity
 
 from repody_common.contracts import FraudFinding
-from repody_fraud.detectors.ingest import extract_pdf_revisions_safe
+from repody_fraud.detectors.ingest import extract_pdf_revision_ends
 from repody_fraud.detectors.render import (
     contours_to_normalized_bboxes,
     encode_png,
@@ -497,22 +497,18 @@ def _evaluate_page_revision_diff(
     return finding, _build_diff_evidence(diff_png, ctx, page_num)
 
 
-def _render_and_extract_revisions(
-    revisions: list[bytes],
+def _render_and_extract_revision(
+    revision: bytes,
     *,
     max_pages: int,
-) -> tuple[list[list[np.ndarray]], list[list[list[dict[str, Any]]]]]:
-    rendered_revs: list[list[np.ndarray]] = []
-    words_revs: list[list[list[dict[str, Any]]]] = []
-    for rev in revisions:
-        try:
-            rendered_revs.append(
-                render_pages_rgb(rev, "application/pdf", max_pages=max_pages, dpi=120)
-            )
-        except Exception:
-            rendered_revs.append([])
-        words_revs.append(_extract_revision_page_words(rev, max_pages=max_pages))
-    return rendered_revs, words_revs
+) -> tuple[list[np.ndarray], list[list[dict[str, Any]]]]:
+    try:
+        pages = render_pages_rgb(
+            revision, "application/pdf", max_pages=max_pages, dpi=120, max_total_pixels=8_000_000
+        )
+    except Exception:
+        pages = []
+    return pages, _extract_revision_page_words(revision, max_pages=max_pages)
 
 
 def _analyze_revision_pair(
@@ -552,19 +548,21 @@ def _analyze_revision_pair(
 
 
 def analyze_pdf_revision_diff(data: bytes, *, max_pages: int = 10) -> DetectorResult:
-    """Compare consecutive PDF incremental revisions via SSIM + text-layer diff."""
-    revisions = extract_pdf_revisions_safe(data)
+    """Compare the latest eight PDF revisions while retaining only two rasters at a time."""
+    revisions = extract_pdf_revision_ends(data)
     if len(revisions) < 2:
         return DetectorResult()
 
     findings: list[FraudFinding] = []
     evidence: list[tuple[int, GeneratedEvidence]] = []
-    rendered_revs, words_revs = _render_and_extract_revisions(revisions, max_pages=max_pages)
     total_revs = len(revisions)
+    first = max(0, total_revs - 8)
+    prev_rev_bytes = data[: revisions[first]]
+    prev_pages, prev_words = _render_and_extract_revision(prev_rev_bytes, max_pages=max_pages)
 
-    for rev_idx in range(total_revs - 1):
-        prev_rev_bytes = revisions[rev_idx]
-        curr_rev_bytes = revisions[rev_idx + 1]
+    for rev_idx in range(first, total_revs - 1):
+        curr_rev_bytes = data[: revisions[rev_idx + 1]]
+        curr_pages, curr_words = _render_and_extract_revision(curr_rev_bytes, max_pages=max_pages)
         is_sig_delta = _is_signature_bookkeeping_delta(prev_rev_bytes, curr_rev_bytes)
         sig_widgets_by_page = (
             _extract_sig_widget_bboxes(curr_rev_bytes, max_pages=max_pages) if is_sig_delta else {}
@@ -578,12 +576,13 @@ def analyze_pdf_revision_diff(data: bytes, *, max_pages: int = 10) -> DetectorRe
         )
         _analyze_revision_pair(
             ctx,
-            rendered_revs[rev_idx],
-            rendered_revs[rev_idx + 1],
-            words_revs[rev_idx],
-            words_revs[rev_idx + 1],
+            prev_pages,
+            curr_pages,
+            prev_words,
+            curr_words,
             findings,
             evidence,
         )
+        prev_rev_bytes, prev_pages, prev_words = curr_rev_bytes, curr_pages, curr_words
 
     return DetectorResult(findings=findings, evidence=evidence)
