@@ -287,3 +287,37 @@ def test_swappable_ports_structural_typing() -> None:
     assert tamper.is_available()
     assert genai.is_available()
     assert explainer is not None
+
+
+def test_fraud_settings_requires_oidc_in_production_and_staging() -> None:
+    from pydantic import ValidationError
+
+    from repody_fraud.settings import FraudSettings
+
+    for env in ("production", "staging"):
+        with pytest.raises(ValidationError, match="FRAUD_OIDC_ENABLED"):
+            FraudSettings(deployment_environment=env, oidc_enabled=False)
+
+        with pytest.raises(ValidationError, match="FRAUD_OIDC_ISSUER"):
+            FraudSettings(
+                deployment_environment=env,
+                oidc_enabled=True,
+                oidc_issuer=None,
+                oidc_audience="repody-api",
+            )
+
+        with pytest.raises(ValidationError, match="FRAUD_OIDC_AUDIENCE"):
+            FraudSettings(
+                deployment_environment=env,
+                oidc_enabled=True,
+                oidc_issuer="https://auth.example.com/realms/repody",
+                oidc_audience=None,
+            )
+
+        valid = FraudSettings(
+            deployment_environment=env,
+            oidc_enabled=True,
+            oidc_issuer="https://auth.example.com/realms/repody",
+            oidc_audience="repody-api",
+        )
+        assert valid.oidc_enabled is True

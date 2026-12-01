@@ -1,8 +1,9 @@
 """Environment settings for ``repody-fraud`` (``FRAUD_*``)."""
 
 from functools import lru_cache
+from typing import Self
 
-from pydantic import NonNegativeInt, PositiveFloat, PositiveInt, SecretStr
+from pydantic import NonNegativeInt, PositiveFloat, PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,7 @@ class FraudSettings(BaseSettings):
     deployment_environment: str = "development"
     database_url: SecretStr = SecretStr("postgresql+asyncpg://localhost:5432/repody_fraud")
     db_pool_size: PositiveInt = 10
+    db_max_overflow: NonNegativeInt = 4
     health_timeout_seconds: PositiveFloat = 2.0
 
     # Object storage (SeaweedFS / S3)
@@ -61,6 +63,17 @@ class FraudSettings(BaseSettings):
     explainer_base_url: str | None = None
     explainer_api_key: SecretStr | None = None
     explainer_model: str = "Qwen/Qwen3-VL-8B-Instruct"
+
+    @model_validator(mode="after")
+    def _validate_runtime_security(self) -> Self:
+        if self.oidc_enabled and not self.oidc_issuer:
+            raise ValueError("FRAUD_OIDC_ISSUER is required when OIDC is enabled.")
+        if self.deployment_environment in ("production", "staging"):
+            if not self.oidc_enabled:
+                raise ValueError("FRAUD_OIDC_ENABLED must be true in production and staging.")
+            if not self.oidc_audience:
+                raise ValueError("FRAUD_OIDC_AUDIENCE is required in production and staging.")
+        return self
 
 
 @lru_cache

@@ -419,9 +419,14 @@ class InMemoryCoreStore:
         *,
         account_id: str | None = None,
         case_id: str | None = None,
+        after_seq: int = 0,
         limit: int = 200,
     ) -> list[AuditEventResponse]:
-        items = [e for e in self.events if account_id is None or e.account_id == account_id]
+        items = [
+            e
+            for e in self.events
+            if e.seq > after_seq and (account_id is None or e.account_id == account_id)
+        ]
         if case_id is not None:
             items = [
                 e for e in items if e.resource_id == case_id or e.detail.get("case_id") == case_id

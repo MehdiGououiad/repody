@@ -1,5 +1,12 @@
-"""Tests for RFC 8785 canonical hashing and SHA-256 audit chain verification."""
+"""Tests for RFC 8785 canonical hashing, SHA-256 audit chain verification, and security guards."""
 
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from repody_core.app.approvals import verify_stored_audit_chain
+from repody_core.infra.auth import CoreUser
 from repody_core.schemas.hashing import (
     GENESIS_HASH,
     AuditChainItem,
@@ -7,6 +14,7 @@ from repody_core.schemas.hashing import (
     compute_event_hash,
     verify_audit_chain,
 )
+from repody_core.settings import CoreSettings
 
 
 def _make_item(
@@ -71,3 +79,71 @@ def test_audit_chain_detects_tampering_and_missing_links() -> None:
 
     # Deleting link 2 breaks link 3's prev_hash pointer.
     assert verify_audit_chain([e1, e3]) == (False, 1, "evt-3")
+
+
+async def test_stored_audit_chain_verifies_across_multiple_batches(core_store: Any) -> None:
+    """Audit chain verification must paginate past a single batch and catch later tampering."""
+    from repody_core.schemas.cases import CreateCaseRequest
+
+    for i in range(5):
+        await core_store.create_case(
+            case_id=f"case-batch-{i}",
+            actor_sub="maker-1",
+            request=CreateCaseRequest(
+                account_id="client-bank-a",
+                external_ref=f"BATCH-{i}",
+                input_payload={"index": i},
+            ),
+        )
+
+    valid_res = await verify_stored_audit_chain(core_store, batch_size=2)
+    assert valid_res.valid is True
+    assert valid_res.checked_count == 5
+    assert valid_res.first_broken_id is None
+
+    # Tamper with the 4th event (in batch 2) and confirm streaming verification catches it.
+    fourth = core_store.events[3]
+    core_store.events[3] = fourth.model_copy(update={"detail": {"tampered": True}})
+
+    broken_res = await verify_stored_audit_chain(core_store, batch_size=2)
+    assert broken_res.valid is False
+    assert broken_res.checked_count == 3
+    assert broken_res.first_broken_id == fourth.id
+
+
+def test_core_settings_requires_oidc_in_production_and_staging() -> None:
+    for env in ("production", "staging"):
+        with pytest.raises(ValidationError, match="REPODY_CORE_OIDC_ENABLED"):
+            CoreSettings(deployment_environment=env, oidc_enabled=False)
+
+        with pytest.raises(ValidationError, match="REPODY_CORE_OIDC_ISSUER"):
+            CoreSettings(
+                deployment_environment=env,
+                oidc_enabled=True,
+                oidc_issuer=None,
+                oidc_audience="repody-api",
+            )
+
+        with pytest.raises(ValidationError, match="REPODY_CORE_OIDC_AUDIENCE"):
+            CoreSettings(
+                deployment_environment=env,
+                oidc_enabled=True,
+                oidc_issuer="https://auth.example.com/realms/repody",
+                oidc_audience=None,
+            )
+
+        valid = CoreSettings(
+            deployment_environment=env,
+            oidc_enabled=True,
+            oidc_issuer="https://auth.example.com/realms/repody",
+            oidc_audience="repody-api",
+        )
+        assert valid.oidc_enabled is True
+
+
+def test_audit_verify_permission_requires_platform_admin() -> None:
+    tenant_admin = CoreUser(subject="admin-1", roles=frozenset({"admin"}), client="bank-a")
+    platform_admin = CoreUser(subject="plat-1", roles=frozenset({"platform_admin"}))
+
+    assert tenant_admin.can("audit:verify") is False
+    assert platform_admin.can("audit:verify") is True

@@ -21,7 +21,12 @@ from repody_core.schemas.approvals import (
 )
 from repody_core.schemas.audit import AuditChainVerificationResponse, AuditEventResponse
 from repody_core.schemas.errors import ConflictError, FourEyesViolationError, NotFoundError
-from repody_core.schemas.hashing import AuditChainItem, canonical_sha256, verify_audit_chain
+from repody_core.schemas.hashing import (
+    GENESIS_HASH,
+    AuditChainItem,
+    canonical_sha256,
+    verify_audit_chain,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -221,27 +226,55 @@ async def list_audit_events(
     return await store.list_audit_events(account_id=account_id, case_id=case_id, limit=limit)
 
 
-async def verify_stored_audit_chain(store: CoreStore) -> AuditChainVerificationResponse:
-    """Verify the entire SHA-256 hash chain stored in ``audit_events``."""
-    events = await store.list_audit_events(account_id=None, limit=10_000)
-    items = [
-        AuditChainItem(
-            id=event.id,
-            actor_sub=event.actor_sub,
-            account_id=event.account_id,
-            module=event.module,
-            action=event.action,
-            resource_id=event.resource_id,
-            detail=event.detail,
-            created_at_iso=event.created_at.isoformat(),
-            prev_hash=event.prev_hash,
-            event_hash=event.event_hash,
+_AUDIT_VERIFY_BATCH_SIZE = 1000
+
+
+async def verify_stored_audit_chain(
+    store: CoreStore,
+    *,
+    batch_size: int = _AUDIT_VERIFY_BATCH_SIZE,
+) -> AuditChainVerificationResponse:
+    """Verify the entire SHA-256 hash chain stored in ``audit_events`` in bounded batches."""
+    after_seq = 0
+    expected_prev = GENESIS_HASH
+    checked_total = 0
+
+    while True:
+        events = await store.list_audit_events(
+            account_id=None, after_seq=after_seq, limit=batch_size
         )
-        for event in events
-    ]
-    valid, checked, broken_id = verify_audit_chain(items)
+        if not events:
+            break
+        items = [
+            AuditChainItem(
+                id=event.id,
+                actor_sub=event.actor_sub,
+                account_id=event.account_id,
+                module=event.module,
+                action=event.action,
+                resource_id=event.resource_id,
+                detail=event.detail,
+                created_at_iso=event.created_at.isoformat(),
+                prev_hash=event.prev_hash,
+                event_hash=event.event_hash,
+            )
+            for event in events
+        ]
+        valid, checked, broken_id = verify_audit_chain(items, initial_prev_hash=expected_prev)
+        checked_total += checked
+        if not valid:
+            return AuditChainVerificationResponse(
+                valid=False,
+                checked_count=checked_total,
+                first_broken_id=broken_id,
+            )
+        expected_prev = events[-1].event_hash
+        after_seq = events[-1].seq
+        if len(events) < batch_size:
+            break
+
     return AuditChainVerificationResponse(
-        valid=valid,
-        checked_count=checked,
-        first_broken_id=broken_id,
+        valid=True,
+        checked_count=checked_total,
+        first_broken_id=None,
     )

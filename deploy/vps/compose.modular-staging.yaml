@@ -23,6 +23,7 @@ x-core-env: &core-env
   REPODY_CORE_DEPLOYMENT_ENVIRONMENT: staging
   REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core:${REPODY_CORE_DB_PASSWORD:?}@module-postgres:5432/repody_core
   REPODY_CORE_DB_POOL_SIZE: "4"
+  REPODY_CORE_DB_MAX_OVERFLOW: "4"
   REPODY_CORE_HATCHET_ENABLED: "true"
   REPODY_CORE_WORKER_CONCURRENCY: "4"
   REPODY_CORE_S3_ENDPOINT_URL: http://seaweedfs:8333
@@ -43,9 +44,10 @@ x-fraud-env: &fraud-env
   FRAUD_DEPLOYMENT_ENVIRONMENT: staging
   FRAUD_DATABASE_URL: postgresql+asyncpg://repody_fraud:${REPODY_FRAUD_DB_PASSWORD:?}@module-postgres:5432/repody_fraud
   FRAUD_DB_POOL_SIZE: "4"
+  FRAUD_DB_MAX_OVERFLOW: "4"
   FRAUD_HATCHET_ENABLED: "true"
   FRAUD_WORKER_POOL: fraud-cpu
-  FRAUD_WORKER_CONCURRENCY: "2"
+  FRAUD_WORKER_CONCURRENCY: "1"
   FRAUD_S3_ENDPOINT_URL: http://seaweedfs:8333
   FRAUD_S3_ACCESS_KEY: repody
   FRAUD_S3_SECRET_KEY: ${S3_SECRET_KEY:?}
@@ -88,7 +90,7 @@ services:
     image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
-    command: [postgres, -c, shared_buffers=128MB, -c, max_connections=60]
+    command: [postgres, -c, shared_buffers=128MB, -c, max_connections=80]
     shm_size: 128mb
     environment:
       POSTGRES_USER: repody_modules
@@ -118,11 +120,15 @@ services:
     depends_on:
       module-postgres: { condition: service_healthy }
     environment: *core-env
+    deploy:
+      resources:
+        limits: { memory: 512M }
 
   core-api:
     <<: *modular-app
     image: ${REPODY_CORE_IMAGE:?}
     command: [uvicorn, repody_core.main:app, --host, 0.0.0.0, --port, "8000"]
+    tmpfs: [/tmp:size=256m]
     depends_on:
       core-migrate: { condition: service_completed_successfully }
       hatchet-token: { condition: service_completed_successfully }
@@ -130,6 +136,9 @@ services:
     environment: *core-env
     volumes: [hatchet-token:/run/hatchet:ro]
     healthcheck: *api-health
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
 
   core-worker:
     <<: *modular-app
@@ -143,6 +152,9 @@ services:
       HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
     volumes: [hatchet-token:/run/hatchet:ro]
     healthcheck: *worker-health
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
 
   fraud-migrate:
     <<: *modular-app
@@ -152,11 +164,15 @@ services:
     depends_on:
       module-postgres: { condition: service_healthy }
     environment: *fraud-env
+    deploy:
+      resources:
+        limits: { memory: 512M }
 
   fraud-api:
     <<: *modular-app
     image: ${REPODY_FRAUD_IMAGE:?}
     command: [uvicorn, repody_fraud.main:app, --host, 0.0.0.0, --port, "8000"]
+    tmpfs: [/tmp:size=256m]
     depends_on:
       fraud-migrate: { condition: service_completed_successfully }
       hatchet-token: { condition: service_completed_successfully }
@@ -164,6 +180,9 @@ services:
     environment: *fraud-env
     volumes: [hatchet-token:/run/hatchet:ro]
     healthcheck: *api-health
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
 
   fraud-worker:
     <<: *modular-app
@@ -178,6 +197,17 @@ services:
       HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
     volumes: [hatchet-token:/run/hatchet:ro]
     healthcheck: *worker-health
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 1536M }
+
+  api:
+    environment:
+      AUDIT_S3_SOURCE_BUCKETS: fraud-artifacts
+
+  worker:
+    environment:
+      AUDIT_S3_SOURCE_BUCKETS: fraud-artifacts
 
   web:
     depends_on:

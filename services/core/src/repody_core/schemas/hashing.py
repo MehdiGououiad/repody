@@ -62,12 +62,16 @@ class AuditChainItem:
     event_hash: str
 
 
-def verify_audit_chain(events: Sequence[AuditChainItem]) -> tuple[bool, int, str | None]:
+def verify_audit_chain(
+    events: Sequence[AuditChainItem],
+    *,
+    initial_prev_hash: str = GENESIS_HASH,
+) -> tuple[bool, int, str | None]:
     """Verify hash-chain integrity across ordered audit events.
 
     Returns ``(valid, checked_count, first_broken_id)``.
     """
-    expected_prev = GENESIS_HASH
+    expected_prev = initial_prev_hash
     checked = 0
     for item in events:
         if item.prev_hash != expected_prev:

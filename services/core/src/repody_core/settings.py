@@ -1,9 +1,16 @@
 """Environment settings for ``repody-core`` (``REPODY_CORE_*``)."""
 
 from functools import lru_cache
-from typing import Annotated, get_args
+from typing import Annotated, Self, get_args
 
-from pydantic import PositiveFloat, PositiveInt, SecretStr, field_validator
+from pydantic import (
+    NonNegativeInt,
+    PositiveFloat,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from repody_common.entitlements import ModuleId
@@ -23,6 +30,7 @@ class CoreSettings(BaseSettings):
         "postgresql+asyncpg://repody:repody@localhost:5432/repody_core"
     )
     db_pool_size: PositiveInt = 10
+    db_max_overflow: NonNegativeInt = 4
     health_timeout_seconds: PositiveFloat = 2.0
     s3_endpoint_url: str = "http://localhost:8333"
     s3_region: str = "us-east-1"
@@ -55,6 +63,17 @@ class CoreSettings(BaseSettings):
     hatchet_enabled: bool = False
     worker_concurrency: PositiveInt = 8
     approval_sla_hours: PositiveFloat = 72
+
+    @model_validator(mode="after")
+    def _validate_runtime_security(self) -> Self:
+        if self.oidc_enabled and not self.oidc_issuer:
+            raise ValueError("REPODY_CORE_OIDC_ISSUER is required when OIDC is enabled.")
+        if self.deployment_environment in ("production", "staging"):
+            if not self.oidc_enabled:
+                raise ValueError("REPODY_CORE_OIDC_ENABLED must be true in production and staging.")
+            if not self.oidc_audience:
+                raise ValueError("REPODY_CORE_OIDC_AUDIENCE is required in production and staging.")
+        return self
 
 
 @lru_cache
