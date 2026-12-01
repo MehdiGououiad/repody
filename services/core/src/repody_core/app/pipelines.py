@@ -12,10 +12,11 @@ from repody_common.contracts import (
     FraudPreCheckInput,
     IdpStageInput,
 )
-from repody_common.entitlements import ModuleId
+from repody_common.entitlements import EntitlementState, ModuleId
 from repody_common.ids import new_id
 from repody_common.ports import EntitlementProvider
 from repody_core.app.ports import CoreStore, PipelineDispatcher, StageInvoker
+from repody_core.schemas.cases import CaseResponse
 from repody_core.schemas.errors import ConflictError, CoreError, ForbiddenError, NotFoundError
 from repody_core.schemas.pipelines import (
     FourEyesGateStage,
@@ -37,6 +38,36 @@ STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
 log = structlog.get_logger(__name__)
 
 
+async def _validate_stages(
+    store: CoreStore,
+    case: CaseResponse,
+    request: StartPipelineRequest,
+    state: EntitlementState,
+) -> None:
+    approval_ids: set[str] = set()
+    for stage in request.stages:
+        required = STAGE_REQUIRED_MODULE.get(stage.kind)
+        if required is not None and not state.has_module(required):
+            raise ForbiddenError(
+                f"Module '{required}' is not enabled and licensed for this installation."
+            )
+        if isinstance(stage, FourEyesGateStage) and stage.approval_id:
+            approval = await store.get_approval(stage.approval_id)
+            if (
+                approval is None
+                or approval.case_id != case.id
+                or approval.stage_name != stage.stage_name
+            ):
+                raise NotFoundError("Approval was not found for this case and stage.")
+            if stage.approval_id in approval_ids:
+                raise ConflictError("Each pipeline gate needs its own approval.")
+            approval_ids.add(stage.approval_id)
+    if any(
+        isinstance(stage, (IdpPipelineStage, FraudPreCheckStage)) for stage in request.stages
+    ) and not any(artifact.kind == "source_document" for artifact in case.artifacts):
+        raise CoreError(422, "Pre-check and extraction stages require a source document.")
+
+
 async def start_pipeline(
     store: CoreStore,
     dispatcher: PipelineDispatcher,
@@ -52,29 +83,7 @@ async def start_pipeline(
     if case is None:
         raise NotFoundError(f"Case {case_id} was not found.")
 
-    state = entitlements.current()
-    approval_ids: set[str] = set()
-    for stage in request.stages:
-        required = STAGE_REQUIRED_MODULE.get(stage.kind)
-        if required is not None and not state.has_module(required):
-            raise ForbiddenError(
-                f"Module '{required}' is not enabled and licensed for this installation."
-            )
-        if isinstance(stage, FourEyesGateStage) and stage.approval_id:
-            approval = await store.get_approval(stage.approval_id)
-            if (
-                approval is None
-                or approval.case_id != case_id
-                or approval.stage_name != stage.stage_name
-            ):
-                raise NotFoundError("Approval was not found for this case and stage.")
-            if stage.approval_id in approval_ids:
-                raise ConflictError("Each pipeline gate needs its own approval.")
-            approval_ids.add(stage.approval_id)
-    if any(
-        isinstance(stage, (IdpPipelineStage, FraudPreCheckStage)) for stage in request.stages
-    ) and not any(artifact.kind == "source_document" for artifact in case.artifacts):
-        raise CoreError(422, "Pre-check and extraction stages require a source document.")
+    await _validate_stages(store, case, request, entitlements.current())
 
     case_ref = CaseRef(
         case_id=case.id,
