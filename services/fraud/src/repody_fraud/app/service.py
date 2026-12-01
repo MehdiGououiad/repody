@@ -14,6 +14,7 @@ from repody_common.contracts import (
     FraudPreCheckInput,
     FraudPreCheckOutput,
     FraudSeverity,
+    IdpDocumentContext,
 )
 from repody_common.ids import new_id
 from repody_common.ports import VisualExplainer
@@ -51,8 +52,59 @@ from repody_fraud.schemas.analyses import (
     evidence_storage_prefix,
 )
 from repody_fraud.schemas.errors import NotFoundError, ValidationError
-from repody_fraud.schemas.policy import FraudPolicy, resolve_document_type
+from repody_fraud.schemas.policy import (
+    DocumentType,
+    FraudPolicy,
+    normalize_locale,
+    resolve_document_type,
+)
 from repody_fraud.settings import get_settings
+
+
+def _sanitize_document_context(
+    raw_context: dict[str, IdpDocumentContext],
+) -> dict[str, IdpDocumentContext]:
+    return {
+        key: ctx.model_copy(update={"locale": normalize_locale(ctx.locale)})
+        for key, ctx in raw_context.items()
+    }
+
+
+def _standalone_document_context(
+    extracted_data: dict[str, Any] | None,
+    *,
+    doc_type: DocumentType,
+    locale: str | None,
+) -> dict[str, IdpDocumentContext]:
+    normalized_locale = normalize_locale(locale)
+    if normalized_locale is None:
+        return {}
+    entry = IdpDocumentContext(
+        document_type=doc_type if doc_type != "generic" else None,
+        locale=normalized_locale,
+    )
+    if extracted_data:
+        non_none = [value for value in extracted_data.values() if value is not None]
+        if non_none and all(isinstance(value, dict) for value in non_none):
+            return {key: entry for key, value in extracted_data.items() if isinstance(value, dict)}
+    label = doc_type if doc_type != "generic" else "document"
+    return {label: entry}
+
+
+def _post_verify_document_type(payload: FraudPostVerifyInput) -> DocumentType:
+    explicit = resolve_document_type(payload.document_type)
+    if explicit != "generic":
+        return explicit
+    if (
+        not payload.extracted_data
+        or payload.document_context.keys() != payload.extracted_data.keys()
+    ):
+        return "generic"
+    observed: set[DocumentType] = {
+        resolve_document_type(context.document_type)
+        for context in payload.document_context.values()
+    }
+    return observed.pop() if len(observed) == 1 else "generic"
 
 
 def _compute_doc_fingerprints(
@@ -537,7 +589,8 @@ class FraudService:
                     findings=existing.findings,
                     generated_artifacts=existing.generated_artifacts,
                 )
-        doc_type = resolve_document_type(payload.document_type)
+        doc_type = _post_verify_document_type(payload)
+        sanitized_context = _sanitize_document_context(payload.document_context)
         policy = await self._store.get_policy(
             account_id=payload.case.account_id,
             document_type=doc_type,
@@ -550,6 +603,7 @@ class FraudService:
                 payload.extracted_data,
                 document_type=policy.document_type,
                 policy=policy,
+                document_context=sanitized_context,
             )
         )
         generated: list[ArtifactRef] = []
@@ -578,6 +632,8 @@ class FraudService:
             policy=policy,
             has_colocation=has_colocation,
         )
+        if sanitized_context:
+            breakdown = breakdown.model_copy(update={"document_context": sanitized_context})
         explanation = await self._maybe_explain(findings, normalized_docs, evidence_bytes)
 
         await self._store.save_analysis(
@@ -612,6 +668,7 @@ class FraudService:
         account_id: str | None,
         case_id: str | None = None,
         document_type: str = "generic",
+        locale: str | None = None,
         analysis_id: str | None = None,
     ) -> AnalysisResponse:
         """Execute single-pass Stage 0 + Tier 1 + 2 + 3 verification for standalone uploads."""
@@ -623,6 +680,9 @@ class FraudService:
         effective_case = case_id or new_id("case")
         doc_type = resolve_document_type(document_type)
         policy = await self._store.get_policy(account_id=account_id, document_type=doc_type)
+        standalone_context = _standalone_document_context(
+            extracted_data, doc_type=doc_type, locale=locale
+        )
 
         findings: list[FraudFinding] = []
         generated: list[ArtifactRef] = []
@@ -637,6 +697,7 @@ class FraudService:
                     extracted_data,
                     document_type=policy.document_type,
                     policy=policy,
+                    document_context=standalone_context or None,
                 )
             )
 
@@ -689,6 +750,8 @@ class FraudService:
             policy=policy,
             has_colocation=has_colocation,
         )
+        if standalone_context:
+            breakdown = breakdown.model_copy(update={"document_context": standalone_context})
         explanation = await self._maybe_explain(findings, normalized_docs, evidence_bytes)
 
         return await self._store.save_analysis(

@@ -13,6 +13,17 @@ Fraud Shield runs as a standalone scan API and workspace, as a pre-check before 
 
 The CPU worker handles both stages. Optional ONNX models add visual tampering, generated-image, or identity-document signals when compatible weights and a model manifest are installed. A GPU worker can take post-verification work if enabled. The visual explanation service is also optional. The CPU Compose path requires neither GPU Fraud workers nor a remote explainer. IDP extraction uses a separate model endpoint. [Fraud service](../services/fraud/src/repody_fraud/app/service.py) · [Worker configuration](../deploy/compose.modules.yaml)
 
+IDP sends document type, second-read state, and the names of unconfirmed fields alongside the
+extracted values. A case can supply an explicit BCP-47 `document_locale` in its `input_payload`,
+and standalone scans accept an optional `locale` form hint. Post-verification uses a supported type
+shared by all extracted documents unless a stage explicitly selects `document_type`; mixed,
+unknown, and older outputs keep the generic policy while still applying per-document semantic
+checks. Locale supplies regional date ordering (MDY for `US`, DMY otherwise) and fallback country
+hints for statutory VAT, bank holiday, and phone checks when extracted fields omit a country.
+Tier-2 semantic hard signals that depend on an unconfirmed field or a failed second read are
+downgraded to corroborating findings so OCR disagreement routes to Four-Eyes review instead of
+auto-rejection. Document context metadata (without field values) is persisted in `score_breakdown`.
+
 ## How to read a result
 
 The 0–100 score is a policy score. It combines corroborating signals by family, caps repeated signals from the same family, and gives additional weight to findings that align in the same region. Weak context such as common PDF processing metadata carries limited weight. The output is auto-pass, Four-Eyes review, or short-circuit rejection. The default policy requires a hard signal before it can short-circuit; document profiles have different review thresholds. An auto-pass result means the checks produced no signal strong enough to escalate under that policy. [Scoring](../services/fraud/src/repody_fraud/app/scoring.py) · [Policy defaults](../services/fraud/src/repody_fraud/schemas/policy.py)

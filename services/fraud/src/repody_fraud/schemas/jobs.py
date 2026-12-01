@@ -25,6 +25,7 @@ class ScanInput(BaseModel):
     extracted_data: dict[str, Any] | None
     case_id: str | None
     document_type: str
+    locale: str | None = None
 
 
 class ScanTaskInput(BaseModel):

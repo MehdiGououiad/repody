@@ -13,7 +13,7 @@ from schwifty import BIC, IBAN
 
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.semantic.financial import first_field, parse_date
-from repody_fraud.schemas.policy import FraudPolicy
+from repody_fraud.schemas.policy import FraudPolicy, locale_to_country_code
 
 _MRZ_WEIGHTS = (7, 3, 1)
 
@@ -497,14 +497,18 @@ def _mrz_printed_mismatch(
 
 
 def _check_mrz_printed_dates(
-    geom: _MrzGeometry, doc_fields: dict[str, Any], doc_name: str
+    geom: _MrzGeometry,
+    doc_fields: dict[str, Any],
+    doc_name: str,
+    *,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
     findings: list[FraudFinding] = []
     for key, aliases, mrz_yymmdd in (
         ("expiry_date", ("expiry_date", "expiration_date"), geom.expiry_yymmdd),
         ("birth_date", ("birth_date", "date_of_birth", "dob"), geom.birth_yymmdd),
     ):
-        parsed = parse_date(first_field(doc_fields, aliases))
+        parsed = parse_date(first_field(doc_fields, aliases), locale=locale)
         if parsed and mrz_yymmdd.isdigit() and parsed.strftime("%y%m%d") != mrz_yymmdd:
             findings.append(
                 _mrz_printed_mismatch(
@@ -551,7 +555,11 @@ def _check_mrz_printed_name(
 
 
 def _check_mrz_printed_fields(
-    geom: _MrzGeometry, doc_fields: dict[str, Any], doc_name: str
+    geom: _MrzGeometry,
+    doc_fields: dict[str, Any],
+    doc_name: str,
+    *,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
     findings: list[FraudFinding] = []
 
@@ -574,7 +582,7 @@ def _check_mrz_printed_fields(
             )
         )
 
-    findings.extend(_check_mrz_printed_dates(geom, doc_fields, doc_name))
+    findings.extend(_check_mrz_printed_dates(geom, doc_fields, doc_name, locale=locale))
 
     printed_nat = (
         str(first_field(doc_fields, ("nationality", "nationality_code")) or "").strip().upper()
@@ -628,6 +636,7 @@ def validate_mrz_lines(
     doc_fields: dict[str, Any],
     *,
     doc_name: str = "document",
+    locale: str | None = None,
 ) -> list[FraudFinding]:
     """Validate ICAO 9303 MRZ check digits (TD1/TD2/TD3/MRV-A/MRV-B) and printed fields."""
     geom = _parse_mrz_geometry(lines)
@@ -683,11 +692,11 @@ def validate_mrz_lines(
                 )
             )
 
-    findings.extend(_check_mrz_printed_fields(geom, doc_fields, doc_name))
+    findings.extend(_check_mrz_printed_fields(geom, doc_fields, doc_name, locale=locale))
     return findings
 
 
-def _infer_region_hint(fields: dict[str, Any]) -> str | None:
+def _infer_region_hint(fields: dict[str, Any], *, region_fallback: str | None = None) -> str | None:
     raw_cc = first_field(fields, ("country", "country_code", "bank_country", "issuer_country"))
     if isinstance(raw_cc, str) and len(raw_cc.strip()) == 2 and raw_cc.strip().isalpha():
         return raw_cc.strip().upper()
@@ -696,7 +705,7 @@ def _infer_region_hint(fields: dict[str, Any]) -> str | None:
         cleaned = iban.strip().replace(" ", "").upper()
         if len(cleaned) >= 15 and cleaned[:2].isalpha():
             return cleaned[:2]
-    return None
+    return region_fallback
 
 
 def _validate_single_phone(
@@ -1024,10 +1033,11 @@ def analyze_identity(
     fields: dict[str, Any],
     *,
     policy: FraudPolicy | None = None,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
     """Run IBAN/BIC, regional phone, ICAO 9303 MRZ, and national tax/company ID validators."""
     _ = policy
-    region_hint = _infer_region_hint(fields)
+    region_hint = _infer_region_hint(fields, region_fallback=locale_to_country_code(locale))
     parsed_iban, parsed_bic, iban_key, findings = _scan_banking_and_contact_fields(
         doc_name, fields, region_hint
     )
@@ -1036,6 +1046,6 @@ def analyze_identity(
 
     mrz_lines = _clean_mrz_lines(first_field(fields, ("mrz", "mrz_lines", "machine_readable_zone")))
     if mrz_lines:
-        findings.extend(validate_mrz_lines(mrz_lines, fields, doc_name=doc_name))
+        findings.extend(validate_mrz_lines(mrz_lines, fields, doc_name=doc_name, locale=locale))
 
     return findings

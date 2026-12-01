@@ -140,6 +140,7 @@ def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Work
                     account_id=job.account_id,
                     case_id=payload.case_id,
                     document_type=payload.document_type,
+                    locale=payload.locale,
                     analysis_id=job.attempt_id,
                 )
         except ScanAttemptLostError:

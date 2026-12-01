@@ -10,6 +10,7 @@ from repody_common.contracts import (
     CaseRef,
     FraudPostVerifyInput,
     FraudPreCheckInput,
+    IdpDocumentContext,
     IdpStageInput,
 )
 from repody_common.entitlements import EntitlementState, ModuleId
@@ -220,6 +221,7 @@ async def execute_pipeline_stages(
         )
         return finish("completed" if decision.status == "approved" else decision.status)
 
+    document_context: dict[str, IdpDocumentContext] = {}
     for position, stage in enumerate(stages):
         gate = None
         fraud_analysis_id = None
@@ -244,6 +246,7 @@ async def execute_pipeline_stages(
                 )
             )
             extracted_data = dict(idp_out.extracted_data)
+            document_context = idp_out.document_context
             results.append({"stage": "idp", "output": idp_out.model_dump(mode="json")})
             if idp_out.outcome == "failed":
                 return finish("failed")
@@ -253,7 +256,13 @@ async def execute_pipeline_stages(
                     case=case,
                     artifacts=artifacts,
                     extracted_data=extracted_data,
+                    document_context={
+                        key: context
+                        for key, context in document_context.items()
+                        if key in extracted_data
+                    },
                     pre_check_analysis_id=pre_check_analysis_id,
+                    document_type=stage.document_type,
                     stage_id=stage_id,
                 )
             )

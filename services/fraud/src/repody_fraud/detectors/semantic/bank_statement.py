@@ -18,7 +18,7 @@ from repody_fraud.detectors.semantic.financial import (
     parse_date,
     to_decimal,
 )
-from repody_fraud.schemas.policy import FraudPolicy, get_default_policy
+from repody_fraud.schemas.policy import FraudPolicy, get_default_policy, locale_to_country_code
 
 _BALANCE_TOLERANCE = Decimal("0.01")
 _BENFORD_MAD_THRESHOLD = 0.015
@@ -118,8 +118,11 @@ def _balances_match(base: Decimal | None, delta: Decimal | None, target: Decimal
     return abs((base + delta) - target) <= _BALANCE_TOLERANCE
 
 
-def _dates_strictly_descending(rows: list[dict[str, Any]]) -> bool:
-    dates = [parse_date(first_field(r, ("date", "booking_date", "transaction_date"))) for r in rows]
+def _dates_strictly_descending(rows: list[dict[str, Any]], *, locale: str | None = None) -> bool:
+    dates = [
+        parse_date(first_field(r, ("date", "booking_date", "transaction_date")), locale=locale)
+        for r in rows
+    ]
     present_dates = [d for d in dates if d is not None]
     if len(present_dates) < 2 or present_dates[0] == present_dates[-1]:
         return False
@@ -130,9 +133,11 @@ def _is_descending_statement(
     rows: list[dict[str, Any]],
     opening_balance: Decimal | None,
     closing_balance: Decimal | None,
+    *,
+    locale: str | None = None,
 ) -> bool:
     """Detect legitimate newest-first (reverse-chronological) bank statements."""
-    if not _dates_strictly_descending(rows):
+    if not _dates_strictly_descending(rows, locale=locale):
         return False
 
     first_bal = _row_balance(rows[0])
@@ -157,7 +162,9 @@ def _is_descending_statement(
     return _balances_match(second_bal, delta0, first_bal)
 
 
-def _infer_country_code(fields: dict[str, Any]) -> str | None:
+def _infer_country_code(
+    fields: dict[str, Any], *, country_fallback: str | None = None
+) -> str | None:
     explicit = first_field(fields, ("country", "country_code", "bank_country", "jurisdiction"))
     if isinstance(explicit, str) and len(explicit.strip()) == 2 and explicit.strip().isalpha():
         return explicit.strip().upper()
@@ -166,7 +173,7 @@ def _infer_country_code(fields: dict[str, Any]) -> str | None:
         cleaned = iban.strip().replace(" ", "").upper()
         if len(cleaned) >= 15 and cleaned[:2].isalpha():
             return cleaned[:2]
-    return None
+    return country_fallback
 
 
 def _classify_wire_sepa(tx: dict[str, Any]) -> tuple[bool, bool]:
@@ -243,6 +250,8 @@ def compute_benford_mad(amounts: list[Decimal]) -> dict[str, Any] | None:
 
 def _collect_wire_date_candidates(
     rows: list[dict[str, Any]],
+    *,
+    locale: str | None = None,
 ) -> tuple[list[tuple[int, date, str, bool, bool]], set[int]]:
     dated_candidates: list[tuple[int, date, str, bool, bool]] = []
     years: set[int] = set()
@@ -253,8 +262,8 @@ def _collect_wire_date_candidates(
             continue
         raw_value_date = first_field(tx, ("value_date", "settlement_date", "date_valeur"))
         has_explicit_value_date = raw_value_date is not None
-        target_dt = parse_date(raw_value_date) or parse_date(
-            first_field(tx, ("date", "booking_date", "transaction_date"))
+        target_dt = parse_date(raw_value_date, locale=locale) or parse_date(
+            first_field(tx, ("date", "booking_date", "transaction_date")), locale=locale
         )
         if target_dt is None:
             continue
@@ -294,8 +303,10 @@ def _check_holiday_value_dates(
     doc_name: str,
     rows: list[dict[str, Any]],
     country_code: str,
+    *,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
-    dated_candidates, years = _collect_wire_date_candidates(rows)
+    dated_candidates, years = _collect_wire_date_candidates(rows, locale=locale)
     if not dated_candidates:
         return []
 
@@ -635,11 +646,15 @@ def _collect_tx_dates_and_period_violations(
     ordered_rows: list[dict[str, Any]],
     start_dt: date | None,
     end_dt: date | None,
+    *,
+    locale: str | None = None,
 ) -> tuple[list[tuple[int, date]], list[dict[str, Any]]]:
     tx_dates: list[tuple[int, date]] = []
     out_of_period: list[dict[str, Any]] = []
     for idx, tx in enumerate(ordered_rows):
-        tx_dt = parse_date(first_field(tx, ("date", "booking_date", "transaction_date")))
+        tx_dt = parse_date(
+            first_field(tx, ("date", "booking_date", "transaction_date")), locale=locale
+        )
         if tx_dt is None:
             continue
         tx_dates.append((idx, tx_dt))
@@ -677,10 +692,12 @@ def _check_tx_chronology_and_period(
     ordered_rows: list[dict[str, Any]],
     start_dt: date | None,
     end_dt: date | None,
+    *,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
     findings: list[FraudFinding] = []
     tx_dates, out_of_period = _collect_tx_dates_and_period_violations(
-        ordered_rows, start_dt, end_dt
+        ordered_rows, start_dt, end_dt, locale=locale
     )
     if out_of_period:
         findings.append(
@@ -780,6 +797,7 @@ def analyze_bank_statement(
     fields: dict[str, Any],
     *,
     policy: FraudPolicy | None = None,
+    locale: str | None = None,
 ) -> list[FraudFinding]:
     """Run Tier-2 bank statement ledger reconciliation, dates, holidays, and gated Benford checks."""
     raw_txs = first_field(fields, ("transactions", "entries", "rows", "movements", "operations"))
@@ -809,10 +827,12 @@ def analyze_bank_statement(
 
     effective_policy = policy or get_default_policy("bank_statement")
     start_dt = parse_date(
-        first_field(fields, ("statement_start_date", "period_start", "start_date", "from_date"))
+        first_field(fields, ("statement_start_date", "period_start", "start_date", "from_date")),
+        locale=locale,
     )
     end_dt = parse_date(
-        first_field(fields, ("statement_end_date", "period_end", "end_date", "to_date"))
+        first_field(fields, ("statement_end_date", "period_end", "end_date", "to_date")),
+        locale=locale,
     )
 
     findings = _check_statement_period(doc_name, start_dt, end_dt)
@@ -836,7 +856,9 @@ def analyze_bank_statement(
 
     findings.extend(_check_tx_impossible_dates(doc_name, dict_rows))
 
-    descending = _is_descending_statement(dict_rows, opening_balance, closing_balance)
+    descending = _is_descending_statement(
+        dict_rows, opening_balance, closing_balance, locale=locale
+    )
     ordered_rows = list(reversed(dict_rows)) if descending else dict_rows
 
     ledger = _scan_running_balances(doc_name, ordered_rows, opening_balance)
@@ -844,11 +866,15 @@ def analyze_bank_statement(
     findings.extend(
         _check_statement_closing_reconciliation(doc_name, opening_balance, closing_balance, ledger)
     )
-    findings.extend(_check_tx_chronology_and_period(doc_name, ordered_rows, start_dt, end_dt))
+    findings.extend(
+        _check_tx_chronology_and_period(doc_name, ordered_rows, start_dt, end_dt, locale=locale)
+    )
 
-    country_code = _infer_country_code(fields)
+    country_code = _infer_country_code(fields, country_fallback=locale_to_country_code(locale))
     if country_code is not None:
-        findings.extend(_check_holiday_value_dates(doc_name, ordered_rows, country_code))
+        findings.extend(
+            _check_holiday_value_dates(doc_name, ordered_rows, country_code, locale=locale)
+        )
 
     findings.extend(
         _check_benford_conformity(doc_name, ledger.tx_amounts_for_benford, effective_policy)

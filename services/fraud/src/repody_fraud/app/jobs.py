@@ -14,7 +14,7 @@ from repody_fraud.infra.queue import dispatch_scan, hatchet
 from repody_fraud.infra.storage import S3ArtifactStorage
 from repody_fraud.schemas.errors import FraudError, NotFoundError, ValidationError
 from repody_fraud.schemas.jobs import ScanFile, ScanInput, ScanJobResponse, ScanTaskInput
-from repody_fraud.schemas.policy import resolve_document_type
+from repody_fraud.schemas.policy import normalize_locale, resolve_document_type
 from repody_fraud.settings import get_settings
 
 log = structlog.get_logger(__name__)
@@ -47,6 +47,7 @@ class FraudJobs:
         account_id: str | None,
         case_id: str | None,
         document_type: str,
+        locale: str | None = None,
         idempotency_key: str | None,
     ) -> ScanJobResponse:
         if not files and not extracted_data:
@@ -69,6 +70,7 @@ class FraudJobs:
             extracted_data=extracted_data,
             case_id=case_id,
             document_type=resolve_document_type(document_type),
+            locale=normalize_locale(locale),
         ).model_dump(mode="json")
         try:
             canonical = json.dumps(payload, sort_keys=True, allow_nan=False)

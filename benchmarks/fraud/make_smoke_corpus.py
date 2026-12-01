@@ -146,6 +146,29 @@ def generate(root: Path) -> Path:
         ["REPODY TEST SPECIMEN", "Bulletin de paie", "Periode Octobre 2026", "Net 2400,00 EUR"],
     )
     add(
+        "inv-us",
+        "en-US",
+        "invoice",
+        "digital",
+        "genuine",
+        [
+            "REPODY TEST SPECIMEN",
+            "Invoice",
+            "Invoice Date 03/05/2026",
+            "Due Date 03/15/2026",
+            "Subtotal 1000.00",
+            "Tax 80.00",
+            "Total 1080.00",
+        ],
+        extracted={
+            "invoice_date": "03/05/2026",
+            "due_date": "03/15/2026",
+            "subtotal": "1000.00",
+            "tax": "80.00",
+            "total": "1080.00",
+        },
+    )
+    add(
         "id-en",
         "en-GB",
         "identity_doc",
