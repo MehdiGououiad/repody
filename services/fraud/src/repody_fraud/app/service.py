@@ -80,12 +80,12 @@ def _build_template_reuse_finding(
     fp: PageFingerprint,
     match: FingerprintMatch,
 ) -> FraudFinding:
-    """Distinguish exact byte-identical resubmissions from altered recycled templates."""
+    """Describe exact resubmissions and similar layouts without inferring tampering."""
     prior_label = match.prior_case_id or match.prior_analysis_id
     is_exact = bool(match.prior_sha256 and match.prior_sha256.lower() == doc.sha256.lower())
     evidence_data: dict[str, Any] = {
         "kind": "template_reuse",
-        "match_type": "exact_resubmission" if is_exact else "altered_template",
+        "match_type": "exact_resubmission" if is_exact else "similar_template",
         "prior_case_id": match.prior_case_id,
         "prior_analysis_id": match.prior_analysis_id,
         "prior_page": match.page,
@@ -115,11 +115,11 @@ def _build_template_reuse_finding(
         detector="fingerprint",
         tier=1,
         code="TEMPLATE_REUSE_DETECTED",
-        severity="high",
-        signal_class="corroborating",
+        severity="medium",
+        signal_class="contextual",
         signal_family="template_reuse",
-        confidence=0.88,
-        title="Altered document matches previously ingested template",
+        confidence=0.55,
+        title="Document shares a template with a prior submission",
         detail=(
             f"Page {fp.page} differs in SHA-256 from prior case '{prior_label}' but matches its "
             f"visual/structural template (pHash distance={match.hamming_distance}"

@@ -323,7 +323,7 @@ async def test_pre_check_detects_template_reuse_and_chains_post_verify(
     assert exact_hits[0].evidence_data["match_type"] == "exact_resubmission"
     assert exact_hits[0].signal_class == "contextual"
 
-    # Submitting an altered version of the template on case-3 elevates to corroborating high.
+    # A byte change with a similar layout is contextual, including benign re-exports.
     altered_pdf = _make_altered_template_pdf()
     altered_sha = hashlib.sha256(altered_pdf).hexdigest()
     assert altered_sha != sha
@@ -343,9 +343,9 @@ async def test_pre_check_detects_template_reuse_and_chains_post_verify(
     altered_hits = [f for f in third.findings if f.code == "TEMPLATE_REUSE_DETECTED"]
     assert altered_hits
     assert altered_hits[0].evidence_data is not None
-    assert altered_hits[0].evidence_data["match_type"] == "altered_template"
-    assert altered_hits[0].signal_class == "corroborating"
-    assert third.risk_score > second.risk_score
+    assert altered_hits[0].evidence_data["match_type"] == "similar_template"
+    assert altered_hits[0].signal_class == "contextual"
+    assert third.risk_score <= 10
 
     post = await fraud_service.run_post_verify(
         FraudPostVerifyInput(

@@ -201,6 +201,8 @@ def test_notched_fft_moire_catches_screen_replay_without_firing_on_text_lines() 
     assert len(moire_findings) == 1
     assert moire_findings[0].signal_class == "corroborating"
     assert moire_findings[0].signal_family == "kyc_spoof"
+    disabled = analyze_visual_classical(moire_doc, enable_mobile_kyc_spoof=False)
+    assert all(f.code != "KYC_SCREEN_REPLAY_MOIRE" for f in disabled.findings)
 
 
 # ---------------------------------------------------------------------------
