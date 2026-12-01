@@ -1,6 +1,6 @@
 """Standalone Fraud job contracts shared by the API and worker."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -9,6 +9,8 @@ JobStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 ACTIVE_JOB_STATES: tuple[JobStatus, ...] = ("queued", "running")
 JOB_TIMEOUT_MINUTES = 90
 UPLOAD_TIMEOUT_MINUTES = 10
+SCAN_EXECUTION_TIMEOUT = timedelta(minutes=10)
+EVIDENCE_CLEANUP_DELAY = SCAN_EXECUTION_TIMEOUT + timedelta(minutes=10)
 
 
 class ScanFile(BaseModel):

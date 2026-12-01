@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from repody_common.contracts import FraudSeverity
-from repody_fraud.infra.db import Base, CreatedAt
+from repody_fraud.infra.db import Base, CreatedAt, UtcDateTime
 from repody_fraud.schemas.analyses import AnalysisMode
 from repody_fraud.schemas.jobs import JobStatus
 
@@ -49,6 +49,16 @@ class FraudJob(Base):
     analysis_id: Mapped[str | None] = mapped_column(ForeignKey(_ANALYSIS_FK))
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[CreatedAt]
+
+
+class FraudScanAttempt(Base):
+    """Evidence ownership for an attempt until it publishes or is swept."""
+
+    __tablename__ = "fraud_scan_attempts"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("fraud_jobs.id"), index=True)
+    cleanup_after: Mapped[UtcDateTime] = mapped_column(index=True)
 
 
 class FraudAnalysis(Base):

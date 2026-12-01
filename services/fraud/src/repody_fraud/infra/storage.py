@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import re
 from contextlib import closing
 from functools import lru_cache
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
+from repody_fraud.schemas.analyses import evidence_storage_prefix
 from repody_fraud.settings import get_settings
 
 MISSING_BUCKET = {"404", "NoSuchBucket"}
@@ -82,6 +84,32 @@ class S3ArtifactStorage:
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET:
                 raise
+
+    async def delete_attempt_evidence(self, attempt_id: str) -> bool:
+        """Delete one page from an abandoned attempt. Return whether the prefix is empty."""
+        if re.fullmatch(r"frd-[0-9a-f]{32}", attempt_id) is None:
+            raise ValueError("Invalid Fraud attempt ID.")
+
+        def sweep() -> bool:
+            page = self._client.list_objects_v2(
+                Bucket=self._bucket, Prefix=evidence_storage_prefix(attempt_id), MaxKeys=100
+            )
+            objects = [{"Key": item["Key"]} for item in page.get("Contents", ())]
+            if objects:
+                deleted = self._client.delete_objects(
+                    Bucket=self._bucket, Delete={"Objects": objects, "Quiet": True}
+                )
+                if deleted.get("Errors"):
+                    raise RuntimeError("Object storage did not delete all attempt evidence.")
+            # A later pass lists the first remaining page after these deletions.
+            return not page.get("IsTruncated", False)
+
+        try:
+            return await asyncio.to_thread(sweep)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET:
+                raise
+            return True
 
 
 @lru_cache

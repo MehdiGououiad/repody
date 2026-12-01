@@ -42,7 +42,7 @@ from repody_fraud.infra.queue import (
 from repody_fraud.infra.repository import SqlFraudStore
 from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.schemas.errors import ValidationError
-from repody_fraud.schemas.jobs import ScanTaskInput
+from repody_fraud.schemas.jobs import SCAN_EXECUTION_TIMEOUT, ScanTaskInput
 from repody_fraud.settings import get_settings
 
 _CPU_LABELS = [
@@ -114,7 +114,7 @@ def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Work
     )
 
     @scan.task(
-        execution_timeout=timedelta(minutes=10),
+        execution_timeout=SCAN_EXECUTION_TIMEOUT,
         schedule_timeout=timedelta(minutes=30),
         retries=2,
         backoff_factor=2.0,
@@ -169,6 +169,11 @@ def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Work
     async def maintain_scans(_input: EmptyModel, _ctx: Context) -> None:
         async with db.get_session_factory()() as session:
             await FraudJobs(SqlFraudJobStore(session), get_s3_storage()).upkeep()
+
+    @upkeep.task(execution_timeout=timedelta(seconds=45), desired_worker_labels=_CPU_LABELS)
+    async def clean_attempt_evidence(_input: EmptyModel, _ctx: Context) -> None:
+        async with db.get_session_factory()() as session:
+            await FraudJobs(SqlFraudJobStore(session), get_s3_storage()).clean_abandoned_evidence()
 
     return scan, upkeep
 
