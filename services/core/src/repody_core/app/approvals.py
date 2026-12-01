@@ -186,7 +186,7 @@ async def submit_checker_decision(
     try:
         await publisher.publish_approval_decision(event)
     except Exception:
-        # The durable waiter also reads the committed decision on its next timer.
+        # The waiting pipeline re-reads the committed decision within 15 minutes.
         log.warning("approval_notification_failed", approval_id=updated.id)
     return updated
 

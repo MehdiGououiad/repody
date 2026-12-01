@@ -119,15 +119,27 @@ async def record_pipeline_status(input: PipelineStatusUpdate, _ctx: Any) -> None
         await SqlCoreStore(session).set_pipeline_status(input.pipeline_id, input.status)
 
 
+# Re-read only if a decision event was lost (its push failed after the commit); a decision normally
+# wakes the wait at once through its event.
+APPROVAL_SAFETY_READ = timedelta(minutes=15)
+
+
 async def wait_for_pipeline_approval(
     request: PipelineApprovalRequest,
     ctx: DurableContext,
     read_approval: Standalone[PipelineApprovalRequest, PipelineApprovalState],
     approval_sla: timedelta,
 ) -> PipelineApprovalState:
+    """Wait durably for the checker's decision, until the approval deadline.
+
+    Each round reads the committed state, then waits for the decision event. Events pushed since
+    just before the read also count (``consider_events_since``), so a decision taken between the
+    read and the wait is not missed.
+    """
     deadline = await ctx.aio_now() + approval_sla
     attempt = 0
     while True:
+        read_at = await ctx.aio_now()
         state = await read_approval.aio_run(
             request, child_key=f"approval:{request.approval_id}:{attempt}"
         )
@@ -140,12 +152,15 @@ async def wait_for_pipeline_approval(
         remaining = deadline - await ctx.aio_now()
         if remaining <= timedelta():
             return PipelineApprovalState(status="timed_out")
-        # An event speeds up the read. The timer covers races and missed notifications.
         await ctx.aio_wait_for(
             f"four-eyes:{request.approval_id}:{attempt}",
             or_(
-                SleepCondition(min(remaining, timedelta(seconds=30))),
-                UserEventCondition(event_key=APPROVAL_DECIDED_EVENT, scope=request.approval_id),
+                SleepCondition(min(remaining, APPROVAL_SAFETY_READ)),
+                UserEventCondition(
+                    event_key=APPROVAL_DECIDED_EVENT,
+                    scope=request.approval_id,
+                    consider_events_since=read_at,
+                ),
             ),
         )
         attempt += 1

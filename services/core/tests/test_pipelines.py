@@ -1,5 +1,6 @@
 """Tests for durable pipeline API gating, orchestration, and Hatchet child stubs."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_s
 from repody_core.app.pipelines import execute_pipeline_stages
 from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import (
+    APPROVAL_DECIDED_EVENT,
     FRAUD_POST_VERIFY_TASK,
     FRAUD_PRE_CHECK_TASK,
     IDP_STAGE_TASK,
@@ -37,6 +39,7 @@ from repody_core.schemas.pipelines import (
     PipelineTaskInput,
 )
 from repody_core.settings import get_settings
+from repody_core.worker import APPROVAL_SAFETY_READ, wait_for_pipeline_approval
 
 
 @pytest.mark.parametrize("restrict_deployment", [False, True])
@@ -312,3 +315,73 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     assert fake.stubs.registered[FRAUD_PRE_CHECK_TASK].calls[0][2] == "pipe:0"
     assert fake.stubs.registered[IDP_STAGE_TASK].calls[0][2] == "pipe:1"
     assert fake.stubs.registered[FRAUD_POST_VERIFY_TASK].calls[0][2] == "pipe:2"
+
+
+class _FakeDurableContext:
+    """Advances a clock by each wait's sleep, as if nothing woke it earlier."""
+
+    def __init__(self, start: datetime) -> None:
+        self.now = start
+        self.waits: list[Any] = []
+
+    async def aio_now(self) -> datetime:
+        return self.now
+
+    async def aio_wait_for(self, signal_key: str, condition: Any) -> dict[str, Any]:
+        self.waits.append((signal_key, condition))
+        sleep, _event = condition.conditions
+        self.now += sleep.duration
+        return {}
+
+
+class _FakeApprovalReader:
+    def __init__(self, states: list[PipelineApprovalState]) -> None:
+        self.states = states
+        self.child_keys: list[str] = []
+
+    async def aio_run(self, _request: PipelineApprovalRequest, child_key: str) -> Any:
+        self.child_keys.append(child_key)
+        return self.states.pop(0)
+
+
+async def test_approval_wait_wakes_on_events_since_each_read_with_a_rare_safety_read() -> None:
+    start = datetime(2026, 12, 1, tzinfo=UTC)
+    ctx = _FakeDurableContext(start)
+    decided = start + timedelta(minutes=20)
+    reader = _FakeApprovalReader(
+        [
+            PipelineApprovalState(status="waiting_checker"),
+            PipelineApprovalState(status="waiting_checker"),
+            PipelineApprovalState(status="approved", checker_decided_at=decided),
+        ]
+    )
+    request = PipelineApprovalRequest(approval_id="apr-1", case_id="case-1")
+
+    state = await wait_for_pipeline_approval(request, ctx, reader, timedelta(hours=72))  # type: ignore[arg-type]
+
+    assert state.status == "approved"
+    assert reader.child_keys == ["approval:apr-1:0", "approval:apr-1:1", "approval:apr-1:2"]
+    assert [key for key, _ in ctx.waits] == ["four-eyes:apr-1:0", "four-eyes:apr-1:1"]
+    for round_index, (_key, condition) in enumerate(ctx.waits):
+        sleep, event = condition.conditions
+        assert sleep.duration == APPROVAL_SAFETY_READ
+        assert event.event_key == APPROVAL_DECIDED_EVENT
+        assert event.scope == "apr-1"
+        # Events pushed since just before this round's read still wake it.
+        assert event.consider_events_since == start + round_index * APPROVAL_SAFETY_READ
+
+
+async def test_approval_wait_times_out_at_the_deadline() -> None:
+    ctx = _FakeDurableContext(datetime(2026, 12, 1, tzinfo=UTC))
+    reader = _FakeApprovalReader([PipelineApprovalState(status="waiting_checker")] * 10)
+    request = PipelineApprovalRequest(approval_id="apr-2", case_id="case-2")
+
+    state = await wait_for_pipeline_approval(request, ctx, reader, timedelta(minutes=40))  # type: ignore[arg-type]
+
+    assert state.status == "timed_out"
+    # 15 + 15 + 10 minutes, then the deadline has passed.
+    assert [condition.conditions[0].duration for _, condition in ctx.waits] == [
+        timedelta(minutes=15),
+        timedelta(minutes=15),
+        timedelta(minutes=10),
+    ]
