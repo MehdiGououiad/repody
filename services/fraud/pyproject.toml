@@ -39,6 +39,7 @@ dependencies = [
   "opencv-python-headless>=5.1.0.95",
   "scikit-image>=0.26.0",
   "onnxruntime>=1.32.0",
+  "pycountry>=26.2.16",
 ]
 
 [tool.uv.sources]
