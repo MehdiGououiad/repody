@@ -4,7 +4,7 @@ import { formatFileSize } from "@ui-sdk/react/file-input";
 import { toast } from "@ui-sdk/react/toast";
 import { ChevronRight, FileText, FileUp, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -67,6 +67,9 @@ export function NewScanDrawer({
   const [jsonOpen, setJsonOpen] = useState(Boolean(initialExtractedJson?.trim()));
   const [running, setRunning] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const scanRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => scanRequest.current?.abort(), []);
 
   if (open && initialExtractedJson?.trim() && initialExtractedJson !== seenInitialJson) {
     setSeenInitialJson(initialExtractedJson);
@@ -99,21 +102,28 @@ export function NewScanDrawer({
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit || scanRequest.current) return;
+    const request = new AbortController();
+    scanRequest.current = request;
     setSubmitError(null);
     setRunning(true);
     try {
       const result = await analyzeDocument(files, {
         extractedDataJson: extractedJson,
         caseId: caseId ?? undefined,
+        signal: request.signal,
       });
+      request.signal.throwIfAborted();
       toast.success(t("scanComplete", { score: result.risk_score }));
       resetForm();
       onSuccess(result);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : t("scanFailed"));
+      if (!request.signal.aborted) {
+        setSubmitError(err instanceof Error ? err.message : t("scanFailed"));
+      }
     } finally {
-      setRunning(false);
+      scanRequest.current = null;
+      if (!request.signal.aborted) setRunning(false);
     }
   }
 

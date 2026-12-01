@@ -12,7 +12,12 @@ import pikepdf
 import pytest
 from httpx import ASGITransport, AsyncClient
 from PIL import Image, ImageDraw
-from tests.conftest import make_clean_pdf, make_tampered_incremental_pdf
+from tests.conftest import (
+    InlineFraudJobs,
+    make_clean_pdf,
+    make_tampered_incremental_pdf,
+    read_submitted_report,
+)
 
 from repody_common.contracts import (
     ArtifactRef,
@@ -21,7 +26,7 @@ from repody_common.contracts import (
     FraudPostVerifyInput,
     FraudPreCheckInput,
 )
-from repody_fraud.api.deps import get_service, get_storage, get_store
+from repody_fraud.api.deps import get_jobs, get_service, get_storage, get_store
 from repody_fraud.app.service import FraudService
 from repody_fraud.main import create_app
 from repody_fraud.settings import get_settings
@@ -32,10 +37,10 @@ async def test_standalone_upload_enforces_aggregate_bytes(monkeypatch: pytest.Mo
     monkeypatch.setattr(get_settings(), "max_upload_bytes", 1024)
 
     class NoAnalysisExpected:
-        async def run_standalone_analysis(self, **kwargs: object) -> None:
+        async def submit(self, **kwargs: object) -> None:
             raise AssertionError("Oversized uploads must not run an analysis")
 
-    app.dependency_overrides[get_service] = NoAnalysisExpected
+    app.dependency_overrides[get_jobs] = NoAnalysisExpected
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
             "/v1/analyses",
@@ -153,6 +158,9 @@ async def test_standalone_rest_api_analyzes_pdf_json_and_serves_artifacts(
     app = create_app()
     app.dependency_overrides[get_store] = lambda: fraud_store
     app.dependency_overrides[get_storage] = lambda: fraud_storage
+    app.dependency_overrides[get_jobs] = lambda: InlineFraudJobs(
+        get_service(fraud_store, fraud_storage)
+    )
 
     tampered = make_tampered_incremental_pdf()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -164,8 +172,7 @@ async def test_standalone_rest_api_analyzes_pdf_json_and_serves_artifacts(
             files=[("files", ("tampered.pdf", tampered, "application/pdf"))],
             data={"extracted_data": json.dumps({"iban": "DE00BADIBAN"})},
         )
-        assert res.status_code == 201, res.text
-        body = res.json()
+        body = await read_submitted_report(client, res)
         assert body["risk_score"] >= 85
         assert body["severity"] == "critical"
         assert body["short_circuit_recommended"] is True
@@ -199,6 +206,9 @@ async def test_clean_pdf_and_canva_invoice_auto_pass_with_page_preview(
     app = create_app()
     app.dependency_overrides[get_store] = lambda: fraud_store
     app.dependency_overrides[get_storage] = lambda: fraud_storage
+    app.dependency_overrides[get_jobs] = lambda: InlineFraudJobs(
+        get_service(fraud_store, fraud_storage)
+    )
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         # 1. Clean generic PDF emits page_preview artifact and auto-passes.
@@ -207,8 +217,7 @@ async def test_clean_pdf_and_canva_invoice_auto_pass_with_page_preview(
             files=[("files", ("clean.pdf", make_clean_pdf(), "application/pdf"))],
             data={"document_type": "generic"},
         )
-        assert clean_res.status_code == 201, clean_res.text
-        clean_body = clean_res.json()
+        clean_body = await read_submitted_report(client, clean_res)
         assert clean_body["risk_score"] == 0
         assert clean_body["severity"] == "clean"
         assert clean_body["decision_band"] == "auto_pass"
@@ -235,8 +244,7 @@ async def test_clean_pdf_and_canva_invoice_auto_pass_with_page_preview(
                 ),
             },
         )
-        assert canva_res.status_code == 201, canva_res.text
-        canva_body = canva_res.json()
+        canva_body = await read_submitted_report(client, canva_res)
         assert canva_body["document_type"] == "invoice"
         assert canva_body["decision_band"] == "auto_pass"
         assert canva_body["requires_four_eyes"] is False
@@ -250,6 +258,9 @@ async def test_whiteout_pdf_and_bank_statement_running_balance_short_circuit(
     app = create_app()
     app.dependency_overrides[get_store] = lambda: fraud_store
     app.dependency_overrides[get_storage] = lambda: fraud_storage
+    app.dependency_overrides[get_jobs] = lambda: InlineFraudJobs(
+        get_service(fraud_store, fraud_storage)
+    )
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         # 1. Whiteout vector mask over PDF text triggers deterministic hard short-circuit.
@@ -258,8 +269,7 @@ async def test_whiteout_pdf_and_bank_statement_running_balance_short_circuit(
             files=[("files", ("whiteout.pdf", _make_whiteout_pdf(), "application/pdf"))],
             data={"document_type": "invoice"},
         )
-        assert whiteout_res.status_code == 201, whiteout_res.text
-        wo_body = whiteout_res.json()
+        wo_body = await read_submitted_report(client, whiteout_res)
         assert wo_body["short_circuit_recommended"] is True
         assert wo_body["decision_band"] == "short_circuit_reject"
         assert wo_body["risk_score"] >= 85
@@ -291,8 +301,7 @@ async def test_whiteout_pdf_and_bank_statement_running_balance_short_circuit(
                 "extracted_data": json.dumps(bank_payload),
             },
         )
-        assert bank_res.status_code == 201, bank_res.text
-        bank_body = bank_res.json()
+        bank_body = await read_submitted_report(client, bank_res)
         assert bank_body["document_type"] == "bank_statement"
         assert bank_body["decision_band"] == "short_circuit_reject"
         assert bank_body["short_circuit_recommended"] is True

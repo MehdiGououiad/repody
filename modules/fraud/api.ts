@@ -1,5 +1,14 @@
 import type { FraudAnalysis, FraudAnalysisListResponse, FraudListParams } from "./types";
 
+const ANALYSES_PATH = "/api/fraud/v1/analyses";
+
+type FraudScanJob = {
+  id: string;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  analysis_id: string | null;
+  error: string | null;
+};
+
 async function extractErrorDetail(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { detail?: unknown };
@@ -21,7 +30,7 @@ export async function listAnalyses(
   if (params?.offset != null) query.set("offset", String(params.offset));
 
   const qs = query.toString();
-  const url = qs ? `/api/fraud/v1/analyses?${qs}` : "/api/fraud/v1/analyses";
+  const url = qs ? `${ANALYSES_PATH}?${qs}` : ANALYSES_PATH;
   const response = await fetch(url, { cache: "no-store", signal });
   if (!response.ok) {
     throw new Error(await extractErrorDetail(response));
@@ -31,7 +40,7 @@ export async function listAnalyses(
 
 export async function analyzeDocument(
   files: readonly File[],
-  options?: { extractedDataJson?: string; caseId?: string },
+  options?: { extractedDataJson?: string; caseId?: string; signal?: AbortSignal },
 ): Promise<FraudAnalysis> {
   const form = new FormData();
   for (const file of files) {
@@ -44,14 +53,51 @@ export async function analyzeDocument(
     form.append("case_id", options.caseId.trim());
   }
 
-  const response = await fetch("/api/fraud/v1/analyses", {
-    method: "POST",
-    body: form,
-  });
+  const headers = { "Idempotency-Key": crypto.randomUUID() };
+  function requestSignal(timeoutMs: number) {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    return options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  }
+  function submit() {
+    options?.signal?.throwIfAborted();
+    return fetch(ANALYSES_PATH, {
+      method: "POST",
+      headers,
+      body: form,
+      signal: requestSignal(120_000),
+    });
+  }
+  const response = await submit().catch(submit);
   if (!response.ok) {
     throw new Error(await extractErrorDetail(response));
   }
-  return (await response.json()) as FraudAnalysis;
+  let job = (await response.json()) as FraudScanJob;
+  const statusUrl = `${ANALYSES_PATH}/jobs/${encodeURIComponent(job.id)}`;
+  const deadline = Date.now() + 95 * 60_000;
+  let interval = 1_000;
+  while (job.status === "queued" || job.status === "running") {
+    if (Date.now() >= deadline) throw new Error("The scan status could not be confirmed.");
+    await new Promise((resolve) => setTimeout(resolve, interval));
+    options?.signal?.throwIfAborted();
+    interval = Math.min(interval * 2, 5_000);
+    const status = await fetch(statusUrl, {
+      cache: "no-store",
+      signal: requestSignal(15_000),
+    }).catch(() => null);
+    if (!status || status.status >= 500) continue;
+    if (!status.ok) throw new Error(await extractErrorDetail(status));
+    job = (await status.json()) as FraudScanJob;
+  }
+  if (!job.analysis_id) {
+    const detail = job.status === "cancelled" ? "The scan was cancelled." : "The scan failed.";
+    throw new Error(job.error ?? detail);
+  }
+  const report = await fetch(`${ANALYSES_PATH}/${encodeURIComponent(job.analysis_id)}`, {
+    cache: "no-store",
+    signal: requestSignal(15_000),
+  });
+  if (!report.ok) throw new Error(await extractErrorDetail(report));
+  return (await report.json()) as FraudAnalysis;
 }
 
 export async function fetchAuditExtractedJson(

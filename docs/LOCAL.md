@@ -87,6 +87,15 @@ The test creates a temporary dual-module license and an isolated Compose project
 It exercises both standalone modules and IDP-first orchestration through the actual web and
 service containers, then removes the fixture projects and volumes.
 
+Standalone Fraud scans use the CPU Fraud worker and Hatchet. Submit documents or structured fields
+to `POST /api/fraud/v1/analyses` and expect `202 Accepted` with a job ID. Keep the same
+`Idempotency-Key` when retrying a submission with the same inputs. Poll
+`GET /api/fraud/v1/analyses/jobs/{id}` until the job is terminal. Completed jobs return an
+`analysis_id` for the existing report endpoint. Use `POST /api/fraud/v1/analyses/jobs/{id}/cancel`
+to cancel a queued or running scan. Run the queue checks with
+`uv run --locked python e2e/helpers/compose_mode_check.py --mode fraud`. They cover acceptance
+with the worker stopped, replay and conflict handling, cancellation, and recovery after a worker crash.
+
 Optional profiles add the Tier-3 GPU Fraud worker (`--profile fraud-gpu`) or bundled Keycloak OIDC
 (`--profile oidc`). For Kubernetes/OpenShift modular installs, see [CLUSTER.md](./CLUSTER.md#modular-deployment-profiles).
 

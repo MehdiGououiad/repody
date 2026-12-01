@@ -9,11 +9,12 @@ from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from repody_fraud.app.jobs import FraudJobs
 from repody_fraud.app.ports import ArtifactStorage, FraudStore
 from repody_fraud.app.service import FraudService
-from repody_fraud.composition import build_service
 from repody_fraud.infra import db
 from repody_fraud.infra.auth import DEV_USER, FraudUser, InvalidTokenError, user_from_token
+from repody_fraud.infra.job_repository import SqlFraudJobStore
 from repody_fraud.infra.repository import SqlFraudStore
 from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.settings import get_settings
@@ -28,6 +29,13 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+
+def get_jobs(session: SessionDep) -> FraudJobs:
+    return FraudJobs(SqlFraudJobStore(session), get_s3_storage())
+
+
+JobsDep = Annotated[FraudJobs, Depends(get_jobs)]
 
 
 def get_store(session: SessionDep) -> FraudStore:
@@ -47,7 +55,8 @@ StorageDep = Annotated[ArtifactStorage, Depends(get_storage)]
 
 
 def get_service(store: StoreDep, storage: StorageDep) -> FraudService:
-    return build_service(store=store, storage=storage)
+    """Build the report reader without initializing worker detectors."""
+    return FraudService(store=store, storage=storage)
 
 
 ServiceDep = Annotated[FraudService, Depends(get_service)]

@@ -1,4 +1,4 @@
-"""Shared composition of Fraud adapters for HTTP and Hatchet."""
+"""Composition of the detector-backed Fraud worker service."""
 
 import threading
 
@@ -90,7 +90,7 @@ def reset_model_detectors() -> None:
 
 
 def build_service(*, store: FraudStore, storage: ArtifactStorage) -> FraudService:
-    """Compose the Fraud use case for either HTTP or the Hatchet worker."""
+    """Compose detector and evidence adapters for the Hatchet worker."""
     settings = get_settings()
     tampering, genai = init_model_detectors()
     return FraudService(
