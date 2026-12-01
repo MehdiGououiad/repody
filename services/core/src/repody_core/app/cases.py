@@ -17,7 +17,7 @@ from repody_core.schemas.cases import (
     CaseStatusFilter,
     CreateCaseRequest,
 )
-from repody_core.schemas.errors import NotFoundError
+from repody_core.schemas.errors import ForbiddenError, NotFoundError
 
 log = structlog.get_logger(__name__)
 
@@ -77,6 +77,8 @@ async def create_case(
     storage: CaseArtifactStorage | None = None,
 ) -> CaseResponse:
     """Create a case with optional artifacts, JSON payload, or both."""
+    if account_id is not None and request.artifacts:
+        raise ForbiddenError("Upload case documents to attach them to a client case.")
     case_id = new_id("case")
     artifacts = list(request.artifacts)
     if uploads:

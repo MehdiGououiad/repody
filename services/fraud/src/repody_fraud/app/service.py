@@ -398,10 +398,21 @@ class FraudService:
         self, artifacts: list[ArtifactRef]
     ) -> list[tuple[ArtifactRef, bytes]]:
         blobs: list[tuple[ArtifactRef, bytes]] = []
+        remaining = get_settings().max_upload_bytes
         for ref in artifacts:
             if ref.kind != "source_document":
                 continue
-            raw = await self._storage.get_bytes(ref.storage_key, bucket=ref.bucket)
+            if ref.byte_size > remaining:
+                raise ValidationError("Pipeline documents exceed the total upload size limit.")
+            try:
+                raw = await self._storage.get_bytes(
+                    ref.storage_key, bucket=ref.bucket, max_bytes=remaining
+                )
+            except ValueError as exc:
+                raise ValidationError(
+                    "A pipeline document is outside the permitted storage limits."
+                ) from exc
+            remaining -= len(raw)
             if hashlib.sha256(raw).hexdigest().lower() != ref.sha256.lower():
                 raise ValidationError(f"Artifact {ref.artifact_id} SHA-256 mismatch.")
             blobs.append((ref, raw))

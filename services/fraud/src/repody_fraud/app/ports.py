@@ -81,7 +81,9 @@ class ArtifactStorage(Protocol):
 
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> None: ...
 
-    async def get_bytes(self, key: str, *, bucket: str | None = None) -> bytes: ...
+    async def get_bytes(
+        self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
+    ) -> bytes: ...
 
 
 class VisualTamperingDetector(Protocol):

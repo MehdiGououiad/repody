@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pikepdf
+import pytest
 from httpx import ASGITransport, AsyncClient
 from PIL import Image, ImageDraw
 from tests.conftest import make_clean_pdf, make_tampered_incremental_pdf
@@ -20,9 +21,30 @@ from repody_common.contracts import (
     FraudPostVerifyInput,
     FraudPreCheckInput,
 )
-from repody_fraud.api.deps import get_storage, get_store
+from repody_fraud.api.deps import get_service, get_storage, get_store
 from repody_fraud.app.service import FraudService
 from repody_fraud.main import create_app
+from repody_fraud.settings import get_settings
+
+
+async def test_standalone_upload_enforces_aggregate_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = create_app()
+    monkeypatch.setattr(get_settings(), "max_upload_bytes", 1024)
+
+    class NoAnalysisExpected:
+        async def run_standalone_analysis(self, **kwargs: object) -> None:
+            raise AssertionError("Oversized uploads must not run an analysis")
+
+    app.dependency_overrides[get_service] = NoAnalysisExpected
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/v1/analyses",
+            files=[
+                ("files", (f"sample-{index}.pdf", b"x" * 700, "application/pdf"))
+                for index in range(2)
+            ],
+        )
+    assert response.status_code == 413
 
 
 def _make_canva_invoice_pdf() -> bytes:

@@ -3,16 +3,19 @@
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, Query, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 
 from repody_common.contracts import FraudSeverity
 from repody_fraud.api.deps import ServiceDep, require
 from repody_fraud.infra.auth import FraudUser
 from repody_fraud.schemas.analyses import AnalysisResponse, FraudAnalysisListResponse
 from repody_fraud.schemas.errors import ValidationError
+from repody_fraud.settings import get_settings
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 alias_router = APIRouter(prefix="/fraud/analyses", tags=["analyses"])
+MAX_ANALYSIS_FILES = 20
+_FORM_OVERHEAD_BYTES = 256 * 1024
 
 
 @router.get("")
@@ -38,12 +41,16 @@ async def list_analyses(
 @router.post(
     "",
     status_code=201,
-    responses={422: {"description": "Invalid upload or JSON payload."}},
+    max_body_size=get_settings().max_upload_bytes + _FORM_OVERHEAD_BYTES,  # NOSONAR(S930)
+    responses={
+        413: {"description": "Analysis upload exceeds the size limit."},
+        422: {"description": "Invalid upload or JSON payload."},
+    },
 )
 async def create_analysis(
     service: ServiceDep,
     user: Annotated[FraudUser, require("fraud:write")],
-    files: Annotated[list[UploadFile], File(default_factory=list)],
+    files: Annotated[list[UploadFile], File(default_factory=list, max_length=MAX_ANALYSIS_FILES)],
     extracted_data: Annotated[str | None, Form()] = None,
     case_id: Annotated[str | None, Form()] = None,
     document_type: Annotated[str, Form()] = "generic",
@@ -60,8 +67,12 @@ async def create_analysis(
         parsed_data = loaded
 
     blobs: list[tuple[str, bytes, str]] = []
+    remaining = get_settings().max_upload_bytes
     for item in files:
-        raw = await item.read()
+        raw = await item.read(remaining + 1)
+        remaining -= len(raw)
+        if remaining < 0:
+            raise HTTPException(413, "Analysis documents exceed the total upload size limit.")
         mime = item.content_type or "application/octet-stream"
         blobs.append((item.filename or "document", raw, mime))
 

@@ -5,9 +5,11 @@ from typing import Any
 from httpx import ASGITransport, AsyncClient
 
 from repody_core.api.cases import MAX_CASE_BYTES
-from repody_core.api.deps import get_store
+from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store, optional_user
+from repody_core.infra.auth import CoreUser
 from repody_core.infra.storage import get_case_storage
 from repody_core.main import create_app
+from repody_core.schemas.cases import CreateCaseRequest
 
 
 async def test_case_upload_rejects_oversized_body_before_storage(core_store: Any) -> None:
@@ -27,3 +29,40 @@ async def test_case_upload_rejects_oversized_body_before_storage(core_store: Any
             },
         )
     assert response.status_code == 413
+
+
+async def test_tenant_requires_uploaded_pipeline_sources(
+    core_store: Any, core_gateway: Any, entitlement_factory: Any
+) -> None:
+    app = create_app()
+    tenant = "client-test"
+    app.dependency_overrides[get_store] = lambda: core_store
+    app.dependency_overrides[get_dispatcher] = lambda: core_gateway
+    app.dependency_overrides[get_entitlement_provider] = lambda: entitlement_factory(("fraud",))
+    app.dependency_overrides[optional_user] = lambda: CoreUser(
+        subject="operator", roles=frozenset({"operator"}), client=tenant
+    )
+    metadata = {
+        "account_id": tenant,
+        "artifacts": [
+            {
+                "storage_key": "legacy.pdf",
+                "sha256": "0" * 64,
+                "mime_type": "application/pdf",
+                "byte_size": 5,
+            }
+        ],
+    }
+    legacy = await core_store.create_case(
+        case_id="case-legacy",
+        actor_sub="operator",
+        request=CreateCaseRequest.model_validate(metadata),
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        submitted = await client.post("/v1/cases", json=metadata)
+        assert submitted.status_code == 403
+        started = await client.post(
+            f"/v1/cases/{legacy.id}/pipelines", json={"stages": [{"kind": "fraud_pre_check"}]}
+        )
+        assert started.status_code == 403
+    assert core_gateway.dispatched == []

@@ -1,7 +1,7 @@
 """Stage 0 single-pass document normalization for pure forensic detectors.
 
 Renders each page at most once, generates clean ``page_preview`` PNG artifacts,
-and extracts PDF revisions, text blocks, embedded image XObjects, and font
+and extracts PDF text blocks, embedded image XObjects, and font
 inventories into an immutable ``NormalizedDocument`` shared across Tiers 1-3.
 """
 
@@ -17,12 +17,11 @@ from typing import Any
 import numpy as np
 import pdfplumber
 import pikepdf
-import pypdfium2 as pdfium
 import structlog
 from PIL import Image
 
 from repody_common.contracts import ArtifactRef
-from repody_fraud.detectors.render import encode_png
+from repody_fraud.detectors.render import DEFAULT_PAGE_PIXELS, encode_png, render_pdf_pages
 from repody_fraud.schemas.analyses import GeneratedEvidence
 
 log = structlog.get_logger(__name__)
@@ -94,7 +93,7 @@ class NormalizedDocument:
     dpi: int
     pages_rgb: list[np.ndarray] = field(default_factory=list)
     page_previews: list[GeneratedEvidence] = field(default_factory=list)
-    pdf_revisions: list[bytes] = field(default_factory=list)
+    pdf_revision_ends: list[int] = field(default_factory=list)
     pdf_text_blocks: list[PdfTextBlock] = field(default_factory=list)
     embedded_images: list[EmbeddedImageInfo] = field(default_factory=list)
     font_inventory: list[FontUsage] = field(default_factory=list)
@@ -180,8 +179,8 @@ def _consume_eof_marker(data: bytes, next_eof: int) -> tuple[int, bool]:
     return end, at_line_start and end > 32
 
 
-def extract_pdf_revisions_safe(data: bytes) -> list[bytes]:
-    """Slice raw PDF bytes at each non-stream ``%%EOF`` marker to recover revisions.
+def extract_pdf_revision_ends(data: bytes) -> list[int]:
+    """Return offsets at non-stream ``%%EOF`` markers without copying PDF prefixes.
 
     Ignores ``%%EOF`` sequences embedded inside ``stream ... endstream`` payloads
     such as object streams, attachments, or compressed image data.
@@ -189,7 +188,7 @@ def extract_pdf_revisions_safe(data: bytes) -> list[bytes]:
     if not data.lstrip().startswith(b"%PDF-"):
         return []
 
-    revisions: list[bytes] = []
+    revisions: list[int] = []
     pos = 0
     total_len = len(data)
 
@@ -205,7 +204,7 @@ def extract_pdf_revisions_safe(data: bytes) -> list[bytes]:
 
         end, is_valid = _consume_eof_marker(data, next_eof)
         if is_valid:
-            revisions.append(data[:end])
+            revisions.append(end)
         pos = end
 
     return revisions
@@ -235,47 +234,6 @@ def _downscale_dimensions(width: int, height: int, max_pixels: int) -> tuple[int
     new_w = max(1, math.floor(width * factor))
     new_h = max(1, math.floor(height * factor))
     return new_w, new_h
-
-
-def _render_pdf_pages(
-    data: bytes,
-    *,
-    max_pages: int,
-    dpi: int,
-    max_pixels_per_page: int,
-) -> tuple[int, list[np.ndarray], list[GeneratedEvidence]]:
-    doc = pdfium.PdfDocument(data)
-    try:
-        total_pages = len(doc)
-        count = min(total_pages, max_pages)
-        base_scale = dpi / 72.0
-        pages_rgb: list[np.ndarray] = []
-        previews: list[GeneratedEvidence] = []
-
-        for idx in range(count):
-            page = doc[idx]
-            page_w_pt, page_h_pt = page.get_size()
-            est_w = max(1.0, float(page_w_pt) * base_scale)
-            est_h = max(1.0, float(page_h_pt) * base_scale)
-            scale: Any = base_scale
-            if est_w * est_h > max_pixels_per_page:
-                scale = base_scale * math.sqrt(max_pixels_per_page / (est_w * est_h))
-
-            bitmap = page.render(scale=scale)
-            pil_img = bitmap.to_pil().convert("RGB")
-            rgb = np.asarray(pil_img, dtype=np.uint8)
-            pages_rgb.append(rgb)
-            previews.append(
-                GeneratedEvidence(
-                    kind="page_preview",
-                    mime_type=_MIME_PNG,
-                    data=encode_png(pil_img),
-                    file_name=f"page-preview-p{idx + 1}.png",
-                )
-            )
-        return total_pages, pages_rgb, previews
-    finally:
-        doc.close()
 
 
 def _extract_image_dpi(img: Image.Image) -> float | None:
@@ -695,11 +653,18 @@ def _compute_xobject_placement_dpi(
     return bbox, round((dpi_x + dpi_y) / 2.0, 2)
 
 
+@dataclass
+class _EmbeddedImageBudget:
+    pixels: int
+    objects: int = 100
+
+
 def _build_embedded_xobject_info(
     raw_obj: Any,
     clean_name: str,
     page_num: int,
     placement: tuple[tuple[float, float, float, float], float, float] | None,
+    budget: _EmbeddedImageBudget,
 ) -> EmbeddedImageInfo | None:
     if not isinstance(raw_obj, pikepdf.Stream):
         return None
@@ -712,6 +677,9 @@ def _build_embedded_xobject_info(
         log.debug("pdf_xobject_header_skipped", page=page_num, name=clean_name, error=repr(exc))
         return None
 
+    if width < 1 or height < 1 or width * height > budget.pixels:
+        return None
+    budget.pixels -= width * height
     icc_hash = _extract_pdf_image_icc_hash(pdf_img)
     try:
         raw_bytes, mime_type, quant_tables, icc_hash = _decode_pdf_xobject_payload(
@@ -743,6 +711,7 @@ def _extract_pdf_image_xobjects(
     page_num: int,
     page_width: float,
     page_height: float,
+    budget: _EmbeddedImageBudget,
 ) -> list[EmbeddedImageInfo]:
     bbox_by_name = _build_xobject_placement_map(plumber_images, page_width, page_height)
     try:
@@ -752,12 +721,16 @@ def _extract_pdf_image_xobjects(
 
     results: list[EmbeddedImageInfo] = []
     for key, raw_obj in page_images.items():
+        if budget.objects == 0 or budget.pixels == 0:
+            break
+        budget.objects -= 1
         clean_name = str(key).lstrip("/")
         info = _build_embedded_xobject_info(
             raw_obj,
             clean_name,
             page_num,
             bbox_by_name.get(clean_name),
+            budget,
         )
         if info is not None:
             results.append(info)
@@ -799,10 +772,12 @@ def _extract_pdf_structure_artifacts(
     data: bytes,
     *,
     max_pages: int,
+    max_embedded_pixels: int,
 ) -> tuple[list[PdfTextBlock], list[EmbeddedImageInfo], list[FontUsage]]:
     text_blocks: list[PdfTextBlock] = []
     embedded_images: list[EmbeddedImageInfo] = []
     font_inventory: list[FontUsage] = []
+    budget = _EmbeddedImageBudget(max_embedded_pixels)
 
     try:
         pike_pdf = pikepdf.open(io.BytesIO(data))
@@ -841,6 +816,7 @@ def _extract_pdf_structure_artifacts(
                         page_num=page_num,
                         page_width=page_w,
                         page_height=page_h,
+                        budget=budget,
                     )
                 )
     except Exception:
@@ -857,7 +833,7 @@ def normalize_document(
     *,
     max_pages: int = 10,
     dpi: int = 150,
-    max_pixels_per_page: int = 16_000_000,
+    max_pixels_per_page: int = DEFAULT_PAGE_PIXELS,
 ) -> NormalizedDocument:
     """Run Stage 0 single-pass normalization on a PDF or raster document."""
     if not data:
@@ -873,16 +849,25 @@ def normalize_document(
     is_pdf = artifact.mime_type == "application/pdf" or data.lstrip().startswith(b"%PDF-")
 
     if is_pdf:
-        revisions = extract_pdf_revisions_safe(data)
-        total_pages, pages_rgb, page_previews = _render_pdf_pages(
+        total_pages, pages_rgb = render_pdf_pages(
             data,
             max_pages=max_pages,
             dpi=dpi,
             max_pixels_per_page=max_pixels_per_page,
         )
+        page_previews = [
+            GeneratedEvidence(
+                kind="page_preview",
+                mime_type=_MIME_PNG,
+                data=encode_png(Image.fromarray(page)),
+                file_name=f"page-preview-p{index}.png",
+            )
+            for index, page in enumerate(pages_rgb, start=1)
+        ]
         text_blocks, embedded_images, font_inventory = _extract_pdf_structure_artifacts(
             data,
             max_pages=max_pages,
+            max_embedded_pixels=max_pixels_per_page,
         )
         return NormalizedDocument(
             artifact=artifact,
@@ -894,7 +879,7 @@ def normalize_document(
             dpi=dpi,
             pages_rgb=pages_rgb,
             page_previews=page_previews,
-            pdf_revisions=revisions,
+            pdf_revision_ends=extract_pdf_revision_ends(data),
             pdf_text_blocks=text_blocks,
             embedded_images=embedded_images,
             font_inventory=font_inventory,
@@ -915,7 +900,6 @@ def normalize_document(
         dpi=dpi,
         pages_rgb=pages_rgb,
         page_previews=page_previews,
-        pdf_revisions=[],
         pdf_text_blocks=[],
         embedded_images=embedded_images,
         font_inventory=[],

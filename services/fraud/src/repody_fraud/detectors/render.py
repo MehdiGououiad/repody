@@ -1,26 +1,58 @@
-"""Shared PDF slicing and page rendering utilities for pure detectors."""
+"""Shared, resource-bounded page rendering utilities for pure detectors."""
 
 import io
-import re
-from typing import Any
+import math
+from contextlib import closing
+from threading import Lock
 
 import numpy as np
 import pypdfium2 as pdfium
 from PIL import Image
 
-_EOF_RE = re.compile(rb"%%EOF\r?\n?")
+DEFAULT_PAGE_PIXELS = 16_000_000
+DEFAULT_DOCUMENT_PIXELS = 40_000_000
+_PDFIUM_LOCK = Lock()
 
 
-def extract_pdf_revisions(data: bytes) -> list[bytes]:
-    """Slice raw PDF bytes at each ``%%EOF`` marker to recover historical revisions."""
-    if not data.lstrip().startswith(b"%PDF-"):
-        return []
-    revisions: list[bytes] = []
-    for match in _EOF_RE.finditer(data):
-        candidate = data[: match.end()]
-        if len(candidate) > 32:
-            revisions.append(candidate)
-    return revisions
+def _fit_pdf_scale(width: float, height: float, scale: float, pixels: int) -> float:
+    if not all(math.isfinite(value) and value > 0 for value in (width, height, scale)):
+        raise ValueError("Invalid PDF page dimensions.")
+    scale = min(scale, math.sqrt(pixels / width / height), pixels / max(width, height))
+    # PDFium rounds raster dimensions up.
+    while math.ceil(width * scale) * math.ceil(height * scale) > pixels:
+        scale *= 0.99
+    return scale
+
+
+def render_pdf_pages(
+    data: bytes,
+    *,
+    max_pages: int,
+    dpi: int,
+    max_pixels_per_page: int = DEFAULT_PAGE_PIXELS,
+    max_total_pixels: int = DEFAULT_DOCUMENT_PIXELS,
+) -> tuple[int, list[np.ndarray]]:
+    """Copy bounded page rasters before releasing the process-wide PDFium lock."""
+    pages: list[np.ndarray] = []
+    remaining = max_total_pixels
+    with _PDFIUM_LOCK, closing(pdfium.PdfDocument(data)) as doc:
+        total = len(doc)
+        count = min(total, max_pages)
+        for index in range(count):
+            if remaining <= 0:
+                break
+            # Reserve room for every requested page instead of exhausting the budget up front.
+            page_pixels = min(max_pixels_per_page, max(1, remaining // (count - index)))
+            with closing(doc[index]) as page:
+                width, height = page.get_size()
+                scale = _fit_pdf_scale(width, height, dpi / 72.0, page_pixels)
+                with (
+                    closing(page.render(scale=scale)) as bitmap,  # pyright: ignore[reportArgumentType]
+                    bitmap.to_pil().convert("RGB") as image,
+                ):
+                    pages.append(np.array(image, dtype=np.uint8))
+                    remaining -= image.width * image.height
+    return total, pages
 
 
 def render_pages_rgb(
@@ -29,21 +61,18 @@ def render_pages_rgb(
     *,
     max_pages: int = 10,
     dpi: int = 150,
+    max_pixels_per_page: int = DEFAULT_PAGE_PIXELS,
+    max_total_pixels: int = DEFAULT_DOCUMENT_PIXELS,
 ) -> list[np.ndarray]:
     """Render PDF pages or decode an image into HxWx3 uint8 RGB numpy arrays."""
     if mime_type == "application/pdf" or data.lstrip().startswith(b"%PDF-"):
-        scale: Any = dpi / 72.0
-        doc = pdfium.PdfDocument(data)
-        try:
-            count = min(len(doc), max_pages)
-            pages: list[np.ndarray] = []
-            for idx in range(count):
-                bitmap = doc[idx].render(scale=scale)
-                pil_img = bitmap.to_pil().convert("RGB")
-                pages.append(np.asarray(pil_img, dtype=np.uint8))
-            return pages
-        finally:
-            doc.close()
+        return render_pdf_pages(
+            data,
+            max_pages=max_pages,
+            dpi=dpi,
+            max_pixels_per_page=max_pixels_per_page,
+            max_total_pixels=max_total_pixels,
+        )[1]
 
     with Image.open(io.BytesIO(data)) as img:
         return [np.asarray(img.convert("RGB"), dtype=np.uint8)]
