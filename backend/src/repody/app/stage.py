@@ -30,6 +30,19 @@ def _normalize_locale(raw: Any) -> str | None:
     return normalized
 
 
+def _document_key(doc: RunDocument, type_counts: Counter[str]) -> str:
+    if doc.document_type and type_counts[doc.document_type] == 1:
+        return doc.document_type
+    if doc.document_type:
+        return f"{doc.document_type}_{doc.position}"
+    return doc.document_id
+
+
+def _flagged_field_keys(doc: RunDocument) -> list[str]:
+    prefix = f"{doc.document_type}." if doc.document_type else ""
+    return [f"{prefix}{field.key}" for field in doc.fields if field.flagged]
+
+
 def build_stage_output(run: Run, *, locale: str | None = None) -> IdpStageOutput:
     """Convert a completed ``Run`` (with documents and fields loaded) to ``IdpStageOutput``."""
     if run.status != "done" or run.outcome is None:
@@ -45,13 +58,7 @@ def build_stage_output(run: Run, *, locale: str | None = None) -> IdpStageOutput
     pages_processed = 0
 
     for doc in run.documents:
-        if doc.document_type and type_counts[doc.document_type] == 1:
-            doc_key = doc.document_type
-        elif doc.document_type:
-            doc_key = f"{doc.document_type}_{doc.position}"
-        else:
-            doc_key = doc.document_id
-
+        doc_key = _document_key(doc, type_counts)
         extracted_data[doc_key] = {field.key: field.value for field in doc.fields}
         meta = ExtractionMeta.model_validate(doc.extraction or {})
         pages_processed += meta.pages_sent
@@ -61,10 +68,7 @@ def build_stage_output(run: Run, *, locale: str | None = None) -> IdpStageOutput
             second_read=meta.second_read,
             unconfirmed_fields=sorted(meta.unconfirmed),
         )
-        for field in doc.fields:
-            if field.flagged:
-                prefix = f"{doc.document_type}." if doc.document_type else ""
-                flagged_fields.append(f"{prefix}{field.key}")
+        flagged_fields.extend(_flagged_field_keys(doc))
 
     return IdpStageOutput(
         idp_run_id=run.id,

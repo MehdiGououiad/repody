@@ -142,6 +142,24 @@ def _finding_uses_unconfirmed_field(
     return bool(participating and (participating & unconfirmed))
 
 
+def _downgrade_unconfirmed_finding(
+    item: FraudFinding,
+    context: IdpDocumentContext,
+    reason: str,
+) -> FraudFinding:
+    evidence = dict(item.evidence_data or {})
+    evidence["extraction_unconfirmed"] = True
+    if context.second_read is not None:
+        evidence["second_read"] = context.second_read
+    return item.model_copy(
+        update={
+            "signal_class": "corroborating",
+            "detail": f"{item.detail} (downgraded from hard signal: {reason})",
+            "evidence_data": evidence,
+        }
+    )
+
+
 def _apply_extraction_reliability(
     findings: list[FraudFinding],
     context: IdpDocumentContext | None,
@@ -156,31 +174,19 @@ def _apply_extraction_reliability(
     if not unconfirmed and not second_read_failed:
         return findings
 
+    reason = (
+        "second-read verification failed"
+        if second_read_failed
+        else "extraction field unconfirmed on second read"
+    )
     adjusted: list[FraudFinding] = []
     for item in findings:
-        if item.signal_class == "hard" and (
+        should_downgrade = item.signal_class == "hard" and (
             second_read_failed or _finding_uses_unconfirmed_field(item, unconfirmed)
-        ):
-            reason = (
-                "second-read verification failed"
-                if second_read_failed
-                else "extraction field unconfirmed on second read"
-            )
-            evidence = dict(item.evidence_data or {})
-            evidence["extraction_unconfirmed"] = True
-            if context.second_read is not None:
-                evidence["second_read"] = context.second_read
-            adjusted.append(
-                item.model_copy(
-                    update={
-                        "signal_class": "corroborating",
-                        "detail": f"{item.detail} (downgraded from hard signal: {reason})",
-                        "evidence_data": evidence,
-                    }
-                )
-            )
-        else:
-            adjusted.append(item)
+        )
+        adjusted.append(
+            _downgrade_unconfirmed_finding(item, context, reason) if should_downgrade else item
+        )
     return adjusted
 
 
@@ -229,6 +235,42 @@ def _single_document_context(
     return None
 
 
+def _analyze_multi_documents(
+    extracted_data: dict[str, Any],
+    *,
+    resolved_type: DocumentType,
+    policy: FraudPolicy | None,
+    contexts: dict[str, IdpDocumentContext],
+    run_cross_document: bool,
+) -> list[FraudFinding]:
+    nested_docs = {k: v for k, v in extracted_data.items() if isinstance(v, dict)}
+    findings: list[FraudFinding] = []
+    cross_entries: list[dict[str, Any]] = []
+    for doc_name, fields in nested_docs.items():
+        ctx = contexts.get(doc_name)
+        effective_type = _infer_subdoc_type(doc_name, resolved_type, context=ctx)
+        findings.extend(
+            _analyze_single_document(
+                doc_name,
+                fields,
+                document_type=resolved_type,
+                policy=policy,
+                context=ctx,
+            )
+        )
+        cross_entries.append(
+            {
+                "doc_name": doc_name,
+                "document_type": effective_type,
+                "locale": ctx.locale if ctx is not None else None,
+                "fields": fields,
+            }
+        )
+    if run_cross_document and len(cross_entries) >= 2:
+        findings.extend(analyze_cross_document(cross_entries))
+    return findings
+
+
 def analyze_cross_field(
     extracted_data: dict[str, Any],
     *,
@@ -244,30 +286,15 @@ def analyze_cross_field(
 
     if extracted_data:
         if _is_multi_document_mapping(extracted_data):
-            nested_docs = {k: v for k, v in extracted_data.items() if isinstance(v, dict)}
-            cross_entries: list[dict[str, Any]] = []
-            for doc_name, fields in nested_docs.items():
-                ctx = contexts.get(doc_name)
-                effective_type = _infer_subdoc_type(doc_name, resolved_type, context=ctx)
-                findings.extend(
-                    _analyze_single_document(
-                        doc_name,
-                        fields,
-                        document_type=resolved_type,
-                        policy=policy,
-                        context=ctx,
-                    )
+            findings.extend(
+                _analyze_multi_documents(
+                    extracted_data,
+                    resolved_type=resolved_type,
+                    policy=policy,
+                    contexts=contexts,
+                    run_cross_document=case_documents is None,
                 )
-                cross_entries.append(
-                    {
-                        "doc_name": doc_name,
-                        "document_type": effective_type,
-                        "locale": ctx.locale if ctx is not None else None,
-                        "fields": fields,
-                    }
-                )
-            if case_documents is None and len(cross_entries) >= 2:
-                findings.extend(analyze_cross_document(cross_entries))
+            )
         else:
             doc_label = resolved_type if resolved_type != "generic" else "document"
             ctx = _single_document_context(doc_label, contexts)
