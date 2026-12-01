@@ -27,6 +27,7 @@ from repody_fraud.app.ports import (
 from repody_fraud.app.scoring import score_findings
 from repody_fraud.detectors.c2pa_provenance import analyze_c2pa_for_document
 from repody_fraud.detectors.cross_field import analyze_cross_field
+from repody_fraud.detectors.evidence import crop_hotspot_and_reference
 from repody_fraud.detectors.fingerprint import compute_page_hashes, compute_pdq_bits
 from repody_fraud.detectors.genai_detector import analyze_genai_spectral
 from repody_fraud.detectors.ingest import NormalizedDocument, PdfTextBlock, normalize_document
@@ -40,8 +41,6 @@ from repody_fraud.detectors.pdf_structure import (
 from repody_fraud.detectors.pdf_text_mismatch import analyze_pdf_text_mismatch
 from repody_fraud.detectors.pdf_xobjects import analyze_pdf_xobjects
 from repody_fraud.detectors.visual_classical import analyze_visual_classical
-from repody_fraud.detectors.visual_onnx import OnnxTamperingDetector
-from repody_fraud.infra.explainer import crop_hotspot_and_reference
 from repody_fraud.schemas.analyses import (
     AnalysisResponse,
     DetectorResult,
@@ -135,7 +134,7 @@ def _select_hotspot_crop(
     severe_findings: list[FraudFinding],
     docs: list[NormalizedDocument],
 ) -> tuple[bytes, bytes | None] | None:
-    """Build a 2.5x raw hotspot crop + same-row authentic reference crop for the top finding."""
+    """Build a magnified hotspot and a nearby comparison crop for the top finding."""
     for finding in severe_findings:
         if finding.bbox is None or finding.page is None or finding.page < 1:
             continue
@@ -164,11 +163,7 @@ class FraudService:
         self._store = store
         self._storage = storage
         settings = get_settings()
-        self._tampering: VisualTamperingDetector = (
-            tampering_detector
-            or neural_detector
-            or OnnxTamperingDetector(settings.neural_model_path)
-        )
+        self._tampering = tampering_detector if tampering_detector is not None else neural_detector
         self._genai: GenAiDetector | None = genai_detector
         self._explainer = explainer
         self._trust_store_pem_path = (
@@ -366,7 +361,7 @@ class FraudService:
                 enable_mobile_kyc_spoof=policy.enable_mobile_kyc_spoof,
             )
         ]
-        if self._tampering.is_available():
+        if self._tampering is not None and self._tampering.is_available():
             tasks.append(
                 asyncio.to_thread(
                     self._tampering.analyze_document_sync,

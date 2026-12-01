@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from repody_fraud.api import analyses, health
-from repody_fraud.api.deps import init_model_detectors, reset_model_detectors
+from repody_fraud.composition import init_model_detectors, reset_model_detectors
 from repody_fraud.infra import db
 from repody_fraud.infra.model_registry import reset_model_registry
 from repody_fraud.schemas.errors import FraudError
