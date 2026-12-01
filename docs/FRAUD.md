@@ -27,6 +27,10 @@ The local Compose run verified a real upload, IDP extraction, Fraud post-verific
 
 ## Next phases
 
+The [Fraud decision benchmark](../benchmarks/fraud/README.md) measures decision outcomes through
+the standalone API. It includes a labeled smoke corpus and accepts private calibration and
+held-out corpora.
+
 1. **Establish ground truth.** Build a labeled corpus of invoices, statements, payslips and identity-document specimens. Include benign scans, re-exports, signatures, stamps, repeating layouts and hard cases. Pair altered specimens with known clean originals and split by template or issuer so related examples stay in the same partition.
 2. **Measure and calibrate.** Report false reviews and false hard rejections separately for clean documents, and recall by alteration type. Review the copy-move sample alongside paired controls. Track the proportion of files each detector could evaluate and record why it skipped any others. Tune on the calibration partition and use the held-out partition once for the release decision.
 3. **Verify the workflow and resource budget.** Run the held-out checks on the intended CPU host with realistic document sizes and concurrency. Measure latency percentiles, peak memory and reviewer workload. Validate optional ONNX weights and GPU throughput separately when a deployment needs them. Carry explicit document policy selection into pipelines where a product workflow needs a specific profile.

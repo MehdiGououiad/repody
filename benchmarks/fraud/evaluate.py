@@ -1,0 +1,231 @@
+# ruff: noqa: T201 - a command-line benchmark writes its report to stdout
+"""Evaluate Fraud Shield decisions through its standalone scan API."""
+
+import argparse
+import hashlib
+import json
+import mimetypes
+import os
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+from typing import Any, Literal
+from uuid import uuid4
+
+import httpx
+from pydantic import BaseModel, Field
+
+from repody_fraud.schemas.jobs import ScanJobResponse
+
+Decision = Literal["auto_pass", "four_eyes_review", "short_circuit_reject"]
+Partition = Literal["smoke", "calibration", "holdout"]
+OUTCOMES = ("auto_pass", "four_eyes_review", "short_circuit_reject", "unscored")
+
+
+class Sample(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    path: str
+    label: Literal["genuine", "fraud"]
+    group: str = Field(min_length=1, max_length=80)
+    document_type: Literal["invoice", "bank_statement", "payslip", "identity_doc", "generic"]
+    locale: str
+    variant: str
+    partition: Partition
+    extracted_data: dict[str, Any] = Field(default_factory=dict)
+
+
+class Corpus(BaseModel):
+    samples: list[Sample] = Field(min_length=1)
+
+    def validate_partitions(self, root: Path) -> None:
+        groups: dict[str, Partition] = {}
+        digests: dict[str, Partition] = {}
+        ids: set[str] = set()
+        for sample in self.samples:
+            if sample.id in ids:
+                raise ValueError(f"Duplicate sample ID {sample.id}.")
+            ids.add(sample.id)
+            if groups.setdefault(sample.group, sample.partition) != sample.partition:
+                raise ValueError(f"Group {sample.group} appears in more than one partition.")
+            with sample_path(root, sample).open("rb") as document:
+                digest = hashlib.file_digest(document, "sha256").hexdigest()
+            if digests.setdefault(digest, sample.partition) != sample.partition:
+                raise ValueError(f"Sample {sample.id} duplicates bytes from another partition.")
+
+
+class Report(BaseModel):
+    decision_band: Decision
+    policy_version: str | None
+    risk_score: int
+
+
+class Observation(BaseModel):
+    id: str
+    label: Literal["genuine", "fraud"]
+    document_type: str
+    locale: str
+    variant: str
+    decision: Decision | Literal["unscored"]
+    policy_version: str | None = None
+    risk_score: int | None = None
+    error: str | None = None
+
+
+class ScanError(ValueError):
+    """An API outcome that is safe to include in the benchmark report."""
+
+
+def sample_path(root: Path, sample: Sample) -> Path:
+    document = (root / sample.path).resolve()
+    if not document.is_relative_to(root) or not document.is_file():
+        raise ValueError(
+            f"Sample {sample.id} needs a readable document inside the corpus directory."
+        )
+    return document
+
+
+def checked(response: httpx.Response, expected: int) -> Any:
+    if response.status_code != expected:
+        raise ScanError(f"Expected HTTP {expected}, got {response.status_code}.")
+    return response.json()
+
+
+def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout: float) -> Report:
+    path = sample_path(root, sample)
+    mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    with path.open("rb") as document:
+        accepted = checked(
+            client.post(
+                "analyses",
+                headers={"Idempotency-Key": f"{run_id}-{sample.id}"},
+                data={
+                    "document_type": sample.document_type,
+                    "extracted_data": json.dumps(sample.extracted_data, allow_nan=False),
+                    "case_id": f"eval-{run_id}-{sample.group}",
+                },
+                files={"files": ("specimen" + path.suffix, document, mime)},
+            ),
+            202,
+        )
+
+    job = ScanJobResponse.model_validate(accepted)
+    job_url = f"analyses/jobs/{job.id}"
+    deadline = time.monotonic() + timeout
+    while job.status in {"queued", "running"}:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Scan did not reach a terminal state before the deadline.")
+        time.sleep(0.5)
+        job = ScanJobResponse.model_validate(checked(client.get(job_url), 200))
+
+    if job.status != "completed" or not job.analysis_id:
+        raise ScanError(f"Scan ended with status {job.status}.")
+    return Report.model_validate(checked(client.get(f"analyses/{job.analysis_id}"), 200))
+
+
+def summarize(rows: list[Observation]) -> dict[str, Any]:
+    counts = Counter((row.label, row.decision) for row in rows)
+    table = {
+        label: {decision: counts[label, decision] for decision in OUTCOMES}
+        for label in ("genuine", "fraud")
+    }
+    genuine = table["genuine"]
+    fraud = table["fraud"]
+    genuine_scored = sum(genuine[decision] for decision in OUTCOMES[:-1])
+    fraud_scored = sum(fraud[decision] for decision in OUTCOMES[:-1])
+    reviews = genuine["four_eyes_review"] + fraud["four_eyes_review"]
+    fraud_escalated = fraud["four_eyes_review"] + fraud["short_circuit_reject"]
+    escalated = reviews + genuine["short_circuit_reject"] + fraud["short_circuit_reject"]
+
+    def rate(count: int, total: int) -> dict[str, float | int | None]:
+        return {"count": count, "total": total, "rate": count / total if total else None}
+
+    return {
+        "decisions": table,
+        "scored": rate(genuine_scored + fraud_scored, len(rows)),
+        "genuine_reviewed": rate(genuine["four_eyes_review"], genuine_scored),
+        "genuine_rejected": rate(genuine["short_circuit_reject"], genuine_scored),
+        "fraud_missed": rate(fraud["auto_pass"], fraud_scored),
+        "escalation_precision": rate(fraud_escalated, escalated),
+        "four_eyes_workload": rate(reviews, genuine_scored + fraud_scored),
+    }
+
+
+def evaluate(
+    client: httpx.Client,
+    corpus: Corpus,
+    root: Path,
+    partition: Partition,
+    *,
+    timeout: float,
+) -> list[Observation]:
+    run_id = uuid4().hex[:10]
+    observations: list[Observation] = []
+    for sample in corpus.samples:
+        if sample.partition != partition:
+            continue
+        dimensions = sample.model_dump(
+            include={"id", "label", "document_type", "locale", "variant"}
+        )
+        try:
+            report = scan(client, root, sample, run_id, timeout)
+        except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+            # A failed check is visible in coverage. Request details and source text stay private.
+            reason = str(exc) if isinstance(exc, ScanError) else type(exc).__name__
+            observations.append(Observation(**dimensions, decision="unscored", error=reason))
+            continue
+        observations.append(
+            Observation(
+                **dimensions,
+                decision=report.decision_band,
+                policy_version=report.policy_version,
+                risk_score=report.risk_score,
+            )
+        )
+    if not observations:
+        raise ValueError(f"No documents in the {partition} partition.")
+    return observations
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("--api-base", default="http://127.0.0.1:3000/api/fraud/v1/")
+    parser.add_argument("--partition", choices=["smoke", "calibration", "holdout"], required=True)
+    parser.add_argument("--timeout", type=float, default=180, help="Seconds to wait for one scan")
+    parser.add_argument(
+        "--build", required=True, help="Commit or image tag deployed to the endpoint"
+    )
+    args = parser.parse_args()
+    manifest = args.manifest.resolve()
+    raw = manifest.read_bytes()
+    corpus = Corpus.model_validate_json(raw)
+    corpus.validate_partitions(manifest.parent)
+    token = os.environ.get("REPODY_FRAUD_BENCHMARK_TOKEN")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    with httpx.Client(
+        base_url=args.api_base.rstrip("/") + "/", timeout=45, trust_env=False, headers=headers
+    ) as client:
+        rows = evaluate(client, corpus, manifest.parent, args.partition, timeout=args.timeout)
+    slices = {
+        field: {
+            key: summarize([row for row in rows if getattr(row, field) == key])
+            for key in sorted({getattr(row, field) for row in rows})
+        }
+        for field in ("document_type", "locale", "variant")
+    }
+    output = {
+        "build": args.build,
+        "manifest_sha256": hashlib.sha256(raw).hexdigest(),
+        "partition": args.partition,
+        "overall": summarize(rows),
+        "slices": slices,
+        "samples": [row.model_dump() for row in rows],
+    }
+    json.dump(output, sys.stdout, indent=2)
+    print()
+    return int(any(row.decision == "unscored" for row in rows))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
