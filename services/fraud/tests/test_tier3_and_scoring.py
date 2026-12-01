@@ -23,6 +23,7 @@ from repody_fraud.app.corroboration import (
 )
 from repody_fraud.app.ports import GenAiDetector, VisualTamperingDetector
 from repody_fraud.app.scoring import compute_risk_score, score_findings
+from repody_fraud.detectors.evidence import crop_hotspot_and_reference
 from repody_fraud.detectors.genai_detector import (
     OnnxGenAiDetector,
     analyze_genai_spectral,
@@ -33,7 +34,7 @@ from repody_fraud.detectors.visual_classical import (
     analyze_visual_classical_bytes,
 )
 from repody_fraud.detectors.visual_onnx import OnnxTamperingDetector
-from repody_fraud.infra.explainer import VllmVisualExplainer, crop_hotspot_and_reference
+from repody_fraud.infra.explainer import VllmVisualExplainer
 from repody_fraud.infra.model_registry import (
     AirGapModelRegistry,
     DisallowedLicenseError,

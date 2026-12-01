@@ -6,6 +6,7 @@ from typing import Any
 
 from hatchet_sdk import Context, DesiredWorkerLabel, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.contracts import (
     FraudPostVerifyInput,
@@ -13,15 +14,13 @@ from repody_common.contracts import (
     FraudPreCheckInput,
     FraudPreCheckOutput,
 )
-from repody_fraud.api.deps import (
-    get_genai_detector,
-    get_tampering_detector,
+from repody_fraud.app.service import FraudService
+from repody_fraud.composition import (
+    build_service,
     init_model_detectors,
     reset_model_detectors,
 )
-from repody_fraud.app.service import FraudService
 from repody_fraud.infra import db
-from repody_fraud.infra.explainer import build_explainer
 from repody_fraud.infra.model_registry import reset_model_registry
 from repody_fraud.infra.queue import FRAUD_POST_VERIFY_TASK, FRAUD_PRE_CHECK_TASK, hatchet
 from repody_fraud.infra.repository import SqlFraudStore
@@ -29,17 +28,8 @@ from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.settings import get_settings
 
 
-def _build_worker_service(session: Any) -> FraudService:
-    settings = get_settings()
-    return FraudService(
-        store=SqlFraudStore(session),
-        storage=get_s3_storage(),
-        tampering_detector=get_tampering_detector(),
-        genai_detector=get_genai_detector(),
-        explainer=build_explainer(),
-        trust_store_pem_path=settings.trust_store_pem_path,
-        enable_ocr_diff=settings.enable_ocr_diff,
-    )
+def _build_worker_service(session: AsyncSession) -> FraudService:
+    return build_service(store=SqlFraudStore(session), storage=get_s3_storage())
 
 
 def build_pre_check_workflow(
