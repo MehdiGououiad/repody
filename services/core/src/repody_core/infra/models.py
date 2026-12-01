@@ -129,19 +129,3 @@ class AuditEvent(Base):
     prev_hash: Mapped[str]
     event_hash: Mapped[str]
     created_at: Mapped[CreatedAt]
-
-
-class UsageEntry(Base):
-    """Module-agnostic metering ledger (IDP pages, Fraud checks, Browser runs)."""
-
-    __tablename__ = "usage_entries"
-
-    id: Mapped[str] = mapped_column(primary_key=True)
-    account_id: Mapped[str] = mapped_column(index=True)
-    module: Mapped[ModuleSource]
-    unit_kind: Mapped[str]
-    quantity: Mapped[int] = mapped_column(BigInteger)
-    case_id: Mapped[str | None] = mapped_column(ForeignKey("cases.id", ondelete="SET NULL"))
-    pending: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[CreatedAt]
-    settled_at: Mapped[UtcDateTime | None]
