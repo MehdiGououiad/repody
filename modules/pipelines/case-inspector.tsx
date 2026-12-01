@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import {
   Check,
@@ -33,8 +33,7 @@ import {
   createApproval,
   fetchApproval,
   fetchCaseAuditEvents,
-  fetchPipeline,
-  listCases,
+  fetchCasePipeline,
   verifyAuditChain,
 } from "./api";
 import { FourEyesDrawer } from "./four-eyes-drawer";
@@ -199,7 +198,7 @@ export function CaseInspector({
   const queryClient = useQueryClient();
   const isDesktop = useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
 
-  const [localApproval, setApproval] = useState<ApprovalTask | null>(initialApproval);
+  const [localApproval, setLocalApproval] = useState<ApprovalTask | null>(initialApproval);
   const [leftTab, setLeftTab] = useState<"payload" | "audit">("payload");
   const [rawJsonOpen, setRawJsonOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -213,18 +212,7 @@ export function CaseInspector({
 
   const pipelineQuery = useQuery({
     queryKey: ["core", "case-pipeline", initialCase.id, pipelineId],
-    enabled: Boolean(pipelineId),
-    queryFn: async () => {
-      const run = await fetchPipeline(pipelineId ?? "");
-      if (run.case_id !== initialCase.id) throw new Error(t("actionFailed"));
-      let checkpoint: ApprovalTask | null = null;
-      if (run.status === "waiting_approval" || run.finished_at) {
-        const matches = await listCases({ q: initialCase.id, limit: 10 });
-        const approvalId = matches.items.find((item) => item.id === initialCase.id)?.approval_id;
-        if (approvalId) checkpoint = await fetchApproval(approvalId);
-      }
-      return { run, checkpoint };
-    },
+    queryFn: pipelineId ? () => fetchCasePipeline(pipelineId, initialCase.id) : skipToken,
     refetchInterval: (query) => (query.state.data?.run.finished_at ? false : 5_000),
   });
   const checkpoint = pipelineQuery.data?.checkpoint;
@@ -257,7 +245,7 @@ export function CaseInspector({
   }, [approval, currentActorSub]);
 
   function handleApprovalUpdated(next: ApprovalTask) {
-    setApproval(next);
+    setLocalApproval(next);
     void queryClient.invalidateQueries({ queryKey: ["core", "audit-events", initialCase.id] });
     void queryClient.invalidateQueries({ queryKey: ["core", "case-pipeline", initialCase.id] });
   }
@@ -462,37 +450,44 @@ export function CaseInspector({
     </section>
   );
 
-  const rightPane = approval ? (
-    <FourEyesDrawer
-      key={approval.id}
-      caseRef={caseDisplayTitle}
-      approval={approval}
-      currentActorSub={currentActorSub}
-      oidcEnabled={oidcEnabled}
-      selectedOverrideField={selectedOverrideField}
-      onUpdated={handleApprovalUpdated}
-    />
-  ) : waitingForPipeline ? (
-    <div className="bg-ruled flex h-full min-h-64 items-center justify-center p-8 text-center">
-      <output className="max-w-sm text-xs text-ink-3">
-        {t(pipelineQuery.isError ? "actionFailed" : "pipelineReviewPending")}
-      </output>
-    </div>
-  ) : (
-    <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
-      <p className="max-w-sm text-[13px] font-medium text-ink">{t("noCheckpointTitle")}</p>
-      <p className="max-w-sm text-xs text-ink-3">{t("noCheckpoint")}</p>
-      <Button
-        variant="primary"
-        size="sm"
-        disabled={creating}
-        onClick={() => void handleOpenCheckpoint()}
-      >
-        <ShieldCheck className="size-3.5" aria-hidden />
-        <span>{t("openCheckpoint")}</span>
-      </Button>
-    </div>
-  );
+  let rightPane;
+  if (approval) {
+    rightPane = (
+      <FourEyesDrawer
+        key={approval.id}
+        caseRef={caseDisplayTitle}
+        approval={approval}
+        currentActorSub={currentActorSub}
+        oidcEnabled={oidcEnabled}
+        selectedOverrideField={selectedOverrideField}
+        onUpdated={handleApprovalUpdated}
+      />
+    );
+  } else if (waitingForPipeline) {
+    rightPane = (
+      <div className="bg-ruled flex h-full min-h-64 items-center justify-center p-8 text-center">
+        <output className="max-w-sm text-xs text-ink-3">
+          {t(pipelineQuery.isError ? "actionFailed" : "pipelineReviewPending")}
+        </output>
+      </div>
+    );
+  } else {
+    rightPane = (
+      <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
+        <p className="max-w-sm text-[13px] font-medium text-ink">{t("noCheckpointTitle")}</p>
+        <p className="max-w-sm text-xs text-ink-3">{t("noCheckpoint")}</p>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={creating}
+          onClick={() => void handleOpenCheckpoint()}
+        >
+          <ShieldCheck className="size-3.5" aria-hidden />
+          <span>{t("openCheckpoint")}</span>
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <Page

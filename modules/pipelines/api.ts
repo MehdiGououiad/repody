@@ -96,12 +96,24 @@ export async function startPipeline(
   return (await res.json()) as PipelineRun;
 }
 
-export async function fetchPipeline(pipelineId: string): Promise<PipelineRun> {
+async function fetchPipeline(pipelineId: string): Promise<PipelineRun> {
   const res = await fetch(`/api/core/v1/pipelines/${encodeURIComponent(pipelineId)}`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error(await readError(res));
   return (await res.json()) as PipelineRun;
+}
+
+export async function fetchCasePipeline(pipelineId: string, caseId: string) {
+  const run = await fetchPipeline(pipelineId);
+  if (run.case_id !== caseId) throw new Error("The pipeline belongs to a different case.");
+  if (run.status !== "waiting_approval" && !run.finished_at) {
+    return { run, checkpoint: null };
+  }
+
+  const matches = await listCases({ q: caseId, limit: 10 });
+  const approvalId = matches.items.find((item) => item.id === caseId)?.approval_id;
+  return { run, checkpoint: approvalId ? await fetchApproval(approvalId) : null };
 }
 
 export async function createApproval(

@@ -36,6 +36,37 @@ def normalize_case_status(status: CaseStatusFilter | None) -> CaseStatus | None:
     return status
 
 
+async def _store_source_uploads(
+    storage: CaseArtifactStorage, case_id: str, uploads: tuple[SourceUpload, ...]
+) -> list[ArtifactCreate]:
+    """Return verified artifact metadata and clean up if a storage write fails."""
+    artifacts: list[ArtifactCreate] = []
+    stored: list[str] = []
+    try:
+        for index, upload in enumerate(uploads):
+            name = upload.file_name.replace("\\", "/").rsplit("/", 1)[-1]
+            key = f"cases/{case_id}/{index}/{name[:200] or 'source'}"
+            bucket = await storage.put(key, upload.data, upload.mime_type)
+            stored.append(key)
+            artifacts.append(
+                ArtifactCreate(
+                    storage_key=key,
+                    bucket=bucket,
+                    sha256=hashlib.sha256(upload.data).hexdigest(),
+                    mime_type=upload.mime_type,
+                    byte_size=len(upload.data),
+                )
+            )
+    except Exception:
+        for key in stored:
+            try:
+                await storage.delete(key)
+            except Exception:
+                log.warning("case_upload_cleanup_failed", case_id=case_id)
+        raise
+    return artifacts
+
+
 async def create_case(
     store: CoreStore,
     *,
@@ -48,32 +79,10 @@ async def create_case(
     """Create a case with optional artifacts, JSON payload, or both."""
     case_id = new_id("case")
     artifacts = list(request.artifacts)
-    if uploads and storage is None:
-        raise RuntimeError("Source document storage is not configured.")
-    if uploads and storage is not None:
-        stored: list[str] = []
-        try:
-            for index, upload in enumerate(uploads):
-                name = upload.file_name.replace("\\", "/").rsplit("/", 1)[-1]
-                key = f"cases/{case_id}/{index}/{name[:200] or 'source'}"
-                bucket = await storage.put(key, upload.data, upload.mime_type)
-                stored.append(key)
-                artifacts.append(
-                    ArtifactCreate(
-                        storage_key=key,
-                        bucket=bucket,
-                        sha256=hashlib.sha256(upload.data).hexdigest(),
-                        mime_type=upload.mime_type,
-                        byte_size=len(upload.data),
-                    )
-                )
-        except Exception:
-            for key in stored:
-                try:
-                    await storage.delete(key)
-                except Exception:
-                    log.warning("case_upload_cleanup_failed", case_id=case_id)
-            raise
+    if uploads:
+        if storage is None:
+            raise RuntimeError("Source document storage is not configured.")
+        artifacts.extend(await _store_source_uploads(storage, case_id, uploads))
     scoped_request = request.model_copy(
         update={
             "account_id": account_id if account_id is not None else request.account_id,

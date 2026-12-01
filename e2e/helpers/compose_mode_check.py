@@ -28,6 +28,8 @@ from repody_common.entitlements import LicenseClaims, sign_license_token
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = ("idp", "fraud")
+INVOICE_NAME = "invoice.pdf"
+PDF_MIME_TYPE = "application/pdf"
 CORE = "/api/core/v1"
 IDP = "/api/v1"
 FRAUD = "/api/fraud/v1"
@@ -125,7 +127,7 @@ def check_idp(client: httpx.Client, pdf: bytes) -> None:
     started = data(
         client.post(
             f"{IDP}/workflows/{workflow_id}/runs",
-            files={"files": ("invoice.pdf", pdf, "application/pdf")},
+            files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
             data={"documents": "Invoice"},
         ),
         202,
@@ -144,7 +146,7 @@ def check_fraud(client: httpx.Client, pdf: bytes) -> None:
     report = data(
         client.post(
             f"{FRAUD}/analyses",
-            files={"files": ("invoice.pdf", pdf, "application/pdf")},
+            files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
             data={
                 "document_type": "invoice",
                 "extracted_data": json.dumps(
@@ -170,7 +172,7 @@ def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
         client.post(
             f"{CORE}/cases/with-files",
             data={"case": "{}"},
-            files={"files": ("invoice.pdf", pdf, "application/pdf")},
+            files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
         ),
         201,
     )
@@ -327,7 +329,12 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
             for module in PROFILES:
                 assert (f"{module}-api" in services) == (module in active)
                 assert (f"{module}-worker" in services) == (module in active)
-            with httpx.Client(base_url=f"http://{port}", timeout=35) as client:
+            host, _, mapped_port = port.rpartition(":")
+            if host != "127.0.0.1" or not mapped_port.isdecimal():
+                raise RuntimeError("Compose must publish the smoke test on IPv4 loopback.")
+            # The disposable web container is accessible only on the host loopback.
+            endpoint = httpx.URL(scheme="http", host=host, port=int(mapped_port))
+            with httpx.Client(base_url=endpoint, timeout=35, trust_env=False) as client:
 
                 def ready() -> bool | None:
                     try:

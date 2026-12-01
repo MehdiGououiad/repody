@@ -81,7 +81,17 @@ async def get_case(
     return await app_cases.get_case(store, case_id=case_id, account_id=user.account)
 
 
-@router.post("/with-files", status_code=201, max_body_size=MAX_CASE_BYTES + 64 * 1024)
+@router.post(
+    "/with-files",
+    status_code=201,
+    responses={
+        413: {"description": "Case documents or multipart body exceed the size limit."},
+        415: {"description": "A document type is unsupported."},
+        422: {"description": "Case metadata or the multipart fields are invalid."},
+    },
+    # FastAPI's documented route limit bounds the request before multipart parsing.
+    max_body_size=MAX_CASE_BYTES + 64 * 1024,  # NOSONAR(S930)
+)
 async def upload_case(
     case: Annotated[str, Form()],
     files: Annotated[list[UploadFile], File(min_length=1, max_length=MAX_CASE_FILES)],
