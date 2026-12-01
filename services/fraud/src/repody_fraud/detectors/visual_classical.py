@@ -5,7 +5,7 @@ Implements four low-FPR zero-weight visual forensic checks:
    gated strictly to native JPEGs and extracted PDF JPEG XObjects (never rasterized vector PDFs).
 2. Text- and ink-edge-masked 2D Haar-HH + SRM residual noise consistency.
 3. SIFT + AKAZE copy-move clone detection with dense ZNCC (>= 0.85 over >= 24x24 px) verification
-   and periodic structural-grid suppression.
+   and periodic structural-grid suppression. Narrow matches are contextual evidence.
 4. Notched 2D FFT Moire & specular glare screen-replay detection (0/90-degree text harmonics
    notched out) for mobile KYC photo/ID uploads.
 """
@@ -40,6 +40,7 @@ log = structlog.get_logger(__name__)
 
 _JPEG_MIMES = frozenset({"image/jpeg", "image/jpg"})
 _PHOTO_MIMES = frozenset({"image/jpeg", "image/jpg", "image/webp"})
+_CLONE_CELL_SIZE = 8
 
 # Standard Annex-K IJG baseline luminance quantization table (zigzag-free natural 8x8 order).
 _IJG_BASE_LUMA = np.array(
@@ -642,23 +643,56 @@ def _merge_keypoint_clone_buckets(
         all_buckets.setdefault(offset, []).extend(items)
 
 
+type _ClonePair = tuple[tuple[float, float], tuple[float, float], float]
+
+
+def _largest_supported_clone_region(pairs: list[_ClonePair], min_side: float) -> list[_ClonePair]:
+    """Find a connected group of correspondences with spatial extent in both images."""
+    if len(pairs) < 6:
+        return []
+
+    source = np.array([p1 for p1, _p2, _corr in pairs], dtype=np.float32)
+    target = np.array([p2 for _p1, p2, _corr in pairs], dtype=np.float32)
+    cells = (source // _CLONE_CELL_SIZE).astype(np.int32)
+    x_cells, y_cells = (cells - cells.min(axis=0)).T
+    grid = np.zeros((int(y_cells.max()) + 1, int(x_cells.max()) + 1), dtype=np.uint8)
+    grid[y_cells, x_cells] = 1
+    # Join nearby verified patches on a coarse grid. Distant table corners with the same
+    # displacement must not create a single supported region.
+    _, labels = cv2.connectedComponents(cv2.dilate(grid, np.ones((3, 3), dtype=np.uint8)))
+    membership = labels[y_cells, x_cells]
+    best: list[_ClonePair] = []
+    for label in np.unique(membership):
+        indices = np.flatnonzero(membership == label)
+        if len(indices) < 6 or len(indices) <= len(best):
+            continue
+        # The shorter side of an oriented rectangle rejects thin strips on skewed scans.
+        source_sides = cv2.minAreaRect(source[indices])[1]
+        target_sides = cv2.minAreaRect(target[indices])[1]
+        if min(*source_sides, *target_sides) >= min_side:
+            best = [pairs[index] for index in indices]
+    return best
+
+
 def _select_best_clone_bucket(
-    all_buckets: dict[
-        tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]
-    ],
-) -> list[tuple[tuple[float, float], tuple[float, float], float]]:
-    best_pairs: list[tuple[tuple[float, float], tuple[float, float], float]] = []
+    all_buckets: dict[tuple[int, int], list[_ClonePair]], min_side: float
+) -> tuple[list[_ClonePair], bool]:
+    best_pairs: list[_ClonePair] = []
+    best_supported = False
     for items in all_buckets.values():
         seen_cells: set[tuple[int, int]] = set()
-        unique: list[tuple[tuple[float, float], tuple[float, float], float]] = []
+        unique: list[_ClonePair] = []
         for p1, p2, corr in items:
-            cell = (int(p1[0] // 8), int(p1[1] // 8))
+            cell = (int(p1[0] // _CLONE_CELL_SIZE), int(p1[1] // _CLONE_CELL_SIZE))
             if cell not in seen_cells:
                 seen_cells.add(cell)
                 unique.append((p1, p2, corr))
-        if len(unique) > len(best_pairs):
-            best_pairs = unique
-    return best_pairs
+        region = _largest_supported_clone_region(unique, min_side)
+        candidate = region or unique
+        if (bool(region), len(candidate)) > (best_supported, len(best_pairs)):
+            best_pairs = candidate
+            best_supported = bool(region)
+    return best_pairs, best_supported
 
 
 def _render_clone_mask(
@@ -684,13 +718,13 @@ def _detect_copy_move_sift_akaze(
     *,
     text_blocks: Sequence[PdfTextBlock] = (),
     page_num: int = 1,
-) -> tuple[int, float, list[tuple[float, float, float, float]], np.ndarray]:
+) -> tuple[int, float, bool, list[tuple[float, float, float, float]], np.ndarray]:
     """Detect copy-move cloning via SIFT + AKAZE verified by dense ZNCC over >= 24x24 px patches."""
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     h, w = gray.shape
     empty_mask = np.zeros((h, w), dtype=np.float32)
     if h < 64 or w < 64:
-        return 0, 0.0, [], empty_mask
+        return 0, 0.0, False, [], empty_mask
 
     pdf_text_mask = _build_pdf_text_mask(h, w, text_blocks, page_num) if text_blocks else None
     all_buckets: dict[
@@ -721,24 +755,21 @@ def _detect_copy_move_sift_akaze(
             all_buckets,
         )
 
-    if not all_buckets:
-        return 0, 0.0, [], empty_mask
-
-    # Deduplicate near-identical spatial pairs inside each bucket.
-    best_pairs = _select_best_clone_bucket(all_buckets)
+    # Scale with raster resolution so a re-export of a page needs similar spatial support.
+    best_pairs, supported = _select_best_clone_bucket(all_buckets, max(12.0, 0.025 * min(h, w)))
     if len(best_pairs) < 6:
-        return len(best_pairs), 0.0, [], empty_mask
+        return len(best_pairs), 0.0, False, [], empty_mask
 
     # Require spatial extent >= 12 px to suppress tiny single-feature coincidences.
     pts1 = np.array([p[0] for p in best_pairs], dtype=np.float32)
     span = float(np.hypot(float(np.ptp(pts1[:, 0])), float(np.ptp(pts1[:, 1]))))
     if span < 12.0:
-        return len(best_pairs), 0.0, [], empty_mask
+        return len(best_pairs), 0.0, False, [], empty_mask
 
     mean_zncc = float(np.mean([p[2] for p in best_pairs]))
     binary = _render_clone_mask(h, w, best_pairs)
     boxes = contours_to_normalized_bboxes(binary, min_area=576, limit=6)
-    return len(best_pairs), mean_zncc, boxes, (binary > 0).astype(np.float32)
+    return len(best_pairs), mean_zncc, supported, boxes, (binary > 0).astype(np.float32)
 
 
 def _detect_screen_replay_moire(rgb: np.ndarray) -> tuple[float, float, bool]:
@@ -994,7 +1025,7 @@ def _evaluate_copy_move(
     text_blocks: Sequence[PdfTextBlock],
     page_num: int,
 ) -> tuple[FraudFinding | None, np.ndarray]:
-    clone_count, mean_zncc, clone_boxes, clone_mask = _detect_copy_move_sift_akaze(
+    clone_count, mean_zncc, supported, clone_boxes, clone_mask = _detect_copy_move_sift_akaze(
         rgb,
         text_blocks=text_blocks,
         page_num=page_num,
@@ -1007,21 +1038,24 @@ def _evaluate_copy_move(
         detector="visual_classical",
         tier=3,
         code="VISUAL_COPY_MOVE_CLONE",
-        severity="high",
-        title="Cloned visual region detected (copy-move)",
+        severity="high" if supported else "low",
+        title="Cloned visual region detected (copy-move)"
+        if supported
+        else "Narrow visual repetition",
         detail=(
-            f"SIFT/AKAZE matching verified {clone_count} dense-ZNCC cloned pairs "
+            f"SIFT/AKAZE found {clone_count} translated keypoint pairs with dense-ZNCC support "
             f"(mean_zncc={mean_zncc:.3f})."
         ),
         page=page_num,
         bbox=clone_boxes[0],
-        signal_class="corroborating",
+        signal_class="corroborating" if supported else "contextual",
         signal_family="visual_classical",
-        confidence=conf,
+        confidence=conf if supported else 0.30,
         evidence_data={
             "kind": "copy_move",
             "verified_pairs": clone_count,
             "mean_zncc": round(mean_zncc, 4),
+            "two_dimensional_support": supported,
             "bboxes": [list(b) for b in clone_boxes],
         },
     )
@@ -1099,15 +1133,15 @@ def _analyze_normalized_document(
     document: NormalizedDocument,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool = False,
+    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult:
     findings: list[FraudFinding] = []
     evidence: list[tuple[int, GeneratedEvidence]] = []
 
     pages = document.pages_rgb[:max_pages]
-    run_kyc_moire = enable_mobile_kyc_spoof or (
-        not document.is_pdf and document.mime_type.lower() in _PHOTO_MIMES
-    )
+    run_kyc_moire = enable_mobile_kyc_spoof
+    if run_kyc_moire is None:
+        run_kyc_moire = not document.is_pdf and document.mime_type.lower() in _PHOTO_MIMES
 
     for page_num, rgb in enumerate(pages, start=1):
         page_findings, combined = _analyze_single_page(
@@ -1141,7 +1175,7 @@ def analyze_visual_classical_bytes(
     data_or_mime: bytes | str,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool = False,
+    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult:
     """Backward-compatible wrapper accepting ``(artifact, data)`` or ``(data, mime_type)``."""
     if isinstance(artifact_or_data, ArtifactRef):
@@ -1174,7 +1208,7 @@ def analyze_visual_classical(
     document: NormalizedDocument,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool = False,
+    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult: ...
 
 
@@ -1184,7 +1218,7 @@ def analyze_visual_classical(
     mime_type: str,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool = False,
+    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult: ...
 
 
@@ -1193,9 +1227,9 @@ def analyze_visual_classical(
     mime_type: str | None = None,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool = False,
+    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult:
-    """Run document-safe classical visual forensics on a ``NormalizedDocument`` (or raw bytes)."""
+    """Run classical visual forensics. With no policy override, check photos for screen replay."""
     if isinstance(document, NormalizedDocument):
         return _analyze_normalized_document(
             document,
