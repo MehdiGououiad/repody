@@ -16,7 +16,7 @@ export default function UnauthorizedPage() {
           <p className="text-sm text-ink-3">{t("forbiddenBody")}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="primary" render={<Link href="/dashboard" />}>
+          <Button variant="primary" render={<Link href="/" />}>
             {t("backToDashboard")}
           </Button>
           <Button variant="ghost" render={<Link href="/login" />}>
