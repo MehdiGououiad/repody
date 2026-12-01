@@ -53,7 +53,9 @@ def test_c2pa_manifest_evaluation_handles_tampered_ai_and_clean_jpeg() -> None:
     assert analyze_c2pa_provenance(clean, "image/jpeg") == []
 
     manifest = {
-        "validation_status": [{"code": "assertion.dataHash.mismatch"}],
+        "validation_results": {
+            "activeManifest": {"failure": [{"code": "assertion.dataHash.mismatch"}]}
+        },
         "active_manifest": "urn:uuid:1234",
         "manifests": {
             "urn:uuid:1234": {
@@ -79,6 +81,28 @@ def test_c2pa_manifest_evaluation_handles_tampered_ai_and_clean_jpeg() -> None:
         "C2PA_MANIFEST_TAMPERED",
         "C2PA_AI_GENERATED_MEDIA",
         "C2PA_EDITED_PROVENANCE",
+    }
+
+
+def test_c2pa_ingredient_and_unscoped_failures_do_not_reject_active_document() -> None:
+    mismatch = {"code": "assertion.dataHash.mismatch"}
+    findings = evaluate_c2pa_manifest(
+        {
+            "validation_status": [mismatch],
+            "validation_results": {
+                "activeManifest": {"failure": []},
+                "ingredientDeltas": [{"validationDeltas": {"failure": [mismatch]}}],
+            },
+        }
+    )
+    finding = findings[0]
+    assert finding.code == "C2PA_MANIFEST_UNVERIFIED"
+    assert finding.signal_class == "contextual"
+    assert finding.evidence_data is not None
+    assert finding.evidence_data["failed_by_scope"] == {
+        "active_manifest": [],
+        "ingredients": ["assertion.dataHash.mismatch"],
+        "unscoped": ["assertion.dataHash.mismatch"],
     }
 
 

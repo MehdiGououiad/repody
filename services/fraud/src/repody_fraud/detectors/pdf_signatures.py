@@ -10,7 +10,6 @@ from typing import Any
 import pikepdf
 import structlog
 from pyhanko.keys import load_certs_from_pemder
-from pyhanko.pdf_utils.misc import PdfReadError
 from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.sign.diff_analysis import DEFAULT_DIFF_POLICY
 from pyhanko.sign.diff_analysis.policy_api import ModificationLevel
@@ -239,6 +238,28 @@ def _check_acroform_ap_shadow_attack(data: bytes) -> list[FraudFinding]:
     return findings
 
 
+def _verification_unavailable(
+    code: str, description: str, error: Exception, **evidence: Any
+) -> FraudFinding:
+    return FraudFinding(
+        detector="pdf_signatures",
+        tier=1,
+        code=code,
+        severity="low",
+        signal_class="contextual",
+        signal_family="pdf_signatures",
+        confidence=0.30,
+        title="PDF signature verification incomplete",
+        detail=description,
+        evidence_data={
+            "kind": "signature_validation",
+            "outcome": "unavailable",
+            "error_type": type(error).__name__,
+            **evidence,
+        },
+    )
+
+
 def _validate_single_timestamp(
     ts_sig: Any,
     *,
@@ -249,21 +270,12 @@ def _validate_single_timestamp(
     try:
         ts_status: Any = validate_pdf_timestamp(ts_sig, validation_context=vc)
     except Exception as exc:
-        return FraudFinding(
-            detector="pdf_signatures",
-            tier=1,
-            code="PDF_SIG_TIMESTAMP_INVALID",
-            severity="critical",
-            signal_class="hard",
-            signal_family="pdf_signatures",
-            confidence=0.97,
-            title="Corrupted PDF document timestamp (/DocTimeStamp)",
-            detail=f"Document timestamp '{ts_name}' failed validation: {exc}",
-            evidence_data={
-                "kind": "signature_validation",
-                "field_name": ts_name,
-                "ltv": ltv_info,
-            },
+        return _verification_unavailable(
+            "PDF_SIG_TIMESTAMP_UNVERIFIED",
+            "The verifier could not complete the document timestamp check.",
+            exc,
+            field_name=ts_name,
+            ltv=ltv_info,
         )
 
     if bool(getattr(ts_status, "intact", False)) and bool(getattr(ts_status, "valid", False)):
@@ -352,21 +364,12 @@ def _validate_single_signature(
             diff_policy=DEFAULT_DIFF_POLICY,
         )
     except Exception as exc:
-        return FraudFinding(
-            detector="pdf_signatures",
-            tier=1,
-            code="PDF_SIG_INVALID",
-            severity="critical",
-            signal_class="hard",
-            signal_family="pdf_signatures",
-            confidence=0.98,
-            title="Corrupted PDF digital signature",
-            detail=f"Signature '{field_name}' failed validation: {exc}",
-            evidence_data={
-                "kind": "signature_validation",
-                "field_name": field_name,
-                "ltv": ltv_info,
-            },
+        return _verification_unavailable(
+            "PDF_SIG_UNVERIFIED",
+            "The verifier could not complete the digital signature check.",
+            exc,
+            field_name=field_name,
+            ltv=ltv_info,
         )
 
     intact = bool(getattr(status, "intact", False))
@@ -449,7 +452,7 @@ def analyze_pdf_signatures(
     *,
     trust_store_pem_path: str | None = None,
 ) -> list[FraudFinding]:
-    """Validate embedded PAdES / LTV PDF signatures, DocTimeStamps, and Shadow Attacks."""
+    """Check embedded signature integrity, timestamps, trust and signed PDF revisions."""
     if not data.lstrip().startswith(b"%PDF-"):
         return []
 
@@ -457,19 +460,10 @@ def analyze_pdf_signatures(
     try:
         reader = PdfFileReader(io.BytesIO(data), strict=False)
         embedded = list(reader.embedded_signatures)
-    except (PdfReadError, Exception) as exc:
+    except Exception as exc:
         return [
-            FraudFinding(
-                detector="pdf_signatures",
-                tier=1,
-                code="PDF_SIG_UNREADABLE",
-                severity="medium",
-                signal_class="corroborating",
-                signal_family="pdf_signatures",
-                confidence=0.65,
-                title="Unable to inspect PDF signature objects",
-                detail=f"pyHanko could not parse PDF signature structures: {exc}",
-                evidence_data={"kind": "signature_validation", "error": str(exc)},
+            _verification_unavailable(
+                "PDF_SIG_UNREADABLE", "The verifier could not parse PDF signature structures.", exc
             )
         ]
 

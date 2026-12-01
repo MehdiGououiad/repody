@@ -612,7 +612,9 @@ def test_pdf_text_mismatch_detects_whiteout_rect_raster_patch_and_ocr_contradict
 # ---------------------------------------------------------------------------
 
 
-def test_pdf_signatures_trust_store_tamper_and_shadow_attacks(tmp_path: Path) -> None:
+def test_pdf_signatures_trust_store_tamper_and_shadow_attacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     cert_path, key_path = _make_self_signed_cert_and_key(tmp_path)
     base_pdf = _make_text_pdf(b"BT /F1 12 Tf 72 720 Td (SIGNED INVOICE 100.00) Tj ET")
 
@@ -646,6 +648,18 @@ def test_pdf_signatures_trust_store_tamper_and_shadow_attacks(tmp_path: Path) ->
         trust_store_pem_path=str(cert_path),
     )
     assert trusted_findings == []
+
+    def unsupported_signature(*args: object, **kwargs: object) -> None:
+        raise ValueError("Unsupported signature algorithm")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "repody_fraud.detectors.pdf_signatures.validate_pdf_signature", unsupported_signature
+        )
+        unavailable = analyze_pdf_signatures(signed_bytes)
+    assert len(unavailable) == 1
+    assert unavailable[0].code == "PDF_SIG_UNVERIFIED"
+    assert unavailable[0].signal_class == "contextual"
 
     # Mutate signed payload byte -> PDF_SIG_INVALID (hard, confidence 0.98).
     tampered_bytes = signed_bytes.replace(b"100.00", b"900.00", 1)
@@ -816,7 +830,9 @@ def test_c2pa_nested_ingredients_v2_actions_validation_state_and_embedded_images
     assert by_code["C2PA_AI_GENERATED_MEDIA"].signal_class == "contextual"
     failed_binding = {
         **manifest_store,
-        "validation_status": [{"code": "assertion.dataHash.mismatch"}],
+        "validation_results": {
+            "activeManifest": {"failure": [{"code": "assertion.dataHash.mismatch"}]}
+        },
     }
     assert (
         evaluate_c2pa_manifest(failed_binding, validation_state="Invalid")[0].signal_class == "hard"
