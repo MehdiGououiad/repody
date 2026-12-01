@@ -440,6 +440,28 @@ def test_mrz_all_five_icao_9303_formats_and_printed_cross_checks() -> None:
     assert all(f.confidence == 0.96 for f in findings)
 
 
+def test_mrz_nationality_never_mismatches_on_unlisted_or_written_out_codes() -> None:
+    base = {
+        "document_number": "12AB34567",
+        "birth_date": "1990-05-12",
+        "expiry_date": "2032-05-12",
+        "surname": "Dupont",
+        "given_names": "Alice",
+    }
+    # The MRZ says FRA. An unknown two-letter code or a word cannot be judged.
+    for printed in ("XQ", "Française", "FRANCAISE"):
+        findings = validate_mrz_lines(
+            _make_td1_mrz(), {**base, "nationality": printed}, doc_name="ID"
+        )
+        assert findings == [], printed
+    # A known two-letter code or a three-letter code that differs is still a mismatch.
+    for printed in ("DE", "DEU", "BR"):
+        findings = validate_mrz_lines(
+            _make_td1_mrz(), {**base, "nationality": printed}, doc_name="ID"
+        )
+        assert {f.code for f in findings} == {"MRZ_PRINTED_FIELD_MISMATCH"}, printed
+
+
 def test_deterministic_national_company_and_tax_id_validators() -> None:
     # French SIREN & SIRET (including La Poste exception)
     assert validate_fr_siren("732 829 320")

@@ -1,4 +1,4 @@
-"""Tier-2 zero-LGPL deterministic identity, IBAN/BIC, phone, ICAO 9303 MRZ, and tax ID validators."""
+"""Tier-2 deterministic identity, IBAN/BIC, phone, ICAO 9303 MRZ, and tax ID validators."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import phonenumbers
+import pycountry
 from schwifty import BIC, IBAN
 
 from repody_common.contracts import FraudFinding
@@ -17,32 +18,12 @@ from repody_fraud.schemas.policy import FraudPolicy, locale_to_country_code
 
 _MRZ_WEIGHTS = (7, 3, 1)
 
-# Static ISO-3166 alpha-2 -> ICAO alpha-3 map for nationality cross-checks (zero LGPL deps).
-_ISO2_TO_ICAO3: dict[str, set[str]] = {
-    "FR": {"FRA"},
-    "DE": {"DEU", "D"},
-    "ES": {"ESP"},
-    "IT": {"ITA"},
-    "BE": {"BEL"},
-    "NL": {"NLD"},
-    "LU": {"LUX"},
-    "PT": {"PRT"},
-    "GB": {"GBR"},
-    "UK": {"GBR"},
-    "US": {"USA"},
-    "CA": {"CAN"},
-    "CH": {"CHE"},
-    "AT": {"AUT"},
-    "IE": {"IRL"},
-    "PL": {"POL"},
-    "SE": {"SWE"},
-    "NO": {"NOR"},
-    "DK": {"DNK"},
-    "FI": {"FIN"},
-    "MA": {"MAR"},
-    "DZ": {"DZA"},
-    "TN": {"TUN"},
+# ICAO 9303 nationality codes that differ from ISO 3166 alpha-3 (Doc 9303 Part 3, section 5).
+_ICAO_EXTRA_CODES: dict[str, frozenset[str]] = {
+    "DE": frozenset({"D"}),
+    "GB": frozenset({"GBD", "GBN", "GBO", "GBP", "GBS"}),
 }
+_ISO2_ALIASES = {"UK": "GB"}
 
 _FR_TVA_ALPHA = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 _ES_NIF_LETTERS = "TRWAGMYFPDXBNJZSQVHLCKE"
@@ -465,6 +446,27 @@ def _names_compatible(printed_norm: str, mrz_norm: str) -> bool:
     return printed_norm.replace(" ", "") == mrz_norm.replace(" ", "")
 
 
+def _icao_codes(alpha2: str) -> frozenset[str]:
+    """The MRZ codes an ISO 3166 alpha-2 country may use, or nothing for an unknown code."""
+    alpha2 = _ISO2_ALIASES.get(alpha2, alpha2)
+    country = pycountry.countries.get(alpha_2=alpha2)
+    if country is None:
+        return frozenset()
+    return frozenset({country.alpha_3}) | _ICAO_EXTRA_CODES.get(alpha2, frozenset())
+
+
+def _nationality_mismatch(printed: str, mrz: str) -> bool:
+    """True only when the printed nationality code certainly differs from the MRZ one.
+
+    A three-letter code is compared directly and a two-letter one through ISO 3166. Anything else
+    (an unknown code, a word such as "FRANCAISE") is not judged.
+    """
+    if len(printed) == 3 and printed.isalpha():
+        return printed != mrz
+    codes = _icao_codes(printed) if len(printed) == 2 else frozenset()
+    return bool(codes) and mrz not in codes
+
+
 def _mrz_printed_mismatch(
     *,
     doc_name: str,
@@ -587,20 +589,18 @@ def _check_mrz_printed_fields(
     printed_nat = (
         str(first_field(doc_fields, ("nationality", "nationality_code")) or "").strip().upper()
     )
-    if printed_nat and geom.nationality:
-        valid_codes = _ISO2_TO_ICAO3.get(printed_nat, {printed_nat})
-        if geom.nationality not in valid_codes:
-            findings.append(
-                _mrz_printed_mismatch(
-                    doc_name=doc_name,
-                    mrz_format=geom.mrz_format,
-                    field="nationality",
-                    title="Printed nationality differs from MRZ",
-                    detail=f"[{doc_name}] Printed nationality '{printed_nat}' != MRZ '{geom.nationality}'.",
-                    printed=printed_nat,
-                    mrz_value=geom.nationality,
-                )
+    if printed_nat and geom.nationality and _nationality_mismatch(printed_nat, geom.nationality):
+        findings.append(
+            _mrz_printed_mismatch(
+                doc_name=doc_name,
+                mrz_format=geom.mrz_format,
+                field="nationality",
+                title="Printed nationality differs from MRZ",
+                detail=f"[{doc_name}] Printed nationality '{printed_nat}' != MRZ '{geom.nationality}'.",
+                printed=printed_nat,
+                mrz_value=geom.nationality,
             )
+        )
 
     surname_err = _check_mrz_printed_name(
         geom=geom,
