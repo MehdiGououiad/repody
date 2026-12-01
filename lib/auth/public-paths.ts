@@ -29,17 +29,18 @@ export function isPublicApi(path: string): boolean {
 
 const SAME_ORIGIN = "https://same-origin.invalid";
 
-/** Where to go after signing in: a same-origin path from `callbackUrl`, else the dashboard.
+/** Where to go after signing in: a same-origin path from `callbackUrl`, else `/`, which opens the
+ * home of the modules this installation runs (`resolveHomeRoute`).
  * The path is resolved as a browser would: URL parsing drops tabs and newlines and reads `\` as
  * `/`, so `/\evil.com` or `/<tab>/evil.com` would leave the site. Only what stays on the origin
  * is kept, in its parsed form. */
 export function safeCallbackUrl(raw: string | null | undefined): string {
-  if (!raw?.startsWith("/")) return "/dashboard";
+  if (!raw?.startsWith("/")) return "/";
   try {
     const url = new URL(raw, SAME_ORIGIN);
-    if (url.origin !== SAME_ORIGIN) return "/dashboard";
+    if (url.origin !== SAME_ORIGIN) return "/";
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
-    return "/dashboard";
+    return "/";
   }
 }

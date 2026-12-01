@@ -42,7 +42,7 @@ describe("the callback after signing in", () => {
       null,
       undefined,
     ]) {
-      expect(safeCallbackUrl(raw)).toBe("/dashboard");
+      expect(safeCallbackUrl(raw)).toBe("/");
     }
   });
 });

@@ -14,7 +14,7 @@ export async function NotFoundScreen() {
         <p className="mt-1 text-sm text-ink-3">{t("notFoundHint")}</p>
       </div>
       <div className="flex gap-2">
-        <Button size="sm" render={<Link href="/dashboard" />}>
+        <Button size="sm" render={<Link href="/" />}>
           {t("dashboard")}
         </Button>
         <Button size="sm" variant="ghost" render={<Link href="/audits" />}>

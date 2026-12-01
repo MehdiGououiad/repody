@@ -30,7 +30,7 @@ export default function RouteError({
         <Button size="sm" onClick={() => reset()}>
           {t("retry")}
         </Button>
-        <Button size="sm" variant="ghost" render={<Link href="/dashboard" />}>
+        <Button size="sm" variant="ghost" render={<Link href="/" />}>
           {t("dashboard")}
         </Button>
       </div>
