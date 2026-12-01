@@ -11,12 +11,18 @@ from typing import Any
 import phonenumbers
 import pycountry
 from schwifty import BIC, IBAN
+from stdnum import lei
+from stdnum.eu import vat
+from stdnum.fr import nir, siren, siret, tva
+from stdnum.us import rtn
 
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.semantic.financial import first_field, parse_date
 from repody_fraud.schemas.policy import FraudPolicy, locale_to_country_code
 
 _MRZ_WEIGHTS = (7, 3, 1)
+# VAT numbers write Greece as "EL"; python-stdnum lists it as "gr".
+_EU_VAT_PREFIXES = frozenset(vat.MEMBER_STATES) | {"el"}
 
 # ICAO 9303 nationality codes that differ from ISO 3166 alpha-3 (Doc 9303 Part 3, section 5).
 _ICAO_EXTRA_CODES: dict[str, frozenset[str]] = {
@@ -24,11 +30,6 @@ _ICAO_EXTRA_CODES: dict[str, frozenset[str]] = {
     "GB": frozenset({"GBD", "GBN", "GBO", "GBP", "GBS"}),
 }
 _ISO2_ALIASES = {"UK": "GB"}
-
-_FR_TVA_ALPHA = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
-_ES_NIF_LETTERS = "TRWAGMYFPDXBNJZSQVHLCKE"
-_ES_CIF_LETTERS = "JABCDEFGHI"
-_SUPPORTED_EU_VAT_PREFIXES = frozenset({"FR", "DE", "ES", "IT", "BE", "NL", "LU", "PT"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,258 +64,6 @@ def compute_mrz_check_digit(value: str) -> str:
 
 def _clean_alnum(value: str) -> str:
     return re.sub(r"[\s\-./]", "", value.strip().upper())
-
-
-def _luhn_valid(digits: str) -> bool:
-    if not digits.isdigit():
-        return False
-    total = 0
-    for idx, ch in enumerate(reversed(digits)):
-        d = int(ch)
-        if idx % 2 == 1:
-            d *= 2
-            if d > 9:
-                d -= 9
-        total += d
-    return total % 10 == 0
-
-
-def _iso7064_mod97_10_valid(alnum: str) -> bool:
-    """Verify ISO 7064 Mod 97-10 (``A=10..Z=35``, remainder == 1)."""
-    if not alnum.isalnum():
-        return False
-    expanded = "".join(str(ord(ch) - 55) if "A" <= ch <= "Z" else ch for ch in alnum)
-    rem = 0
-    for ch in expanded:
-        rem = (rem * 10 + int(ch)) % 97
-    return rem == 1
-
-
-def validate_fr_siren(value: str) -> bool:
-    """Validate French SIREN (9-digit Luhn checksum)."""
-    cleaned = _clean_alnum(value)
-    if len(cleaned) != 9 or not cleaned.isdigit() or cleaned == "000000000":
-        return False
-    return _luhn_valid(cleaned)
-
-
-def validate_fr_siret(value: str) -> bool:
-    """Validate French SIRET (14-digit Luhn checksum with valid 9-digit SIREN prefix)."""
-    cleaned = _clean_alnum(value)
-    if len(cleaned) != 14 or not cleaned.isdigit():
-        return False
-    if not validate_fr_siren(cleaned[:9]):
-        return False
-    if _luhn_valid(cleaned):
-        return True
-    # Official INSEE exception for La Poste (SIREN 356000000): sum of digits mod 5 == 0.
-    return cleaned.startswith("356000000") and sum(int(d) for d in cleaned) % 5 == 0
-
-
-def validate_fr_tva(value: str) -> bool:
-    """Validate French TVA intracommunautaire (``FR`` + Mod-97 key + valid SIREN)."""
-    cleaned = _clean_alnum(value)
-    if len(cleaned) != 13 or not cleaned.startswith("FR"):
-        return False
-    key = cleaned[2:4]
-    siren = cleaned[4:]
-    if not validate_fr_siren(siren):
-        return False
-    if key.isdigit():
-        expected = (12 + 3 * (int(siren) % 97)) % 97
-        return int(key) == expected
-    # Official DGFiP alphanumeric key (excluding O and I)
-    if key[0] not in _FR_TVA_ALPHA or key[1] not in _FR_TVA_ALPHA:
-        return False
-    if key[0].isdigit():
-        s = _FR_TVA_ALPHA.index(key[0]) * 24 + _FR_TVA_ALPHA.index(key[1]) - 10
-    else:
-        s = _FR_TVA_ALPHA.index(key[0]) * 34 + _FR_TVA_ALPHA.index(key[1]) - 100
-    if s < 0:
-        return False
-    return (int(siren) + 1 + s // 11) % 11 == s % 11
-
-
-def validate_fr_nir(value: str) -> bool:
-    """Validate French NIR / INSEE social security number (15 chars, Mod-97-97 key)."""
-    cleaned = _clean_alnum(value)
-    if len(cleaned) != 15:
-        return False
-    body = cleaned[:13]
-    key_str = cleaned[13:]
-    if not key_str.isdigit():
-        return False
-    key = int(key_str)
-    if not (1 <= key <= 97):
-        return False
-
-    if body[0] not in {"1", "2", "3", "4", "7", "8"}:
-        return False
-    if not (body[1:5].isdigit() and body[7:13].isdigit()):
-        return False
-
-    month = int(body[3:5])
-    if month == 0 or (13 <= month <= 19):
-        return False
-
-    dept = body[5:7]
-    if dept == "2A":
-        num_body = int(body[:5] + "19" + body[7:])
-    elif dept == "2B":
-        num_body = int(body[:5] + "18" + body[7:])
-    elif dept.isdigit():
-        num_body = int(body)
-    else:
-        return False
-
-    return key == 97 - (num_body % 97)
-
-
-def _validate_de_vat(digits: str) -> bool:
-    if len(digits) != 9 or not digits.isdigit() or digits[0] == "0":
-        return False
-    product = 10
-    for ch in digits[:8]:
-        s = (int(ch) + product) % 10
-        if s == 0:
-            s = 10
-        product = (2 * s) % 11
-    check = (11 - product) % 10
-    return check == int(digits[8])
-
-
-def _validate_be_vat(digits: str) -> bool:
-    if len(digits) != 10 or not digits.isdigit() or digits[0] not in ("0", "1"):
-        return False
-    return 97 - (int(digits[:8]) % 97) == int(digits[8:10])
-
-
-def _validate_lu_vat(digits: str) -> bool:
-    if len(digits) != 8 or not digits.isdigit():
-        return False
-    return int(digits[:6]) % 89 == int(digits[6:8])
-
-
-def _validate_pt_vat(digits: str) -> bool:
-    if len(digits) != 9 or not digits.isdigit() or digits[0] == "0":
-        return False
-    weights = (9, 8, 7, 6, 5, 4, 3, 2)
-    total = sum(int(d) * w for d, w in zip(digits[:8], weights, strict=True))
-    rem = total % 11
-    check = 0 if rem < 2 else 11 - rem
-    return check == int(digits[8])
-
-
-def _validate_it_vat(digits: str) -> bool:
-    if len(digits) != 11 or not digits.isdigit() or int(digits[:7]) == 0:
-        return False
-    office = int(digits[7:10])
-    if not (1 <= office <= 100 or office in (120, 121, 888, 999)):
-        return False
-    total = 0
-    for idx, ch in enumerate(digits[:10]):
-        d = int(ch)
-        if idx % 2 == 1:
-            d *= 2
-            if d > 9:
-                d -= 9
-        total += d
-    check = (10 - (total % 10)) % 10
-    return check == int(digits[10])
-
-
-def _validate_nl_vat(body: str) -> bool:
-    if len(body) != 12 or body[9] != "B":
-        return False
-    num_part = body[:9]
-    suffix = body[10:12]
-    if not (num_part.isdigit() and suffix.isdigit()) or suffix == "00":
-        return False
-    # Classic 11-proef (companies)
-    weights = (9, 8, 7, 6, 5, 4, 3, 2)
-    rem = sum(int(d) * w for d, w in zip(num_part[:8], weights, strict=True)) % 11
-    if rem < 10 and rem == int(num_part[8]):
-        return True
-    # Post-2020 Mod-97-10 format (sole proprietors)
-    return _iso7064_mod97_10_valid("NL" + body)
-
-
-def _validate_es_vat(body: str) -> bool:
-    if len(body) != 9:
-        return False
-    first, middle, last = body[0], body[1:8], body[8]
-    # Spanish NIF (8 digits + letter)
-    if body[:8].isdigit() and last.isalpha():
-        return last == _ES_NIF_LETTERS[int(body[:8]) % 23]
-    # Spanish NIE (X/Y/Z + 7 digits + letter)
-    if first in ("X", "Y", "Z") and middle.isdigit() and last.isalpha():
-        prefix_digit = {"X": "0", "Y": "1", "Z": "2"}[first]
-        return last == _ES_NIF_LETTERS[int(prefix_digit + middle) % 23]
-    # Spanish CIF ([A-HJNP-SUVW] + 7 digits + control digit/letter)
-    if first in "ABCDEFGHJNPQRSUVW" and middle.isdigit():
-        even_sum = sum(int(middle[i]) for i in (1, 3, 5))
-        odd_sum = 0
-        for i in (0, 2, 4, 6):
-            doubled = int(middle[i]) * 2
-            odd_sum += (doubled // 10) + (doubled % 10)
-        unit = (10 - ((even_sum + odd_sum) % 10)) % 10
-        expected_digit = str(unit)
-        expected_letter = _ES_CIF_LETTERS[unit]
-        if first in "ABEH":
-            return last == expected_digit
-        if first in "KPQRSNW":
-            return last == expected_letter
-        return last in (expected_digit, expected_letter)
-    return False
-
-
-def validate_eu_vat(value: str) -> bool:
-    """Validate EU VAT numbers (FR, DE, ES, IT, BE, NL, LU, PT) with structural + checksum rules."""
-    cleaned = _clean_alnum(value)
-    if len(cleaned) < 4:
-        return False
-    prefix, body = cleaned[:2], cleaned[2:]
-    if prefix == "FR":
-        return validate_fr_tva(cleaned)
-    if prefix == "DE":
-        return _validate_de_vat(body)
-    if prefix == "BE":
-        return _validate_be_vat(body)
-    if prefix == "LU":
-        return _validate_lu_vat(body)
-    if prefix == "PT":
-        return _validate_pt_vat(body)
-    if prefix == "IT":
-        return _validate_it_vat(body)
-    if prefix == "NL":
-        return _validate_nl_vat(body)
-    if prefix == "ES":
-        return _validate_es_vat(body)
-    return False
-
-
-def validate_lei(value: str) -> bool:
-    """Validate ISO 17442 Legal Entity Identifier (20-char alphanumeric, ISO 7064 Mod 97-10)."""
-    cleaned = _clean_alnum(value)
-    if len(cleaned) != 20 or not cleaned.isalnum() or not cleaned[18:20].isdigit():
-        return False
-    return _iso7064_mod97_10_valid(cleaned)
-
-
-def validate_us_aba(value: str) -> bool:
-    """Validate US ABA Routing Transit Number (9 digits, Federal Reserve prefix + weighted Mod-10)."""
-    cleaned = _clean_alnum(value)
-    if len(cleaned) != 9 or not cleaned.isdigit():
-        return False
-    prefix = int(cleaned[:2])
-    valid_prefix = (
-        (0 <= prefix <= 12) or (21 <= prefix <= 32) or (61 <= prefix <= 72) or prefix == 80
-    )
-    if not valid_prefix:
-        return False
-    d = [int(ch) for ch in cleaned]
-    checksum = 3 * (d[0] + d[3] + d[6]) + 7 * (d[1] + d[4] + d[7]) + (d[2] + d[5] + d[8])
-    return checksum % 10 == 0
 
 
 def _clean_mrz_lines(raw: Any) -> list[str]:
@@ -769,7 +518,7 @@ class _TaxIdRule:
 _TAX_ID_RULES: tuple[_TaxIdRule, ...] = (
     _TaxIdRule(
         aliases=frozenset({"siren", "fr_siren", "siren_number"}),
-        validator=validate_fr_siren,
+        validator=siren.is_valid,
         code="INVALID_SIREN",
         title="Invalid French SIREN checksum",
         failure_desc="failed 9-digit SIREN Luhn validation.",
@@ -777,7 +526,7 @@ _TAX_ID_RULES: tuple[_TaxIdRule, ...] = (
     ),
     _TaxIdRule(
         aliases=frozenset({"siret", "fr_siret", "siret_number", "employer_siret"}),
-        validator=validate_fr_siret,
+        validator=siret.is_valid,
         code="INVALID_SIRET",
         title="Invalid French SIRET checksum",
         failure_desc="failed 14-digit SIRET validation.",
@@ -785,7 +534,7 @@ _TAX_ID_RULES: tuple[_TaxIdRule, ...] = (
     ),
     _TaxIdRule(
         aliases=frozenset({"fr_tva", "tva_number", "numero_tva", "tva_intracom"}),
-        validator=validate_fr_tva,
+        validator=tva.is_valid,
         code="INVALID_FR_TVA",
         title="Invalid French VAT (TVA) number",
         failure_desc="failed FR TVA Mod-97/SIREN validation.",
@@ -793,7 +542,7 @@ _TAX_ID_RULES: tuple[_TaxIdRule, ...] = (
     ),
     _TaxIdRule(
         aliases=frozenset({"nir", "insee", "fr_nir", "numero_secu", "social_security_fr"}),
-        validator=validate_fr_nir,
+        validator=nir.is_valid,
         code="INVALID_FR_NIR",
         title="Invalid French NIR/INSEE social security number",
         failure_desc="failed NIR Mod-97-97 key validation.",
@@ -801,7 +550,7 @@ _TAX_ID_RULES: tuple[_TaxIdRule, ...] = (
     ),
     _TaxIdRule(
         aliases=frozenset({"lei", "lei_code", "legal_entity_identifier"}),
-        validator=validate_lei,
+        validator=lei.is_valid,
         code="INVALID_LEI",
         title="Invalid ISO 17442 LEI checksum",
         failure_desc="failed ISO 17442 Mod 97-10 validation.",
@@ -809,7 +558,7 @@ _TAX_ID_RULES: tuple[_TaxIdRule, ...] = (
     ),
     _TaxIdRule(
         aliases=frozenset({"aba", "aba_routing", "routing_number", "aba_number"}),
-        validator=validate_us_aba,
+        validator=rtn.is_valid,
         code="INVALID_ABA_ROUTING",
         title="Invalid US ABA routing number checksum",
         failure_desc="failed 9-digit ABA weighted Mod-10 check.",
@@ -824,9 +573,7 @@ _PHONE_KEY_TOKENS = ("phone", "mobile", "tel")
 
 def _check_eu_vat_field(doc_name: str, key: str, val: str) -> FraudFinding | None:
     cleaned = _clean_alnum(val)
-    if len(cleaned) < 2 or cleaned[:2] not in _SUPPORTED_EU_VAT_PREFIXES:
-        return None
-    if validate_eu_vat(val):
+    if cleaned[:2].lower() not in _EU_VAT_PREFIXES or vat.is_valid(cleaned):
         return None
     return FraudFinding(
         detector="identity",

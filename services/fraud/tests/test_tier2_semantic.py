@@ -14,14 +14,7 @@ from repody_fraud.detectors.semantic import (
     analyze_financial,
     analyze_identity,
     compute_mrz_check_digit,
-    validate_eu_vat,
-    validate_fr_nir,
-    validate_fr_siren,
-    validate_fr_siret,
-    validate_fr_tva,
-    validate_lei,
     validate_mrz_lines,
-    validate_us_aba,
 )
 
 
@@ -462,63 +455,34 @@ def test_mrz_nationality_never_mismatches_on_unlisted_or_written_out_codes() -> 
         assert {f.code for f in findings} == {"MRZ_PRINTED_FIELD_MISMATCH"}, printed
 
 
-def test_deterministic_national_company_and_tax_id_validators() -> None:
-    # French SIREN & SIRET (including La Poste exception)
-    assert validate_fr_siren("732 829 320")
-    assert not validate_fr_siren("732 829 321")
-    assert validate_fr_siret("732 829 320 00074")
-    assert not validate_fr_siret("732 829 320 00075")
-    assert validate_fr_siret("356 000 000 00047")  # La Poste official Mod-5 exception
+def test_tax_and_company_id_fields_map_to_python_stdnum_checks() -> None:
+    # Each field name runs its python-stdnum check; a valid value gives no finding.
+    valid = {
+        "siren": "732 829 320",
+        "siret": "356 000 000 00047",  # La Poste exception
+        "lei": "54930084UKLVMY22DS16",
+        "routing_number": "021000021",
+    }
+    assert analyze_identity("CompanyDoc", valid) == []
+    invalid = {
+        "siren": "732 829 321",
+        "siret": "732 829 320 00075",
+        "lei": "54930084UKLVMY22DS17",
+        "routing_number": "991000021",
+    }
+    codes = {f.code for f in analyze_identity("CompanyDoc", invalid)}
+    assert codes == {"INVALID_SIREN", "INVALID_SIRET", "INVALID_LEI", "INVALID_ABA_ROUTING"}
 
-    # French TVA (Mod-97 key + valid SIREN: (12 + 3*(732829320 % 97)) % 97 == 44)
-    key = (12 + 3 * (732829320 % 97)) % 97
-    valid_fr_tva = f"FR{key:02d}732829320"
-    assert validate_fr_tva(valid_fr_tva)
-    assert not validate_fr_tva(f"FR{(key + 1) % 97:02d}732829320")
 
-    # French NIR / INSEE (standard + Corsica 2A/2B)
-    nir_body = 1850578006084
-    nir_key = 97 - (nir_body % 97)
-    assert validate_fr_nir(f"{nir_body}{nir_key:02d}")
-    assert not validate_fr_nir(f"{nir_body}{(nir_key % 97) + 1:02d}")
-
-    corsica_num = 1850519006084  # 2A -> 19
-    corsica_key = 97 - (corsica_num % 97)
-    assert validate_fr_nir(f"185052A006084{corsica_key:02d}")
-
-    # EU VAT: DE, ES (NIF/NIE/CIF), IT, BE, NL (11-proef & Mod-97), LU, PT
-    assert validate_eu_vat("DE136695976")
-    assert not validate_eu_vat("DE136695977")
-
-    assert validate_eu_vat("ESB12345674")  # CIF
-    assert validate_eu_vat("ES00000000T")  # NIF (0 % 23 -> T)
-    assert validate_eu_vat("ESX0000000T")  # NIE
-    assert not validate_eu_vat("ES00000000A")
-
-    assert validate_eu_vat("IT00743110157")
-    assert not validate_eu_vat("IT00743110158")
-
-    assert validate_eu_vat("BE0403019261")
-    assert not validate_eu_vat("BE0403019262")
-
-    assert validate_eu_vat("NL004495445B01")  # 11-proef
-    assert validate_eu_vat("NL000099998B57")  # Post-2020 Mod-97 sole proprietor
-    assert not validate_eu_vat("NL004495446B01")
-
-    assert validate_eu_vat("LU26375245")  # 263752 % 89 == 45
-    assert not validate_eu_vat("LU26375246")
-
-    assert validate_eu_vat("PT501964843")
-    assert not validate_eu_vat("PT501964844")
-
-    # ISO 17442 LEI
-    assert validate_lei("54930084UKLVMY22DS16")
-    assert not validate_lei("54930084UKLVMY22DS17")
-
-    # US ABA Routing
-    assert validate_us_aba("021000021")
-    assert not validate_us_aba("021000022")
-    assert not validate_us_aba("991000021")  # invalid Federal Reserve prefix
+def test_eu_vat_covers_every_member_state_and_skips_other_prefixes() -> None:
+    for number in ("EL094259216", "SE556043606401", "PL5260250274", "DE136695976"):
+        assert analyze_identity("Invoice", {"vat_number": number}) == [], number
+    for number in ("EL094259217", "DE136695977"):
+        findings = analyze_identity("Invoice", {"vat_number": number})
+        assert [f.code for f in findings] == ["INVALID_EU_VAT"], number
+    # Not an EU prefix (a UK or Swiss number, a US EIN in "tax_id"): not judged.
+    for number in ("GB123456789", "CHE116281711", "12-3456789"):
+        assert analyze_identity("Invoice", {"tax_id": number}) == [], number
 
 
 def test_identity_detector_iban_bic_regional_phone_and_tax_ids() -> None:
