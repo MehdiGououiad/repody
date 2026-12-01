@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from datetime import date
-from decimal import Decimal
 from typing import Any
 
 from repody_fraud.detectors.cross_field import analyze_cross_field, analyze_cross_field_logic
@@ -14,7 +13,6 @@ from repody_fraud.detectors.semantic import (
     analyze_dates,
     analyze_financial,
     analyze_identity,
-    compute_benford_mad,
     compute_mrz_check_digit,
     validate_eu_vat,
     validate_fr_nir,
@@ -25,7 +23,6 @@ from repody_fraud.detectors.semantic import (
     validate_mrz_lines,
     validate_us_aba,
 )
-from repody_fraud.schemas.policy import get_default_policy
 
 
 def _assert_rich_metadata(findings: list[Any]) -> None:
@@ -203,114 +200,6 @@ def test_bank_holiday_never_false_fires_on_card_settlements_or_sepa_instant() ->
         ],
     }
     assert analyze_bank_statement("BankStatement", statement) == []
-
-
-def _build_reconciled_txs(amounts: list[Decimal]) -> tuple[Decimal, list[dict[str, Any]]]:
-    bal = Decimal("100000.00")
-    txs: list[dict[str, Any]] = []
-    for idx, amt in enumerate(amounts):
-        bal += amt
-        txs.append(
-            {
-                "date": f"2026-01-{(idx % 28) + 1:02d}",
-                "credit": str(amt),
-                "debit": "0.00",
-                "balance": str(bal),
-            }
-        )
-    # Sort dates non-decreasingly? Keep same date to isolate Benford gating cleanly.
-    for tx in txs:
-        tx["date"] = "2026-01-15"
-    return bal, txs
-
-
-def test_benford_law_strictly_gated_and_calibrated() -> None:
-    bank_policy = get_default_policy("bank_statement")
-
-    # 1. Small statement (50 heavily fabricated '8xxx' amounts): MUST NOT fire (< 300 rows)
-    small_amts = [
-        Decimal(f"{80 + (i % 10)}.00") if i % 2 == 0 else Decimal(f"{8000 + i}.00")
-        for i in range(50)
-    ]
-    closing_small, txs_small = _build_reconciled_txs(small_amts)
-    small_findings = analyze_bank_statement(
-        "BankStatement",
-        {
-            "opening_balance": "100000.00",
-            "closing_balance": str(closing_small),
-            "transactions": txs_small,
-        },
-        policy=bank_policy,
-    )
-    assert all(f.code != "BENFORD_MAD_NONCONFORMITY" for f in small_findings)
-
-    # 2. Large statement (350 rows) spanning < 2 orders of magnitude (500..900): MUST NOT fire
-    narrow_amts = [Decimal(f"{500 + (i % 350)}.00") for i in range(350)]
-    closing_narrow, txs_narrow = _build_reconciled_txs(narrow_amts)
-    narrow_findings = analyze_bank_statement(
-        "BankStatement",
-        {
-            "opening_balance": "100000.00",
-            "closing_balance": str(closing_narrow),
-            "transactions": txs_narrow,
-        },
-        policy=bank_policy,
-    )
-    assert all(f.code != "BENFORD_MAD_NONCONFORMITY" for f in narrow_findings)
-
-    # 3. Large Benford-conforming ledger (360 rows via geometric progression spanning 3 OOM): MUST NOT fire
-    conforming_amts = [Decimal(f"{10.0 * (10.0 ** (3.0 * i / 360.0)):.2f}") for i in range(360)]
-    stats_ok = compute_benford_mad(conforming_amts)
-    assert stats_ok is not None
-    assert stats_ok["mad"] < 0.015
-    closing_ok, txs_ok = _build_reconciled_txs(conforming_amts)
-    ok_findings = analyze_bank_statement(
-        "BankStatement",
-        {
-            "opening_balance": "100000.00",
-            "closing_balance": str(closing_ok),
-            "transactions": txs_ok,
-        },
-        policy=bank_policy,
-    )
-    assert all(f.code != "BENFORD_MAD_NONCONFORMITY" for f in ok_findings)
-
-    # 4. Large fabricated ledger (360 rows heavily biased to leading digits 7/8/9 spanning 3 OOM): FIRES
-    fabricated_amts = [
-        Decimal(f"{[7, 8, 9][i % 3] * (10 ** (i % 3)) + (i % 9):.2f}") for i in range(360)
-    ]
-    closing_bad, txs_bad = _build_reconciled_txs(fabricated_amts)
-    bad_findings = analyze_bank_statement(
-        "BankStatement",
-        {
-            "opening_balance": "100000.00",
-            "closing_balance": str(closing_bad),
-            "transactions": txs_bad,
-        },
-        policy=bank_policy,
-    )
-    benford_hits = [f for f in bad_findings if f.code == "BENFORD_MAD_NONCONFORMITY"]
-    assert len(benford_hits) == 1
-    _assert_rich_metadata(benford_hits)
-    assert benford_hits[0].signal_class == "corroborating"
-    assert benford_hits[0].confidence == 0.65
-    assert benford_hits[0].evidence_data is not None
-    assert benford_hits[0].evidence_data["mad"] > 0.015
-
-    # 5. Disabled policy (e.g., invoice/generic): MUST NOT fire even on fabricated data
-    invoice_policy = get_default_policy("invoice")
-    assert (
-        analyze_bank_statement(
-            "Invoice",
-            {
-                "opening_balance": "100000.00",
-                "closing_balance": str(closing_bad),
-                "transactions": txs_bad,
-            },
-            policy=invoice_policy,
-        )
-        == []
-    )
 
 
 # ---------------------------------------------------------------------------

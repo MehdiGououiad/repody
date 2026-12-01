@@ -152,7 +152,16 @@ def _check_byterange_shadow_attack(
     )
 
 
-def _check_single_acroform_field(field_obj: pikepdf.Dictionary) -> FraudFinding | None:
+_BOOLEAN_FIELD_VALUES = frozenset({"yes", "no", "off", "on", "true", "false"})
+
+
+def _check_single_acroform_field(
+    field_obj: pikepdf.Dictionary,
+    *,
+    field_type: str = "",
+) -> FraudFinding | None:
+    if field_type == "/Btn":
+        return None
     raw_v = field_obj.get("/V")
     ap = field_obj.get("/AP")
     if raw_v is None or not isinstance(ap, pikepdf.Dictionary):
@@ -165,7 +174,7 @@ def _check_single_acroform_field(field_obj: pikepdf.Dictionary) -> FraudFinding 
     ap_text = _extract_stream_text_literals(normal_ap)
     v_norm = _normalize_alnum(v_text)
     ap_norm = _normalize_alnum(ap_text)
-    if not v_norm or not ap_norm:
+    if not v_norm or not ap_norm or v_norm in _BOOLEAN_FIELD_VALUES:
         return None
     if v_norm == ap_norm or v_norm in ap_norm or ap_norm in v_norm:
         return None
@@ -175,14 +184,14 @@ def _check_single_acroform_field(field_obj: pikepdf.Dictionary) -> FraudFinding 
         detector="pdf_signatures",
         tier=1,
         code="PDF_SIG_SHADOW_ATTACK",
-        severity="critical",
-        signal_class="hard",
+        severity="high",
+        signal_class="corroborating",
         signal_family="pdf_signatures",
-        confidence=0.98,
-        title="AcroForm field value contradicts rendered appearance stream",
+        confidence=0.78,
+        title="AcroForm field value differs from rendered appearance stream",
         detail=(
             f"Signed PDF AcroForm field '{fname}' stores /V={v_text!r} while "
-            f"/AP /N visually renders {ap_text!r} (Shadow Attack Replace vector)."
+            f"/AP /N visually renders {ap_text!r} (verify for Shadow Attack Replace or formatting)."
         ),
         field_path=fname,
         evidence_data={
@@ -209,7 +218,7 @@ def _walk_acroform_field(
             _walk_acroform_field(kid, findings, ft)
     if ft == "/Sig":
         return
-    finding = _check_single_acroform_field(field_obj)
+    finding = _check_single_acroform_field(field_obj, field_type=ft)
     if finding is not None:
         findings.append(finding)
 

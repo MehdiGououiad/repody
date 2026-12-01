@@ -22,7 +22,6 @@ from tests.conftest import (
 from repody_common.contracts import (
     ArtifactRef,
     CaseRef,
-    FraudFinding,
     FraudPostVerifyInput,
     FraudPreCheckInput,
     IdpDocumentContext,
@@ -133,23 +132,6 @@ def _make_altered_template_pdf() -> bytes:
     out = io.BytesIO()
     pdf.save(out)
     return out.getvalue()
-
-
-class _RecordingExplainer:
-    """Test double recording raw hotspot + same-row reference crops sent to Qwen3-VL."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[bytes, bytes | None, list[str]]] = []
-
-    async def explain_region(
-        self,
-        image_png: bytes,
-        findings: list[FraudFinding],
-        *,
-        reference_crop_png: bytes | None = None,
-    ) -> str | None:
-        self.calls.append((image_png, reference_crop_png, [f.code for f in findings]))
-        return "Hotspot crop shows altered ink stroke weight compared to adjacent reference."
 
 
 async def test_standalone_rest_api_analyzes_pdf_json_and_serves_artifacts(
@@ -601,61 +583,6 @@ async def test_pre_check_detects_template_reuse_and_chains_post_verify(
     )
     assert post.requires_four_eyes is True
     assert any(f.code == "MATH_TOTAL_MISMATCH" for f in post.findings)
-
-
-async def test_cropped_explainer_receives_hotspot_and_reference_crops(
-    fraud_store: Any,
-    fraud_storage: Any,
-) -> None:
-    explainer = _RecordingExplainer()
-    service = FraudService(
-        store=fraud_store,
-        storage=fraud_storage,
-        explainer=explainer,
-        enable_ocr_diff=False,
-    )
-    resp = await service.run_standalone_analysis(
-        files=[("tampered.pdf", make_tampered_incremental_pdf(), "application/pdf")],
-        extracted_data=None,
-        account_id="client-bank",
-        document_type="invoice",
-    )
-    assert resp.explanation is not None
-    assert "Hotspot crop" in resp.explanation
-    assert len(explainer.calls) == 1
-    hotspot_png, ref_png, codes = explainer.calls[0]
-    assert hotspot_png.startswith(b"\x89PNG")
-    assert ref_png is not None
-    assert ref_png.startswith(b"\x89PNG")
-    assert "PDF_REVISION_VISUAL_CHANGE" in codes
-
-
-def test_fetch_models_cli_packages_and_verifies_manifest(tmp_path: Path) -> None:
-    import importlib.util
-    import sys
-
-    script_path = Path(__file__).resolve().parents[1] / "scripts" / "fetch_models.py"
-    spec = importlib.util.spec_from_file_location("fetch_models_cli", script_path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.modules.pop(spec.name, None)
-
-    (tmp_path / "catnet_v2.onnx").write_bytes(b"fake-catnet-onnx-payload")
-    (tmp_path / "commfor_model_384.onnx").write_bytes(b"fake-commfor-onnx-payload")
-
-    assert module.main(["catalog"]) == 0
-    assert module.main(["package", "--models-dir", str(tmp_path)]) == 0
-    manifest_file = tmp_path / "models.manifest.json"
-    assert manifest_file.is_file()
-    data = json.loads(manifest_file.read_text(encoding="utf-8"))
-    model_ids = {m["model_id"] for m in data["models"]}
-    assert model_ids == {"catnet-v2", "commfor-model-384"}
-    assert module.main(["verify", "--manifest", str(manifest_file)]) == 0
 
 
 def test_alembic_0003_chains_cleanly_from_0002() -> None:

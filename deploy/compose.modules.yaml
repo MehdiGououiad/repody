@@ -1,7 +1,7 @@
 # Repody Modular On-Premises Stack (Docker Compose Profiles — ADR 013).
 #
-# Isolated per-module deployments using Compose profiles (`idp`, `fraud`, optional `fraud-gpu`,
-# optional `oidc`). Unselected product modules never start a single container.
+# Isolated per-module deployments using Compose profiles (`idp`, `fraud`, optional `oidc`).
+# Unselected product modules never start a single container.
 #
 # Usage:
 #   # Fraud-only (Core Spine + Fraud Shield + Web; ZERO IDP containers):
@@ -16,8 +16,8 @@
 #   REPODY_ENABLED_MODULES=idp,fraud \
 #     docker compose -f deploy/compose.modules.yaml --profile idp --profile fraud up -d
 #
-#   # Optional GPU Fraud worker and/or bundled Keycloak OIDC:
-#   docker compose -f deploy/compose.modules.yaml --profile fraud --profile fraud-gpu --profile oidc up -d
+#   # Optional bundled Keycloak OIDC:
+#   docker compose -f deploy/compose.modules.yaml --profile fraud --profile oidc up -d
 #
 # Build images first:
 #   docker buildx bake -f docker-bake.hcl platform --load      # full platform
@@ -391,7 +391,7 @@ services:
       retries: 6
       start_period: 30s
 
-  # ── Fraud Shield Module (`--profile fraud`, optional `--profile fraud-gpu`) ────────────────
+  # ── Fraud Shield Module (`--profile fraud`) ──────────────────────────────────────────────
 
   fraud-migrate:
     <<: *app-hardening
@@ -474,42 +474,6 @@ services:
       timeout: 5s
       retries: 6
       start_period: 25s
-
-  # Optional Tier-3 neural/GPU worker pool (`--profile fraud-gpu`).
-  fraud-gpu-worker:
-    <<: *app-hardening
-    profiles: [fraud-gpu]
-    image: ${REPODY_FRAUD_GPU_IMAGE:-repody-fraud:dev-gpu}
-    pull_policy: ${REPODY_PULL_POLICY:-missing}
-    command: ["python", "-m", "repody_fraud.worker"]
-    depends_on:
-      fraud-migrate:
-        condition: service_completed_successfully
-        required: false
-      hatchet-token:
-        condition: service_completed_successfully
-      seaweedfs:
-        condition: service_healthy
-    environment:
-      <<: *fraud-env
-      FRAUD_WORKER_POOL: fraud-gpu
-      FRAUD_WORKER_CONCURRENCY: ${FRAUD_GPU_WORKER_CONCURRENCY:-2}
-      HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
-      HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
-    volumes:
-      - hatchet-token:/run/hatchet:ro
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)",
-        ]
-      interval: 15s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
 
   # ── Modular Web Shell (Always Running) ─────────────────────────────────────────────────────
 

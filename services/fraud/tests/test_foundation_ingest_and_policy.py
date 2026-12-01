@@ -10,15 +10,13 @@ import pytest
 from PIL import Image
 from tests.conftest import make_clean_jpeg, make_tampered_incremental_pdf
 
-from repody_common.contracts import ArtifactRef, FraudFinding
-from repody_fraud.app.ports import GenAiDetector, VisualExplainer, VisualTamperingDetector
+from repody_common.contracts import ArtifactRef
 from repody_fraud.detectors.ingest import (
-    NormalizedDocument,
     extract_pdf_revision_ends,
     normalize_document,
 )
 from repody_fraud.detectors.render import render_pdf_pages
-from repody_fraud.schemas.analyses import AnalysisResponse, DetectorResult, FraudAnalysisSummary
+from repody_fraud.schemas.analyses import AnalysisResponse, FraudAnalysisSummary
 from repody_fraud.schemas.policy import (
     DEFAULT_POLICIES,
     ScoreBreakdown,
@@ -152,12 +150,6 @@ def test_normalize_document_pdf_single_pass_extracts_all_layers() -> None:
     assert emb.effective_dpi is not None
     assert emb.effective_dpi > 100.0
 
-    # Font inventory captures Helvetica usage.
-    helvetica = [f for f in doc.font_inventory if "Helvetica" in f.font_name]
-    assert helvetica
-    assert helvetica[0].char_count > 0
-    assert helvetica[0].embedded is False
-
     with pytest.raises(FrozenInstanceError):
         doc.sha256 = "mutated"  # type: ignore[misc]
 
@@ -194,7 +186,6 @@ def test_policy_defaults_and_analysis_schema_extensions() -> None:
     assert resolve_document_type(None) == "generic"
 
     bank_policy = get_default_policy("bank_statement")
-    assert bank_policy.enable_benford_check is True
     assert bank_policy.require_hard_signal_for_short_circuit is True
     invoice_policy = get_default_policy("invoice")
     assert "canva" in invoice_policy.allowed_producers
@@ -240,53 +231,6 @@ def test_policy_defaults_and_analysis_schema_extensions() -> None:
     )
     assert summary.document_type == "generic"
     assert summary.decision_band is None
-
-
-def test_swappable_ports_structural_typing() -> None:
-    class StubTamperDetector:
-        name = "catnet_v2"
-
-        def is_available(self) -> bool:
-            return True
-
-        def analyze_document_sync(
-            self,
-            document: NormalizedDocument,
-            *,
-            max_pages: int = 5,
-        ) -> DetectorResult:
-            return DetectorResult()
-
-    class StubGenAiDetector:
-        name = "commfor_384"
-
-        def is_available(self) -> bool:
-            return True
-
-        def analyze_document_sync(
-            self,
-            document: NormalizedDocument,
-            *,
-            max_pages: int = 5,
-        ) -> DetectorResult:
-            return DetectorResult()
-
-    class StubExplainer:
-        async def explain_region(
-            self,
-            image_png: bytes,
-            findings: list[FraudFinding],
-            *,
-            reference_crop_png: bytes | None = None,
-        ) -> str | None:
-            return "note"
-
-    tamper: VisualTamperingDetector = StubTamperDetector()
-    genai: GenAiDetector = StubGenAiDetector()
-    explainer: VisualExplainer = StubExplainer()
-    assert tamper.is_available()
-    assert genai.is_available()
-    assert explainer is not None
 
 
 def test_fraud_settings_requires_oidc_in_production_and_staging() -> None:

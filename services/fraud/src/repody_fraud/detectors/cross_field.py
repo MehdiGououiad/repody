@@ -115,17 +115,7 @@ def _resolve_subdoc_policy(
     if policy.document_type == "generic" and effective_type != "generic":
         sub_default = get_default_policy(effective_type)
         return policy.model_copy(
-            update={
-                "enable_benford_check": (
-                    policy.enable_benford_check or sub_default.enable_benford_check
-                ),
-                "benford_min_rows": (
-                    sub_default.benford_min_rows
-                    if sub_default.enable_benford_check and not policy.enable_benford_check
-                    else policy.benford_min_rows
-                ),
-                "enable_mrz_check": policy.enable_mrz_check or sub_default.enable_mrz_check,
-            }
+            update={"enable_mrz_check": policy.enable_mrz_check or sub_default.enable_mrz_check}
         )
     return policy
 

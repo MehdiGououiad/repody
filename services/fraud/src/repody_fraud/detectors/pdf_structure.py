@@ -134,16 +134,35 @@ def _parse_iso_date(raw: str) -> datetime | None:
     return dt.astimezone(UTC)
 
 
+def _dict_has_js_action(obj: Any) -> bool:
+    if not isinstance(obj, pikepdf.Dictionary):
+        return False
+    if str(obj.get("/S", "")) == "/JavaScript" or "/JS" in obj:
+        return True
+    next_action = obj.get("/Next")
+    if isinstance(next_action, pikepdf.Dictionary):
+        return _dict_has_js_action(next_action)
+    if isinstance(next_action, pikepdf.Array):
+        return any(_dict_has_js_action(item) for item in next_action)
+    return False
+
+
+def _aa_has_javascript(aa_obj: Any) -> bool:
+    if not isinstance(aa_obj, pikepdf.Dictionary):
+        return False
+    return any(_dict_has_js_action(val) for val in aa_obj.values())
+
+
 def _has_javascript(pdf: pikepdf.Pdf) -> bool:
     root = pdf.Root
-    if "/OpenAction" in root:
-        action = root["/OpenAction"]
-        if isinstance(action, pikepdf.Dictionary) and str(action.get("/S", "")) == "/JavaScript":
-            return True
+    if _dict_has_js_action(root.get("/OpenAction")):
+        return True
+    if _aa_has_javascript(root.get("/AA")):
+        return True
     names = root.get("/Names")
     if isinstance(names, pikepdf.Dictionary) and "/JavaScript" in names:
         return True
-    return any("/AA" in page.obj for page in pdf.pages)
+    return any(_aa_has_javascript(page.obj.get("/AA")) for page in pdf.pages)
 
 
 def _extract_xmp_xml_bytes(pdf: pikepdf.Pdf) -> bytes | None:

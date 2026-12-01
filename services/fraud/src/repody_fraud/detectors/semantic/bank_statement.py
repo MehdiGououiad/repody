@@ -1,15 +1,13 @@
-"""Tier-2 bank statement ledger reconciliation, value-date holidays, and gated Benford's Law."""
+"""Tier-2 bank statement ledger reconciliation and value-date holiday checks."""
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
 import holidays as holidays_lib
-from scipy.stats import chisquare
 
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.semantic.financial import (
@@ -18,12 +16,9 @@ from repody_fraud.detectors.semantic.financial import (
     parse_date,
     to_decimal,
 )
-from repody_fraud.schemas.policy import FraudPolicy, get_default_policy, locale_to_country_code
+from repody_fraud.schemas.policy import FraudPolicy, locale_to_country_code
 
 _BALANCE_TOLERANCE = Decimal("0.01")
-_BENFORD_MAD_THRESHOLD = 0.015
-_BENFORD_MIN_ORDERS_OF_MAGNITUDE = 2.0
-_BENFORD_EXPECTED: dict[int, float] = {d: math.log10(1.0 + 1.0 / d) for d in range(1, 10)}
 
 _WIRE_SEPA_TYPES = frozenset(
     {
@@ -197,57 +192,6 @@ def _classify_wire_sepa(tx: dict[str, Any]) -> tuple[bool, bool]:
     return False, False
 
 
-def _leading_nonzero_digit(amount: Decimal) -> int | None:
-    """Extract the first significant non-zero decimal digit (1..9) of ``abs(amount)``."""
-    val = abs(amount)
-    if val <= 0 or not val.is_finite():
-        return None
-    for ch in format(val, "f"):
-        if "1" <= ch <= "9":
-            return int(ch)
-    return None
-
-
-def compute_benford_mad(amounts: list[Decimal]) -> dict[str, Any] | None:
-    """Compute Nigrini first-digit MAD and Chi-square statistics for positive transaction amounts."""
-    positive = [abs(a) for a in amounts if a is not None and a != 0 and a.is_finite()]
-    if not positive:
-        return None
-
-    min_amt = float(min(positive))
-    max_amt = float(max(positive))
-    if min_amt <= 0.0 or max_amt <= 0.0:
-        return None
-    orders_of_magnitude = math.log10(max_amt) - math.log10(min_amt)
-
-    counts = dict.fromkeys(range(1, 10), 0)
-    total = 0
-    for amt in positive:
-        digit = _leading_nonzero_digit(amt)
-        if digit is not None:
-            counts[digit] += 1
-            total += 1
-    if total == 0:
-        return None
-
-    observed_props = {d: counts[d] / total for d in range(1, 10)}
-    mad = sum(abs(observed_props[d] - _BENFORD_EXPECTED[d]) for d in range(1, 10)) / 9.0
-
-    obs_vec = [counts[d] for d in range(1, 10)]
-    exp_vec = [_BENFORD_EXPECTED[d] * total for d in range(1, 10)]
-    chi2_res = chisquare(obs_vec, f_exp=exp_vec)
-
-    return {
-        "n": total,
-        "orders_of_magnitude": round(orders_of_magnitude, 3),
-        "mad": round(mad, 6),
-        "chi2_stat": round(float(chi2_res.statistic), 4),
-        "p_value": round(float(chi2_res.pvalue), 6),
-        "observed": {str(d): round(observed_props[d], 4) for d in range(1, 10)},
-        "expected": {str(d): round(_BENFORD_EXPECTED[d], 4) for d in range(1, 10)},
-    }
-
-
 def _collect_wire_date_candidates(
     rows: list[dict[str, Any]],
     *,
@@ -349,7 +293,6 @@ class _LedgerScanResult:
     findings: list[FraudFinding]
     total_credits: Decimal
     total_debits: Decimal
-    tx_amounts_for_benford: list[Decimal]
     last_row_balance: Decimal | None
 
 
@@ -494,15 +437,6 @@ def _next_running_balance(
     return prev_balance
 
 
-def _record_benford_amounts(
-    tx_amounts_for_benford: list[Decimal], credit: Decimal, debit: Decimal
-) -> None:
-    if credit > 0:
-        tx_amounts_for_benford.append(credit)
-    if debit > 0:
-        tx_amounts_for_benford.append(debit)
-
-
 def _scan_running_balances(
     doc_name: str,
     ordered_rows: list[dict[str, Any]],
@@ -513,14 +447,12 @@ def _scan_running_balances(
     mismatches: list[dict[str, Any]] = []
     total_credits = Decimal("0")
     total_debits = Decimal("0")
-    tx_amounts_for_benford: list[Decimal] = []
     last_row_balance: Decimal | None = None
 
     for idx, tx in enumerate(ordered_rows):
         credit, debit, delta = _extract_tx_delta(tx)
         total_credits += credit
         total_debits += debit
-        _record_benford_amounts(tx_amounts_for_benford, credit, debit)
 
         stated_bal = _row_balance(tx)
         if stated_bal is not None:
@@ -562,7 +494,6 @@ def _scan_running_balances(
         findings=findings,
         total_credits=total_credits,
         total_debits=total_debits,
-        tx_amounts_for_benford=tx_amounts_for_benford,
         last_row_balance=last_row_balance,
     )
 
@@ -748,50 +679,6 @@ def _check_tx_chronology_and_period(
     return findings
 
 
-def _check_benford_conformity(
-    doc_name: str,
-    tx_amounts_for_benford: list[Decimal],
-    effective_policy: FraudPolicy,
-) -> list[FraudFinding]:
-    if (
-        not effective_policy.enable_benford_check
-        or len(tx_amounts_for_benford) < effective_policy.benford_min_rows
-    ):
-        return []
-
-    stats = compute_benford_mad(tx_amounts_for_benford)
-    if (
-        stats is None
-        or stats["n"] < effective_policy.benford_min_rows
-        or stats["orders_of_magnitude"] < _BENFORD_MIN_ORDERS_OF_MAGNITUDE
-        or stats["mad"] <= _BENFORD_MAD_THRESHOLD
-    ):
-        return []
-
-    return [
-        FraudFinding(
-            detector="bank_statement",
-            tier=2,
-            code="BENFORD_MAD_NONCONFORMITY",
-            severity="medium",
-            title="Transaction amounts fail Benford's Law first-digit conformity (Nigrini MAD)",
-            detail=(
-                f"[{doc_name}] MAD={stats['mad']:.4f} > {_BENFORD_MAD_THRESHOLD} across "
-                f"N={stats['n']} amounts spanning {stats['orders_of_magnitude']:.2f} orders of magnitude."
-            ),
-            signal_class="corroborating",
-            signal_family="statistical_benford",
-            confidence=0.65,
-            field_path=f"{doc_name}.transactions",
-            evidence_data={
-                "kind": "benford_mad",
-                "threshold": _BENFORD_MAD_THRESHOLD,
-                **stats,
-            },
-        )
-    ]
-
-
 def analyze_bank_statement(
     doc_name: str,
     fields: dict[str, Any],
@@ -799,7 +686,8 @@ def analyze_bank_statement(
     policy: FraudPolicy | None = None,
     locale: str | None = None,
 ) -> list[FraudFinding]:
-    """Run Tier-2 bank statement ledger reconciliation, dates, holidays, and gated Benford checks."""
+    """Run Tier-2 bank statement ledger reconciliation, dates, and holiday value-date checks."""
+    _ = policy
     raw_txs = first_field(fields, ("transactions", "entries", "rows", "movements", "operations"))
     opening_balance = to_decimal(
         first_field(
@@ -825,7 +713,6 @@ def analyze_bank_statement(
     if not has_statement_fields:
         return []
 
-    effective_policy = policy or get_default_policy("bank_statement")
     start_dt = parse_date(
         first_field(fields, ("statement_start_date", "period_start", "start_date", "from_date")),
         locale=locale,
@@ -876,7 +763,4 @@ def analyze_bank_statement(
             _check_holiday_value_dates(doc_name, ordered_rows, country_code, locale=locale)
         )
 
-    findings.extend(
-        _check_benford_conformity(doc_name, ledger.tx_amounts_for_benford, effective_policy)
-    )
     return findings

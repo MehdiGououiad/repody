@@ -60,16 +60,6 @@ variable "REPODY_BACKEND_EXTRAS" {
   }
 }
 
-# Optional GPU/forensic ML packages baked into the fraud-gpu image (space- or comma-separated).
-variable "REPODY_FRAUD_EXTRAS" {
-  default = ""
-}
-
-# Optional extra wheel index URL (e.g. CUDA wheel index or internal air-gap mirror) for fraud-gpu.
-variable "REPODY_FRAUD_TORCH_INDEX_URL" {
-  default = ""
-}
-
 variable "NEXT_PUBLIC_BUGSINK_DSN" {
   default = ""
 }
@@ -127,26 +117,13 @@ target "backend" {
   tags = [image("repody-backend", REPODY_BACKEND_IMAGE_TAG)]
 }
 
-# Fraud Shield CPU image (API + fraud-cpu Hatchet worker).
+# Fraud Shield CPU image (API + Hatchet worker).
 target "fraud" {
   inherits   = ["_common"]
   context    = "."
   dockerfile = "services/fraud/Dockerfile"
   target     = "fraud"
   tags       = [image("repody-fraud", REPODY_FRAUD_IMAGE_TAG)]
-}
-
-# Fraud Shield optional GPU / air-gap image (API + fraud-gpu Hatchet worker).
-target "fraud-gpu" {
-  inherits   = ["_common"]
-  context    = "."
-  dockerfile = "services/fraud/Dockerfile"
-  target     = "fraud-gpu"
-  args = {
-    FRAUD_EXTRAS          = REPODY_FRAUD_EXTRAS
-    FRAUD_TORCH_INDEX_URL = REPODY_FRAUD_TORCH_INDEX_URL
-  }
-  tags = [image("repody-fraud", "${REPODY_FRAUD_IMAGE_TAG}-gpu")]
 }
 
 target "web" {

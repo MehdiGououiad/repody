@@ -1,13 +1,10 @@
-"""Tier-3 document-safe classical DSP forensics.
+"""Tier-3 lean classical visual forensics (native JPEG ELA + ZNCC-verified copy-move).
 
-Implements four low-FPR zero-weight visual forensic checks:
-1. JPEG-native Q-table fingerprinting, 8x8 DCT block-grid alignment, and double-quantization (DQ)
-   gated strictly to native JPEGs and extracted PDF JPEG XObjects (never rasterized vector PDFs).
-2. Text- and ink-edge-masked 2D Haar-HH + SRM residual noise consistency.
-3. SIFT + AKAZE copy-move clone detection with dense ZNCC (>= 0.85 over >= 24x24 px) verification
-   and periodic structural-grid suppression. Narrow matches are contextual evidence.
-4. Notched 2D FFT Moire & specular glare screen-replay detection (0/90-degree text harmonics
-   notched out) for mobile KYC photo/ID uploads.
+Implements two bounded, low-FPR zero-weight visual forensic checks:
+1. Text- and ink-edge-masked native JPEG Error Level Analysis (ELA), gated strictly to
+   native JPEG uploads and embedded PDF JPEG XObjects (never rasterized vector PDFs).
+2. SIFT + AKAZE/ORB copy-move clone detection with dense ZNCC (>= 0.85 over >= 24x24 px)
+   verification and 2D oriented-rectangle spatial support.
 """
 
 from __future__ import annotations
@@ -21,7 +18,6 @@ import cv2
 import numpy as np
 import structlog
 from PIL import Image
-from scipy.fft import dct
 
 from repody_common.contracts import ArtifactRef, FraudFinding
 from repody_fraud.detectors.ingest import (
@@ -39,10 +35,9 @@ from repody_fraud.schemas.analyses import DetectorResult, GeneratedEvidence
 log = structlog.get_logger(__name__)
 
 _JPEG_MIMES = frozenset({"image/jpeg", "image/jpg"})
-_PHOTO_MIMES = frozenset({"image/jpeg", "image/jpg", "image/webp"})
 _CLONE_CELL_SIZE = 8
 
-# Standard Annex-K IJG baseline luminance quantization table (zigzag-free natural 8x8 order).
+# Standard Annex-K IJG baseline luminance quantization table.
 _IJG_BASE_LUMA = np.array(
     [
         16,
@@ -113,20 +108,7 @@ _IJG_BASE_LUMA = np.array(
     dtype=np.float32,
 )
 
-# Standard 5x5 SRM KV high-pass residual kernel.
-_SRM_KV_KERNEL = (
-    np.array(
-        [
-            [-1, 2, -2, 2, -1],
-            [2, -6, 8, -6, 2],
-            [-2, 8, -12, 8, -2],
-            [2, -6, 8, -6, 2],
-            [-1, 2, -2, 2, -1],
-        ],
-        dtype=np.float32,
-    )
-    / 12.0
-)
+type _ClonePair = tuple[tuple[float, float], tuple[float, float], float]
 
 
 def _ijg_scaled_table(quality: int) -> np.ndarray:
@@ -138,7 +120,7 @@ def _ijg_scaled_table(quality: int) -> np.ndarray:
 def _fingerprint_q_table(
     quant_tables: dict[int, tuple[int, ...]] | None,
 ) -> dict[str, Any]:
-    """Estimate JPEG quality and detect non-standard Q-tables (e.g., Photoshop / custom encoders)."""
+    """Estimate JPEG quality and identify standard IJG vs custom Q-tables."""
     if not quant_tables or 0 not in quant_tables or len(quant_tables[0]) != 64:
         return {"available": False}
 
@@ -152,13 +134,12 @@ def _fingerprint_q_table(
             best_q = q
 
     is_standard_ijg = best_mae <= 1.25
-    profile = f"ijg_q{best_q}" if is_standard_ijg else "custom_non_ijg"
     return {
         "available": True,
         "estimated_quality": best_q,
         "ijg_mae": round(best_mae, 3),
         "is_standard_ijg": is_standard_ijg,
-        "profile": profile,
+        "profile": f"ijg_q{best_q}" if is_standard_ijg else "custom_non_ijg",
     }
 
 
@@ -167,7 +148,7 @@ def _build_ink_and_text_mask(
     text_blocks: Sequence[PdfTextBlock],
     page_num: int,
 ) -> np.ndarray:
-    """Build a boolean exclusion mask covering PDF text blocks, dark ink, and crisp vector edges."""
+    """Exclude PDF text blocks, dark ink, and crisp vector edges from ELA statistics."""
     h, w = rgb.shape[:2]
     mask = np.zeros((h, w), dtype=bool)
 
@@ -183,138 +164,26 @@ def _build_ink_and_text_mask(
             mask[py1:py2, px1:px2] = True
 
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    grad_kernel = np.ones((3, 3), dtype=np.uint8)
-    morph_grad = cv2.morphologyEx(gray, cv2.MORPH_GRADIENT, grad_kernel)
+    morph_grad = cv2.morphologyEx(gray, cv2.MORPH_GRADIENT, np.ones((3, 3), dtype=np.uint8))
     edge_mask = morph_grad > 18
 
     if float(np.median(gray)) > 175.0:
-        # Exclude dark typography, logos, borders, and barcodes on bright paper backgrounds.
-        ink_mask = gray < 150
-        combined_u8 = ((edge_mask | ink_mask).astype(np.uint8)) * 255
+        combined_u8 = ((edge_mask | (gray < 150)).astype(np.uint8)) * 255
     else:
         combined_u8 = (edge_mask.astype(np.uint8)) * 255
 
-    dilate_kernel = np.ones((5, 5), dtype=np.uint8)
-    dilated = cv2.dilate(combined_u8, dilate_kernel, iterations=1) > 0
+    dilated = cv2.dilate(combined_u8, np.ones((5, 5), dtype=np.uint8), iterations=1) > 0
     return mask | dilated
 
 
-def _compute_dct_double_quantization_score(gray: np.ndarray) -> float:
-    """Estimate JPEG double-quantization comb periodicity on 8x8 DCT AC coefficients."""
-    h, w = gray.shape
-    bh = (h // 8) * 8
-    bw = (w // 8) * 8
-    if bh < 32 or bw < 32:
-        return 0.0
-
-    cropped = gray[:bh, :bw].astype(np.float32) - 128.0
-    blocks = cropped.reshape(bh // 8, 8, bw // 8, 8).transpose(0, 2, 1, 3)
-    dct_blocks = np.asarray(
-        dct(np.asarray(dct(blocks, axis=-1, norm="ortho")), axis=-2, norm="ortho"),
-        dtype=np.float32,
-    )
-
-    # Low-frequency AC modes (0,1), (1,0), (1,1) carry the strongest DQ histogram signature.
-    ac_modes = (
-        dct_blocks[:, :, 0, 1].ravel(),
-        dct_blocks[:, :, 1, 0].ravel(),
-        dct_blocks[:, :, 1, 1].ravel(),
-    )
-    scores: list[float] = []
-    for coeffs in ac_modes:
-        non_zero = coeffs[np.abs(coeffs) >= 2.0]
-        if non_zero.size < 120:
-            continue
-        rounded = np.clip(np.round(non_zero).astype(np.int32), -40, 40)
-        hist, _ = np.histogram(rounded, bins=np.arange(-40, 42))
-        # Ignore DC/zero bin at index 40 and inspect active AC range.
-        hist = hist.astype(np.float32)
-        hist[40] = 0.0
-        total = float(hist.sum())
-        if total < 100.0:
-            continue
-        # Comb-gap periodicity: compare local minima vs neighbor mean across populated bins.
-        nz_idx = np.nonzero(hist >= 2.0)[0]
-        if nz_idx.size < 8:
-            continue
-        lo, hi = int(nz_idx[0]), int(nz_idx[-1])
-        span = hist[lo : hi + 1]
-        if span.size < 6:
-            continue
-        interior = span[1:-1]
-        neighbor_avg = 0.5 * (span[:-2] + span[2:])
-        empty_gaps = (interior <= 0.15 * neighbor_avg) & (neighbor_avg >= 4.0)
-        gap_ratio = float(empty_gaps.mean())
-        scores.append(gap_ratio)
-
-    return float(max(scores)) if scores else 0.0
-
-
-def _compute_block_grid_alignment_map(
-    gray: np.ndarray,
-    exclude_mask: np.ndarray,
-    *,
-    tile: int = 32,
-) -> tuple[np.ndarray, float]:
-    """Detect localized 8x8 JPEG block-artifact-grid (BAG) phase disruption."""
-    h, w = gray.shape
-    if h < 64 or w < 64:
-        return np.zeros((h, w), dtype=np.float32), 0.0
-
-    # Absolute second-order cross-boundary jump along X and Y.
-    gx = np.abs(np.diff(gray, axis=1))
-    gy = np.abs(np.diff(gray, axis=0))
-    gh = h // tile
-    gw = w // tile
-    if gh < 2 or gw < 2:
-        return np.zeros((h, w), dtype=np.float32), 0.0
-
-    grid_scores = np.full((gh, gw), np.nan, dtype=np.float32)
-    for r in range(gh):
-        r0, r1 = r * tile, (r + 1) * tile
-        for c in range(gw):
-            c0, c1 = c * tile, (c + 1) * tile
-            valid_ratio = float((~exclude_mask[r0:r1, c0:c1]).mean())
-            if valid_ratio < 0.35:
-                continue
-            sub_x = gx[r0:r1, c0 : min(c1, w - 1)]
-            sub_y = gy[r0 : min(r1, h - 1), c0:c1]
-            # Column indices 7, 15, 23... separate 8x8 JPEG blocks.
-            x_idx = np.arange(c0, min(c1, w - 1))
-            y_idx = np.arange(r0, min(r1, h - 1))
-            on_x = sub_x[:, (x_idx % 8) == 7]
-            off_x = sub_x[:, ((x_idx % 8) == 3)]
-            on_y = sub_y[(y_idx % 8) == 7, :]
-            off_y = sub_y[(y_idx % 8) == 3, :]
-            if on_x.size == 0 or off_x.size == 0 or on_y.size == 0 or off_y.size == 0:
-                continue
-            ratio_x = float(on_x.mean() - off_x.mean())
-            ratio_y = float(on_y.mean() - off_y.mean())
-            grid_scores[r, c] = 0.5 * (ratio_x + ratio_y)
-
-    valid_vals = grid_scores[~np.isnan(grid_scores)]
-    if valid_vals.size < 8:
-        return np.zeros((h, w), dtype=np.float32), 0.0
-
-    med = float(np.median(valid_vals))
-    mad = max(float(np.median(np.abs(valid_vals - med))), 0.35)
-    z_grid = np.zeros_like(grid_scores, dtype=np.float32)
-    valid_mask = ~np.isnan(grid_scores)
-    z_grid[valid_mask] = np.abs(grid_scores[valid_mask] - med) / (1.4826 * mad)
-
-    peak_z = float(z_grid.max())
-    norm = np.clip((z_grid - 3.0) / 6.0, 0.0, 1.0).astype(np.float32)
-    return cv2.resize(norm, (w, h), interpolation=cv2.INTER_LINEAR), peak_z
-
-
-def _analyze_native_jpeg_forensics(
+def _analyze_native_jpeg_ela(
     jpeg_bytes: bytes,
     quant_tables: dict[int, tuple[int, ...]] | None,
     *,
     text_blocks: Sequence[PdfTextBlock],
     page_num: int,
-) -> tuple[np.ndarray, float, float, float, dict[str, Any]]:
-    """Run JPEG-native ELA + 8x8 DCT BAG + DQ forensics strictly on native JPEG streams."""
+) -> tuple[np.ndarray, float, dict[str, Any]]:
+    """Run text-masked Error Level Analysis strictly on native JPEG streams."""
     with Image.open(io.BytesIO(jpeg_bytes)) as pil_img:
         if quant_tables is None:
             raw_q = getattr(pil_img, "quantization", None)
@@ -325,7 +194,7 @@ def _analyze_native_jpeg_forensics(
     h, w = rgb.shape[:2]
     q_profile = _fingerprint_q_table(quant_tables)
     if h < 48 or w < 48:
-        return np.zeros((h, w), dtype=np.float32), 0.0, 0.0, 0.0, q_profile
+        return np.zeros((h, w), dtype=np.float32), 0.0, q_profile
 
     exclude_mask = _build_ink_and_text_mask(rgb, text_blocks, page_num)
     recomp_q = int(q_profile.get("estimated_quality", 90)) if q_profile.get("available") else 90
@@ -334,89 +203,20 @@ def _analyze_native_jpeg_forensics(
     buf = io.BytesIO()
     Image.fromarray(rgb).save(buf, format="JPEG", quality=recomp_q)
     buf.seek(0)
-    recompressed = np.asarray(Image.open(buf).convert("RGB"), dtype=np.float32)
+    with Image.open(buf) as recomp_img:
+        recompressed = np.asarray(recomp_img.convert("RGB"), dtype=np.float32)
     diff = np.abs(rgb.astype(np.float32) - recompressed).mean(axis=2)
 
-    # Mask crisp ink/text edges before computing ELA statistics.
     unmasked_diff = diff[~exclude_mask]
     if unmasked_diff.size < 256 or float(unmasked_diff.max()) <= 1.5:
-        ela_map = np.zeros((h, w), dtype=np.float32)
-        ela_peak_z = 0.0
-    else:
-        med = float(np.median(unmasked_diff))
-        mad = max(float(np.median(np.abs(unmasked_diff - med))), 0.45)
-        z_pixels = np.where(exclude_mask, 0.0, np.maximum(0.0, (diff - med) / (1.4826 * mad)))
-        ela_peak_z = float(np.percentile(z_pixels[~exclude_mask], 99.8))
-        ela_map = np.clip((z_pixels - 3.0) / 7.0, 0.0, 1.0).astype(np.float32)
+        return np.zeros((h, w), dtype=np.float32), 0.0, q_profile
 
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
-    dq_score = _compute_dct_double_quantization_score(gray)
-    grid_map, grid_peak_z = _compute_block_grid_alignment_map(gray, exclude_mask)
-
-    combined_map = np.maximum(ela_map, grid_map)
-    return combined_map, ela_peak_z, dq_score, grid_peak_z, q_profile
-
-
-def _compute_text_masked_noise_map(
-    rgb: np.ndarray,
-    exclude_mask: np.ndarray,
-    *,
-    block: int = 32,
-) -> tuple[np.ndarray, float]:
-    """Compute text-masked 2D Haar-HH + SRM KV residual local noise consistency map."""
-    h, w = rgb.shape[:2]
-    if h < block * 2 or w < block * 2:
-        return np.zeros((h, w), dtype=np.float32), 0.0
-
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
-
-    # 2D Haar wavelet HH diagonal detail sub-band.
-    eh, ew = (h // 2) * 2, (w // 2) * 2
-    g = gray[:eh, :ew]
-    haar_hh = 0.5 * (g[0::2, 0::2] - g[0::2, 1::2] - g[1::2, 0::2] + g[1::2, 1::2])
-    haar_full = cv2.resize(np.abs(haar_hh), (w, h), interpolation=cv2.INTER_NEAREST)
-
-    # 5x5 SRM KV high-pass residual clipped to suppress extreme outlier edges.
-    srm_res = np.abs(np.clip(cv2.filter2D(gray, cv2.CV_32F, _SRM_KV_KERNEL), -4.0, 4.0))
-    residual = 0.5 * haar_full + 0.5 * srm_res
-
-    gh = h // block
-    gw = w // block
-    grid = np.full((gh, gw), np.nan, dtype=np.float32)
-
-    for r in range(gh):
-        r0, r1 = r * block, (r + 1) * block
-        for c in range(gw):
-            c0, c1 = c * block, (c + 1) * block
-            valid_mask = ~exclude_mask[r0:r1, c0:c1]
-            if float(valid_mask.mean()) < 0.40:
-                continue
-            patch_vals = residual[r0:r1, c0:c1][valid_mask]
-            # Robust scale via MAD of residual inside the unmasked background block.
-            p_med = float(np.median(patch_vals))
-            p_mad = float(np.median(np.abs(patch_vals - p_med)))
-            grid[r, c] = 1.4826 * p_mad + 0.5 * float(np.std(patch_vals))
-
-    valid_blocks = grid[~np.isnan(grid)]
-    if valid_blocks.size < 12:
-        return np.zeros((h, w), dtype=np.float32), 0.0
-
-    # Guard against clean white-background digital PDFs whose unmasked background is noiseless.
-    if float(np.percentile(valid_blocks, 95)) < 0.8 or float(valid_blocks.max()) < 1.5:
-        return np.zeros((h, w), dtype=np.float32), 0.0
-
-    med = float(np.median(valid_blocks))
-    mad = max(float(np.median(np.abs(valid_blocks - med))), 0.20)
-    z_grid = np.zeros((gh, gw), dtype=np.float32)
-    valid_cells = ~np.isnan(grid)
-    delta = np.abs(grid[valid_cells] - med)
-    # Require meaningful absolute noise jump in addition to high MAD z-score.
-    z_vals = np.where(delta >= 1.5, delta / (1.4826 * mad), 0.0)
-    z_grid[valid_cells] = z_vals
-
-    peak_z = float(z_grid.max())
-    norm_grid = np.clip((z_grid - 3.0) / 7.0, 0.0, 1.0).astype(np.float32)
-    return cv2.resize(norm_grid, (w, h), interpolation=cv2.INTER_LINEAR), peak_z
+    med = float(np.median(unmasked_diff))
+    mad = max(float(np.median(np.abs(unmasked_diff - med))), 0.45)
+    z_pixels = np.where(exclude_mask, 0.0, np.maximum(0.0, (diff - med) / (1.4826 * mad)))
+    ela_peak_z = float(np.percentile(z_pixels[~exclude_mask], 99.8))
+    ela_map = np.clip((z_pixels - 3.0) / 7.0, 0.0, 1.0).astype(np.float32)
+    return ela_map, ela_peak_z, q_profile
 
 
 def _dense_zncc(patch_a: np.ndarray, patch_b: np.ndarray) -> float:
@@ -425,18 +225,14 @@ def _dense_zncc(patch_a: np.ndarray, patch_b: np.ndarray) -> float:
         return 0.0
     a = patch_a.astype(np.float32)
     b = patch_b.astype(np.float32)
-    std_a = float(np.std(a))
-    std_b = float(np.std(b))
-    if std_a < 12.0 or std_b < 12.0:
+    if float(np.std(a)) < 12.0 or float(np.std(b)) < 12.0:
         return 0.0
 
-    # Reject 1D horizontal/vertical lines, table borders, and margin rules.
-    gx_a = float(np.std(np.diff(a, axis=1)))
-    gy_a = float(np.std(np.diff(a, axis=0)))
-    if gx_a < 4.0 or gy_a < 4.0:
+    # Reject 1D lines, table borders, and margin rules.
+    if float(np.std(np.diff(a, axis=1))) < 4.0 or float(np.std(np.diff(a, axis=0))) < 4.0:
         return 0.0
 
-    # Reject sparse crisp vector typography / checkboxes / borders on pure white paper.
+    # Reject sparse crisp typography / checkboxes on bright paper.
     if float(np.median(a)) > 230.0:
         bright_ratio = float((a > 230.0).mean())
         midtone_ratio = float(((a >= 40.0) & (a <= 220.0)).mean())
@@ -536,13 +332,10 @@ def _verify_clone_pair(
     pdf_text_mask: np.ndarray | None,
     patch_half: int,
     zncc_threshold: float,
-) -> tuple[tuple[int, int], tuple[tuple[float, float], tuple[float, float], float]] | None:
+) -> tuple[tuple[int, int], _ClonePair] | None:
     h, w = gray.shape
-    # Skip pairs where both keypoints lie inside native PDF vector text blocks
-    # (repeated words/columns across table rows are rendered typography, not bitmap clones).
     if _both_in_pdf_text_mask(p1, p2, h, w, pdf_text_mask):
         return None
-    # Suppress identical header/footer margin strip repeats.
     if _is_header_footer_repeat(p1, p2, h, margin_y):
         return None
 
@@ -555,7 +348,6 @@ def _verify_clone_pair(
     if corr < zncc_threshold:
         return None
 
-    # Canonicalize displacement direction so (p1->p2) and (p2->p1) share one bucket.
     dx = p2[0] - p1[0]
     dy = p2[1] - p1[1]
     if dx < 0 or (dx == 0 and dy < 0):
@@ -575,17 +367,12 @@ def _collect_verified_clone_buckets(
     pdf_text_mask: np.ndarray | None = None,
     patch_half: int = 14,
     zncc_threshold: float = 0.85,
-) -> dict[tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]]:
-    """Filter self-matches via displacement, periodic-grid suppression, and dense ZNCC >= 0.85."""
+) -> dict[tuple[int, int], list[_ClonePair]]:
     margin_y = 0.06 * gray.shape[0]
-    buckets: dict[
-        tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]
-    ] = {}
+    buckets: dict[tuple[int, int], list[_ClonePair]] = {}
 
     for group in matches:
-        # Count distinct valid target displacements for this query keypoint to suppress grids.
         valid_candidates = _extract_valid_clone_candidates(keypoints, group, max_distance)
-        # Keypoints matching >= 4 distinct distant locations usually belong to repetitive grids/glyphs.
         if len(valid_candidates) >= 4:
             continue
 
@@ -623,9 +410,7 @@ def _merge_keypoint_clone_buckets(
     norm_type: int,
     max_distance: float,
     pdf_text_mask: np.ndarray | None,
-    all_buckets: dict[
-        tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]
-    ],
+    all_buckets: dict[tuple[int, int], list[_ClonePair]],
 ) -> None:
     keypoints, descriptors = detector.detectAndCompute(gray, None)
     if descriptors is None or len(keypoints) < 8:
@@ -643,11 +428,8 @@ def _merge_keypoint_clone_buckets(
         all_buckets.setdefault(offset, []).extend(items)
 
 
-type _ClonePair = tuple[tuple[float, float], tuple[float, float], float]
-
-
 def _largest_supported_clone_region(pairs: list[_ClonePair], min_side: float) -> list[_ClonePair]:
-    """Find a connected group of correspondences with spatial extent in both images."""
+    """Find a connected group of correspondences with 2D spatial extent in both regions."""
     if len(pairs) < 6:
         return []
 
@@ -657,8 +439,6 @@ def _largest_supported_clone_region(pairs: list[_ClonePair], min_side: float) ->
     x_cells, y_cells = (cells - cells.min(axis=0)).T
     grid = np.zeros((int(y_cells.max()) + 1, int(x_cells.max()) + 1), dtype=np.uint8)
     grid[y_cells, x_cells] = 1
-    # Join nearby verified patches on a coarse grid. Distant table corners with the same
-    # displacement must not create a single supported region.
     _, labels = cv2.connectedComponents(cv2.dilate(grid, np.ones((3, 3), dtype=np.uint8)))
     membership = labels[y_cells, x_cells]
     best: list[_ClonePair] = []
@@ -666,7 +446,6 @@ def _largest_supported_clone_region(pairs: list[_ClonePair], min_side: float) ->
         indices = np.flatnonzero(membership == label)
         if len(indices) < 6 or len(indices) <= len(best):
             continue
-        # The shorter side of an oriented rectangle rejects thin strips on skewed scans.
         source_sides = cv2.minAreaRect(source[indices])[1]
         target_sides = cv2.minAreaRect(target[indices])[1]
         if min(*source_sides, *target_sides) >= min_side:
@@ -695,11 +474,7 @@ def _select_best_clone_bucket(
     return best_pairs, best_supported
 
 
-def _render_clone_mask(
-    h: int,
-    w: int,
-    pairs: Sequence[tuple[tuple[float, float], tuple[float, float], float]],
-) -> np.ndarray:
+def _render_clone_mask(h: int, w: int, pairs: Sequence[_ClonePair]) -> np.ndarray:
     binary = np.zeros((h, w), dtype=np.uint8)
     for p1, p2, _corr in pairs:
         for pt in (p1, p2):
@@ -719,7 +494,7 @@ def _detect_copy_move_sift_akaze(
     text_blocks: Sequence[PdfTextBlock] = (),
     page_num: int = 1,
 ) -> tuple[int, float, bool, list[tuple[float, float, float, float]], np.ndarray]:
-    """Detect copy-move cloning via SIFT + AKAZE verified by dense ZNCC over >= 24x24 px patches."""
+    """Detect copy-move cloning via SIFT + AKAZE/ORB verified by dense ZNCC >= 0.85."""
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     h, w = gray.shape
     empty_mask = np.zeros((h, w), dtype=np.float32)
@@ -727,11 +502,8 @@ def _detect_copy_move_sift_akaze(
         return 0, 0.0, False, [], empty_mask
 
     pdf_text_mask = _build_pdf_text_mask(h, w, text_blocks, page_num) if text_blocks else None
-    all_buckets: dict[
-        tuple[int, int], list[tuple[tuple[float, float], tuple[float, float], float]]
-    ] = {}
+    all_buckets: dict[tuple[int, int], list[_ClonePair]] = {}
 
-    # 1. Primary: SIFT (scale/rotation invariant, Apache-2.0/BSD, patent expired 2020).
     _merge_keypoint_clone_buckets(
         gray,
         cv2.SIFT.create(nfeatures=1500),
@@ -741,10 +513,7 @@ def _detect_copy_move_sift_akaze(
         all_buckets,
     )
 
-    # 2. Secondary: AKAZE when available in the OpenCV build (with ZNCC-verified ORB fallback
-    # on OpenCV 5.x headless builds where AKAZE is omitted from core).
-    best_so_far = max((len(v) for v in all_buckets.values()), default=0)
-    if best_so_far < 6:
+    if max((len(v) for v in all_buckets.values()), default=0) < 6:
         secondary, sec_max_dist = _create_secondary_copy_move_detector()
         _merge_keypoint_clone_buckets(
             gray,
@@ -755,12 +524,10 @@ def _detect_copy_move_sift_akaze(
             all_buckets,
         )
 
-    # Scale with raster resolution so a re-export of a page needs similar spatial support.
     best_pairs, supported = _select_best_clone_bucket(all_buckets, max(12.0, 0.025 * min(h, w)))
     if len(best_pairs) < 6:
         return len(best_pairs), 0.0, False, [], empty_mask
 
-    # Require spatial extent >= 12 px to suppress tiny single-feature coincidences.
     pts1 = np.array([p[0] for p in best_pairs], dtype=np.float32)
     span = float(np.hypot(float(np.ptp(pts1[:, 0])), float(np.ptp(pts1[:, 1]))))
     if span < 12.0:
@@ -770,76 +537,6 @@ def _detect_copy_move_sift_akaze(
     binary = _render_clone_mask(h, w, best_pairs)
     boxes = contours_to_normalized_bboxes(binary, min_area=576, limit=6)
     return len(best_pairs), mean_zncc, supported, boxes, (binary > 0).astype(np.float32)
-
-
-def _detect_screen_replay_moire(rgb: np.ndarray) -> tuple[float, float, bool]:
-    """Detect off-axis screen-replay Moire peaks via 0/90-degree notched 2D FFT + specular glare."""
-    h, w = rgb.shape[:2]
-    n = min(512, h, w)
-    if n < 128:
-        return 0.0, 0.0, False
-
-    y0 = (h - n) // 2
-    x0 = (w - n) // 2
-    crop_rgb = rgb[y0 : y0 + n, x0 : x0 + n]
-    gray = cv2.cvtColor(crop_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
-
-    median_luma = float(np.median(gray))
-    if median_luma < 195.0:
-        glare_pixels = (
-            (crop_rgb[:, :, 0] > 248) & (crop_rgb[:, :, 1] > 248) & (crop_rgb[:, :, 2] > 248)
-        )
-        glare_ratio = float(glare_pixels.mean())
-    else:
-        glare_ratio = 0.0
-
-    # Skip near-flat surfaces with negligible visual contrast.
-    if float(np.std(gray)) < 4.0:
-        return 0.0, glare_ratio, False
-
-    win_1d = np.hanning(n).astype(np.float32)
-    windowed = (gray - float(gray.mean())) * np.outer(win_1d, win_1d)
-    spectrum = np.fft.fftshift(np.fft.fft2(windowed))
-    log_mag = np.log1p(np.abs(spectrum)).astype(np.float32)
-
-    cy, cx = n // 2, n // 2
-    yy, xx = np.ogrid[:n, :n]
-    dy = (yy - cy).astype(np.float32)
-    dx = (xx - cx).astype(np.float32)
-    radius = np.hypot(dy, dx)
-    angle_deg = np.abs(np.degrees(np.arctan2(dy, dx)))
-
-    # Notch out 0-degree (horizontal) and 90-degree (vertical) text-line harmonics (+/- 12 deg).
-    near_horiz = (angle_deg <= 12.0) | (angle_deg >= 168.0)
-    near_vert = np.abs(angle_deg - 90.0) <= 12.0
-    half = n / 2.0
-    annulus = (radius >= 0.12 * half) & (radius <= 0.85 * half) & (~near_horiz) & (~near_vert)
-
-    if int(annulus.sum()) < 256:
-        return 0.0, glare_ratio, False
-
-    # Subtract radial ring median to isolate sharp periodic interference spikes from 1/f roll-off.
-    r_int = np.rint(radius).astype(np.int32)
-    z_map = np.zeros((n, n), dtype=np.float32)
-    r_min = int(np.floor(0.12 * half))
-    r_max = int(np.ceil(0.85 * half))
-    for r_bin in range(r_min, r_max + 1):
-        ring_mask = annulus & (r_int == r_bin)
-        if int(ring_mask.sum()) < 16:
-            continue
-        vals = log_mag[ring_mask]
-        med = float(np.median(vals))
-        mad = max(float(np.median(np.abs(vals - med))), 0.18)
-        z_map[ring_mask] = (vals - med) / (1.4826 * mad)
-
-    # Enforce exact fftshift conjugate symmetry: DC is at (n//2, n//2), so the conjugate of
-    # (y, x) is (n - y, n - x) for 1 <= y, x < n.
-    sym_z = np.zeros_like(z_map)
-    sym_z[1:, 1:] = np.minimum(z_map[1:, 1:], z_map[n - 1 : 0 : -1, n - 1 : 0 : -1])
-    peak_z = float(sym_z.max())
-
-    detected = peak_z >= 6.8 or (peak_z >= 5.2 and glare_ratio >= 0.015)
-    return peak_z, glare_ratio, detected
 
 
 def _map_sub_bbox_to_page(
@@ -886,7 +583,7 @@ def _evaluate_single_jpeg_target(
     page_num: int,
 ) -> tuple[FraudFinding, np.ndarray] | None:
     try:
-        anom_map, ela_z, dq_score, grid_z, q_profile = _analyze_native_jpeg_forensics(
+        ela_map, ela_z, q_profile = _analyze_native_jpeg_ela(
             img.raw_bytes,
             img.quantization_tables,
             text_blocks=text_blocks,
@@ -896,41 +593,28 @@ def _evaluate_single_jpeg_target(
         log.debug("jpeg_forensics_skipped", page=page_num, xobject=img.name, error=repr(exc))
         return None
 
-    # Trigger only on strong localized JPEG editing or double-quantization + block-grid mismatch.
-    is_ela_spike = ela_z >= 8.5
-    is_dq_grid = dq_score >= 0.28 and (grid_z >= 5.5 or ela_z >= 6.0)
-    if not (is_ela_spike or is_dq_grid):
+    if ela_z < 8.5:
         return None
 
     boxes = contours_to_normalized_bboxes(
-        (anom_map >= 0.55).astype(np.uint8) * 255,
+        (ela_map >= 0.55).astype(np.uint8) * 255,
         min_area=120,
         limit=3,
     )
-    if not boxes and is_dq_grid:
-        boxes = [(0.0, 0.0, 1.0, 1.0)]
     if not boxes:
         return None
 
     page_bbox = _map_sub_bbox_to_page(boxes[0], img.bbox)
-    conf = round(
-        min(0.86, max(0.58, 0.50 + 0.03 * max(ela_z - 5.0, 0.0) + 0.4 * dq_score)),
-        4,
-    )
+    conf = round(min(0.86, max(0.58, 0.50 + 0.03 * max(ela_z - 5.0, 0.0))), 4)
     finding = FraudFinding(
         detector="visual_classical",
         tier=3,
-        code="VISUAL_JPEG_DOUBLE_QUANTIZATION" if is_dq_grid else "VISUAL_ELA_ANOMALY",
+        code="VISUAL_ELA_ANOMALY",
         severity="medium",
-        title=(
-            "JPEG double-quantization / DCT block-grid anomaly"
-            if is_dq_grid
-            else "Localized native JPEG compression anomaly"
-        ),
+        title="Localized native JPEG compression anomaly",
         detail=(
-            f"Page {page_num} native JPEG exhibits compression/DCT inconsistency "
-            f"(ela_z={ela_z:.1f}, dq={dq_score:.2f}, grid_z={grid_z:.1f}, "
-            f"q_table={q_profile.get('profile', 'unknown')})."
+            f"Page {page_num} native JPEG exhibits localized ELA divergence "
+            f"(ela_z={ela_z:.1f}, q_table={q_profile.get('profile', 'unknown')})."
         ),
         page=page_num,
         bbox=page_bbox,
@@ -941,12 +625,10 @@ def _evaluate_single_jpeg_target(
             "kind": "jpeg_forensics",
             "q_table_profile": q_profile,
             "ela_peak_z": round(ela_z, 3),
-            "dq_score": round(dq_score, 3),
-            "grid_mismatch_z": round(grid_z, 3),
             "xobject_name": img.name,
         },
     )
-    return finding, anom_map
+    return finding, ela_map
 
 
 def _evaluate_jpeg_targets(
@@ -954,7 +636,6 @@ def _evaluate_jpeg_targets(
     page_num: int,
     page_rgb: np.ndarray,
 ) -> tuple[list[FraudFinding], np.ndarray]:
-    """Run JPEG-native ELA + 8x8 DCT DQ/BAG checks strictly on native JPEG / PDF JPEG XObjects."""
     h, w = page_rgb.shape[:2]
     jpeg_heatmap = np.zeros((h, w), dtype=np.float32)
     findings: list[FraudFinding] = []
@@ -964,60 +645,15 @@ def _evaluate_jpeg_targets(
         for img in document.embedded_images
         if img.page == page_num and img.mime_type.lower() in _JPEG_MIMES and len(img.raw_bytes) > 0
     ]
-
-    # Never run JPEG ELA/DCT on rasterized vector PDFs or PNGs with zero native JPEG streams.
-    if not jpeg_targets:
-        return findings, jpeg_heatmap
-
     for img in jpeg_targets:
         result = _evaluate_single_jpeg_target(img, document.pdf_text_blocks, page_num)
         if result is None:
             continue
-        finding, anom_map = result
+        finding, ela_map = result
         findings.append(finding)
-        jpeg_heatmap = _project_anomaly_onto_heatmap(jpeg_heatmap, anom_map, img.bbox)
+        jpeg_heatmap = _project_anomaly_onto_heatmap(jpeg_heatmap, ela_map, img.bbox)
 
     return findings, jpeg_heatmap
-
-
-def _evaluate_noise_consistency(
-    rgb: np.ndarray,
-    exclude_mask: np.ndarray,
-    page_num: int,
-) -> tuple[FraudFinding | None, np.ndarray]:
-    noise_map, noise_z = _compute_text_masked_noise_map(rgb, exclude_mask)
-    if noise_z < 8.0:
-        return None, noise_map
-    noise_boxes = contours_to_normalized_bboxes(
-        (noise_map >= 0.60).astype(np.uint8) * 255,
-        min_area=256,
-        limit=3,
-    )
-    if not noise_boxes:
-        return None, noise_map
-
-    conf = round(min(0.84, 0.55 + 0.025 * (noise_z - 8.0)), 4)
-    finding = FraudFinding(
-        detector="visual_classical",
-        tier=3,
-        code="VISUAL_NOISE_INCONSISTENCY",
-        severity="medium",
-        title="Local background noise-floor inconsistency",
-        detail=(
-            f"Page {page_num} exhibits localized text-masked Haar-HH/SRM noise "
-            f"divergence (z={noise_z:.1f})."
-        ),
-        page=page_num,
-        bbox=noise_boxes[0],
-        signal_class="corroborating",
-        signal_family="visual_classical",
-        confidence=conf,
-        evidence_data={
-            "kind": "noise_consistency",
-            "peak_z": round(noise_z, 3),
-        },
-    )
-    return finding, noise_map
 
 
 def _evaluate_copy_move(
@@ -1062,97 +698,30 @@ def _evaluate_copy_move(
     return finding, clone_mask
 
 
-def _evaluate_screen_replay_finding(rgb: np.ndarray, page_num: int) -> FraudFinding | None:
-    moire_z, glare_ratio, moire_hit = _detect_screen_replay_moire(rgb)
-    if not moire_hit:
-        return None
-    conf = round(min(0.88, 0.65 + 0.03 * max(moire_z - 6.5, 0.0)), 4)
-    return FraudFinding(
-        detector="visual_classical",
-        tier=3,
-        code="KYC_SCREEN_REPLAY_MOIRE",
-        severity="high",
-        title="Screen-replay Moire interference detected",
-        detail=(
-            f"Page {page_num} notched 2D FFT detected off-axis periodic Moire "
-            f"peaks (peak_z={moire_z:.1f}, glare_ratio={glare_ratio:.3f})."
-        ),
-        page=page_num,
-        bbox=(0.0, 0.0, 1.0, 1.0),
-        signal_class="corroborating",
-        signal_family="kyc_spoof",
-        confidence=conf,
-        evidence_data={
-            "kind": "kyc_moire",
-            "moire_peak_z": round(moire_z, 3),
-            "glare_ratio": round(glare_ratio, 4),
-        },
-    )
-
-
-def _combine_page_heatmaps(h: int, w: int, maps: Sequence[np.ndarray]) -> np.ndarray:
-    aligned = [m if m.shape == (h, w) else np.zeros((h, w), dtype=np.float32) for m in maps]
-    return np.maximum.reduce(aligned)
-
-
-def _analyze_single_page(
-    document: NormalizedDocument,
-    page_num: int,
-    rgb: np.ndarray,
-    *,
-    run_kyc_moire: bool,
-) -> tuple[list[FraudFinding], np.ndarray]:
-    h, w = rgb.shape[:2]
-    exclude_mask = _build_ink_and_text_mask(rgb, document.pdf_text_blocks, page_num)
-
-    # 1. JPEG-native Q-table, 8x8 DCT block-grid alignment, and DQ check.
-    jpeg_findings, jpeg_map = _evaluate_jpeg_targets(document, page_num, rgb)
-    page_findings = list(jpeg_findings)
-
-    # 2. Text-masked Haar-HH + SRM residual noise consistency.
-    noise_finding, noise_map = _evaluate_noise_consistency(rgb, exclude_mask, page_num)
-    if noise_finding is not None:
-        page_findings.append(noise_finding)
-
-    # 3. SIFT + AKAZE copy-move with dense ZNCC verification.
-    clone_finding, clone_mask = _evaluate_copy_move(rgb, document.pdf_text_blocks, page_num)
-    if clone_finding is not None:
-        page_findings.append(clone_finding)
-
-    # 4. Notched 2D FFT Moire & specular glare screen-replay check.
-    if run_kyc_moire:
-        moire_finding = _evaluate_screen_replay_finding(rgb, page_num)
-        if moire_finding is not None:
-            page_findings.append(moire_finding)
-
-    combined = _combine_page_heatmaps(h, w, (jpeg_map, noise_map, clone_mask))
-    return page_findings, combined
-
-
 def _analyze_normalized_document(
     document: NormalizedDocument,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult:
     findings: list[FraudFinding] = []
     evidence: list[tuple[int, GeneratedEvidence]] = []
 
-    pages = document.pages_rgb[:max_pages]
-    run_kyc_moire = enable_mobile_kyc_spoof
-    if run_kyc_moire is None:
-        run_kyc_moire = not document.is_pdf and document.mime_type.lower() in _PHOTO_MIMES
+    for page_num, rgb in enumerate(document.pages_rgb[:max_pages], start=1):
+        h, w = rgb.shape[:2]
+        jpeg_findings, jpeg_map = _evaluate_jpeg_targets(document, page_num, rgb)
+        page_findings = list(jpeg_findings)
 
-    for page_num, rgb in enumerate(pages, start=1):
-        page_findings, combined = _analyze_single_page(
-            document,
-            page_num,
-            rgb,
-            run_kyc_moire=run_kyc_moire,
-        )
+        clone_finding, clone_mask = _evaluate_copy_move(rgb, document.pdf_text_blocks, page_num)
+        if clone_finding is not None:
+            page_findings.append(clone_finding)
+
         if not page_findings:
             continue
 
+        combined = np.maximum(
+            jpeg_map if jpeg_map.shape == (h, w) else np.zeros((h, w), dtype=np.float32),
+            clone_mask if clone_mask.shape == (h, w) else np.zeros((h, w), dtype=np.float32),
+        )
         artifact_idx = len(findings)
         findings.extend(page_findings)
         evidence.append(
@@ -1175,7 +744,6 @@ def analyze_visual_classical_bytes(
     data_or_mime: bytes | str,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult:
     """Backward-compatible wrapper accepting ``(artifact, data)`` or ``(data, mime_type)``."""
     if isinstance(artifact_or_data, ArtifactRef):
@@ -1196,11 +764,7 @@ def analyze_visual_classical_bytes(
         )
         doc = normalize_document(ref, artifact_or_data, max_pages=max_pages, dpi=150)
 
-    return _analyze_normalized_document(
-        doc,
-        max_pages=max_pages,
-        enable_mobile_kyc_spoof=enable_mobile_kyc_spoof,
-    )
+    return _analyze_normalized_document(doc, max_pages=max_pages)
 
 
 @overload
@@ -1208,7 +772,6 @@ def analyze_visual_classical(
     document: NormalizedDocument,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult: ...
 
 
@@ -1218,7 +781,6 @@ def analyze_visual_classical(
     mime_type: str,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult: ...
 
 
@@ -1227,20 +789,10 @@ def analyze_visual_classical(
     mime_type: str | None = None,
     *,
     max_pages: int = 5,
-    enable_mobile_kyc_spoof: bool | None = None,
 ) -> DetectorResult:
-    """Run classical visual forensics. With no policy override, check photos for screen replay."""
+    """Run lean classical visual forensics (native JPEG ELA + ZNCC-verified copy-move)."""
     if isinstance(document, NormalizedDocument):
-        return _analyze_normalized_document(
-            document,
-            max_pages=max_pages,
-            enable_mobile_kyc_spoof=enable_mobile_kyc_spoof,
-        )
+        return _analyze_normalized_document(document, max_pages=max_pages)
     if mime_type is None:
         raise TypeError("mime_type is required when passing raw bytes to analyze_visual_classical.")
-    return analyze_visual_classical_bytes(
-        document,
-        mime_type,
-        max_pages=max_pages,
-        enable_mobile_kyc_spoof=enable_mobile_kyc_spoof,
-    )
+    return analyze_visual_classical_bytes(document, mime_type, max_pages=max_pages)

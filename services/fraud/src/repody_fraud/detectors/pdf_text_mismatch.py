@@ -46,8 +46,13 @@ _OCR_INSTANCE: Any = None
 
 @dataclass
 class _ZOrderState:
+    page_h: float
     text_first_idx: dict[str, int] = field(default_factory=dict)
     white_fill_indices: list[int] = field(default_factory=list)
+    white_fill_bboxes: list[tuple[int, tuple[float, float, float, float]]] = field(
+        default_factory=list
+    )
+    pending_path_points: list[tuple[float, float]] = field(default_factory=list)
     image_last_idx: dict[str, int] = field(default_factory=dict)
     tr3_snippets: set[str] = field(default_factory=set)
     fill_color_stack: list[tuple[float, ...]] = field(default_factory=lambda: [(0.0,)])
@@ -67,7 +72,7 @@ class _PageOverlayContext:
 
 
 def _get_rapidocr_instance() -> Any:
-    """Lazily initialize ``RapidOCR`` once per process, gracefully returning ``None`` if unavailable."""
+    """Lazily initialize ``RapidOCR`` once per process with bounded ORT arena/threads."""
     global _OCR_INITIALIZED, _OCR_INSTANCE
     if _OCR_INITIALIZED:
         return _OCR_INSTANCE
@@ -75,9 +80,17 @@ def _get_rapidocr_instance() -> Any:
         if _OCR_INITIALIZED:
             return _OCR_INSTANCE
         try:
+            import cv2
             from rapidocr import RapidOCR
 
-            _OCR_INSTANCE = RapidOCR()
+            cv2.setNumThreads(1)
+            _OCR_INSTANCE = RapidOCR(
+                params={
+                    "EngineConfig.onnxruntime.enable_cpu_mem_arena": False,
+                    "EngineConfig.onnxruntime.intra_op_num_threads": 1,
+                    "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+                }
+            )
         except Exception:
             _OCR_INSTANCE = None
         finally:
@@ -270,6 +283,31 @@ def _record_text_tokens(txt: str, seq_idx: int, state: _ZOrderState) -> None:
         state.text_first_idx.setdefault(tok, seq_idx)
 
 
+def _record_path_geometry(op: str, operands: Any, state: _ZOrderState) -> None:
+    if op == "re" and len(operands) >= 4:
+        with contextlib.suppress(TypeError, ValueError):
+            x, y, w, h = (float(operands[i]) for i in range(4))
+            state.pending_path_points.extend([(x, y), (x + w, y + h)])
+    elif op in ("m", "l") and len(operands) >= 2:
+        with contextlib.suppress(TypeError, ValueError):
+            state.pending_path_points.append((float(operands[0]), float(operands[1])))
+
+
+def _flush_white_fill_bbox(seq_idx: int, state: _ZOrderState) -> None:
+    if not state.pending_path_points:
+        return
+    xs = [pt[0] for pt in state.pending_path_points]
+    ys = [pt[1] for pt in state.pending_path_points]
+    state.pending_path_points.clear()
+    x0, x1 = min(xs), max(xs)
+    y0_pdf, y1_pdf = min(ys), max(ys)
+    if x1 <= x0 or y1_pdf <= y0_pdf:
+        return
+    top = state.page_h - y1_pdf
+    bot = state.page_h - y0_pdf
+    state.white_fill_bboxes.append((seq_idx, (x0, top, x1, bot)))
+
+
 def _process_z_order_instruction(
     seq_idx: int,
     operands: Any,
@@ -289,8 +327,16 @@ def _process_z_order_instruction(
             state.cur_tr = int(operands[0])
     elif op in _TEXT_SHOW_OPS:
         _record_text_tokens(_extract_text_op_string(op, operands), seq_idx, state)
-    elif op in _FILL_PAINT_OPS and _is_white_fill(state.cur_fill):
-        state.white_fill_indices.append(seq_idx)
+    elif op in ("re", "m", "l"):
+        _record_path_geometry(op, operands, state)
+    elif op in _FILL_PAINT_OPS:
+        if _is_white_fill(state.cur_fill):
+            state.white_fill_indices.append(seq_idx)
+            _flush_white_fill_bbox(seq_idx, state)
+        else:
+            state.pending_path_points.clear()
+    elif op in ("S", "s", "n"):
+        state.pending_path_points.clear()
     elif op == "Do" and operands:
         img_name = str(operands[0]).lstrip("/")
         if img_name:
@@ -299,18 +345,24 @@ def _process_z_order_instruction(
 
 def _extract_z_order_events(
     pike_page: pikepdf.Page,
-) -> tuple[dict[str, int], list[int], dict[str, int], set[str]]:
-    """Parse content-stream operator order for text, white fills, and XObject ``Do`` calls.
-
-    Returns ``(text_first_idx, white_fill_indices, image_last_idx, tr3_snippets)``.
-    """
-    state = _ZOrderState()
+    *,
+    page_h: float,
+) -> tuple[
+    dict[str, int],
+    list[int],
+    list[tuple[int, tuple[float, float, float, float]]],
+    dict[str, int],
+    set[str],
+]:
+    """Parse content-stream operator order for text, white fills, and XObject ``Do`` calls."""
+    state = _ZOrderState(page_h=page_h)
     try:
         instructions = pikepdf.parse_content_stream(pike_page)
     except Exception:
         return (
             state.text_first_idx,
             state.white_fill_indices,
+            state.white_fill_bboxes,
             state.image_last_idx,
             state.tr3_snippets,
         )
@@ -321,6 +373,7 @@ def _extract_z_order_events(
     return (
         state.text_first_idx,
         state.white_fill_indices,
+        state.white_fill_bboxes,
         state.image_last_idx,
         state.tr3_snippets,
     )
@@ -407,11 +460,11 @@ def _build_ocr_contradiction_finding(
         detector="pdf_text_mismatch",
         tier=1,
         code="PDF_TEXT_OCR_WHITEOUT_MISMATCH",
-        severity="critical",
-        signal_class="hard",
+        severity="high",
+        signal_class="corroborating",
         signal_family="pdf_text_mismatch",
-        confidence=0.96,
-        title="Rendered OCR digits contradict underlying PDF text layer",
+        confidence=0.82,
+        title="Rendered OCR digits differ from underlying PDF text layer",
         detail=(
             f"Page {page_num} PDF text layer states {pdf_text!r} while rendered "
             f"pixels read {combined_ocr_text!r} (OCR conf={max_conf:.2f})."
@@ -441,10 +494,10 @@ def _build_obscured_ocr_finding(
         detector="pdf_text_mismatch",
         tier=1,
         code="PDF_TEXT_OCR_WHITEOUT_MISMATCH",
-        severity="critical",
-        signal_class="hard",
+        severity="high",
+        signal_class="corroborating",
         signal_family="pdf_text_mismatch",
-        confidence=0.96,
+        confidence=0.82,
         title="Hidden PDF numeric token obscured from rendered OCR text",
         detail=(
             f"Page {page_num} PDF text layer contains {pdf_text!r} under an opaque "
@@ -585,10 +638,26 @@ def _collect_white_shapes(
     return white_shapes
 
 
+def _shape_paint_index(
+    shape_bbox: tuple[float, float, float, float],
+    white_fill_bboxes: list[tuple[int, tuple[float, float, float, float]]],
+    fallback_idx: int,
+) -> int:
+    """Resolve the paint index of a specific white shape rather than page-global max."""
+    matched = [
+        seq_idx
+        for seq_idx, rect_bbox in white_fill_bboxes
+        if _bbox_iou(shape_bbox, rect_bbox) >= 0.70
+    ]
+    if matched:
+        return max(matched)
+    return fallback_idx
+
+
 def _find_whiteout_hits_for_shape(
     shape: dict[str, Any],
     ctx: _PageOverlayContext,
-    max_white_idx: int,
+    shape_paint_idx: int,
     overlaid_words: set[str],
 ) -> list[dict[str, Any]]:
     hits: list[dict[str, Any]] = []
@@ -597,8 +666,8 @@ def _find_whiteout_hits_for_shape(
         if coverage < 0.65:
             continue
         t_idx = _word_paint_index(span["text"], ctx.text_first_idx)
-        # Confirm Z-order: a white fill occurred AFTER the text was drawn.
-        if t_idx is not None and max_white_idx <= t_idx:
+        # Confirm per-shape Z-order: this white shape was painted AFTER the covered text.
+        if t_idx is not None and shape_paint_idx <= t_idx:
             continue
         overlaid_words.add(span["text"])
         hits.append(
@@ -615,17 +684,17 @@ def _detect_whiteout_mask_finding(
     plumber_page: Any,
     ctx: _PageOverlayContext,
     white_fill_indices: list[int],
+    white_fill_bboxes: list[tuple[int, tuple[float, float, float, float]]],
     overlaid_words: set[str],
 ) -> FraudFinding | None:
     if not white_fill_indices:
         return None
-    max_white_idx = max(white_fill_indices)
+    fallback_idx = max(white_fill_indices)
     white_shapes = _collect_white_shapes(plumber_page, ctx)
     whiteout_hits: list[dict[str, Any]] = []
     for shape in white_shapes:
-        whiteout_hits.extend(
-            _find_whiteout_hits_for_shape(shape, ctx, max_white_idx, overlaid_words)
-        )
+        shape_idx = _shape_paint_index(shape["raw_bbox"], white_fill_bboxes, fallback_idx)
+        whiteout_hits.extend(_find_whiteout_hits_for_shape(shape, ctx, shape_idx, overlaid_words))
 
     if not whiteout_hits:
         return None
@@ -741,6 +810,7 @@ def _analyze_page_overlays(
     *,
     enable_ocr_diff: bool,
     has_font_anomaly: bool,
+    explicit_ocr_runner: bool = False,
 ) -> tuple[list[FraudFinding], tuple[int, list[dict[str, Any]], set[str], bool] | None]:
     pw = float(plumber_page.width or 0.0)
     ph = float(plumber_page.height or 0.0)
@@ -748,8 +818,8 @@ def _analyze_page_overlays(
     if not spans:
         return [], None
 
-    text_first_idx, white_fill_indices, image_last_idx, tr3_snippets = _extract_z_order_events(
-        pike_page
+    text_first_idx, white_fill_indices, white_fill_bboxes, image_last_idx, tr3_snippets = (
+        _extract_z_order_events(pike_page, page_h=ph)
     )
     visible_spans = [s for s in spans if s["text"] not in tr3_snippets]
     if not visible_spans:
@@ -766,7 +836,9 @@ def _analyze_page_overlays(
     overlaid_words: set[str] = set()
     page_findings: list[FraudFinding] = []
 
-    whiteout = _detect_whiteout_mask_finding(plumber_page, ctx, white_fill_indices, overlaid_words)
+    whiteout = _detect_whiteout_mask_finding(
+        plumber_page, ctx, white_fill_indices, white_fill_bboxes, overlaid_words
+    )
     if whiteout is not None:
         page_findings.append(whiteout)
 
@@ -775,9 +847,10 @@ def _analyze_page_overlays(
         page_findings.append(raster)
 
     page_has_overlay = bool(page_findings)
-    has_numeric_tokens = any(_HIGH_VALUE_TOKEN_RE.search(str(s["text"])) for s in visible_spans)
     ocr_entry: tuple[int, list[dict[str, Any]], set[str], bool] | None = None
-    if enable_ocr_diff and (page_has_overlay or has_font_anomaly or has_numeric_tokens):
+    # Gate RapidOCR strictly to pages with suspected overlays or font anomalies (or injected test runner)
+    # so clean digital PDFs never pay the ONNX OCR memory and latency cost.
+    if enable_ocr_diff and (page_has_overlay or has_font_anomaly or explicit_ocr_runner):
         ocr_entry = (page_num, visible_spans, overlaid_words, page_has_overlay)
 
     return page_findings, ocr_entry
@@ -857,6 +930,7 @@ def analyze_pdf_text_mismatch(
                     plumber_pdf.pages[idx],
                     enable_ocr_diff=enable_ocr_diff,
                     has_font_anomaly=has_font_anomaly,
+                    explicit_ocr_runner=ocr_runner is not None,
                 )
                 findings.extend(page_findings)
                 if ocr_entry is not None:

@@ -1,9 +1,6 @@
 """Tier-2 banking mathematical, identity, and cross-document semantic detectors."""
 
-from repody_fraud.detectors.semantic.bank_statement import (
-    analyze_bank_statement,
-    compute_benford_mad,
-)
+from repody_fraud.detectors.semantic.bank_statement import analyze_bank_statement
 from repody_fraud.detectors.semantic.cross_document import analyze_cross_document
 from repody_fraud.detectors.semantic.financial import (
     analyze_dates,
@@ -32,7 +29,6 @@ __all__ = [
     "analyze_identity",
     "analyze_invoice",
     "analyze_payslip",
-    "compute_benford_mad",
     "compute_mrz_check_digit",
     "validate_eu_vat",
     "validate_fr_nir",

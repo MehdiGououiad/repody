@@ -1,14 +1,11 @@
-"""Protocol ports for persistence, object storage, and swappable forensic engines."""
+"""Protocol ports for persistence and object storage."""
 
 from typing import Protocol
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
-from repody_common.ports import VisualExplainer as VisualExplainer
-from repody_fraud.detectors.ingest import NormalizedDocument
 from repody_fraud.schemas.analyses import (
     AnalysisMode,
     AnalysisResponse,
-    DetectorResult,
     FingerprintMatch,
     FraudAnalysisListResponse,
     PageFingerprint,
@@ -84,33 +81,3 @@ class ArtifactStorage(Protocol):
     async def get_bytes(
         self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
     ) -> bytes: ...
-
-
-class VisualTamperingDetector(Protocol):
-    """Swappable Tier-3 visual tampering localizer (e.g., tiled CAT-Net v2 / SAFIRE ONNX)."""
-
-    name: str
-
-    def is_available(self) -> bool: ...
-
-    def analyze_document_sync(
-        self,
-        document: NormalizedDocument,
-        *,
-        max_pages: int = 5,
-    ) -> DetectorResult: ...
-
-
-class GenAiDetector(Protocol):
-    """Swappable Tier-3 synthetic / AI-generated document detector (e.g., commfor-model-384 / RINE)."""
-
-    name: str
-
-    def is_available(self) -> bool: ...
-
-    def analyze_document_sync(
-        self,
-        document: NormalizedDocument,
-        *,
-        max_pages: int = 5,
-    ) -> DetectorResult: ...
