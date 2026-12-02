@@ -12,10 +12,11 @@ import c2pa
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.ingest import EmbeddedImageInfo, NormalizedDocument
 
+# IPTC digitalSourceType vocabulary identifiers are canonical http:// URI strings (not HTTP calls).
 _AI_SOURCE_URIS = frozenset(
     {
-        "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
-        "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia",
+        "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",  # NOSONAR(S5332)
+        "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia",  # NOSONAR(S5332)
     }
 )
 
@@ -155,7 +156,7 @@ def _scan_assertions_for_provenance(
                 edited_actions.append(action_name)
             source = act.get("digitalSourceType")
             if isinstance(source, str):
-                canonical = source.strip().replace("https://", "http://", 1)
+                canonical = source.strip().replace("https://", "http://", 1)  # NOSONAR(S5332)
                 if canonical in _AI_SOURCE_URIS and canonical not in ai_sources:
                     ai_sources.append(canonical)
 

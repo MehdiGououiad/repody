@@ -223,6 +223,20 @@ def _ground_finding_to_text_blocks(
     return item.model_copy(update=updates)
 
 
+def _collect_source_colocations(
+    source_findings: Sequence[tuple[int, FraudFinding, str]],
+    colocated_peers: dict[int, set[str]],
+) -> None:
+    pages_by_field: dict[str, set[int]] = {}
+    for _, item, _ in source_findings:
+        if item.page is not None and (field := _canonical_field(item)):
+            pages_by_field.setdefault(field, set()).add(item.page)
+    for (i, fi, fam_i), (j, fj, fam_j) in combinations(source_findings, 2):
+        if fam_i != fam_j and _spatially_colocated(fi, fj, pages_by_field=pages_by_field):
+            colocated_peers.setdefault(i, set()).add(fam_j)
+            colocated_peers.setdefault(j, set()).add(fam_i)
+
+
 def _find_colocated_peers(enriched: Sequence[FraudFinding]) -> dict[int, set[str]]:
     by_source: dict[str, list[tuple[int, FraudFinding, str]]] = {}
     for idx, item in enumerate(enriched):
@@ -232,14 +246,7 @@ def _find_colocated_peers(enriched: Sequence[FraudFinding]) -> dict[int, set[str
             )
     colocated_peers: dict[int, set[str]] = {}
     for source_findings in by_source.values():
-        pages_by_field: dict[str, set[int]] = {}
-        for _, item, _ in source_findings:
-            if item.page is not None and (field := _canonical_field(item)):
-                pages_by_field.setdefault(field, set()).add(item.page)
-        for (i, fi, fam_i), (j, fj, fam_j) in combinations(source_findings, 2):
-            if fam_i != fam_j and _spatially_colocated(fi, fj, pages_by_field=pages_by_field):
-                colocated_peers.setdefault(i, set()).add(fam_j)
-                colocated_peers.setdefault(j, set()).add(fam_i)
+        _collect_source_colocations(source_findings, colocated_peers)
     return colocated_peers
 
 

@@ -118,13 +118,13 @@ def _try_babel_decimal(raw: str, locale: str | None) -> Decimal | None:
     symbols = babel_locale.number_symbols.get("latn", {})
     group_sym = str(symbols.get("group") or "")
     decimal_sym = str(symbols.get("decimal") or "")
-    candidate = re.sub(r"[^\d,.\-\s\u00a0\u202f]", "", raw).strip()
+    candidate = re.sub(r"[^\d,.\-\s]", "", raw).strip()
     if not candidate:
         return None
     if group_sym in ("\u202f", "\u00a0", " "):
-        candidate = re.sub(r"[\s\u00a0\u202f]+", group_sym, candidate)
+        candidate = re.sub(r"\s+", group_sym, candidate)
     else:
-        candidate = re.sub(r"[\s\u00a0\u202f]+", "", candidate)
+        candidate = re.sub(r"\s+", "", candidate)
     if (
         decimal_sym == ","
         and group_sym != "."

@@ -534,13 +534,14 @@ class FraudService:
         document_context: dict[str, IdpDocumentContext] | None = None,
     ) -> AnalysisResponse:
         policy = await self._store.get_policy(account_id=account_id, document_type=document_type)
+        single_source_id = blobs[0][0].artifact_id if len(blobs) == 1 else None
         findings = (
             analyze_cross_field(
                 extracted_data,
                 document_type=policy.document_type,
                 policy=policy,
                 document_context=document_context,
-                single_source_artifact_id=blobs[0][0].artifact_id if len(blobs) == 1 else None,
+                single_source_artifact_id=single_source_id,
             )
             if extracted_data
             else []
