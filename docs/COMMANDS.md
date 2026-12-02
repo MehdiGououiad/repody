@@ -38,17 +38,20 @@ stops it for you.
 
 Which tool owns which rule: [CODE-QUALITY.md](./CODE-QUALITY.md).
 
-| Command                                    | What it does                                                          |
-| ------------------------------------------ | --------------------------------------------------------------------- |
-| `bun run verify`                           | Lint, format, types and dead code, both languages (what CI checks)    |
-| `bun run review:check`                     | `verify`, the backend tests and the deploy checks                     |
-| `bun lint` / `bun run lint:py`             | oxlint and oxfmt / ruff and import-linter                             |
-| `bun run lint:fix` / `bun run lint:py:fix` | Apply the safe fixes                                                  |
-| `bun run format`                           | Reformat everything (oxfmt and ruff); `bun fmt` is the frontend part  |
-| `bun check` / `bun run typecheck:py`       | TypeScript (`tsc --noEmit`) / pyright                                 |
-| `bun run deadcode`                         | Unused files, exports and dependencies (knip)                         |
-| `bun run architecture:check`               | The backend's import layers (import-linter)                           |
-| `bun run codegen:api`                      | Regenerate the OpenAPI document, its TypeScript types and the catalog |
+| Command                                    | What it does                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------ |
+| `bun run verify`                           | Lint, format, types and dead code, both languages (what CI checks)             |
+| `bun run review:check`                     | `verify`, the backend tests and the deploy checks                              |
+| `bun lint` / `bun run lint:py`             | oxlint and oxfmt / ruff and import-linter                                      |
+| `bun run lint:fix` / `bun run lint:py:fix` | Apply the safe fixes                                                           |
+| `bun run format`                           | Reformat everything (oxfmt and ruff); `bun fmt` is the frontend part           |
+| `bun check` / `bun run typecheck:py`       | TypeScript (`tsc --noEmit`) / pyright                                          |
+| `bun run deadcode`                         | Unused files, exports and dependencies (knip)                                  |
+| `bun run architecture:check`               | Import layers for backend, Core Spine, and Fraud Shield (import-linter)        |
+| `bun run lint:services`                    | ruff + import-linter for `repody-common`, Core Spine, Fraud Shield, benchmarks |
+| `bun run typecheck:services`               | pyright for `repody-common`, Core Spine, Fraud Shield, benchmarks              |
+| `bun run codegen:api`                      | Regenerate IDP OpenAPI document, TypeScript types, and catalog                 |
+| `bun run codegen:core`                     | Regenerate Core Spine OpenAPI document and TypeScript types                    |
 
 In a OneDrive folder, `knip` can report false positives: OneDrive turns folders into reparse
 points that its file walker skips.
@@ -57,16 +60,18 @@ points that its file walker skips.
 
 Details: [DEVELOPMENT.md](./DEVELOPMENT.md#tests).
 
-| Command                    | What it runs                                             |
-| -------------------------- | -------------------------------------------------------- |
-| `bun test`                 | Frontend unit tests                                      |
-| `bun run test:api`         | Backend unit and integration tests (needs Postgres)      |
-| `bun run test:unit`        | Backend unit tests only                                  |
-| `bun run test:integration` | Backend integration tests only                           |
-| `bun run test:live`        | Backend tests against a running stack                    |
-| `bun run test:e2e`         | Every Playwright spec against `bun run platform`         |
-| `bun run test:e2e:smoke`   | Playwright: sign-in and navigation                       |
-| `bun run test:platform`    | Playwright against a Compose stack (CI's `platform` job) |
+| Command                    | What it runs                                                |
+| -------------------------- | ----------------------------------------------------------- |
+| `bun test`                 | Frontend unit tests                                         |
+| `bun run test:api`         | Backend unit and integration tests (needs Postgres)         |
+| `bun run test:services`    | `repody-common`, Core Spine, Fraud Shield & benchmark tests |
+| `bun run test:unit`        | Backend unit tests only                                     |
+| `bun run test:integration` | Backend integration tests only                              |
+| `bun run test:live`        | Backend tests against a running stack                       |
+| `bun run test:e2e`         | Every Playwright spec against `bun run platform`            |
+| `bun run test:e2e:modular` | Playwright modular platform E2E (in-memory Core + Fraud)    |
+| `bun run test:e2e:smoke`   | Playwright: sign-in and navigation                          |
+| `bun run test:platform`    | Playwright against a Compose stack (CI's `platform` job)    |
 
 ## Images, deploy and security
 

@@ -52,11 +52,18 @@ is made an error on purpose.
   it with the status, `detail` and `Retry-After`. Inside `except`, raise `... from exc`.
 - **Shared helpers have one home.** Display formatting (durations, bytes) lives in
   `lib/utils.ts`, numbers and percentages go through next-intl's formatter; dates render through
-  `components/shared/date-time.tsx`; clipboard copy in `lib/hooks/use-copy-to-clipboard.ts`.
+  `components/shared/date-time.tsx` and `components/shared/relative-time.tsx`; clipboard copy lives
+  in `lib/hooks/use-copy-to-clipboard.ts`; Core client/server fetchers live in
+  `lib/api/core-fetch.ts` and `lib/api/core-server.ts`; shared Python DB/S3/OIDC/contract helpers
+  live in `packages/repody-common`.
 - **One source per contract.** Status values are Python `Literal`s; the database CHECKs, the
-  OpenAPI schema and the generated TypeScript types all come from them. The rule operators each
-  field type takes come from the API's catalog, generated into `lib/api/catalog.json` with the
-  OpenAPI schema (`bun run codegen:api`), not a hand-written frontend copy.
+  OpenAPI schemas and the generated TypeScript types all come from them (`bun run codegen:api` for
+  IDP, `bun run codegen:core` for Core Spine). The rule operators each field type takes come from
+  the API's catalog, generated into `lib/api/catalog.json`, not a hand-written frontend copy.
+- **Layer enforcement across all three services.** `bun run architecture:check` runs import-linter
+  on `backend`, `services/core`, and `services/fraud` (including enforcing that `repody_fraud` stays
+  FastAPI-free per [ADR 014](./adr/014-core-orchestrates-agents.md)), while `.oxlintrc.json`
+  enforces frontend module isolation across `modules/core`, `modules/fraud`, and `modules/pipelines`.
 
 ## Backend Layers
 

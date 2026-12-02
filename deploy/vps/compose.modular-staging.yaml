@@ -20,7 +20,7 @@ x-hatchet: &hatchet
 
 x-core-env: &core-env
   <<: *hatchet
-  REPODY_CORE_DEPLOYMENT_ENVIRONMENT: staging
+  REPODY_CORE_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-staging}
   REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core:${REPODY_CORE_DB_PASSWORD:?}@module-postgres:5432/repody_core
   REPODY_CORE_DB_POOL_SIZE: "4"
   REPODY_CORE_DB_MAX_OVERFLOW: "4"
@@ -42,7 +42,7 @@ x-core-env: &core-env
 
 x-fraud-env: &fraud-env
   <<: *hatchet
-  FRAUD_DEPLOYMENT_ENVIRONMENT: staging
+  FRAUD_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-staging}
   FRAUD_DATABASE_URL: postgresql+asyncpg://repody_fraud:${REPODY_FRAUD_DB_PASSWORD:?}@module-postgres:5432/repody_fraud
   FRAUD_DB_POOL_SIZE: "4"
   FRAUD_DB_MAX_OVERFLOW: "4"
@@ -84,6 +84,11 @@ services:
     image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+        labels: com.docker.compose.service,com.docker.compose.project
     command: [postgres, -c, shared_buffers=128MB, -c, max_connections=80]
     shm_size: 128mb
     environment:
@@ -138,6 +143,7 @@ services:
     <<: *modular-app
     image: ${REPODY_CORE_IMAGE:?}
     command: [python, -m, repody_core.worker]
+    stop_grace_period: 120s
     depends_on:
       core-migrate: { condition: service_completed_successfully }
       hatchet-token: { condition: service_completed_successfully }
@@ -166,6 +172,7 @@ services:
     <<: *modular-app
     image: ${REPODY_FRAUD_IMAGE:?}
     command: [python, -m, repody_fraud.worker]
+    stop_grace_period: 180s
     depends_on:
       fraud-migrate: { condition: service_completed_successfully }
       hatchet-token: { condition: service_completed_successfully }

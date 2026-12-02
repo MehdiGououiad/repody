@@ -19,12 +19,12 @@ Laptop Compose: [LOCAL.md](./LOCAL.md). Commands: [COMMANDS.md](./COMMANDS.md). 
 Repody deploys only the licensed product modules (`modules.*` in `values.yaml`). Unselected modules
 emit zero Deployments, Services, Jobs, HPAs, PDBs, or Ingress rules.
 
-| Profile                | Helm flags / values                                                                     | Workloads rendered                                                     | `REPODY_ENABLED_MODULES` |
-| ---------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------ |
-| **IDP-only (default)** | `modules.idp.enabled=true`, `modules.core.enabled=false`, `modules.fraud.enabled=false` | `api`, `worker`, `migrations`, `web`                                   | `idp`                    |
-| **IDP + Governance**   | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=false`  | `api`, `worker`, `core`, optional `core-worker`, `web`                 | `idp`                    |
-| **Fraud-only**         | `modules.idp.enabled=false`, `modules.fraud.enabled=true` (`core` auto-enables)         | `core`, `fraud`, `fraud-worker`, `web` (zero IDP workloads)            | `fraud`                  |
-| **Full platform**      | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=true`   | `api`, `worker`, `core`, `core-worker`, `fraud`, `fraud-worker`, `web` | `idp,fraud`              |
+| Profile                | Helm flags / values                                                                     | Workloads rendered                                                | `REPODY_ENABLED_MODULES` |
+| ---------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------ |
+| **IDP-only (default)** | `modules.idp.enabled=true`, `modules.core.enabled=false`, `modules.fraud.enabled=false` | `api`, `worker`, `migrations`, `web`                              | `idp`                    |
+| **IDP + Governance**   | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=false`  | `api`, `worker`, `core`, optional `core-worker`, `web`            | `idp`                    |
+| **Fraud-only**         | `modules.idp.enabled=false`, `modules.fraud.enabled=true` (`core` auto-enables)         | `core`, `core-worker`, `fraud-worker`, `web` (zero IDP workloads) | `fraud`                  |
+| **Full platform**      | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=true`   | `api`, `worker`, `core`, `core-worker`, `fraud-worker`, `web`     | `idp,fraud`              |
 
 The chart refuses an installation with both `modules.idp.enabled=false` and
 `modules.fraud.enabled=false`.
@@ -86,9 +86,8 @@ license:
   existingSecret: repody-license
 ```
 
-Both `repody-core` (`REPODY_CORE_LICENSE_TOKEN`, `REPODY_CORE_LICENSE_PUBLIC_KEY_PEM`) and
-`repody-web` (`REPODY_LICENSE_TOKEN`, `REPODY_LICENSE_PUBLIC_KEY`) mount these keys as optional
-`secretKeyRef` environment variables.
+`repody-core` (`REPODY_CORE_LICENSE_TOKEN`, `REPODY_CORE_LICENSE_PUBLIC_KEY_PEM`) mounts these keys as optional
+`secretKeyRef` environment variables and serves verified module entitlements to `repody-web`.
 
 ## What the cluster provides
 
@@ -210,12 +209,12 @@ Hub + Four-Eyes Cases).
 ## How the pieces connect
 
 - **Web to APIs:** the web pod receives `REPODY_ENABLED_MODULES` plus only the enabled internal
-  service URLs: `INTERNAL_API_URL=http://<release>-api:8000` (IDP),
-  `INTERNAL_CORE_API_URL=http://<release>-core:8000` (Core Spine), and
-  `INTERNAL_FRAUD_API_URL=http://<release>-fraud:8000` (Fraud Shield). Next.js proxies browser
+  service URLs: `INTERNAL_API_URL=http://<release>-api:8000` (IDP) and
+  `INTERNAL_CORE_API_URL=http://<release>-core:8000` (Core Spine, including Fraud scan/report routes;
+  `repody-fraud-worker` exposes no HTTP API per [ADR 014](./adr/014-core-orchestrates-agents.md)). Next.js proxies browser
   requests internally, so the same image works on Compose and Kubernetes.
 - **OIDC:** browsers use `AUDIT_OIDC_ISSUER` (public URL). If pods cannot reach that URL, set `web.internalIssuer` and `config.AUDIT_OIDC_JWKS_URL` to the in-cluster Keycloak Service.
-- **Uploads:** files go to the IDP or Fraud API in the request (multipart), and those services store them in S3; only the APIs and workers reach the buckets.
+- **Uploads:** files go to the IDP or Core API in the request (multipart), and those services store them in S3; only the APIs and workers reach the buckets.
 - **Inference:** `AUDIT_INFERENCE_BASE_URL` must be reachable from the IDP workers - never `host.docker.internal`.
 - **NetworkPolicy:** off by default (platform teams usually own it). `networkPolicy.enabled: true` gives a default-deny policy that allows in-release traffic (`web` -> enabled `idp`/`core`/`fraud` services), DNS, ingress to web and exposed APIs, and egress to `networkPolicy.egressCidrs` (Postgres, S3, Hatchet, OIDC, inference).
 

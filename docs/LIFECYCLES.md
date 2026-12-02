@@ -8,14 +8,16 @@ the persisted states, enforces them with a transition table and Postgres CHECK c
 publishes them as enums in the OpenAPI schema (`lib/api/generated/schema.d.ts`). The frontend
 holds each async flow as one discriminated union, so a contradictory state cannot be built.
 
-| State machine                           | States                           | Owner                                                                          | Enforced by                                            |
-| --------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| [Run](#run)                             | queued · running · done · failed | `backend/src/repody/app/lifecycle.py` (`move_run`)                             | `RUN_TRANSITIONS`, `ck_runs_status`, `ck_runs_outcome` |
-| [Workflow](#workflow)                   | draft · active · archived        | `backend/src/repody/app/workflows.py` (`deploy_workflow`, `archive_workflows`) | `ck_workflows_status`; not writable by clients         |
-| [Rule result](#rule-result)             | passed · failed · skipped        | `backend/src/repody/rules/evaluate.py`                                         | `ck_rule_results_status`                               |
-| [Run progress step](#run-progress-step) | pending · active · done          | `backend/src/repody/app/progress.py` (`Tracker`)                               | `ProgressStep.status` enum                             |
-| [Builder test run](#builder-test-run)   | idle · running · done · failed   | `lib/api/runs.ts` (`RunView`)                                                  | TypeScript union                                       |
-| [Builder sync](#builder-sync)           | idle · saving · deploying        | `components/workflow/builder/use-builder-workflow.ts` (`BuilderSync`)          | TypeScript union                                       |
+| State machine                             | States                                                                     | Owner                                                                          | Enforced by                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| [Run](#run)                               | queued · running · done · failed                                           | `backend/src/repody/app/lifecycle.py` (`move_run`)                             | `RUN_TRANSITIONS`, `ck_runs_status`, `ck_runs_outcome`                    |
+| [Workflow](#workflow)                     | draft · active · archived                                                  | `backend/src/repody/app/workflows.py` (`deploy_workflow`, `archive_workflows`) | `ck_workflows_status`; not writable by clients                            |
+| [Rule result](#rule-result)               | passed · failed · skipped                                                  | `backend/src/repody/rules/evaluate.py`                                         | `ck_rule_results_status`                                                  |
+| [Run progress step](#run-progress-step)   | pending · active · done                                                    | `backend/src/repody/app/progress.py` (`Tracker`)                               | `ProgressStep.status` enum                                                |
+| [Builder test run](#builder-test-run)     | idle · running · done · failed                                             | `lib/api/runs.ts` (`RunView`)                                                  | TypeScript union                                                          |
+| [Builder sync](#builder-sync)             | idle · saving · deploying                                                  | `components/workflow/builder/use-builder-workflow.ts` (`BuilderSync`)          | TypeScript union                                                          |
+| [Core pipeline](#core-pipeline)           | queued · running · waiting_approval · done · rejected · failed · cancelled | `services/core/src/repody_core/app/pipelines.py` & `infra/repos/pipelines.py`  | `ck_pipeline_runs_status`, `PipelineStatus`                               |
+| [Four-Eyes approval](#four-eyes-approval) | waiting_maker · waiting_checker · approved · rejected · returned_to_maker  | `services/core/src/repody_core/app/approvals.py` & `infra/repos/approvals.py`  | `ck_approval_tasks_status`, `ck_approval_tasks_four_eyes_distinct_actors` |
 
 ## Run
 
@@ -118,6 +120,22 @@ stateDiagram-v2
   saving --> idle
   deploying --> idle
 ```
+
+## Core pipeline
+
+Core Spine runs every cross-module workflow and standalone Fraud scan as a durable Hatchet
+`Workflow` (`pipeline-execute`, `pool=core`) with `@pipeline.durable_task` and
+`@pipeline.on_failure_task`. Each stage's outcome is persisted in `pipeline_stage_results`
+(`services/core/src/repody_core/infra/models.py`), and `POST /v1/pipelines/{id}/cancel` cancels
+queued/running/waiting pipelines and signals Hatchet.
+
+## Four-Eyes approval
+
+Approvals move `waiting_maker -> waiting_checker -> approved | rejected | returned_to_maker`
+(`returned_to_maker` loops back to `waiting_maker`). Distinct actors (`maker_sub != checker_sub`)
+are enforced in both the application layer (`app/approvals.py`) and the database CHECK constraint
+(`ck_approval_tasks_four_eyes_distinct_actors`), with optimistic concurrency via
+`expected_updated_at`.
 
 One request to the server at a time: Save, Deploy and Redeploy are disabled outside `idle`, and
 autosave waits for `idle`. A double click therefore never issues two API keys, and a deploy never

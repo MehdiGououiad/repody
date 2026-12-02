@@ -4,13 +4,17 @@ Single-page map for tech leads and new contributors. How-tos: [docs/README.md](.
 
 ## Names (read once)
 
-| Name               | Where                                             | Meaning                                         |
-| ------------------ | ------------------------------------------------- | ----------------------------------------------- |
-| **Repody**         | Product, repo, npm package, Helm release          | Public name everywhere                          |
-| **repody**         | Python package (`backend/src/repody/`, dist name) | Import path + `pip install -e backend`          |
-| **`AUDIT_*`**      | Env vars                                          | Settings prefix (kept for stable ops config)    |
-| **Next.js `app/`** | Repo root `app/`                                  | App Router routes (thin pages) - not Python     |
-| **`repody.app`**   | `backend/src/repody/app/`                         | Python application use cases (Workflow, Run, …) |
+| Name                | Where                                       | Meaning                                                     |
+| ------------------- | ------------------------------------------- | ----------------------------------------------------------- |
+| **Repody**          | Product, repo, npm package, Helm release    | Public name everywhere                                      |
+| **`repody`**        | `backend/src/repody/`                       | IDP Agent (workflows, extraction, rules, runs, admin)       |
+| **`repody_core`**   | `services/core/src/repody_core/`            | Core Spine control plane (cases, pipelines, Four-Eyes, API) |
+| **`repody_fraud`**  | `services/fraud/src/repody_fraud/`          | Fraud Shield Hatchet worker (`pool=fraud`, no HTTP API)     |
+| **`repody_common`** | `packages/repody-common/src/repody_common/` | Shared contracts, OIDC, Ed25519 licensing, DB/S3 adapters   |
+| **`AUDIT_*`**       | Env vars for `repody` (IDP)                 | Settings prefix (kept for stable ops config)                |
+| **`REPODY_CORE_*`** | Env vars for `repody_core`                  | Core control plane settings (`services/core/settings.py`)   |
+| **`FRAUD_*`**       | Env vars for `repody_fraud`                 | Fraud worker settings (`services/fraud/settings.py`)        |
+| **Next.js `app/`**  | Repo root `app/`, `components/`, `modules/` | App Router routes (thin pages) + isolated feature modules   |
 
 Document extraction: NuExtract3 on an OpenAI-compatible server: vLLM on Modal for the hosted demo,
 llama-server on a laptop ([docs/EXTRACTION.md](./docs/EXTRACTION.md)).
@@ -104,24 +108,44 @@ needs review. Details: [docs/EXTRACTION.md](./docs/EXTRACTION.md).
 | Document extraction | `AUDIT_INFERENCE_BASE_URL`, `AUDIT_INFERENCE_MODEL`, `AUDIT_INFERENCE_API_KEY` |
 | Second read         | `AUDIT_SECOND_READ` (`all`, `images` or `off`)                                 |
 
+## Platform services (ADR 013 / ADR 014)
+
+Repody is composed of one control plane (**Core Spine**), two independently deployable product
+modules (**IDP Agent** and **Fraud Shield**), and a shared contract/infrastructure package
+(**`repody-common`**):
+
+| Service          | Package / Image                   | Runtime shape                              | Owns                                                                                      |
+| ---------------- | --------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| **Core Spine**   | `services/core` (`repody-core`)   | FastAPI API + Hatchet worker (`pool=core`) | Cases, artifacts, durable pipelines, Four-Eyes approvals, SHA-256 audit ledger, Fraud API |
+| **IDP Agent**    | `backend` (`repody-backend`)      | FastAPI API + Hatchet worker (`pool=idp`)  | Workflows, NuExtract3 extraction, typed rules, runs, credits, Keycloak admin              |
+| **Fraud Shield** | `services/fraud` (`repody-fraud`) | Hatchet worker only (`pool=fraud`)         | Tier 1–3 forensic detectors, pgvector fingerprint index, scoring & evidence generation    |
+| **Web Shell**    | Root (`repody-web`)               | Next.js 16 App Router + Better Auth        | Runtime BFF proxy (`/api/core/v1/*` -> Core, `/api/v1/*` -> IDP), module workspaces       |
+
+Core is the single public entry point for Fraud scans and reports (`/v1/fraud/scans`,
+`/v1/fraud/analyses`, `/v1/fraud/analyses/{id}/artifacts/{artifact_id}`): `repody-fraud` exposes no
+HTTP API and shares DB/S3/contract primitives through `packages/repody-common`
+([ADR 014](./docs/adr/014-core-orchestrates-agents.md)).
+
 ## Frontend layout
 
 Next.js 16 App Router at repo root:
 
-- `app/` - thin pages
-- `components/` - domain UI
-- `lib/api/` - typed clients; RSC `serverFetch`, client islands via `/api/*` -> backend `/v1/*`
+- `app/` — thin pages and route error boundaries
+- `components/` — shared UI (`@ui-sdk/react` primitives) and IDP workbench
+- `modules/` — isolated module surfaces (`modules/core/`, `modules/fraud/`, `modules/pipelines/`), enforced by `.oxlintrc.json`
+- `lib/api/` — typed OpenAPI clients (`schema.d.ts` for IDP, `core-schema.d.ts` for Core), `core-fetch.ts`, `core-server.ts`, and runtime BFF routing in `proxy.ts`
 
 ## Deploy modules
 
-| Module     | Kubernetes shape                  | Purpose                                                                      |
-| ---------- | --------------------------------- | ---------------------------------------------------------------------------- |
-| control    | `repody-api`                      | Workflows, runs, uploads                                                     |
-| worker     | `repody-worker`                   | Hatchet worker: runs and the maintenance cron (scale by replicas)            |
-| edge       | `repody-web`                      | Next.js UI                                                                   |
-| data plane | Postgres, Hatchet, object storage | Durable state; Hatchet queues the runs (Hatchet Lite on Postgres in Compose) |
-| auth       | External OIDC                     | Authentication                                                               |
-| inference  | External OpenAI-compatible        | Not in the Repody chart                                                      |
+| Module     | Kubernetes shape                     | Purpose                                                              |
+| ---------- | ------------------------------------ | -------------------------------------------------------------------- |
+| control    | `repody-core` / `repody-core-worker` | Core Spine API + durable Hatchet pipeline orchestrator (`pool=core`) |
+| idp        | `repody-api` / `repody-worker`       | IDP workflows, extraction runs, uploads, maintenance cron            |
+| fraud      | `repody-fraud-worker`                | Fraud Shield CPU Hatchet workers (`pool=fraud`, no HTTP Service)     |
+| edge       | `repody-web`                         | Next.js UI & runtime BFF proxy                                       |
+| data plane | Postgres (pgvector), Hatchet, S3     | Durable state; Hatchet queues and orchestrates tasks                 |
+| auth       | External OIDC (Keycloak)             | Authentication & RBAC                                                |
+| inference  | External OpenAI-compatible           | NuExtract3 (IDP only; not in the Repody chart)                       |
 
 Daily local: Compose ([docs/LOCAL.md](./docs/LOCAL.md)). The hosted demo (app.repody.com) and its staging: one VPS with Compose, the model on Modal ([deploy/vps/README.md](./deploy/vps/README.md), [ADR 012](./docs/adr/012-hosted-demo-on-a-vps.md)). Client installations: Helm ([docs/CLUSTER.md](./docs/CLUSTER.md)). Packaging: [ADR 004](./docs/adr/004-cloud-kubernetes-packaging.md) · [ADR 005](./docs/adr/005-kubernetes-only-external-inference.md).
 

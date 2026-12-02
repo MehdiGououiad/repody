@@ -2,7 +2,7 @@
 
 ## What runs today
 
-Fraud Shield runs as a standalone scan API and workspace, as a pre-check before IDP, or as a post-verification stage that receives fields extracted by IDP. A Case carries source document references and digests. Core schedules the stages in order and opens an approval when a Fraud result requires Four-Eyes.
+Fraud Shield runs as a lean Hatchet worker pool (`pool=fraud`, no HTTP API) orchestrated by Core Spine ([ADR 014](./adr/014-core-orchestrates-agents.md)). Core exposes the public Fraud scan, history, report, and artifact routes (`/v1/fraud/scans`, `/v1/fraud/analyses`) and schedules Fraud in three modes: a single-pass standalone scan (`fraud.scan_case`), a pre-check before IDP (`fraud.pre_check_case`), or a post-verification stage after IDP extraction (`fraud.post_verify_case`). A Case carries source document references and digests, and Core opens a Four-Eyes approval whenever a Fraud result requires review.
 
 | Step                  | What it checks                                                                                                                                                                                                                                                 |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,7 +39,7 @@ The local Compose run verified a real upload, IDP extraction, Fraud post-verific
 ## Next phases
 
 The [Fraud decision benchmark](../benchmarks/fraud/README.md) measures decision outcomes through
-the standalone API. It includes a labeled smoke corpus and accepts private calibration and
+Core's Fraud API (`/api/core/v1/fraud/`). It includes a labeled smoke corpus and accepts private calibration and
 held-out corpora.
 
 1. **Establish ground truth.** Build a labeled corpus of invoices, statements, payslips and identity-document specimens. Include benign scans, re-exports, signatures, stamps, repeating layouts and hard cases. Pair altered specimens with known clean originals and split by template or issuer so related examples stay in the same partition.

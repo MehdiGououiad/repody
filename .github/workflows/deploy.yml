@@ -253,7 +253,8 @@ jobs:
             want="$(grep "^REPODY_${target^^}_IMAGE=" release.env | cut -d= -f2-)"
             case "$target" in
               backend) services=(api worker migrate) ;;
-              core|fraud) services=("${target}-api" "${target}-worker" "${target}-migrate") ;;
+              core) services=(core-api core-worker core-migrate) ;;
+              fraud) services=(fraud-worker fraud-migrate) ;;
               *) services=("$target") ;;
             esac
             for service in "${services[@]}"; do
@@ -332,5 +333,11 @@ jobs:
       - name: Logs of the failed release
         if: failure()
         run: |
-          tailscale ssh "deploy@${HOST}" "cd ${DIR} && docker compose -p ${PROJECT} --env-file .env --env-file release.env ps -a \
-            && docker compose -p ${PROJECT} --env-file .env --env-file release.env logs --no-color --tail 80 migrate api worker web keycloak" || true
+          compose="docker compose -p ${PROJECT} --env-file .env --env-file release.env -f compose.yaml"
+          services="migrate api worker web keycloak"
+          if [[ "$MODULAR_STAGING" == true ]]; then
+            compose+=" -f compose.modular-staging.yaml"
+            services+=" core-migrate core-api core-worker fraud-migrate fraud-worker"
+          fi
+          tailscale ssh "deploy@${HOST}" "cd ${DIR} && ${compose} ps -a \
+            && ${compose} logs --no-color --tail 80 ${services}" || true
