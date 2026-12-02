@@ -25,11 +25,11 @@ def hatchet() -> Hatchet:
     return Hatchet()
 
 
-async def dispatch(run_id: str, client_key: str) -> str:
-    """Queue the run; the Hatchet run id. ``client_key`` keys the per-client rate limit."""
+async def dispatch(run_id: str, client_key: str, *, account_id: str | None = None) -> str:
+    """Queue the run and return the Hatchet run ID."""
     details = await hatchet().runs.aio_create(
         workflow_name=RUN_WORKFLOW,
-        input={"run_id": run_id, "client_key": client_key},
+        input={"run_id": run_id, "client_key": client_key, "account_id": account_id},
         additional_metadata={"run_id": run_id},
     )
     return details.run.metadata.id

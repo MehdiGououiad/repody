@@ -6,6 +6,7 @@ files), so a run's files are never all held in memory.
 """
 
 import asyncio
+from contextlib import closing
 from functools import lru_cache
 from typing import Any, BinaryIO, Protocol
 
@@ -20,11 +21,22 @@ log = structlog.get_logger(__name__)
 # S3 DeleteObjects takes at most 1000 keys per request.
 DELETE_BATCH = 1000
 MISSING_BUCKET = {"404", "NoSuchBucket"}
+BUCKET_EXISTS = {"BucketAlreadyOwnedByYou", "BucketAlreadyExists"}
+
+
+class ObjectTooLargeError(ValueError):
+    """The object exceeds the caller's read limit."""
+
+
+class ObjectBucketNotAllowedError(ValueError):
+    """The deployment does not permit reads from this bucket."""
 
 
 class Store(Protocol):
     async def put(self, key: str, file: BinaryIO, content_type: str) -> None: ...
-    async def get(self, key: str, *, bucket: str | None = None) -> bytes: ...
+    async def get(
+        self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
+    ) -> bytes: ...
     async def delete(self, keys: list[str]) -> None: ...
 
 
@@ -32,6 +44,7 @@ class S3Store:
     def __init__(self) -> None:
         settings = get_settings()
         self._bucket = settings.s3_bucket
+        self._region = settings.s3_region
         self._source_buckets = {self._bucket, *settings.s3_source_buckets}
         self._client: Any = boto3.client(
             "s3",
@@ -42,7 +55,7 @@ class S3Store:
         )
 
     async def ensure_bucket(self) -> None:
-        """Create the bucket when it does not exist (any other error is raised)."""
+        """Create the bucket when it does not exist (safe under concurrent startup)."""
 
         def ensure() -> None:
             try:
@@ -50,7 +63,14 @@ class S3Store:
             except ClientError as exc:
                 if exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET:
                     raise
-                self._client.create_bucket(Bucket=self._bucket)
+                kwargs: dict[str, Any] = {"Bucket": self._bucket}
+                if self._region and self._region != "us-east-1":
+                    kwargs["CreateBucketConfiguration"] = {"LocationConstraint": self._region}
+                try:
+                    self._client.create_bucket(**kwargs)
+                except ClientError as create_exc:
+                    if create_exc.response.get("Error", {}).get("Code") not in BUCKET_EXISTS:
+                        raise
 
         await asyncio.to_thread(ensure)
 
@@ -63,13 +83,26 @@ class S3Store:
             ExtraArgs={"ContentType": content_type},
         )
 
-    async def get(self, key: str, *, bucket: str | None = None) -> bytes:
+    async def get(
+        self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
+    ) -> bytes:
         source_bucket = bucket or self._bucket
         if source_bucket not in self._source_buckets:
-            raise ValueError("Artifact bucket is not configured for this deployment.")
+            raise ObjectBucketNotAllowedError(
+                "Artifact bucket is not configured for this deployment."
+            )
 
         def get() -> bytes:
-            return self._client.get_object(Bucket=source_bucket, Key=key)["Body"].read()
+            response = self._client.get_object(Bucket=source_bucket, Key=key)
+            with closing(response["Body"]) as body:
+                if max_bytes is None:
+                    return body.read()
+                if max_bytes < 0 or (response.get("ContentLength") or 0) > max_bytes:
+                    raise ObjectTooLargeError("Stored object exceeds the read limit.")
+                data = body.read(max_bytes + 1)
+                if len(data) > max_bytes:
+                    raise ObjectTooLargeError("Stored object exceeds the read limit.")
+                return data
 
         return await asyncio.to_thread(get)
 

@@ -188,7 +188,7 @@ jobs:
       - name: Pytest (unit + integration, Postgres + Alembic)
         run: uv run --locked pytest -q --tb=short
         env:
-          AUDIT_DATABASE_URL: postgresql+asyncpg://audit:audit@localhost:5432/repody_test
+          REPODY_TEST_POSTGRES_URL: postgresql+asyncpg://audit:audit@localhost:5432/postgres
           AUDIT_SEED_ON_STARTUP: "false"
 
   # ── Modular services (packages/repody-common, services/core, services/fraud) ──────────────

@@ -29,6 +29,8 @@ class ArtifactRef(BaseModel):
     mime_type: str
     byte_size: int = Field(ge=0)
     bucket: str | None = None
+    source_artifact_id: str | None = None
+    page: int | None = Field(default=None, ge=1)
 
 
 class CaseRef(BaseModel):

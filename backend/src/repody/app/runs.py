@@ -291,7 +291,7 @@ async def start_run(
         return RunCreated(run_id=run_id)
     run = await session.get_one(Run, run_id)
     try:
-        run.task_run_id = await queue.dispatch(run.id, client_key)
+        run.task_run_id = await queue.dispatch(run.id, client_key, account_id=run.account_id)
     except Exception as exc:
         log.warning("run_dispatch_failed", run_id=run.id, error=repr(exc))
         await fail(session, run.id, "The run could not be queued.")
