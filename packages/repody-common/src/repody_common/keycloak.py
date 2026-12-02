@@ -1,6 +1,6 @@
 """Verify Keycloak access tokens and derive the caller's tenant scope."""
 
-from collections.abc import Set
+from collections.abc import Sequence, Set
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -33,9 +33,18 @@ def verify_keycloak_identity(
     audience: str | None,
     allowed_roles: Set[str],
     require_client_group: bool,
+    issuer_aliases: Sequence[str] = (),
 ) -> KeycloakIdentity:
     """Verify the signature and map allowed realm roles to the configured tenant scope."""
     expected_issuer = (issuer or "").rstrip("/")
+    allowed_issuers = [
+        item
+        for item in dict.fromkeys((expected_issuer, *(a.rstrip("/") for a in issuer_aliases)))
+        if item
+    ]
+    issuer_param: str | list[str] = (
+        allowed_issuers[0] if len(allowed_issuers) == 1 else (allowed_issuers or expected_issuer)
+    )
     key_url = jwks_url or f"{expected_issuer}/protocol/openid-connect/certs"
     try:
         key = _jwks(key_url).get_signing_key_from_jwt(token).key
@@ -43,7 +52,7 @@ def verify_keycloak_identity(
             token,
             key,
             algorithms=["RS256"],
-            issuer=expected_issuer,
+            issuer=issuer_param,
             audience=audience,
             options={"verify_aud": bool(audience), "require": ["sub", "exp"]},
         )

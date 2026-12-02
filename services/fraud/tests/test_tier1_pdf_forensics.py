@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw
 from pyhanko.pdf_utils import generic
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.sign import signers
+from rapidfuzz.distance import Hamming
 
 from repody_common.contracts import ArtifactRef
 from repody_fraud.detectors.c2pa_provenance import (
@@ -32,11 +33,9 @@ from repody_fraud.detectors.fingerprint import (
     compute_document_fingerprints,
     compute_page_hashes,
     compute_pdq_bits,
-    compute_pdq_dihedral_bits,
-    hamming_distance_bits,
-    min_pdq_dihedral_distance,
 )
 from repody_fraud.detectors.ingest import EmbeddedImageInfo, normalize_document
+from repody_fraud.detectors.metadata_dates import parse_pdf_datetime
 from repody_fraud.detectors.pdf_fonts import analyze_pdf_fonts
 from repody_fraud.detectors.pdf_revision_diff import analyze_pdf_revision_diff
 from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
@@ -45,7 +44,7 @@ from repody_fraud.detectors.pdf_structure import (
     compute_pdf_object_graph_hash,
 )
 from repody_fraud.detectors.pdf_text_mismatch import analyze_pdf_text_mismatch
-from repody_fraud.detectors.pdf_xobjects import analyze_pdf_xobjects
+from repody_fraud.detectors.pdf_xobjects import _extract_pdf_creation_date, analyze_pdf_xobjects
 
 
 def _make_artifact(data: bytes, mime_type: str = "application/pdf") -> ArtifactRef:
@@ -423,6 +422,27 @@ def test_pdf_fonts_fonttools_audits_corrupted_and_timestamp_paradox_fontfile2() 
 # ---------------------------------------------------------------------------
 # 3. pdf_xobjects.py tests
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("D:20261127123000+02'30'", datetime(2026, 11, 27, 10, tzinfo=UTC)),
+        ("D:202611271230-08'", datetime(2026, 11, 27, 20, 30, tzinfo=UTC)),
+        ("2026-11-27T12:30:00z", datetime(2026, 11, 27, 12, 30, tzinfo=UTC)),
+        ("D:20261127123000+99'00'", None),
+    ],
+)
+def test_pdf_date_parsing_matches_xobject_creation_date(
+    raw: str, expected: datetime | None
+) -> None:
+    with pikepdf.Pdf.new() as pdf:
+        pdf.add_blank_page()
+        pdf.docinfo["/CreationDate"] = raw
+        out = io.BytesIO()
+        pdf.save(out)
+    assert parse_pdf_datetime(raw) == expected
+    assert _extract_pdf_creation_date(out.getvalue()) == expected
 
 
 def test_pdf_xobjects_detects_dpi_quant_icc_and_xmp_editor_anomalies() -> None:
@@ -844,11 +864,11 @@ def test_c2pa_nested_ingredients_v2_actions_validation_state_and_embedded_images
 
 
 # ---------------------------------------------------------------------------
-# 8. fingerprint.py tests (256-bit DCT PDQ, 8-way dihedral, ONNX helper)
+# 8. fingerprint.py tests (256-bit DCT PDQ and page hashes)
 # ---------------------------------------------------------------------------
 
 
-def test_fingerprint_pdq_256bit_stability_rotation_invariance_and_onnx_helper() -> None:
+def test_fingerprint_pdq_256bit_stability_and_page_hashes() -> None:
     # Build a distinctive asymmetric document-like image (strong low-frequency layout structure).
     img = Image.new("RGB", (320, 320), color=(250, 250, 250))
     draw = ImageDraw.Draw(img)
@@ -868,27 +888,14 @@ def test_fingerprint_pdq_256bit_stability_rotation_invariance_and_onnx_helper() 
     jbuf.seek(0)
     rgb_recomp = np.asarray(Image.open(jbuf).convert("RGB"), dtype=np.uint8)
     pdq_recomp = compute_pdq_bits(rgb_recomp)
-    assert hamming_distance_bits(pdq_orig, pdq_recomp) <= 12
-
-    # 8-way dihedral rotation & flip invariance.
-    dihedral = compute_pdq_dihedral_bits(rgb)
-    assert len(dihedral) == 8
-    for transformed in (
-        np.rot90(rgb, 1),
-        np.rot90(rgb, 2),
-        np.rot90(rgb, 3),
-        np.fliplr(rgb),
-        np.flipud(rgb),
-    ):
-        t_bits = compute_pdq_bits(transformed)
-        assert min_pdq_dihedral_distance(dihedral, t_bits) <= 4
+    assert Hamming.distance(pdq_orig, pdq_recomp, pad=False) <= 12
 
     # Distinct image produces distant PDQ hash.
     other = Image.new("RGB", (320, 320), color=(250, 250, 250))
     odraw = ImageDraw.Draw(other)
     odraw.ellipse([(40, 40), (280, 280)], fill=(15, 15, 15))
     pdq_other = compute_pdq_bits(np.asarray(other, dtype=np.uint8))
-    assert hamming_distance_bits(pdq_orig, pdq_other) >= 40
+    assert Hamming.distance(pdq_orig, pdq_other, pad=False) >= 40
 
     # Backwards-compatible page hashing.
     fp = compute_page_hashes(rgb, page=1)

@@ -1,5 +1,7 @@
 """Tier-1 forensic detector tests: pikepdf, pypdfium2 revision diff, pyHanko, c2pa, pHash."""
 
+import pytest
+from rapidfuzz.distance import Hamming
 from tests.conftest import (
     make_clean_jpeg,
     make_clean_pdf,
@@ -8,7 +10,7 @@ from tests.conftest import (
 )
 
 from repody_fraud.detectors.c2pa_provenance import analyze_c2pa_provenance, evaluate_c2pa_manifest
-from repody_fraud.detectors.fingerprint import compute_document_fingerprints, hamming_distance
+from repody_fraud.detectors.fingerprint import compute_document_fingerprints
 from repody_fraud.detectors.pdf_revision_diff import analyze_pdf_revision_diff
 from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
 from repody_fraud.detectors.pdf_structure import analyze_pdf_structure
@@ -106,6 +108,49 @@ def test_c2pa_ingredient_and_unscoped_failures_do_not_reject_active_document() -
     }
 
 
+@pytest.mark.parametrize(
+    ("source_type", "ai_provenance"),
+    [
+        ("algorithmicMedia", False),
+        ("trainedAlgorithmicMedia", True),
+        ("compositeWithTrainedAlgorithmicMedia", True),
+        ("trainedAlgorithmicMediaExample", False),
+    ],
+)
+def test_c2pa_ai_provenance_requires_an_exact_structured_source(
+    source_type: str, ai_provenance: bool
+) -> None:
+    ai_uri = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+    manifest = {
+        "active_manifest": "active",
+        "manifests": {
+            "active": {
+                "assertions": [
+                    {"label": "example.info", "data": {"digitalSourceType": ai_uri}},
+                    {
+                        "label": "c2pa.actions.v2",
+                        "data": {
+                            "actions": [
+                                {
+                                    "action": "c2pa.created",
+                                    "digitalSourceType": (
+                                        f"http://cv.iptc.org/newscodes/digitalsourcetype/{source_type}"
+                                    ),
+                                    "parameters": {"note": ai_uri},
+                                }
+                            ]
+                        },
+                    },
+                ],
+            },
+        },
+    }
+    codes = {
+        finding.code for finding in evaluate_c2pa_manifest(manifest, validation_state="Trusted")
+    }
+    assert ("C2PA_AI_GENERATED_MEDIA" in codes) is ai_provenance
+
+
 def test_document_fingerprints_are_deterministic_bitstrings() -> None:
     pdf_a = make_clean_pdf("TEMPLATE A")
     fps_1 = compute_document_fingerprints(pdf_a, "application/pdf")
@@ -113,4 +158,39 @@ def test_document_fingerprints_are_deterministic_bitstrings() -> None:
     assert len(fps_1) == 1
     assert len(fps_1[0].phash_bits) == 64
     assert set(fps_1[0].phash_bits) <= {"0", "1"}
-    assert hamming_distance(fps_1[0].phash_bits, fps_2[0].phash_bits) == 0
+    assert Hamming.distance(fps_1[0].phash_bits, fps_2[0].phash_bits, pad=False) == 0
+
+
+def test_pyhanko_partial_coverage_emits_shadow_attack(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from pyhanko.sign.validation.status import SignatureCoverageLevel
+    from pyhanko_certvalidator import ValidationContext
+
+    from repody_fraud.detectors import pdf_signatures
+
+    fake_status = SimpleNamespace(
+        intact=True,
+        valid=True,
+        trusted=True,
+        coverage=SignatureCoverageLevel.CONTIGUOUS_BLOCK_FROM_START,
+        modification_level=None,
+        docmdp_ok=True,
+    )
+    monkeypatch.setattr(
+        pdf_signatures,
+        "validate_pdf_signature",
+        lambda *_a, **_kw: fake_status,
+    )
+    finding = pdf_signatures._validate_single_signature(
+        object(),
+        field_name="Sig1",
+        vc=ValidationContext(allow_fetching=False, trust_roots=[]),
+        ltv_info={},
+        trust_store_configured=False,
+    )
+    assert finding is not None
+    assert finding.code == "PDF_SIG_SHADOW_ATTACK"
+    assert finding.signal_class == "hard"
+    assert finding.evidence_data is not None
+    assert finding.evidence_data["attack_vector"] == "pyhanko_partial_coverage"

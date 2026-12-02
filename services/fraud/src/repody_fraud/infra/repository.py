@@ -34,11 +34,6 @@ from repody_fraud.schemas.policy import (
 )
 
 
-def _like_pattern(term: str) -> str:
-    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
 def _pdq_distance(a: str | None, b: str | None) -> int | None:
     if not a or not b or len(a) != len(b):
         return None
@@ -71,6 +66,7 @@ def _analysis_to_schema(row: FraudAnalysis) -> AnalysisResponse:
                 detail=f.detail,
                 page=f.page,
                 bbox=tuple(f.bbox) if f.bbox else None,  # type: ignore[arg-type]
+                source_artifact_id=f.source_artifact_id,
                 evidence_artifact_id=f.evidence_artifact_id,
                 signal_class=f.signal_class,  # type: ignore[arg-type]
                 signal_family=f.signal_family,
@@ -187,6 +183,7 @@ class SqlFraudStore:
                     detail=item.detail,
                     page=item.page,
                     bbox=list(item.bbox) if item.bbox else None,
+                    source_artifact_id=item.source_artifact_id,
                     evidence_artifact_id=item.evidence_artifact_id,
                     signal_class=item.signal_class,
                     signal_family=item.signal_family,
@@ -211,7 +208,6 @@ class SqlFraudStore:
         if self._scan_job_id is not None:
             await SqlFraudJobStore(self._session).publish(self._scan_job_id, analysis_id)
         await self._session.commit()
-        await self._session.refresh(row, attribute_names=["findings"])
         return _analysis_to_schema(row)
 
     async def get_analysis(
@@ -243,12 +239,11 @@ class SqlFraudStore:
         if account is not None:
             facet_filters.append(FraudAnalysis.account_id == account)
         if q:
-            pattern = _like_pattern(q)
             facet_filters.append(
                 or_(
-                    FraudAnalysis.id.ilike(pattern, escape="\\"),
-                    FraudAnalysis.case_id.ilike(pattern, escape="\\"),
-                    cast(FraudAnalysis.source_filenames, Text).ilike(pattern, escape="\\"),
+                    FraudAnalysis.id.icontains(q, autoescape=True),
+                    FraudAnalysis.case_id.icontains(q, autoescape=True),
+                    cast(FraudAnalysis.source_filenames, Text).icontains(q, autoescape=True),
                 )
             )
 
@@ -380,9 +375,7 @@ class SqlFraudStore:
         pdq_bits: str | None = None,
         object_graph_hash: str | None = None,
     ) -> list[FingerprintMatch]:
-        distance_expr: Any = func.hamming_distance(
-            DocumentFingerprint.phash_bits, cast(phash_bits, BIT(64))
-        )
+        distance_expr: Any = DocumentFingerprint.phash_bits.hamming_distance(phash_bits)
         stmt = (
             select(
                 DocumentFingerprint.id,
@@ -401,7 +394,7 @@ class SqlFraudStore:
         if account is not None:
             stmt = stmt.where(DocumentFingerprint.account_id == account)
         if exclude_case_id is not None:
-            stmt = stmt.where(DocumentFingerprint.case_id != exclude_case_id)
+            stmt = stmt.where(DocumentFingerprint.case_id.is_distinct_from(exclude_case_id))
         rows = (await self._session.execute(stmt)).all()
         return [
             FingerprintMatch(

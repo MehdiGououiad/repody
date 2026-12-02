@@ -12,13 +12,11 @@ import c2pa
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.ingest import EmbeddedImageInfo, NormalizedDocument
 
-AI_SOURCE_MARKERS: tuple[str, ...] = (
-    "trainedalgorithmicmedia",
-    "compositewithtrainedalgorithmicmedia",
-    "algorithmicmedia",
-    "compositesynthetic",
-    "trainedalgorithmicdata",
-    "c2pa.ai_generated",
+_AI_SOURCE_URIS = frozenset(
+    {
+        "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+        "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia",
+    }
 )
 
 # C2PA specification sections 15.6 and 15.12 distinguish cryptographic
@@ -131,19 +129,8 @@ def _collect_manifest_chain(
     return chain
 
 
-def _record_ai_markers_in_text(text_lower: str, ai_sources: list[str]) -> bool:
-    found = False
-    for marker in AI_SOURCE_MARKERS:
-        if marker in text_lower:
-            found = True
-            if marker not in ai_sources:
-                ai_sources.append(marker)
-    return found
-
-
 def _extract_assertion_actions(assertion: dict[str, Any]) -> list[dict[str, Any]]:
-    label = str(assertion.get("label", ""))
-    if not label.startswith("c2pa.actions"):
+    if assertion.get("label") not in ("c2pa.actions", "c2pa.actions.v2"):
         return []
     data_obj = assertion.get("data")
     if not isinstance(data_obj, dict):
@@ -154,48 +141,25 @@ def _extract_assertion_actions(assertion: dict[str, Any]) -> list[dict[str, Any]
     return [act for act in actions if isinstance(act, dict)]
 
 
-def _scan_c2pa_action(
-    act: dict[str, Any],
-    edited_actions: list[str],
-    ai_sources: list[str],
-) -> bool:
-    ai_found = False
-    action_name = str(act.get("action", "")).strip()
-    if action_name in _EDIT_ACTIONS:
-        edited_actions.append(action_name)
-
-    # Inspect c2pa.actions.v2 structured IPTC digitalSourceType URIs.
-    dst = str(act.get("digitalSourceType", "") or "").strip().lower()
-    if dst and any(marker in dst for marker in AI_SOURCE_MARKERS):
-        ai_found = True
-        if dst not in ai_sources:
-            ai_sources.append(dst)
-
-    # Also inspect nested parameters / softwareAgent fields inside v2 actions.
-    params = act.get("parameters")
-    if isinstance(params, dict) and _record_ai_markers_in_text(
-        json.dumps(params).lower(), ai_sources
-    ):
-        ai_found = True
-    return ai_found
-
-
 def _scan_assertions_for_provenance(
     assertions: list[dict[str, Any]],
 ) -> tuple[bool, list[str], list[str]]:
     """Scan C2PA assertions (including ``c2pa.actions.v2`` IPTC ``digitalSourceType``)."""
-    ai_detected = False
     ai_sources: list[str] = []
     edited_actions: list[str] = []
 
     for assertion in assertions:
-        if _record_ai_markers_in_text(json.dumps(assertion).lower(), ai_sources):
-            ai_detected = True
         for act in _extract_assertion_actions(assertion):
-            if _scan_c2pa_action(act, edited_actions, ai_sources):
-                ai_detected = True
+            action_name = act.get("action")
+            if isinstance(action_name, str) and action_name in _EDIT_ACTIONS:
+                edited_actions.append(action_name)
+            source = act.get("digitalSourceType")
+            if isinstance(source, str):
+                canonical = source.strip().replace("https://", "http://", 1)
+                if canonical in _AI_SOURCE_URIS and canonical not in ai_sources:
+                    ai_sources.append(canonical)
 
-    return ai_detected, edited_actions, ai_sources
+    return bool(ai_sources), edited_actions, ai_sources
 
 
 def _extract_error_codes_from_entries(entries: Any) -> list[str]:
@@ -369,9 +333,9 @@ def evaluate_c2pa_manifest(
                 signal_class="corroborating" if trusted_active else "contextual",
                 signal_family="c2pa_provenance",
                 confidence=0.72 if trusted_active else 0.30,
-                title="C2PA manifest declares AI-generated media",
+                title="C2PA manifest declares generative AI use",
                 detail=(
-                    f"{location_prefix}{scope_note} assert algorithmic/generative synthesis "
+                    f"{location_prefix}{scope_note} declare AI generation or editing "
                     f"({', '.join(ai_sources[:5]) or 'trainedAlgorithmicMedia'})."
                 ),
                 page=page,

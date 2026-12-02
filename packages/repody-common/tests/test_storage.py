@@ -1,0 +1,105 @@
+"""Unit tests for the shared S3ObjectStore adapter."""
+
+import io
+from typing import Any
+
+import pytest
+from botocore.exceptions import ClientError
+
+from repody_common import storage as storage_mod
+
+
+class _FakeBody(io.BytesIO):
+    def __init__(self, data: bytes) -> None:
+        super().__init__(data)
+        self.closed_flag = False
+
+    def close(self) -> None:
+        self.closed_flag = True
+        super().close()
+
+
+class _FakeS3Client:
+    def __init__(self) -> None:
+        self.buckets: set[str] = set()
+        self.objects: dict[tuple[str, str], bytes] = {}
+        self.create_calls: list[dict[str, Any]] = []
+        self.fail_create_with_owned = False
+        self.last_body: _FakeBody | None = None
+
+    def head_bucket(self, **kwargs: Any) -> None:
+        bucket = str(kwargs["Bucket"])
+        if bucket not in self.buckets:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadBucket")
+
+    def create_bucket(self, **kwargs: Any) -> None:
+        bucket = str(kwargs["Bucket"])
+        self.create_calls.append(dict(kwargs))
+        if self.fail_create_with_owned:
+            self.buckets.add(bucket)
+            raise ClientError({"Error": {"Code": "BucketAlreadyOwnedByYou"}}, "CreateBucket")
+        self.buckets.add(bucket)
+
+    def put_object(self, **kwargs: Any) -> None:
+        bucket = str(kwargs["Bucket"])
+        key = str(kwargs["Key"])
+        if bucket not in self.buckets:
+            raise ClientError({"Error": {"Code": "NoSuchBucket"}}, "PutObject")
+        self.objects[(bucket, key)] = bytes(kwargs["Body"])
+
+    def get_object(self, **kwargs: Any) -> dict[str, Any]:
+        bucket = str(kwargs["Bucket"])
+        key = str(kwargs["Key"])
+        data = self.objects[(bucket, key)]
+        self.last_body = _FakeBody(data)
+        return {"Body": self.last_body, "ContentLength": len(data)}
+
+
+def _make_store(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    region: str = "eu-west-1",
+    source_buckets: tuple[str, ...] = (),
+) -> tuple[storage_mod.S3ObjectStore, _FakeS3Client]:
+    fake = _FakeS3Client()
+    monkeypatch.setattr(storage_mod.boto3, "client", lambda *_a, **_kw: fake)
+    store = storage_mod.S3ObjectStore(
+        endpoint_url="http://minio:9000",
+        region=region,
+        access_key="k",
+        secret_key="s",
+        bucket="primary",
+        source_buckets=source_buckets,
+    )
+    return store, fake
+
+
+async def test_ensure_bucket_passes_location_constraint_and_handles_race(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, fake = _make_store(monkeypatch, region="eu-west-1")
+    fake.fail_create_with_owned = True
+    await store.ensure_bucket()
+    assert fake.create_calls == [
+        {"Bucket": "primary", "CreateBucketConfiguration": {"LocationConstraint": "eu-west-1"}}
+    ]
+
+
+async def test_put_bytes_creates_missing_bucket_and_get_enforces_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, fake = _make_store(monkeypatch, region="us-east-1", source_buckets=("shared",))
+    bucket = await store.put_bytes("doc.bin", b"abcdef", "application/octet-stream")
+    assert bucket == "primary"
+    assert fake.create_calls == [{"Bucket": "primary"}]
+
+    assert await store.get_bytes("doc.bin", max_bytes=6) == b"abcdef"
+    assert fake.last_body is not None
+    assert fake.last_body.closed_flag
+
+    with pytest.raises(ValueError, match="non-negative"):
+        await store.get_bytes("doc.bin", max_bytes=-1)
+    with pytest.raises(ValueError, match="read limit"):
+        await store.get_bytes("doc.bin", max_bytes=5)
+    with pytest.raises(ValueError, match="not configured"):
+        await store.get_bytes("doc.bin", bucket="unauthorized")

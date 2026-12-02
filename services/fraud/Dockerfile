@@ -87,5 +87,3 @@ FROM app-runtime AS fraud
 
 # Numeric UID/GID so Kubernetes `runAsNonRoot` can verify non-root statically.
 USER 10001:10001
-
-ENV FRAUD_WORKER_POOL=fraud-cpu

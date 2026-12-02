@@ -1,0 +1,158 @@
+"""Shared async S3-compatible object storage adapter for Repody services."""
+
+import asyncio
+from collections.abc import Iterable
+from contextlib import closing
+from typing import Any
+
+import boto3
+from botocore.exceptions import ClientError
+
+MISSING_BUCKET_CODES = frozenset({"404", "NoSuchBucket"})
+
+
+class S3ObjectStore:
+    """Thread-safe boto3 S3 wrapper running blocking calls in ``asyncio.to_thread``."""
+
+    def __init__(
+        self,
+        *,
+        endpoint_url: str | None,
+        region: str,
+        access_key: str,
+        secret_key: str,
+        bucket: str,
+        source_buckets: Iterable[str] = (),
+    ) -> None:
+        self._bucket = bucket
+        self._region = region
+        self._source_buckets = {
+            bucket,
+            *(name.strip() for name in source_buckets if name.strip()),
+        }
+        self._client: Any = boto3.client(
+            "s3",
+            endpoint_url=endpoint_url,
+            region_name=region,
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+        )
+
+    @property
+    def bucket(self) -> str:
+        return self._bucket
+
+    def _create_bucket_sync(self) -> None:
+        config = (
+            {}
+            if self._region == "us-east-1"
+            else {"CreateBucketConfiguration": {"LocationConstraint": self._region}}
+        )
+        try:
+            self._client.create_bucket(Bucket=self._bucket, **config)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") != "BucketAlreadyOwnedByYou":
+                raise
+
+    def _ensure_bucket_sync(self) -> None:
+        try:
+            self._client.head_bucket(Bucket=self._bucket)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET_CODES:
+                raise
+            self._create_bucket_sync()
+
+    async def ensure_bucket(self) -> None:
+        """Create the configured bucket if it does not yet exist."""
+        await asyncio.to_thread(self._ensure_bucket_sync)
+
+    async def put_bytes(
+        self,
+        key: str,
+        data: bytes,
+        content_type: str,
+        *,
+        ensure_bucket_on_missing: bool = True,
+    ) -> str:
+        """Upload raw bytes to the configured bucket and return the bucket name."""
+
+        def _put() -> None:
+            try:
+                self._client.put_object(
+                    Bucket=self._bucket, Key=key, Body=data, ContentType=content_type
+                )
+            except ClientError as exc:
+                if (
+                    not ensure_bucket_on_missing
+                    or exc.response.get("Error", {}).get("Code") != "NoSuchBucket"
+                ):
+                    raise
+                self._create_bucket_sync()
+                self._client.put_object(
+                    Bucket=self._bucket, Key=key, Body=data, ContentType=content_type
+                )
+
+        await asyncio.to_thread(_put)
+        return self._bucket
+
+    async def get_bytes(
+        self,
+        key: str,
+        *,
+        bucket: str | None = None,
+        max_bytes: int | None = None,
+    ) -> bytes:
+        """Download raw bytes from an allowed bucket, enforcing ``max_bytes`` when set."""
+        source_bucket = bucket or self._bucket
+        if source_bucket not in self._source_buckets:
+            raise ValueError("Artifact bucket is not configured for this deployment.")
+        if max_bytes is not None and max_bytes < 0:
+            raise ValueError("Artifact read limit must be non-negative.")
+
+        def _get() -> bytes:
+            response = self._client.get_object(Bucket=source_bucket, Key=key)
+            with closing(response["Body"]) as body:
+                if max_bytes is None:
+                    return body.read()
+                if (response.get("ContentLength") or 0) > max_bytes:
+                    raise ValueError("Artifact exceeds the read limit.")
+                data = body.read(max_bytes + 1)
+                if len(data) > max_bytes:
+                    raise ValueError("Artifact exceeds the read limit.")
+                return data
+
+        return await asyncio.to_thread(_get)
+
+    async def delete_key(self, key: str, *, ignore_missing_bucket: bool = True) -> None:
+        """Delete one object from the configured bucket."""
+        try:
+            await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=key)
+        except ClientError as exc:
+            if (
+                not ignore_missing_bucket
+                or exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET_CODES
+            ):
+                raise
+
+    async def delete_prefix_page(self, prefix: str, *, max_keys: int = 100) -> bool:
+        """Delete up to ``max_keys`` objects under ``prefix``. Return whether none remain."""
+
+        def _sweep() -> bool:
+            page = self._client.list_objects_v2(
+                Bucket=self._bucket, Prefix=prefix, MaxKeys=max_keys
+            )
+            objects = [{"Key": item["Key"]} for item in page.get("Contents", ())]
+            if objects:
+                deleted = self._client.delete_objects(
+                    Bucket=self._bucket, Delete={"Objects": objects, "Quiet": True}
+                )
+                if deleted.get("Errors"):
+                    raise RuntimeError("Object storage did not delete all objects under prefix.")
+            return not page.get("IsTruncated", False)
+
+        try:
+            return await asyncio.to_thread(_sweep)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET_CODES:
+                raise
+            return True

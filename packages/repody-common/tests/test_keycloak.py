@@ -84,3 +84,19 @@ def test_rejects_tokens_outside_the_configured_context(
 ) -> None:
     with pytest.raises(keycloak.InvalidTokenError):
         identity(signed_token(private_key, **claims))
+
+
+def test_accepts_configured_issuer_aliases(private_key: RSAPrivateKey) -> None:
+    alias = "http://localhost:8080/realms/repody"
+    token = signed_token(private_key, iss=alias, realm_access={"roles": ["operator"]})
+    user = keycloak.verify_keycloak_identity(
+        token,
+        issuer=ISSUER,
+        issuer_aliases=[alias],
+        audience=AUDIENCE,
+        jwks_url=None,
+        allowed_roles=ALLOWED_ROLES,
+        require_client_group=False,
+    )
+    assert user.subject == "fixture-user"
+    assert user.roles == frozenset({"operator"})

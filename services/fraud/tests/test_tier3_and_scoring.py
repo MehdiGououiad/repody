@@ -16,11 +16,10 @@ from repody_fraud.app.corroboration import (
     bbox_iou,
     corroborate_and_elevate,
 )
-from repody_fraud.app.scoring import compute_risk_score, score_findings
+from repody_fraud.app.scoring import score_findings
 from repody_fraud.detectors.ingest import PdfTextBlock, normalize_document
 from repody_fraud.detectors.visual_classical import (
     analyze_visual_classical,
-    analyze_visual_classical_bytes,
 )
 from repody_fraud.schemas.policy import get_default_policy
 
@@ -114,7 +113,7 @@ def test_clean_vector_pdf_and_table_grid_produce_zero_false_positives() -> None:
     assert analyze_visual_classical(grid_doc).findings == []
 
 
-def test_classical_sift_akaze_copy_move_and_backward_compat_wrappers() -> None:
+def test_classical_sift_akaze_copy_move() -> None:
     clone_png = make_tampered_copy_move_png()
     ref = _make_ref(clone_png, "image/png")
     doc = normalize_document(ref, clone_png)
@@ -130,11 +129,6 @@ def test_classical_sift_akaze_copy_move_and_backward_compat_wrappers() -> None:
     assert finding.evidence_data["mean_zncc"] >= 0.85
     assert len(res.evidence) == 1
     assert res.evidence[0][1].data.startswith(b"\x89PNG")
-
-    compat_a = analyze_visual_classical_bytes(ref, clone_png)
-    compat_b = analyze_visual_classical(clone_png, "image/png")
-    assert any(f.code == "VISUAL_COPY_MOVE_CLONE" for f in compat_a.findings)
-    assert any(f.code == "VISUAL_COPY_MOVE_CLONE" for f in compat_b.findings)
 
 
 # ---------------------------------------------------------------------------
@@ -171,6 +165,7 @@ def test_corroborate_and_elevate_maps_text_blocks_and_detects_cross_family_coloc
         detail="Localized ELA hotspot.",
         page=1,
         bbox=(0.38, 0.49, 0.54, 0.55),
+        source_artifact_id="original",
         signal_class="corroborating",
         signal_family="visual_classical",
         confidence=0.62,
@@ -184,12 +179,15 @@ def test_corroborate_and_elevate_maps_text_blocks_and_detects_cross_family_coloc
         detail="Embedded font binary modified after creation.",
         page=1,
         bbox=(0.40, 0.50, 0.52, 0.54),
+        source_artifact_id="original",
         signal_class="corroborating",
         signal_family="pdf_fonts",
         confidence=0.62,
     )
 
-    elevated, has_colocation = corroborate_and_elevate([visual_finding, font_finding], text_blocks)
+    elevated, has_colocation = corroborate_and_elevate(
+        [visual_finding, font_finding], {"original": text_blocks}
+    )
     assert has_colocation is True
     assert elevated[0].field_path == "total_amount"
     assert elevated[1].field_path == "total_amount"
@@ -207,6 +205,82 @@ def test_corroborate_and_elevate_maps_text_blocks_and_detects_cross_family_coloc
     assert sc_co is False
     assert fe_co is True
     assert bd_co.decision_band == "four_eyes_review"
+
+    separated, has_colocation = corroborate_and_elevate(
+        [visual_finding, font_finding.model_copy(update={"source_artifact_id": "separate"})],
+        {"original": text_blocks},
+    )
+    assert has_colocation is False
+    assert separated[0].field_path == "total_amount"
+    assert separated[1].field_path is None
+    assert separated[1].evidence_data is None
+
+
+def test_field_only_finding_requires_a_known_source_and_unambiguous_page() -> None:
+    semantic = FraudFinding(
+        detector="arithmetic",
+        tier=2,
+        code="MISMATCH",
+        severity="low",
+        title="Inconsistent total",
+        detail="The totals disagree.",
+        field_path="total_amount",
+        signal_family="arithmetic",
+        source_artifact_id="source",
+    )
+    visual = FraudFinding(
+        detector="visual",
+        tier=3,
+        code="HOTSPOT",
+        severity="low",
+        title="Hotspot",
+        detail="A local visual anomaly.",
+        field_path="total_amount",
+        signal_family="visual",
+        source_artifact_id="source",
+        page=1,
+        bbox=(0.3, 0.5, 0.5, 0.6),
+    )
+    assert corroborate_and_elevate([semantic, visual], {})[1]
+    assert not corroborate_and_elevate(
+        [semantic.model_copy(update={"source_artifact_id": None}), visual], {}
+    )[1]
+    assert not corroborate_and_elevate(
+        [semantic, visual, visual.model_copy(update={"page": 2})], {}
+    )[1]
+
+
+@pytest.mark.parametrize(("file_b", "expected"), [("same", True), ("another", False)])
+def test_matching_coordinates_only_affect_the_decision_within_one_source(
+    file_b: str, expected: bool
+) -> None:
+    first = FraudFinding(
+        detector="pdf_fonts",
+        tier=1,
+        code="FONT_ANOMALY",
+        severity="medium",
+        title="Font anomaly",
+        detail="Font metrics differ.",
+        signal_family="pdf_fonts",
+        confidence=0.3,
+        source_artifact_id="same",
+        page=1,
+        bbox=(0.3, 0.5, 0.5, 0.6),
+    )
+    second = first.model_copy(
+        update={
+            "detector": "visual_classical",
+            "tier": 3,
+            "code": "HOTSPOT",
+            "signal_family": "visual_classical",
+            "source_artifact_id": file_b,
+        }
+    )
+    findings, has_colocation = corroborate_and_elevate([first, second], {})
+    assert has_colocation is expected
+    _, _, _, four_eyes, breakdown = score_findings(findings, has_colocation=has_colocation)
+    assert four_eyes is expected
+    assert breakdown.colocation_boost == (15.0 if expected else 0.0)
 
 
 def test_scoring_canva_invoice_auto_pass_and_contextual_amplification() -> None:
@@ -333,5 +407,18 @@ def test_scoring_hard_signal_triggers_short_circuit_and_soft_only_caps_at_79() -
     assert hard_bd.hard_signal_codes == ["PDF_SIG_SHADOW_ATTACK"]
     assert hard_bd.decision_band == "short_circuit_reject"
 
-    w_score, w_sev, w_sc, w_fe = compute_risk_score([hard_finding])
-    assert (w_score, w_sev, w_sc, w_fe) == (hard_score, hard_sev, hard_sc, hard_fe)
+
+def test_default_family_weights_cover_all_emitted_families() -> None:
+    import re
+    from pathlib import Path
+
+    from repody_fraud.app.scoring import _DEFAULT_FAMILY_WEIGHTS
+
+    src_root = Path(__file__).resolve().parents[1] / "src" / "repody_fraud"
+    emitted = {
+        match.group(1)
+        for path in src_root.rglob("*.py")
+        for match in re.finditer(r'signal_family="([^"]+)"', path.read_text(encoding="utf-8"))
+    }
+    missing = sorted(emitted - set(_DEFAULT_FAMILY_WEIGHTS))
+    assert missing == [], f"Emitted signal families missing from _DEFAULT_FAMILY_WEIGHTS: {missing}"

@@ -11,7 +11,6 @@ from repody_fraud.detectors.semantic.cross_document import analyze_cross_documen
 from repody_fraud.detectors.semantic.financial import analyze_financial
 from repody_fraud.detectors.semantic.identity import (
     analyze_identity,
-    compute_mrz_check_digit,
 )
 from repody_fraud.schemas.policy import (
     DocumentType,
@@ -192,6 +191,7 @@ def _analyze_single_document(
     document_type: DocumentType,
     policy: FraudPolicy | None,
     context: IdpDocumentContext | None = None,
+    source_artifact_id: str | None = None,
 ) -> list[FraudFinding]:
     effective_type = _infer_subdoc_type(doc_name, document_type, context=context)
     doc_policy = _resolve_subdoc_policy(effective_type, policy)
@@ -209,7 +209,13 @@ def _analyze_single_document(
         )
     )
     findings.extend(analyze_bank_statement(doc_name, fields, policy=doc_policy, locale=locale))
-    return _apply_extraction_reliability(findings, context)
+    findings = _apply_extraction_reliability(findings, context)
+    if source_artifact_id is None:
+        return findings
+    return [
+        finding.model_copy(update={"source_artifact_id": source_artifact_id})
+        for finding in findings
+    ]
 
 
 def _single_document_context(
@@ -232,10 +238,12 @@ def _analyze_multi_documents(
     policy: FraudPolicy | None,
     contexts: dict[str, IdpDocumentContext],
     run_cross_document: bool,
+    single_source_artifact_id: str | None,
 ) -> list[FraudFinding]:
     nested_docs = {k: v for k, v in extracted_data.items() if isinstance(v, dict)}
     findings: list[FraudFinding] = []
     cross_entries: list[dict[str, Any]] = []
+    source_artifact_id = single_source_artifact_id if len(nested_docs) == 1 else None
     for doc_name, fields in nested_docs.items():
         ctx = contexts.get(doc_name)
         effective_type = _infer_subdoc_type(doc_name, resolved_type, context=ctx)
@@ -246,6 +254,7 @@ def _analyze_multi_documents(
                 document_type=resolved_type,
                 policy=policy,
                 context=ctx,
+                source_artifact_id=source_artifact_id,
             )
         )
         cross_entries.append(
@@ -268,6 +277,7 @@ def analyze_cross_field(
     policy: FraudPolicy | None = None,
     case_documents: list[dict[str, Any]] | None = None,
     document_context: dict[str, IdpDocumentContext] | None = None,
+    single_source_artifact_id: str | None = None,
 ) -> list[FraudFinding]:
     """Run Tier-2 semantic bank, financial, identity, and cross-document forensic checks."""
     findings: list[FraudFinding] = []
@@ -283,6 +293,7 @@ def analyze_cross_field(
                     policy=policy,
                     contexts=contexts,
                     run_cross_document=case_documents is None,
+                    single_source_artifact_id=single_source_artifact_id,
                 )
             )
         else:
@@ -295,6 +306,7 @@ def analyze_cross_field(
                     document_type=resolved_type,
                     policy=policy,
                     context=ctx,
+                    source_artifact_id=single_source_artifact_id,
                 )
             )
 
@@ -302,28 +314,3 @@ def analyze_cross_field(
         findings.extend(analyze_cross_document(case_documents))
 
     return findings
-
-
-def analyze_cross_field_logic(
-    extracted_data: dict[str, Any],
-    *,
-    document_type: str = "generic",
-    policy: FraudPolicy | None = None,
-    case_documents: list[dict[str, Any]] | None = None,
-    document_context: dict[str, IdpDocumentContext] | None = None,
-) -> list[FraudFinding]:
-    """Backwards-compatible entry point delegating to ``analyze_cross_field``."""
-    return analyze_cross_field(
-        extracted_data,
-        document_type=document_type,
-        policy=policy,
-        case_documents=case_documents,
-        document_context=document_context,
-    )
-
-
-__all__ = [
-    "analyze_cross_field",
-    "analyze_cross_field_logic",
-    "compute_mrz_check_digit",
-]

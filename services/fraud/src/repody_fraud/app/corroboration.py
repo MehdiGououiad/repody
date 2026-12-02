@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from itertools import combinations
 from typing import Any
 
 from repody_common.contracts import FraudFinding
@@ -144,17 +145,19 @@ def _spatially_colocated(
     a: FraudFinding,
     b: FraudFinding,
     *,
+    pages_by_field: Mapping[str, set[int]],
     iou_threshold: float = 0.15,
     containment_threshold: float = 0.40,
 ) -> bool:
     if a.page is not None and b.page is not None and a.page != b.page:
         return False
 
-    # 1. Exact canonical field_path co-location (e.g., Tier-2 math + Tier-3 visual on total_amount).
+    # A semantic finding without a page can match a field on an unambiguous page.
+    field = _canonical_field(a)
     if (
-        a.field_path
-        and b.field_path
-        and a.field_path.strip().lower() == b.field_path.strip().lower()
+        field
+        and field == _canonical_field(b)
+        and (a.page == b.page or len(pages_by_field.get(field, ())) <= 1)
     ):
         return True
 
@@ -170,6 +173,10 @@ def _spatially_colocated(
 
 def _normalized_family(finding: FraudFinding) -> str:
     return (finding.signal_family or "general").strip() or "general"
+
+
+def _canonical_field(finding: FraudFinding) -> str:
+    return (finding.field_path or "").strip().lower()
 
 
 def _find_matching_text_blocks(
@@ -217,15 +224,20 @@ def _ground_finding_to_text_blocks(
 
 
 def _find_colocated_peers(enriched: Sequence[FraudFinding]) -> dict[int, set[str]]:
-    non_contextual = [
-        (idx, item, _normalized_family(item))
-        for idx, item in enumerate(enriched)
-        if item.signal_class != "contextual"
-    ]
+    by_source: dict[str, list[tuple[int, FraudFinding, str]]] = {}
+    for idx, item in enumerate(enriched):
+        if item.source_artifact_id is not None and item.signal_class != "contextual":
+            by_source.setdefault(item.source_artifact_id, []).append(
+                (idx, item, _normalized_family(item))
+            )
     colocated_peers: dict[int, set[str]] = {}
-    for pos, (i, fi, fam_i) in enumerate(non_contextual):
-        for j, fj, fam_j in non_contextual[pos + 1 :]:
-            if fam_i != fam_j and _spatially_colocated(fi, fj):
+    for source_findings in by_source.values():
+        pages_by_field: dict[str, set[int]] = {}
+        for _, item, _ in source_findings:
+            if item.page is not None and (field := _canonical_field(item)):
+                pages_by_field.setdefault(field, set()).add(item.page)
+        for (i, fi, fam_i), (j, fj, fam_j) in combinations(source_findings, 2):
+            if fam_i != fam_j and _spatially_colocated(fi, fj, pages_by_field=pages_by_field):
                 colocated_peers.setdefault(i, set()).add(fam_j)
                 colocated_peers.setdefault(j, set()).add(fam_i)
     return colocated_peers
@@ -249,14 +261,12 @@ def _attach_colocated_families(
 
 def corroborate_and_elevate(
     findings: list[FraudFinding],
-    text_blocks: list[PdfTextBlock],
+    text_by_source: Mapping[str, Sequence[PdfTextBlock]],
 ) -> tuple[list[FraudFinding], bool]:
     """Ground visual hotspots onto Stage-0 PDF text blocks and detect cross-family co-location.
 
-    1. Matches every finding carrying ``(page, bbox)`` against ``text_blocks`` via IoU/containment,
-       attaching inferred ``field_path`` and matched text context into ``evidence_data``.
-    2. Detects whether ``>= 2`` independent ``signal_family`` non-contextual findings spatially
-       co-locate on the same ``(page, bbox)`` or canonical ``field_path``.
+    Grounding and corroboration use known source artifacts. Page coordinates and field paths
+    from distinct documents describe independent evidence.
 
     Returns:
         ``(elevated_findings, has_colocation)``.
@@ -264,14 +274,15 @@ def corroborate_and_elevate(
     if not findings:
         return [], False
 
-    blocks_by_page: dict[int, list[PdfTextBlock]] = {}
-    for block in text_blocks:
-        blocks_by_page.setdefault(block.page, []).append(block)
+    blocks_by_location: dict[tuple[str | None, int | None], list[PdfTextBlock]] = {}
+    for source_id, blocks in text_by_source.items():
+        for block in blocks:
+            blocks_by_location.setdefault((source_id, block.page), []).append(block)
 
     enriched = [
         _ground_finding_to_text_blocks(
             item,
-            blocks_by_page.get(item.page, []) if item.page is not None else (),
+            blocks_by_location.get((item.source_artifact_id, item.page), []),
         )
         for item in findings
     ]

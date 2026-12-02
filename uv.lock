@@ -247,6 +247,15 @@ wheels = [
 ]
 
 [[package]]
+name = "babel"
+version = "2.19.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/32/44/744169ce3677a541439bc9506ef08bd85674e9d6e3895ebe5a87ff65fb7a/babel-2.19.0.tar.gz", hash = "sha256:fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27", size = 10695455, upload-time = "2026-11-24T20:14:32.427Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/71/3b/ddf4b07be846bfa361683729b5948c9c61a87fbdf09e69540d8e586bb7c5/babel-2.19.0-py3-none-any.whl", hash = "sha256:6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b", size = 10983582, upload-time = "2026-11-24T20:14:30.163Z" },
+]
+
+[[package]]
 name = "boto3"
 version = "1.44.12"
 source = { registry = "https://pypi.org/simple" }
@@ -1530,12 +1539,12 @@ wheels = [
 ]
 
 [[package]]
-name = "phonenumbers"
+name = "phonenumberslite"
 version = "9.0.44"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ca/8e/ba0442ff8d93cc667c971fb592f5414a562481ff9d86855802719cbe7c00/phonenumbers-9.0.44.tar.gz", hash = "sha256:91f44c4085afcb86418b6339502a0957cd643238fad23dee314ea2008c0eaaa4", size = 2314610, upload-time = "2026-11-20T14:25:04.818Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/6b/6e09482740b17d2dcebd6fe53bef56555697282c829fafa2eff0440d64d8/phonenumberslite-9.0.44.tar.gz", hash = "sha256:9a4aa54947d90950643aaaf23fbf303ce6d99c6c10eba531acd47aaf18d41baf", size = 295584, upload-time = "2026-11-20T14:24:46.518Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d2/90/84558cf9f1be59a04f3e76788d65e2c68c980ac0895ec9438fae2ebf2c6c/phonenumbers-9.0.44-py2.py3-none-any.whl", hash = "sha256:8fddbbf98e6b7c4be02f96c132df6b9b1ff6a6976e6a338155bc79c04e5a509e", size = 2596212, upload-time = "2026-11-20T14:24:55.296Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/b1/60ac023e559703b03e2f8546060d7b0980753823d75eb42be8d5b51e83cd/phonenumberslite-9.0.44-py2.py3-none-any.whl", hash = "sha256:9e19246d5c9a6b2f0f0e89f85dffcca370047d65ca29052643346c5d8fae01f7", size = 473692, upload-time = "2026-11-20T14:24:45.216Z" },
 ]
 
 [[package]]
@@ -2218,11 +2227,24 @@ dependencies = [
     { name = "pyjwt", extra = ["crypto"] },
 ]
 
+[package.optional-dependencies]
+db = [
+    { name = "asyncpg" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+s3 = [
+    { name = "boto3" },
+]
+
 [package.metadata]
 requires-dist = [
+    { name = "asyncpg", marker = "extra == 'db'", specifier = ">=0.32.0" },
+    { name = "boto3", marker = "extra == 's3'", specifier = ">=1.43.127" },
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
+    { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'db'", specifier = ">=2.1.8" },
 ]
+provides-extras = ["db", "s3"]
 
 [[package]]
 name = "repody-core"
@@ -2270,6 +2292,7 @@ source = { editable = "services/fraud" }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
+    { name = "babel" },
     { name = "boto3" },
     { name = "c2pa-python" },
     { name = "defusedxml" },
@@ -2285,7 +2308,7 @@ dependencies = [
     { name = "opencv-python-headless" },
     { name = "pdfplumber" },
     { name = "pgvector" },
-    { name = "phonenumbers" },
+    { name = "phonenumberslite" },
     { name = "pikepdf" },
     { name = "pillow" },
     { name = "pycountry" },
@@ -2311,6 +2334,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "asyncpg", specifier = ">=0.32.0" },
+    { name = "babel", specifier = ">=2.17.0" },
     { name = "boto3", specifier = ">=1.43.127" },
     { name = "c2pa-python", specifier = ">=0.39.0" },
     { name = "defusedxml", specifier = ">=0.7.1" },
@@ -2326,7 +2350,7 @@ requires-dist = [
     { name = "opencv-python-headless", specifier = ">=5.1.0.95" },
     { name = "pdfplumber", specifier = ">=0.11.11" },
     { name = "pgvector", specifier = ">=0.5.1" },
-    { name = "phonenumbers", specifier = ">=9.0.44" },
+    { name = "phonenumberslite", specifier = ">=9.0.44" },
     { name = "pikepdf", specifier = ">=10.18.3" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pycountry", specifier = ">=26.2.16" },

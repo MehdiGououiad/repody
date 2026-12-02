@@ -16,6 +16,7 @@ from pyhanko.sign.diff_analysis.policy_api import ModificationLevel
 from pyhanko.sign.validation import validate_pdf_signature, validate_pdf_timestamp
 from pyhanko.sign.validation.dss import DocumentSecurityStore
 from pyhanko.sign.validation.errors import NoDSSFoundError
+from pyhanko.sign.validation.status import SignatureCoverageLevel
 from pyhanko_certvalidator import ValidationContext
 
 from repody_common.contracts import FraudFinding
@@ -365,6 +366,7 @@ def _validate_single_signature(
     vc: ValidationContext,
     ltv_info: dict[str, Any],
     trust_store_configured: bool,
+    already_flagged_byterange: bool = False,
 ) -> FraudFinding | None:
     try:
         status: Any = validate_pdf_signature(
@@ -402,6 +404,34 @@ def _validate_single_signature(
                 "field_name": field_name,
                 "intact": intact,
                 "valid": valid,
+                "ltv": ltv_info,
+            },
+        )
+
+    coverage = getattr(status, "coverage", None)
+    if (
+        not already_flagged_byterange
+        and isinstance(coverage, SignatureCoverageLevel)
+        and coverage < SignatureCoverageLevel.ENTIRE_REVISION
+    ):
+        return FraudFinding(
+            detector="pdf_signatures",
+            tier=1,
+            code="PDF_SIG_SHADOW_ATTACK",
+            severity="critical",
+            signal_class="hard",
+            signal_family="pdf_signatures",
+            confidence=0.98,
+            title="PDF signature does not cover the entire signed revision",
+            detail=(
+                f"Signature '{field_name}' reports incomplete coverage ({coverage.name}), "
+                "indicating unsigned bytes inside the signed revision."
+            ),
+            evidence_data={
+                "kind": "signature_shadow_attack",
+                "attack_vector": "pyhanko_partial_coverage",
+                "field_name": field_name,
+                "coverage": coverage.name,
                 "ltv": ltv_info,
             },
         )
@@ -460,6 +490,7 @@ def analyze_pdf_signatures(
     data: bytes,
     *,
     trust_store_pem_path: str | None = None,
+    revision_ends: list[int] | None = None,
 ) -> list[FraudFinding]:
     """Check embedded signature integrity, timestamps, trust and signed PDF revisions."""
     if not data.lstrip().startswith(b"%PDF-"):
@@ -483,7 +514,9 @@ def analyze_pdf_signatures(
     vc, ltv_info, ts_findings = _inspect_ltv_and_timestamps(reader, trust_roots=trust_roots)
     findings.extend(ts_findings)
 
-    revision_ends = set(extract_pdf_revision_ends(data))
+    rev_end_set = set(
+        revision_ends if revision_ends is not None else extract_pdf_revision_ends(data)
+    )
 
     # Shadow Attack check: AcroForm /V vs /AP /N contradictions inside a signed PDF.
     findings.extend(_check_acroform_ap_shadow_attack(data))
@@ -496,7 +529,7 @@ def analyze_pdf_signatures(
             data,
             sig,
             field_name=field_name,
-            revision_ends=revision_ends,
+            revision_ends=rev_end_set,
         )
         if br_shadow is not None:
             findings.append(br_shadow)
@@ -507,6 +540,7 @@ def analyze_pdf_signatures(
             vc=vc,
             ltv_info=ltv_info,
             trust_store_configured=bool(trust_roots),
+            already_flagged_byterange=br_shadow is not None,
         )
         if sig_finding is not None:
             findings.append(sig_finding)

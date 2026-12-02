@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import math
 from datetime import date
 from typing import Any
 
-from repody_fraud.detectors.cross_field import analyze_cross_field, analyze_cross_field_logic
+from repody_fraud.detectors.cross_field import analyze_cross_field
 from repody_fraud.detectors.semantic import (
     analyze_bank_statement,
     analyze_cross_document,
@@ -631,7 +630,7 @@ def test_cross_document_detects_name_iban_employer_and_chronology_conflicts() ->
 
 
 # ---------------------------------------------------------------------------
-# 5. Façade wiring (analyze_cross_field + backwards-compatible analyze_cross_field_logic)
+# 5. Façade wiring (analyze_cross_field)
 # ---------------------------------------------------------------------------
 
 
@@ -657,11 +656,35 @@ def test_cross_field_facade_routes_bank_statement_and_case_documents() -> None:
     assert "BANK_RUNNING_BALANCE_IMPOSSIBLE" in codes
     assert "CROSS_DOC_NAME_MISMATCH" in codes
 
-    # Backwards-compatible alias behaves identically
-    compat_findings = analyze_cross_field_logic(
-        flat_statement,
-        document_type="bank_statement",
-        case_documents=case_docs,
+
+def test_babel_locale_decimal_and_date_parsing() -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from repody_fraud.detectors.semantic.financial import (
+        analyze_invoice,
+        detect_impossible_date,
+        parse_date,
+        to_decimal,
     )
-    assert [f.code for f in compat_findings] == [f.code for f in findings]
-    assert math.isclose(compat_findings[0].confidence, findings[0].confidence)
+
+    assert to_decimal("1.000", locale="de-DE") == Decimal("1000")
+    assert to_decimal("1.000", locale="fr-FR") == Decimal("1000")
+    assert to_decimal("1.234,56 €", locale="de-DE") == Decimal("1234.56")
+    assert to_decimal("1 234,56 €", locale="fr-FR") == Decimal("1234.56")
+    # VLM-normalized ISO floats still parse cleanly under European locales.
+    assert to_decimal("1234.56", locale="de-DE") == Decimal("1234.56")
+    assert to_decimal("1,234.56", locale="en-US") == Decimal("1234.56")
+
+    assert parse_date("15.03.2026", locale="de-DE") == date(2026, 3, 15)
+    assert parse_date("15 janvier 2026", locale="fr-FR") == date(2026, 1, 15)
+    assert parse_date("15. März 2026", locale="de-DE") == date(2026, 3, 15)
+    assert parse_date("March 15, 2026", locale="en-US") == date(2026, 3, 15)
+    assert detect_impossible_date("31.02.2026") is not None
+
+    clean_de_invoice = {
+        "subtotal": "1.000",
+        "tax": "190",
+        "total": "1.190",
+    }
+    assert analyze_invoice("invoice", clean_de_invoice, locale="de-DE") == []
