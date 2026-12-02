@@ -7,7 +7,6 @@ from typing import Any
 import numpy as np
 import pikepdf
 import pytest
-from httpx import AsyncClient, Response
 from PIL import Image, ImageDraw
 from rapidfuzz.distance import Hamming
 
@@ -15,48 +14,17 @@ from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
 from repody_fraud.app.service import FraudService
 from repody_fraud.schemas.analyses import (
-    SEVERITY_KEYS,
     AnalysisMode,
     AnalysisResponse,
     FingerprintMatch,
-    FraudAnalysisListResponse,
-    FraudAnalysisSummary,
     PageFingerprint,
 )
-from repody_fraud.schemas.jobs import ScanJobResponse
 from repody_fraud.schemas.policy import (
     FraudPolicy,
     ScoreBreakdown,
     get_default_policy,
     resolve_document_type,
 )
-
-
-class InlineFraudJobs:
-    """Run the analysis in-process so HTTP contract tests can read the completed report."""
-
-    def __init__(self, service: FraudService) -> None:
-        self._service = service
-
-    async def submit(self, *, idempotency_key: str | None, **kwargs: Any) -> ScanJobResponse:
-        report = await self._service.run_standalone_analysis(**kwargs)
-        return ScanJobResponse(
-            id=new_id("fjob"),
-            status="completed",
-            analysis_id=report.id,
-            error=None,
-            created_at=report.created_at,
-        )
-
-
-async def read_submitted_report(client: AsyncClient, accepted: Response) -> dict[str, Any]:
-    assert accepted.status_code == 202, accepted.text
-    job = ScanJobResponse.model_validate(accepted.json())
-    assert accepted.url.join(accepted.headers["Location"]).path == f"/v1/analyses/jobs/{job.id}"
-    assert job.status == "completed"
-    response = await client.get(f"/v1/analyses/{job.analysis_id}")
-    assert response.status_code == 200, response.text
-    return response.json()
 
 
 class InMemoryArtifactStorage:
@@ -163,65 +131,6 @@ class InMemoryFraudStore:
         if record is None or (account is not None and record.account_id != account):
             return None
         return record
-
-    async def list_analyses(
-        self,
-        *,
-        account: str | None,
-        severity: FraudSeverity | None = None,
-        q: str | None = None,
-        limit: int = 25,
-        offset: int = 0,
-    ) -> FraudAnalysisListResponse:
-        q_lower = q.lower() if q else None
-        faceted: list[AnalysisResponse] = []
-        for record in self.analyses.values():
-            if account is not None and record.account_id != account:
-                continue
-            if q_lower is not None:
-                matches_id = q_lower in record.id.lower()
-                matches_case = record.case_id is not None and q_lower in record.case_id.lower()
-                matches_file = any(q_lower in name.lower() for name in record.source_filenames)
-                if not (matches_id or matches_case or matches_file):
-                    continue
-            faceted.append(record)
-
-        counts_by_severity: dict[FraudSeverity, int] = dict.fromkeys(SEVERITY_KEYS, 0)
-        requires_four_eyes_count = 0
-        for record in faceted:
-            counts_by_severity[record.severity] += 1
-            if record.requires_four_eyes:
-                requires_four_eyes_count += 1
-
-        filtered = [r for r in faceted if severity is None or r.severity == severity]
-        filtered.sort(key=lambda r: (r.created_at, r.id), reverse=True)
-        page = filtered[offset : offset + limit]
-
-        return FraudAnalysisListResponse(
-            items=[
-                FraudAnalysisSummary(
-                    id=r.id,
-                    case_id=r.case_id,
-                    mode=r.mode,
-                    created_at=r.created_at,
-                    source_filenames=list(r.source_filenames),
-                    risk_score=r.risk_score,
-                    severity=r.severity,
-                    findings_count=len(r.findings),
-                    short_circuit_recommended=r.short_circuit_recommended,
-                    requires_four_eyes=r.requires_four_eyes,
-                    artifact_count=len(r.generated_artifacts),
-                    document_type=r.document_type,
-                    policy_version=r.policy_version,
-                    decision_band=r.decision_band,
-                    score_breakdown=r.score_breakdown,
-                )
-                for r in page
-            ],
-            total=len(filtered),
-            counts_by_severity=counts_by_severity,
-            requires_four_eyes_count=requires_four_eyes_count,
-        )
 
     async def _add_fingerprints(
         self,

@@ -1,55 +1,41 @@
-"""Integration-style API and service pipeline tests for ``repody_fraud``."""
+"""Service-level pipeline and forensic contract tests for the ``repody_fraud`` worker."""
 
 from __future__ import annotations
 
 import hashlib
 import io
-import json
 from pathlib import Path
 from typing import Any
 
 import pikepdf
 import pytest
-from httpx import ASGITransport, AsyncClient
 from PIL import Image, ImageDraw
-from tests.conftest import (
-    InlineFraudJobs,
-    make_clean_pdf,
-    make_tampered_incremental_pdf,
-    read_submitted_report,
-)
+from tests.conftest import make_clean_pdf, make_tampered_incremental_pdf
 
 from repody_common.contracts import (
     ArtifactRef,
     CaseRef,
     FraudPostVerifyInput,
     FraudPreCheckInput,
+    FraudScanInput,
     IdpDocumentContext,
 )
-from repody_fraud.api.deps import get_jobs, get_service, get_storage, get_store
 from repody_fraud.app.service import FraudService
-from repody_fraud.main import create_app
-from repody_fraud.settings import get_settings
 
 
-async def test_standalone_upload_enforces_aggregate_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = create_app()
-    monkeypatch.setattr(get_settings(), "max_upload_bytes", 1024)
-
-    class NoAnalysisExpected:
-        async def submit(self, **kwargs: object) -> None:
-            raise AssertionError("Oversized uploads must not run an analysis")
-
-    app.dependency_overrides[get_jobs] = NoAnalysisExpected
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.post(
-            "/v1/analyses",
-            files=[
-                ("files", (f"sample-{index}.pdf", b"x" * 700, "application/pdf"))
-                for index in range(2)
-            ],
-        )
-    assert response.status_code == 413
+async def _put_pdf_artifact(
+    fraud_storage: Any, *, key: str, data: bytes, artifact_id: str = "art-src-1"
+) -> ArtifactRef:
+    await fraud_storage.put_bytes(key, data, "application/pdf")
+    return ArtifactRef(
+        artifact_id=artifact_id,
+        module="core",
+        kind="source_document",
+        storage_key=key,
+        sha256=hashlib.sha256(data).hexdigest(),
+        mime_type="application/pdf",
+        byte_size=len(data),
+    )
 
 
 def _make_canva_invoice_pdf() -> bytes:
@@ -89,7 +75,6 @@ def _make_whiteout_pdf() -> bytes:
         BaseFont=pikepdf.Name("/Helvetica"),
     )
     page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
-    # Draw original amount first, then paint an opaque white rectangle directly over it.
     content = (
         b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (Total Due: 1250.00 EUR) Tj ET\n"
         b"q 1 1 1 rg 68 692 220 26 re f Q\n"
@@ -108,7 +93,6 @@ def _make_altered_template_pdf() -> bytes:
     draw = ImageDraw.Draw(img)
     draw.rectangle([(24, 24), (576, 276)], outline=(30, 41, 59), width=3)
     draw.text((48, 80), "RECYCLED INVOICE", fill=(15, 23, 42))
-    # Slight edit in one corner changes SHA-256 while preserving perceptual hash.
     draw.point((550, 250), fill=(247, 249, 251))
 
     pdf = pikepdf.Pdf.new()
@@ -134,171 +118,133 @@ def _make_altered_template_pdf() -> bytes:
     return out.getvalue()
 
 
-async def test_standalone_rest_api_analyzes_pdf_json_and_serves_artifacts(
-    fraud_store: Any,
+async def test_run_scan_analyzes_pdf_json_and_persists_evidence_artifacts(
+    fraud_service: FraudService,
     fraud_storage: Any,
 ) -> None:
-    app = create_app()
-    app.dependency_overrides[get_store] = lambda: fraud_store
-    app.dependency_overrides[get_storage] = lambda: fraud_storage
-    app.dependency_overrides[get_jobs] = lambda: InlineFraudJobs(
-        get_service(fraud_store, fraud_storage)
-    )
-
     tampered = make_tampered_incremental_pdf()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        live = await client.get("/v1/healthz/live")
-        assert live.status_code == 200
-
-        res = await client.post(
-            "/v1/analyses",
-            files=[("files", ("tampered.pdf", tampered, "application/pdf"))],
-            data={"extracted_data": json.dumps({"iban": "DE00BADIBAN"})},
+    art = await _put_pdf_artifact(fraud_storage, key="cases/c-tamp/tampered.pdf", data=tampered)
+    out = await fraud_service.run_scan(
+        FraudScanInput(
+            case=CaseRef(case_id="case-tampered", artifacts=[art]),
+            artifacts=[art],
+            extracted_data={"iban": "DE00BADIBAN"},
+            stage_id="pipe-tamp:0",
         )
-        body = await read_submitted_report(client, res)
-        assert body["risk_score"] >= 85
-        assert body["severity"] == "critical"
-        assert body["short_circuit_recommended"] is True
-        assert body["requires_four_eyes"] is True
-        assert body["decision_band"] == "short_circuit_reject"
-        assert body["score_breakdown"] is not None
-        assert body["score_breakdown"]["hard_floor_applied"] is True
-        codes = {f["code"] for f in body["findings"]}
-        assert "PDF_REVISION_VISUAL_CHANGE" in codes
-        assert "INVALID_IBAN" in codes
-        assert len(body["generated_artifacts"]) >= 1
-        kinds = {a["kind"] for a in body["generated_artifacts"]}
-        assert "page_preview" in kinds
-        assert "pdf_revision_diff" in kinds
-
-        art_id = body["generated_artifacts"][0]["artifact_id"]
-        art_res = await client.get(f"/v1/analyses/{body['id']}/artifacts/{art_id}")
-        assert art_res.status_code == 200
-        assert art_res.content.startswith(b"\x89PNG")
-
-        fetched = await client.get(f"/v1/analyses/{body['id']}")
-        assert fetched.status_code == 200
-        assert fetched.json()["id"] == body["id"]
-        assert fetched.json()["score_breakdown"]["final_score"] == body["risk_score"]
+    )
+    assert out.risk_score >= 85
+    assert out.severity == "critical"
+    assert out.short_circuit_recommended is True
+    assert out.requires_four_eyes is True
+    assert out.decision_band == "short_circuit_reject"
+    assert out.score_breakdown is not None
+    assert out.score_breakdown["hard_floor_applied"] is True
+    codes = {f.code for f in out.findings}
+    assert "PDF_REVISION_VISUAL_CHANGE" in codes
+    assert "INVALID_IBAN" in codes
+    kinds = {a.kind for a in out.generated_artifacts}
+    assert "page_preview" in kinds
+    assert "pdf_revision_diff" in kinds
+    preview = next(a for a in out.generated_artifacts if a.kind == "page_preview")
+    preview_bytes = await fraud_storage.get_bytes(preview.storage_key)
+    assert preview_bytes.startswith(b"\x89PNG")
 
 
 async def test_clean_pdf_and_canva_invoice_auto_pass_with_page_preview(
-    fraud_store: Any,
+    fraud_service: FraudService,
     fraud_storage: Any,
 ) -> None:
-    app = create_app()
-    app.dependency_overrides[get_store] = lambda: fraud_store
-    app.dependency_overrides[get_storage] = lambda: fraud_storage
-    app.dependency_overrides[get_jobs] = lambda: InlineFraudJobs(
-        get_service(fraud_store, fraud_storage)
+    clean_art = await _put_pdf_artifact(
+        fraud_storage, key="cases/c-clean/clean.pdf", data=make_clean_pdf(), artifact_id="art-clean"
     )
+    clean_out = await fraud_service.run_scan(
+        FraudScanInput(
+            case=CaseRef(case_id="case-clean", artifacts=[clean_art]),
+            artifacts=[clean_art],
+            document_type="generic",
+        )
+    )
+    assert clean_out.risk_score == 0
+    assert clean_out.severity == "clean"
+    assert clean_out.decision_band == "auto_pass"
+    assert clean_out.requires_four_eyes is False
+    assert clean_out.short_circuit_recommended is False
+    assert clean_out.document_type == "generic"
+    assert len([a for a in clean_out.generated_artifacts if a.kind == "page_preview"]) == 1
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        # 1. Clean generic PDF emits page_preview artifact and auto-passes.
-        clean_res = await client.post(
-            "/v1/analyses",
-            files=[("files", ("clean.pdf", make_clean_pdf(), "application/pdf"))],
-            data={"document_type": "generic"},
+    canva_art = await _put_pdf_artifact(
+        fraud_storage,
+        key="cases/c-canva/canva.pdf",
+        data=_make_canva_invoice_pdf(),
+        artifact_id="art-canva",
+    )
+    canva_out = await fraud_service.run_scan(
+        FraudScanInput(
+            case=CaseRef(case_id="case-canva", artifacts=[canva_art]),
+            artifacts=[canva_art],
+            document_type="invoice",
+            extracted_data={"subtotal": "100.00", "tax": "20.00", "total": "120.00"},
         )
-        clean_body = await read_submitted_report(client, clean_res)
-        assert clean_body["risk_score"] == 0
-        assert clean_body["severity"] == "clean"
-        assert clean_body["decision_band"] == "auto_pass"
-        assert clean_body["requires_four_eyes"] is False
-        assert clean_body["short_circuit_recommended"] is False
-        assert clean_body["document_type"] == "generic"
-        assert clean_body["score_breakdown"]["decision_band"] == "auto_pass"
-        previews = [a for a in clean_body["generated_artifacts"] if a["kind"] == "page_preview"]
-        assert len(previews) == 1
-        preview_bytes = await client.get(
-            f"/v1/analyses/{clean_body['id']}/artifacts/{previews[0]['artifact_id']}"
-        )
-        assert preview_bytes.status_code == 200
-        assert preview_bytes.content.startswith(b"\x89PNG")
-
-        # 2. Legitimate Canva SMB invoice stays contextual and auto-passes.
-        canva_res = await client.post(
-            "/v1/analyses",
-            files=[("files", ("canva_invoice.pdf", _make_canva_invoice_pdf(), "application/pdf"))],
-            data={
-                "document_type": "invoice",
-                "extracted_data": json.dumps(
-                    {"subtotal": "100.00", "tax": "20.00", "total": "120.00"}
-                ),
-            },
-        )
-        canva_body = await read_submitted_report(client, canva_res)
-        assert canva_body["document_type"] == "invoice"
-        assert canva_body["decision_band"] == "auto_pass"
-        assert canva_body["requires_four_eyes"] is False
-        assert canva_body["risk_score"] <= 10
+    )
+    assert canva_out.document_type == "invoice"
+    assert canva_out.decision_band == "auto_pass"
+    assert canva_out.requires_four_eyes is False
+    assert canva_out.risk_score <= 10
 
 
 async def test_whiteout_pdf_and_bank_statement_running_balance_short_circuit(
-    fraud_store: Any,
+    fraud_service: FraudService,
     fraud_storage: Any,
 ) -> None:
-    app = create_app()
-    app.dependency_overrides[get_store] = lambda: fraud_store
-    app.dependency_overrides[get_storage] = lambda: fraud_storage
-    app.dependency_overrides[get_jobs] = lambda: InlineFraudJobs(
-        get_service(fraud_store, fraud_storage)
+    wo_art = await _put_pdf_artifact(
+        fraud_storage,
+        key="cases/c-wo/whiteout.pdf",
+        data=_make_whiteout_pdf(),
+        artifact_id="art-wo",
     )
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        # 1. Whiteout vector mask over PDF text triggers deterministic hard short-circuit.
-        whiteout_res = await client.post(
-            "/v1/analyses",
-            files=[("files", ("whiteout.pdf", _make_whiteout_pdf(), "application/pdf"))],
-            data={"document_type": "invoice"},
+    wo_out = await fraud_service.run_scan(
+        FraudScanInput(
+            case=CaseRef(case_id="case-wo", artifacts=[wo_art]),
+            artifacts=[wo_art],
+            document_type="invoice",
         )
-        wo_body = await read_submitted_report(client, whiteout_res)
-        assert wo_body["short_circuit_recommended"] is True
-        assert wo_body["decision_band"] == "short_circuit_reject"
-        assert wo_body["risk_score"] >= 85
-        assert any(f["code"] == "PDF_WHITEOUT_MASK_OVER_TEXT" for f in wo_body["findings"])
+    )
+    assert wo_out.short_circuit_recommended is True
+    assert wo_out.decision_band == "short_circuit_reject"
+    assert wo_out.risk_score >= 85
+    assert any(f.code == "PDF_WHITEOUT_MASK_OVER_TEXT" for f in wo_out.findings)
 
-        # 2. Bank statement running-balance tampering triggers hard short-circuit & persists breakdown.
-        bank_payload = {
-            "opening_balance": "1000.00",
-            "closing_balance": "5000.00",
-            "transactions": [
-                {
-                    "date": "2026-10-01",
-                    "description": "Salary",
-                    "amount": "500.00",
-                    "balance": "1500.00",
-                },
-                {
-                    "date": "2026-10-05",
-                    "description": "Rent",
-                    "amount": "-200.00",
-                    "balance": "5000.00",
-                },
-            ],
-        }
-        bank_res = await client.post(
-            "/v1/analyses",
-            data={
-                "document_type": "bank_statement",
-                "extracted_data": json.dumps(bank_payload),
+    bank_payload = {
+        "opening_balance": "1000.00",
+        "closing_balance": "5000.00",
+        "transactions": [
+            {
+                "date": "2026-10-01",
+                "description": "Salary",
+                "amount": "500.00",
+                "balance": "1500.00",
             },
+            {
+                "date": "2026-10-05",
+                "description": "Rent",
+                "amount": "-200.00",
+                "balance": "5000.00",
+            },
+        ],
+    }
+    bank_out = await fraud_service.run_scan(
+        FraudScanInput(
+            case=CaseRef(case_id="case-bank"),
+            document_type="bank_statement",
+            extracted_data=bank_payload,
         )
-        bank_body = await read_submitted_report(client, bank_res)
-        assert bank_body["document_type"] == "bank_statement"
-        assert bank_body["decision_band"] == "short_circuit_reject"
-        assert bank_body["short_circuit_recommended"] is True
-        assert bank_body["score_breakdown"]["hard_floor_applied"] is True
-        assert (
-            "BANK_RUNNING_BALANCE_IMPOSSIBLE" in bank_body["score_breakdown"]["hard_signal_codes"]
-        )
-
-        # Verify list endpoint returns document_type, policy_version, decision_band, score_breakdown.
-        listed = (await client.get("/v1/analyses")).json()
-        bank_summary = next(item for item in listed["items"] if item["id"] == bank_body["id"])
-        assert bank_summary["document_type"] == "bank_statement"
-        assert bank_summary["decision_band"] == "short_circuit_reject"
-        assert bank_summary["score_breakdown"]["final_score"] == bank_body["risk_score"]
+    )
+    assert bank_out.document_type == "bank_statement"
+    assert bank_out.decision_band == "short_circuit_reject"
+    assert bank_out.short_circuit_recommended is True
+    assert bank_out.score_breakdown is not None
+    assert bank_out.score_breakdown["hard_floor_applied"] is True
+    assert "BANK_RUNNING_BALANCE_IMPOSSIBLE" in bank_out.score_breakdown["hard_signal_codes"]
 
 
 @pytest.mark.parametrize(
@@ -423,10 +369,8 @@ async def test_post_verify_downgrades_hard_semantic_signal_on_unconfirmed_field(
     assert failed_report.short_circuit_recommended is False
 
 
-async def test_locale_drives_us_dates_and_vat_schedule_in_post_verify_and_standalone(
+async def test_locale_drives_us_dates_and_vat_schedule_in_post_verify_and_scan(
     fraud_service: FraudService,
-    fraud_store: Any,
-    fraud_storage: Any,
 ) -> None:
     us_invoice = {
         "Invoice": {
@@ -482,35 +426,17 @@ async def test_locale_drives_us_dates_and_vat_schedule_in_post_verify_and_standa
         for f in fr_vat.findings
     )
 
-    app = create_app()
-    app.dependency_overrides[get_store] = lambda: fraud_store
-    app.dependency_overrides[get_storage] = lambda: fraud_storage
-    app.dependency_overrides[get_jobs] = lambda: InlineFraudJobs(
-        get_service(fraud_store, fraud_storage)
+    scan_us = await fraud_service.run_scan(
+        FraudScanInput(
+            case=CaseRef(case_id="case-scan-us"),
+            document_type="invoice",
+            locale="en-US",
+            extracted_data=us_invoice["Invoice"],
+        )
     )
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        bad_locale = await client.post(
-            "/v1/analyses",
-            data={
-                "document_type": "invoice",
-                "locale": "not a locale!!!",
-                "extracted_data": json.dumps(us_invoice["Invoice"]),
-            },
-        )
-        assert bad_locale.status_code == 422
-
-        accepted = await client.post(
-            "/v1/analyses",
-            data={
-                "document_type": "invoice",
-                "locale": "en-US",
-                "extracted_data": json.dumps(us_invoice["Invoice"]),
-            },
-        )
-        report = await read_submitted_report(client, accepted)
-        assert report["decision_band"] == "auto_pass"
-        assert report["score_breakdown"]["document_context"]["invoice"]["locale"] == "en-US"
+    assert scan_us.decision_band == "auto_pass"
+    assert scan_us.score_breakdown is not None
+    assert scan_us.score_breakdown["document_context"]["invoice"]["locale"] == "en-US"
 
 
 async def test_pre_check_detects_template_reuse_and_chains_post_verify(
@@ -519,18 +445,11 @@ async def test_pre_check_detects_template_reuse_and_chains_post_verify(
 ) -> None:
     clean_pdf = make_clean_pdf("RECYCLED INVOICE")
     sha = hashlib.sha256(clean_pdf).hexdigest()
-    await fraud_storage.put_bytes("cases/c1/doc.pdf", clean_pdf, "application/pdf")
+    art1 = await _put_pdf_artifact(
+        fraud_storage, key="cases/c1/doc.pdf", data=clean_pdf, artifact_id="art-c1"
+    )
     await fraud_storage.put_bytes("cases/c2/doc.pdf", clean_pdf, "application/pdf")
 
-    art1 = ArtifactRef(
-        artifact_id="art-c1",
-        module="core",
-        kind="source_document",
-        storage_key="cases/c1/doc.pdf",
-        sha256=sha,
-        mime_type="application/pdf",
-        byte_size=len(clean_pdf),
-    )
     first = await fraud_service.run_pre_check(
         FraudPreCheckInput(case=CaseRef(case_id="case-1", artifacts=[art1]), artifacts=[art1])
     )
@@ -538,7 +457,6 @@ async def test_pre_check_detects_template_reuse_and_chains_post_verify(
     assert first.short_circuit_recommended is False
     assert any(a.kind == "page_preview" for a in first.generated_artifacts)
 
-    # Submitting the exact same bytes on a different case marks match_type="exact_resubmission".
     art2 = art1.model_copy(update={"artifact_id": "art-c2", "storage_key": "cases/c2/doc.pdf"})
     second = await fraud_service.run_pre_check(
         FraudPreCheckInput(case=CaseRef(case_id="case-2", artifacts=[art2]), artifacts=[art2])
@@ -549,19 +467,11 @@ async def test_pre_check_detects_template_reuse_and_chains_post_verify(
     assert exact_hits[0].evidence_data["match_type"] == "exact_resubmission"
     assert exact_hits[0].signal_class == "contextual"
 
-    # A byte change with a similar layout is contextual, including benign re-exports.
     altered_pdf = _make_altered_template_pdf()
     altered_sha = hashlib.sha256(altered_pdf).hexdigest()
     assert altered_sha != sha
-    await fraud_storage.put_bytes("cases/c3/doc.pdf", altered_pdf, "application/pdf")
-    art3 = ArtifactRef(
-        artifact_id="art-c3",
-        module="core",
-        kind="source_document",
-        storage_key="cases/c3/doc.pdf",
-        sha256=altered_sha,
-        mime_type="application/pdf",
-        byte_size=len(altered_pdf),
+    art3 = await _put_pdf_artifact(
+        fraud_storage, key="cases/c3/doc.pdf", data=altered_pdf, artifact_id="art-c3"
     )
     third = await fraud_service.run_pre_check(
         FraudPreCheckInput(case=CaseRef(case_id="case-3", artifacts=[art3]), artifacts=[art3])
@@ -585,19 +495,19 @@ async def test_pre_check_detects_template_reuse_and_chains_post_verify(
     assert any(f.code == "MATH_TOTAL_MISMATCH" for f in post.findings)
 
 
-def test_alembic_0003_chains_cleanly_from_0002() -> None:
+def test_alembic_0007_chains_cleanly_from_0006() -> None:
     import importlib.util
 
     mig_path = (
         Path(__file__).resolve().parents[1]
         / "alembic"
         / "versions"
-        / "0003_fraud_scoring_and_evidence.py"
+        / "0007_drop_standalone_jobs.py"
     )
-    spec = importlib.util.spec_from_file_location("alembic_0003", mig_path)
+    spec = importlib.util.spec_from_file_location("alembic_0007", mig_path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.revision == "0003"
-    assert module.down_revision == "0002"
+    assert module.revision == "0007"
+    assert module.down_revision == "0006"

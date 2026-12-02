@@ -1,4 +1,4 @@
-"""Database tables for ``repody_fraud`` (analyses, findings, policies, and perceptual fingerprints)."""
+"""Database tables for ``repody_fraud`` (analyses cache, policies, and perceptual fingerprints)."""
 
 from datetime import datetime
 from typing import Any
@@ -13,52 +13,16 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
-    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from repody_common.contracts import FraudSeverity
-from repody_fraud.infra.db import Base, CreatedAt, UtcDateTime
+from repody_fraud.infra.db import Base, CreatedAt
 from repody_fraud.schemas.analyses import AnalysisMode
-from repody_fraud.schemas.jobs import JobStatus
 
 _ANALYSIS_FK = "fraud_analyses.id"
-
-
-class FraudJob(Base):
-    """Standalone scan request and its durable dispatch state."""
-
-    __tablename__ = "fraud_jobs"
-    __table_args__ = (
-        UniqueConstraint("tenant_key", "idempotency_key"),
-        Index("ix_fraud_jobs_status_created_at", "status", "created_at"),
-    )
-
-    id: Mapped[str] = mapped_column(primary_key=True)
-    account_id: Mapped[str | None]
-    tenant_key: Mapped[str] = mapped_column(String(64))
-    idempotency_key: Mapped[str | None] = mapped_column(String(128))
-    input_digest: Mapped[str] = mapped_column(String(64))
-    input_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
-    upload_finished: Mapped[bool] = mapped_column(default=False)
-    status: Mapped[JobStatus] = mapped_column(String(16))
-    hatchet_run_id: Mapped[str | None]
-    attempt_id: Mapped[str | None]
-    analysis_id: Mapped[str | None] = mapped_column(ForeignKey(_ANALYSIS_FK))
-    error: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[CreatedAt]
-
-
-class FraudScanAttempt(Base):
-    """Evidence ownership for an attempt until it publishes or is swept."""
-
-    __tablename__ = "fraud_scan_attempts"
-
-    id: Mapped[str] = mapped_column(primary_key=True)
-    job_id: Mapped[str] = mapped_column(ForeignKey("fraud_jobs.id"), index=True)
-    cleanup_after: Mapped[UtcDateTime] = mapped_column(index=True)
 
 
 class FraudAnalysis(Base):

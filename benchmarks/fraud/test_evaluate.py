@@ -166,7 +166,7 @@ def test_evaluate_records_unscored_on_api_error_and_rejects_empty_partition(
         return httpx.Response(503, json={"detail": "queue down"})
 
     with httpx.Client(
-        base_url="http://fraud.test/api/fraud/v1/",
+        base_url="http://core.test/api/core/v1/fraud/",
         transport=httpx.MockTransport(handler),
     ) as client:
         rows = evaluate_mod.evaluate(client, corpus, tmp_path, "smoke", timeout=5)

@@ -9,7 +9,7 @@
 #     docker compose -f deploy/compose.modules.yaml --profile fraud up -d
 #
 #   # IDP-only (Core Spine + IDP Agent + Web; ZERO Fraud containers):
-#   REPODY_ENABLED_MODULES=idp INTERNAL_FRAUD_API_URL= \
+#   REPODY_ENABLED_MODULES=idp \
 #     docker compose -f deploy/compose.modules.yaml --profile idp up -d
 #
 #   # Full Platform (Core Spine + IDP Agent + Fraud Shield + Web):
@@ -45,6 +45,7 @@ x-core-env: &core-env
   REPODY_CORE_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   REPODY_CORE_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
   REPODY_CORE_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
+  REPODY_CORE_S3_SOURCE_BUCKETS: ${REPODY_CORE_S3_SOURCE_BUCKETS:-${FRAUD_S3_BUCKET:-fraud-artifacts}}
   REPODY_CORE_OIDC_ENABLED: ${OIDC_ENABLED:-false}
   REPODY_CORE_REQUIRE_CLIENT_GROUP: ${REQUIRE_CLIENT_GROUP:-false}
   REPODY_CORE_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
@@ -91,12 +92,6 @@ x-fraud-env: &fraud-env
   FRAUD_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
   FRAUD_S3_BUCKET: ${FRAUD_S3_BUCKET:-fraud-artifacts}
   FRAUD_S3_SOURCE_BUCKETS: ${FRAUD_S3_SOURCE_BUCKETS:-${AUDIT_S3_BUCKET:-audit-documents}}
-  FRAUD_OIDC_ENABLED: ${OIDC_ENABLED:-false}
-  FRAUD_REQUIRE_CLIENT_GROUP: ${REQUIRE_CLIENT_GROUP:-false}
-  FRAUD_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
-  FRAUD_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
-  FRAUD_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
-  FRAUD_HATCHET_ENABLED: ${HATCHET_ENABLED:-true}
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
   HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
   HATCHET_CLIENT_TLS_STRATEGY: none
@@ -403,41 +398,6 @@ services:
     environment:
       <<: *fraud-env
 
-  fraud-api:
-    <<: *app-hardening
-    profiles: [fraud]
-    image: ${REPODY_FRAUD_IMAGE:-repody-fraud:dev}
-    pull_policy: ${REPODY_PULL_POLICY:-missing}
-    command: ["uvicorn", "repody_fraud.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    depends_on:
-      fraud-migrate:
-        condition: service_completed_successfully
-      hatchet-token:
-        condition: service_completed_successfully
-      seaweedfs:
-        condition: service_healthy
-    tmpfs:
-      - /tmp:size=256m
-    environment:
-      <<: *fraud-env
-      HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
-    volumes:
-      - hatchet-token:/run/hatchet:ro
-    expose:
-      - "8000"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/healthz/live', timeout=3)",
-        ]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 25s
-
   fraud-worker:
     <<: *app-hardening
     profiles: [fraud]
@@ -486,9 +446,6 @@ services:
       idp-api:
         condition: service_healthy
         required: false
-      fraud-api:
-        condition: service_healthy
-        required: false
       keycloak:
         condition: service_healthy
         required: false
@@ -505,7 +462,6 @@ services:
       REPODY_ENABLED_MODULES: ${REPODY_ENABLED_MODULES-${COMPOSE_PROFILES-idp,fraud}}
       INTERNAL_CORE_API_URL: http://core-api:8000
       INTERNAL_API_URL: ${INTERNAL_API_URL-http://idp-api:8000}
-      INTERNAL_FRAUD_API_URL: ${INTERNAL_FRAUD_API_URL-http://fraud-api:8000}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/auth/ok"]
       interval: 15s

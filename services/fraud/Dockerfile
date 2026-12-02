@@ -71,16 +71,14 @@ COPY services/fraud/alembic.ini ./alembic.ini
 COPY services/fraud/alembic/ ./alembic/
 COPY --chmod=755 services/fraud/scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
 
-ENV PORT=8000 \
-    FRAUD_RUN_MIGRATIONS_ON_STARTUP=false
+ENV FRAUD_RUN_MIGRATIONS_ON_STARTUP=false \
+    HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED=true
 
-EXPOSE 8000
-
-HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["python", "-c", "import os, urllib.request; port = os.environ.get('PORT', '8000'); urllib.request.urlopen(f'http://127.0.0.1:{port}/v1/healthz/live', timeout=3)"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
 
 ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
-CMD ["uvicorn", "repody_fraud.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "repody_fraud.worker"]
 
 # CPU production target (Tier 1 + Tier 2 + ImageHash/pgvector + classical OpenCV/Pillow).
 FROM app-runtime AS fraud

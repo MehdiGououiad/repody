@@ -19,7 +19,3 @@ export function backendOrigin(): string {
 export function coreOrigin(): string | null {
   return normalizeOrigin(process.env.INTERNAL_CORE_API_URL ?? process.env.CORE_API_URL);
 }
-
-export function fraudOrigin(): string | null {
-  return normalizeOrigin(process.env.INTERNAL_FRAUD_API_URL ?? process.env.FRAUD_API_URL);
-}

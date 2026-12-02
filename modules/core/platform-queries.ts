@@ -89,7 +89,7 @@ export function fetchPlatformSummary(): Promise<PlatformSummary> {
 }
 
 export function fetchFraudAnalyses(limit: number): Promise<FraudAnalysesResponse> {
-  return fetchJson<FraudAnalysesResponse>(`/api/fraud/v1/analyses?limit=${limit}`);
+  return fetchJson<FraudAnalysesResponse>(`/api/core/v1/fraud/analyses?limit=${limit}`);
 }
 
 export function verifyCoreAuditChain(): Promise<CoreAuditChainVerification> {

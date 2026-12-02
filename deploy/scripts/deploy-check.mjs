@@ -207,20 +207,20 @@ const steps = [
         ],
         {
           mustInclude: [
-            /\bname: repody-fraud\b/,
             /\bname: repody-fraud-worker\b/,
             /\bname: repody-core\b/,
             'REPODY_ENABLED_MODULES: "fraud"',
             "INTERNAL_CORE_API_URL",
-            "INTERNAL_FRAUD_API_URL",
           ],
           mustExclude: [
+            /\bname: repody-fraud$/m,
             /\bname: repody-api\b/,
             /\bname: repody-worker\b/,
             /\bname: repody-migrations\b/,
             /app\.kubernetes\.io\/component: api\b/,
             /repody-api:8000/,
             "INTERNAL_API_URL",
+            "INTERNAL_FRAUD_API_URL",
           ],
         },
       ),
@@ -246,13 +246,12 @@ const steps = [
             /\bname: repody-api\b/,
             /\bname: repody-core\b/,
             /\bname: repody-core-worker\b/,
-            /\bname: repody-fraud\b/,
             /\bname: repody-fraud-worker\b/,
             'REPODY_ENABLED_MODULES: "idp,fraud"',
             "INTERNAL_API_URL",
             "INTERNAL_CORE_API_URL",
-            "INTERNAL_FRAUD_API_URL",
           ],
+          mustExclude: [/\bname: repody-fraud$/m, "INTERNAL_FRAUD_API_URL"],
         },
       ),
   ],
@@ -285,8 +284,8 @@ if (existsSync(MODULES_COMPOSE)) {
       "compose config (modules: fraud-only)",
       () =>
         modulesComposeCheck(["fraud"], {
-          mustInclude: ["core-api", "fraud-api", "fraud-worker", "web"],
-          mustExclude: ["idp-api", "idp-worker", "idp-migrate"],
+          mustInclude: ["core-api", "fraud-worker", "web"],
+          mustExclude: ["fraud-api", "idp-api", "idp-worker", "idp-migrate"],
         }),
     ],
     [
@@ -301,7 +300,8 @@ if (existsSync(MODULES_COMPOSE)) {
       "compose config (modules: full platform)",
       () =>
         modulesComposeCheck(["idp", "fraud"], {
-          mustInclude: ["core-api", "idp-api", "fraud-api", "web"],
+          mustInclude: ["core-api", "idp-api", "fraud-worker", "web"],
+          mustExclude: ["fraud-api"],
         }),
     ],
   );

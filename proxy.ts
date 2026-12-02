@@ -1,7 +1,7 @@
 import { getSessionCookie } from "better-auth/cookies";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { backendOrigin, coreOrigin, fraudOrigin } from "@/lib/api/backend-origin";
+import { backendOrigin, coreOrigin } from "@/lib/api/backend-origin";
 import {
   acceptsWorkflowKey,
   isPublicApi,
@@ -58,7 +58,7 @@ function pageAt(path: string, prefix: string): boolean {
 }
 
 function moduleForPath(path: string): ModuleId | null {
-  if (path.startsWith("/api/fraud/v1/") || pageAt(path, "/fraud")) return "fraud";
+  if (path.startsWith("/api/core/v1/fraud/") || pageAt(path, "/fraud")) return "fraud";
   if (
     path.startsWith("/api/idp/v1/") ||
     path.startsWith("/api/v1/") ||
@@ -74,10 +74,6 @@ function resolveUpstream(path: string): UpstreamTarget {
     const origin = coreOrigin();
     return origin ? { origin, upstreamPath: path.replace(/^\/api\/core/, "") } : "unconfigured";
   }
-  if (path.startsWith("/api/fraud/v1/")) {
-    const origin = fraudOrigin();
-    return origin ? { origin, upstreamPath: path.replace(/^\/api\/fraud/, "") } : "unconfigured";
-  }
   if (path.startsWith("/api/idp/v1/")) {
     return { origin: backendOrigin(), upstreamPath: path.replace(/^\/api\/idp/, "") };
   }
@@ -89,8 +85,7 @@ function resolveUpstream(path: string): UpstreamTarget {
 
 /**
  * Multi-service runtime BFF proxy:
- * - `/api/core/v1/*` -> `repody-core` (`INTERNAL_CORE_API_URL`)
- * - `/api/fraud/v1/*` -> `repody-fraud` (`INTERNAL_FRAUD_API_URL`)
+ * - `/api/core/v1/*` -> `repody-core` (`INTERNAL_CORE_API_URL`, including Fraud scan/report routes)
  * - `/api/idp/v1/*` and `/api/v1/*` -> `repody-idp` (`INTERNAL_API_URL`)
  */
 function toBackend(request: NextRequest, headers?: Headers): NextResponse {

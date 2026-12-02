@@ -47,10 +47,6 @@ spec:
             - name: INTERNAL_CORE_API_URL
               value: http://{{ include "repody.fullname" . }}-core:8000
             {{- end }}
-            {{- if .Values.modules.fraud.enabled }}
-            - name: INTERNAL_FRAUD_API_URL
-              value: http://{{ include "repody.fullname" . }}-fraud:8000
-            {{- end }}
             - name: AUDIT_OIDC_ENABLED
               value: {{ index .Values.config "AUDIT_OIDC_ENABLED" | toString | quote }}
             - name: AUTH_KEYCLOAK_ID

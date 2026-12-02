@@ -12,9 +12,6 @@ IDP API:   {{ $scheme }}://{{ .Values.ingress.apiHost }}/v1/healthz
 {{- if and (include "repody.coreEnabled" .) .Values.ingress.coreHost }}
 Core API:  {{ $scheme }}://{{ .Values.ingress.coreHost }}/v1/healthz
 {{- end }}
-{{- if and .Values.modules.fraud.enabled .Values.ingress.fraudHost }}
-Fraud API: {{ $scheme }}://{{ .Values.ingress.fraudHost }}/v1/healthz
-{{- end }}
 {{- else }}
 
 kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "repody.fullname" . }}-web 3000:3000

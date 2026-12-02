@@ -3,8 +3,7 @@
  * Self-contained full-stack Phase 1 modular E2E runner.
  *
  * Spins up:
- *  - Live `repody-core` (uvicorn on 127.0.0.1:8101, temp SQLite DB + ephemeral Ed25519 license)
- *  - Live `repody-fraud` (uvicorn on 127.0.0.1:8102, temp SQLite DB + temp artifact dir)
+ *  - Live `repody-core` (uvicorn on 127.0.0.1:8101, in-memory SQLite + in-process Fraud worker + ephemeral Ed25519 license)
  *  - Live Next.js multi-module server on 127.0.0.1:3105 (`REPODY_ENABLED_MODULES=idp,fraud`)
  *  - Live Next.js Fraud-only server on 127.0.0.1:3106 (`REPODY_ENABLED_MODULES=fraud`)
  *
@@ -20,12 +19,10 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CORE_PORT = 8101;
-const FRAUD_PORT = 8102;
 const MODULAR_WEB_PORT = 3105;
 const FRAUD_ONLY_WEB_PORT = 3106;
 
 const CORE_URL = `http://127.0.0.1:${CORE_PORT}`;
-const FRAUD_URL = `http://127.0.0.1:${FRAUD_PORT}`;
 const MODULAR_WEB_URL = `http://127.0.0.1:${MODULAR_WEB_PORT}`;
 const FRAUD_ONLY_WEB_URL = `http://127.0.0.1:${FRAUD_ONLY_WEB_PORT}`;
 
@@ -120,8 +117,6 @@ function cleanWebEnv(overrides) {
     "BACKEND_URL",
     "INTERNAL_CORE_API_URL",
     "CORE_API_URL",
-    "INTERNAL_FRAUD_API_URL",
-    "FRAUD_API_URL",
     "AUTH_KEYCLOAK_ISSUER",
     "AUTH_KEYCLOAK_INTERNAL_ISSUER",
     "AUTH_KEYCLOAK_ID",
@@ -164,20 +159,7 @@ try {
     "idp,fraud",
   ]);
 
-  const fraudProc = startChild("repody-fraud", "uv", [
-    "run",
-    "python",
-    helperScript,
-    "--service",
-    "fraud",
-    "--port",
-    String(FRAUD_PORT),
-  ]);
-
-  await Promise.all([
-    waitForReady(`${CORE_URL}/v1/healthz`, "repody-core", coreProc),
-    waitForReady(`${FRAUD_URL}/v1/healthz`, "repody-fraud", fraudProc),
-  ]);
+  await waitForReady(`${CORE_URL}/v1/healthz`, "repody-core", coreProc);
 
   const serverEntry = path.join(root, ".next", "standalone", "server.js");
 
@@ -189,7 +171,6 @@ try {
       HOSTNAME: "127.0.0.1",
       PORT: String(MODULAR_WEB_PORT),
       INTERNAL_CORE_API_URL: CORE_URL,
-      INTERNAL_FRAUD_API_URL: FRAUD_URL,
       REPODY_ENABLED_MODULES: "idp,fraud",
     }),
   );
@@ -201,7 +182,7 @@ try {
     cleanWebEnv({
       HOSTNAME: "127.0.0.1",
       PORT: String(FRAUD_ONLY_WEB_PORT),
-      INTERNAL_FRAUD_API_URL: FRAUD_URL,
+      INTERNAL_CORE_API_URL: CORE_URL,
       REPODY_ENABLED_MODULES: "fraud",
     }),
   );
@@ -225,7 +206,6 @@ try {
         E2E_MODULAR_WEB_URL: MODULAR_WEB_URL,
         E2E_FRAUD_ONLY_WEB_URL: FRAUD_ONLY_WEB_URL,
         E2E_CORE_URL: CORE_URL,
-        E2E_FRAUD_URL: FRAUD_URL,
         E2E_MODULAR_OUTPUT_DIR: path.join(tempDir, "test-results"),
       },
     },
