@@ -127,9 +127,20 @@ export type PipelineRun = {
   stages: Array<Record<string, unknown>>;
   status: string;
   hatchet_run_id: string | null;
+  latest_approval_id?: string | null;
+  stage_results?: PipelineStageResult[];
   created_at: string;
   finished_at: string | null;
 };
+
+type PipelineStageResult =
+  | { kind: "idp"; position: number; idp_run_id: string }
+  | {
+      kind: "fraud_scan" | "fraud_pre_check" | "fraud_post_verify";
+      position: number;
+      analysis_id: string;
+    }
+  | { kind: "four_eyes_gate"; position: number; approval_id: string };
 
 export type AuditChainVerification = {
   valid: boolean;

@@ -129,7 +129,9 @@ export type ArtifactPageItem = {
 };
 
 export function artifactPageNumber(artifact: ArtifactRef, fallbackIndex: number): number {
-  const match = /(?:page[_-]?|p[_-]?)(\d+)/i.exec(artifact.storage_key);
+  if (artifact.page != null && artifact.page >= 1) return artifact.page;
+  const name = artifact.storage_key.split("/").at(-1) ?? "";
+  const match = /(?:page[_-]?|p[_-]?)(\d+)/i.exec(name);
   if (match?.[1]) {
     const parsed = Number.parseInt(match[1], 10);
     if (Number.isFinite(parsed) && parsed >= 1) return parsed;
@@ -147,7 +149,10 @@ export function groupArtifactsByKind(artifacts: readonly ArtifactRef[]): {
   const diffs: ArtifactPageItem[] = [];
 
   for (const artifact of artifacts) {
-    if (artifact.kind === "source_document") {
+    if (
+      artifact.kind === "page_preview" ||
+      (artifact.kind === "source_document" && artifact.mime_type.startsWith("image/"))
+    ) {
       sources.push({ artifact, page: artifactPageNumber(artifact, sources.length) });
     } else if (artifact.kind === "forensic_heatmap") {
       heatmaps.push({ artifact, page: artifactPageNumber(artifact, heatmaps.length) });
@@ -157,6 +162,68 @@ export function groupArtifactsByKind(artifacts: readonly ArtifactRef[]): {
   }
 
   return { sources, heatmaps, diffs };
+}
+
+export function matchEvidencePage(
+  items: readonly ArtifactPageItem[],
+  page: number | null | undefined,
+  sourceId: string | null | undefined,
+  legacySingleSource: boolean,
+): number {
+  if (page == null) return -1;
+  if (sourceId) {
+    return items.findIndex(
+      (item) => item.page === page && item.artifact.source_artifact_id === sourceId,
+    );
+  }
+  if (!legacySingleSource) return -1;
+  const matches = (item: ArtifactPageItem) =>
+    item.page === page && !item.artifact.source_artifact_id;
+  const first = items.findIndex(matches);
+  return first === items.findLastIndex(matches) ? first : -1;
+}
+
+type EvidenceTab = "heatmap" | "diff" | "original";
+
+export function locateFindingEvidence(
+  finding: FraudFinding,
+  pages: Record<EvidenceTab, ArtifactPageItem[]>,
+  legacySingleSource: boolean,
+): { tab: EvidenceTab; index: number } | null {
+  const tabs = ["diff", "heatmap", "original"] as const;
+  for (const tab of tabs) {
+    const index = pages[tab].findIndex(
+      (item) => item.artifact.artifact_id === finding.evidence_artifact_id,
+    );
+    if (index >= 0) return { tab, index };
+  }
+
+  const preferred =
+    finding.code === "PDF_REVISION_VISUAL_CHANGE"
+      ? tabs
+      : (["heatmap", "original", "diff"] as const);
+  for (const tab of preferred) {
+    const index = matchEvidencePage(
+      pages[tab],
+      finding.page,
+      finding.source_artifact_id,
+      legacySingleSource,
+    );
+    if (index >= 0) return { tab, index };
+  }
+  return null;
+}
+
+export function findingMatchesPage(
+  finding: FraudFinding,
+  active: ArtifactPageItem | null,
+  legacySingleSource: boolean,
+): boolean {
+  if (!active || !finding.bbox) return false;
+  if (finding.evidence_artifact_id === active.artifact.artifact_id) return true;
+  return (
+    matchEvidencePage([active], finding.page, finding.source_artifact_id, legacySingleSource) === 0
+  );
 }
 
 export function validateExtractedJson(raw: string): {

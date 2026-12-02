@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { coreFetchJson } from "@/lib/api/core-fetch";
 import type { LicenseStatus } from "./entitlements";
 
 const LIVE_MS = 15_000;
@@ -76,31 +77,24 @@ export type CoreAuditChainVerification = {
   first_broken_id: string | null;
 };
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-  return (await response.json()) as T;
-}
-
 export function fetchPlatformSummary(): Promise<PlatformSummary> {
-  return fetchJson<PlatformSummary>("/api/core/v1/platform/summary");
+  return coreFetchJson<PlatformSummary>("/api/core/v1/platform/summary");
 }
 
 export function fetchFraudAnalyses(limit: number): Promise<FraudAnalysesResponse> {
-  return fetchJson<FraudAnalysesResponse>(`/api/core/v1/fraud/analyses?limit=${limit}`);
+  return coreFetchJson<FraudAnalysesResponse>(`/api/core/v1/fraud/analyses?limit=${limit}`);
 }
 
 export function verifyCoreAuditChain(): Promise<CoreAuditChainVerification> {
-  return fetchJson<CoreAuditChainVerification>("/api/core/v1/audit-events/verify");
+  return coreFetchJson<CoreAuditChainVerification>("/api/core/v1/audit-events/verify");
 }
 
 export function usePlatformSummary(enabled: boolean) {
   return useQuery({
     queryKey: ["core", "platform-summary"],
     queryFn: fetchPlatformSummary,
-    refetchInterval: LIVE_MS,
+    staleTime: 10_000,
+    refetchInterval: (query) => (query.state.status === "error" ? false : LIVE_MS),
     retry: false,
     enabled,
   });
@@ -110,7 +104,8 @@ export function useFraudSummary(enabled: boolean) {
   return useQuery({
     queryKey: ["fraud", "analyses-summary", 1],
     queryFn: () => fetchFraudAnalyses(1),
-    refetchInterval: LIVE_MS,
+    staleTime: 10_000,
+    refetchInterval: (query) => (query.state.status === "error" ? false : LIVE_MS),
     retry: false,
     enabled,
   });
@@ -120,7 +115,8 @@ export function useRecentFraudAnalyses(enabled: boolean, limit = 6) {
   return useQuery({
     queryKey: ["fraud", "analyses-recent", limit],
     queryFn: () => fetchFraudAnalyses(limit),
-    refetchInterval: LIVE_MS,
+    staleTime: 10_000,
+    refetchInterval: (query) => (query.state.status === "error" ? false : LIVE_MS),
     retry: false,
     enabled,
   });
@@ -129,8 +125,9 @@ export function useRecentFraudAnalyses(enabled: boolean, limit = 6) {
 export function useRecentCases(enabled: boolean, limit = 6) {
   return useQuery({
     queryKey: ["core", "cases-recent", limit],
-    queryFn: () => fetchJson<CoreCasesResponse>(`/api/core/v1/cases?limit=${limit}`),
-    refetchInterval: LIVE_MS,
+    queryFn: () => coreFetchJson<CoreCasesResponse>(`/api/core/v1/cases?limit=${limit}`),
+    staleTime: 10_000,
+    refetchInterval: (query) => (query.state.status === "error" ? false : LIVE_MS),
     retry: false,
     enabled,
   });

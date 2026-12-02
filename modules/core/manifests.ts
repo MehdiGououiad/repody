@@ -1,8 +1,12 @@
-import { MAIN_NAV_ITEMS } from "@/lib/navigation";
 import { hasModule, type EntitlementState, type ModuleId } from "./entitlements";
-import type { ModuleManifest } from "./registry";
 
 export type WorkspaceId = "hub" | "idp" | "fraud" | "cases";
+
+export type ModuleManifest = {
+  id: ModuleId;
+  labelKey: string;
+  basePath: string;
+};
 
 const VALID_MODULES = new Set<ModuleId>(["idp", "fraud", "operator"]);
 
@@ -11,19 +15,11 @@ export const PLATFORM_MANIFESTS: readonly ModuleManifest[] = [
     id: "idp",
     labelKey: "idp",
     basePath: "/dashboard",
-    navItems: MAIN_NAV_ITEMS.filter((item) => item.href !== "/settings").map((item) => ({
-      href: item.href,
-      labelKey: item.labelKey,
-      permission: item.permission,
-    })),
-    casePanelId: "idp",
   },
   {
     id: "fraud",
     labelKey: "fraud",
     basePath: "/fraud",
-    navItems: [{ href: "/fraud", labelKey: "fraud" }],
-    casePanelId: "fraud",
   },
 ];
 

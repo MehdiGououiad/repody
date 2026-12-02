@@ -5,6 +5,7 @@ export const PUBLIC_PAGE_PATHS = ["/login", "/logout", "/unauthorized"] as const
 export const PUBLIC_API_PREFIXES = [
   "/api/auth",
   "/api/v1/healthz",
+  "/api/core/v1/healthz",
   "/api/v1/access-requests",
 ] as const;
 

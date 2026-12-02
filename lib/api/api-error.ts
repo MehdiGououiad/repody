@@ -28,3 +28,14 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
+
+/** Build an ``ApiError`` from a non-OK ``Response``, reading the body text safely once. */
+export async function responseApiError(response: Response): Promise<ApiError> {
+  let detail = "";
+  try {
+    detail = apiErrorMessage(await response.text());
+  } catch {
+    // Ignore unreadable error bodies.
+  }
+  return new ApiError(detail || `HTTP ${response.status}`, response.status);
+}

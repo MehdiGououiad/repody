@@ -6,11 +6,12 @@ import { toast } from "@ui-sdk/react/toast";
 import { ChevronLeft, ChevronRight, Paperclip, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useFormatter, useNow, useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { ListKeysHint, useListKeys } from "@/components/layout/list-keys";
 import { Page } from "@/components/layout/page";
+import { RelativeTime } from "@/components/shared/relative-time";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
@@ -26,24 +27,6 @@ import type { AuditChainVerification, CaseSummaryItem, WorklistFilter } from "./
 
 const PAGE_SIZE = 25;
 const REFRESH_MS = 10_000;
-
-function RelativeTime({ value }: { value: string }) {
-  const format = useFormatter();
-  const now = useNow({ updateInterval: 60_000 });
-  const date = new Date(value);
-  const recent = now.getTime() - date.getTime() < 7 * 24 * 3600 * 1000;
-  return (
-    <time
-      dateTime={date.toISOString()}
-      title={format.dateTime(date, { dateStyle: "full", timeStyle: "short" })}
-      suppressHydrationWarning
-    >
-      {recent
-        ? format.relativeTime(date, now)
-        : format.dateTime(date, { day: "numeric", month: "short" })}
-    </time>
-  );
-}
 
 function KpiTile({ label, value, tone }: { label: string; value: number | null; tone?: string }) {
   const format = useFormatter();
@@ -173,8 +156,8 @@ export function CasesWorkspace() {
 
   const summaryQuery = useQuery({
     queryKey: ["core", "platform-summary"],
-    queryFn: fetchPlatformSummary,
-    refetchInterval: REFRESH_MS,
+    queryFn: ({ signal }) => fetchPlatformSummary(signal),
+    refetchInterval: (q) => (q.state.status === "error" ? false : REFRESH_MS),
     retry: 1,
   });
 
@@ -192,14 +175,17 @@ export function CasesWorkspace() {
         offset: usesClientBucket ? 0 : (page - 1) * PAGE_SIZE,
       },
     ],
-    queryFn: () =>
-      listCases({
-        status: serverStatusParam,
-        q: committedQuery || undefined,
-        limit: usesClientBucket ? 100 : PAGE_SIZE,
-        offset: usesClientBucket ? 0 : (page - 1) * PAGE_SIZE,
-      }),
-    refetchInterval: REFRESH_MS,
+    queryFn: ({ signal }) =>
+      listCases(
+        {
+          status: serverStatusParam,
+          q: committedQuery || undefined,
+          limit: usesClientBucket ? 100 : PAGE_SIZE,
+          offset: usesClientBucket ? 0 : (page - 1) * PAGE_SIZE,
+        },
+        signal,
+      ),
+    refetchInterval: (q) => (q.state.status === "error" ? false : REFRESH_MS),
     retry: 1,
   });
 

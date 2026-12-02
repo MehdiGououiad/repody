@@ -149,7 +149,7 @@ export function HubLauncher() {
     queryKey: ["hub", "snapshot", hasIdp, queryIdp, hasFraud, hasCore],
     queryFn: () =>
       fetchHubSnapshot({ idp: hasIdp, idpMetrics: queryIdp, fraud: hasFraud, core: hasCore }),
-    refetchInterval: HUB_REFRESH_MS,
+    refetchInterval: (query) => (query.state.status === "error" ? false : HUB_REFRESH_MS),
     retry: false,
   });
 

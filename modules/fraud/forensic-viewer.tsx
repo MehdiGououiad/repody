@@ -3,7 +3,7 @@
 import { ToolbarButton } from "@ui-sdk/react/toolbar";
 import { ChevronLeft, ChevronRight, RotateCcw, Scan, ZoomIn, ZoomOut } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ReactCompareSlider, ReactCompareSliderImage } from "react-compare-slider";
 import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -18,9 +18,15 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { ToggleButton, Toolbar, ToolbarSeparator } from "@/components/ui/toolbar";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { artifactImageUrl, groupArtifactsByKind } from "./helpers";
+import {
+  artifactImageUrl,
+  findingMatchesPage,
+  groupArtifactsByKind,
+  locateFindingEvidence,
+  matchEvidencePage,
+  normalizeBboxToPercent,
+} from "./helpers";
 import type { ArtifactRef, FraudFinding } from "./types";
-import { normalizeBboxToPercent } from "./helpers";
 
 type ViewerTab = "heatmap" | "diff" | "original";
 
@@ -33,6 +39,151 @@ type ViewerProps = {
   onSelectFinding: (finding: FraudFinding) => void;
 };
 
+function ForensicImageCanvas({
+  canvasKey,
+  baseImage,
+  overlayUrl,
+  opacity,
+  bboxFindings,
+  showBoxes,
+  onToggleBoxes,
+  selectedFinding,
+  onSelectFinding,
+}: {
+  canvasKey: string;
+  baseImage: string | null;
+  overlayUrl?: string | null;
+  opacity: number;
+  bboxFindings: readonly FraudFinding[];
+  showBoxes: boolean;
+  onToggleBoxes: (next: boolean) => void;
+  selectedFinding: FraudFinding | null;
+  onSelectFinding: (finding: FraudFinding) => void;
+}) {
+  const t = useTranslations("fraud");
+
+  return (
+    <TransformWrapper key={canvasKey} initialScale={1} minScale={0.5} maxScale={6} centerOnInit>
+      {({ zoomIn, zoomOut, resetTransform }) => (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center justify-end border-b border-line bg-raised px-3 py-1.5">
+            <Toolbar aria-label={t("viewerToolbarLabel")}>
+              <Tooltip label={t("zoomIn")}>
+                <ToolbarButton
+                  onClick={() => zoomIn()}
+                  aria-label={t("zoomIn")}
+                  className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
+                >
+                  <ZoomIn aria-hidden />
+                </ToolbarButton>
+              </Tooltip>
+              <Tooltip label={t("zoomOut")}>
+                <ToolbarButton
+                  onClick={() => zoomOut()}
+                  aria-label={t("zoomOut")}
+                  className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
+                >
+                  <ZoomOut aria-hidden />
+                </ToolbarButton>
+              </Tooltip>
+              <Tooltip label={t("resetZoom")}>
+                <ToolbarButton
+                  onClick={() => resetTransform()}
+                  aria-label={t("resetZoom")}
+                  className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
+                >
+                  <RotateCcw aria-hidden />
+                </ToolbarButton>
+              </Tooltip>
+              {bboxFindings.length > 0 ? (
+                <>
+                  <ToolbarSeparator />
+                  <Tooltip label={showBoxes ? t("hideBoxes") : t("showBoxes")}>
+                    <ToggleButton
+                      size="xs"
+                      pressed={showBoxes}
+                      onPressedChange={onToggleBoxes}
+                      aria-label={t("toggleBoxes")}
+                    >
+                      <Scan aria-hidden />
+                      <span>{showBoxes ? t("hideBoxes") : t("showBoxes")}</span>
+                    </ToggleButton>
+                  </Tooltip>
+                </>
+              ) : null}
+            </Toolbar>
+          </div>
+
+          <div className="relative flex min-h-[360px] flex-1 items-center justify-center overflow-hidden bg-canvas p-4">
+            <TransformComponent
+              wrapperStyle={{
+                width: "100%",
+                height: "100%",
+                maxHeight: "calc(100dvh - 13rem)",
+              }}
+            >
+              <div className="relative inline-block">
+                {baseImage ? (
+                  // oxlint-disable-next-line nextjs/no-img-element -- dynamic forensic evidence stream
+                  <img
+                    src={baseImage}
+                    alt={t("documentAlt")}
+                    className="block max-h-[68dvh] w-auto select-none object-contain"
+                  />
+                ) : null}
+                {overlayUrl && baseImage !== overlayUrl ? (
+                  // oxlint-disable-next-line nextjs/no-img-element -- dynamic API heatmap stream
+                  <img
+                    src={overlayUrl}
+                    alt={t("heatmapAlt")}
+                    style={{ opacity: opacity / 100 }}
+                    className="pointer-events-none absolute inset-0 size-full object-contain"
+                  />
+                ) : null}
+                {showBoxes
+                  ? bboxFindings.map((item) => {
+                      if (!item.bbox) return null;
+                      const boxStyle = normalizeBboxToPercent(item.bbox);
+                      const isSelected = selectedFinding === item;
+                      return (
+                        <button
+                          key={`${item.source_artifact_id ?? "doc"}-${item.code}-${item.page ?? 0}-${boxStyle.left}-${boxStyle.top}`}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => onSelectFinding(item)}
+                          aria-label={`${item.code}: ${item.title}`}
+                          title={`${item.code}: ${item.title}`}
+                          style={boxStyle}
+                          className={cn(
+                            "group/bbox absolute cursor-pointer rounded-sm border-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus",
+                            isSelected
+                              ? "border-accent bg-accent/15 shadow-[0_0_0_2px_var(--focus)]"
+                              : "border-fail bg-fail/10 hover:bg-fail/20",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "pointer-events-none absolute -top-5 start-0 whitespace-nowrap rounded px-1 py-0.5 font-mono text-2xs font-medium shadow-panel transition-opacity",
+                              isSelected
+                                ? "bg-accent text-on-accent opacity-100"
+                                : "bg-overlay text-ink opacity-0 group-hover/bbox:opacity-100 group-focus-visible/bbox:opacity-100",
+                            )}
+                          >
+                            {item.code}
+                          </span>
+                        </button>
+                      );
+                    })
+                  : null}
+              </div>
+            </TransformComponent>
+          </div>
+        </div>
+      )}
+    </TransformWrapper>
+  );
+}
+
 export function ForensicViewer({
   analysisId,
   previewUrl = null,
@@ -42,7 +193,13 @@ export function ForensicViewer({
   onSelectFinding,
 }: ViewerProps) {
   const t = useTranslations("fraud");
-  const { sources, heatmaps, diffs } = groupArtifactsByKind(artifacts);
+  const { sources, heatmaps, diffs } = useMemo(() => groupArtifactsByKind(artifacts), [artifacts]);
+  const legacySingleSource = useMemo(() => {
+    const ids = new Set(
+      artifacts.map((art) => art.source_artifact_id).filter((id): id is string => Boolean(id)),
+    );
+    return ids.size <= 1;
+  }, [artifacts]);
 
   const initialTab: ViewerTab =
     diffs.length > 0 && selectedFinding?.code === "PDF_REVISION_VISUAL_CHANGE"
@@ -64,37 +221,34 @@ export function ForensicViewer({
   if (selectedFinding !== seenFinding) {
     setSeenFinding(selectedFinding);
     if (selectedFinding) {
-      const evidenceId = selectedFinding.evidence_artifact_id;
-      const diffIdx = evidenceId
-        ? diffs.findIndex((d) => d.artifact.artifact_id === evidenceId)
-        : -1;
-      const heatIdx = evidenceId
-        ? heatmaps.findIndex((h) => h.artifact.artifact_id === evidenceId)
-        : -1;
-
-      if (diffIdx >= 0) {
-        setDiffIndex(diffIdx);
-        setActiveTab("diff");
-      } else if (heatIdx >= 0) {
-        setHeatmapIndex(heatIdx);
-        setActiveTab("heatmap");
-      } else if (selectedFinding.code === "PDF_REVISION_VISUAL_CHANGE" && diffs.length > 0) {
-        setActiveTab("diff");
-      } else if (selectedFinding.page != null) {
-        const pageHeatIdx = heatmaps.findIndex((h) => h.page === selectedFinding.page);
-        if (pageHeatIdx >= 0) setHeatmapIndex(pageHeatIdx);
-        const pageSourceIdx = sources.findIndex((s) => s.page === selectedFinding.page);
-        if (pageSourceIdx >= 0) setSourceIndex(pageSourceIdx);
+      const located = locateFindingEvidence(
+        selectedFinding,
+        { heatmap: heatmaps, diff: diffs, original: sources },
+        legacySingleSource,
+      );
+      if (located) {
+        setActiveTab(located.tab);
+        if (located.tab === "diff") setDiffIndex(located.index);
+        else if (located.tab === "heatmap") setHeatmapIndex(located.index);
+        else setSourceIndex(located.index);
       }
     }
   }
 
   const activeHeatmap = heatmaps[Math.min(heatmapIndex, Math.max(0, heatmaps.length - 1))] ?? null;
   const activeDiff = diffs[Math.min(diffIndex, Math.max(0, diffs.length - 1))] ?? null;
-  const activeSource =
-    sources.find((s) => activeHeatmap && s.page === activeHeatmap.page) ??
-    sources[Math.min(sourceIndex, Math.max(0, sources.length - 1))] ??
-    null;
+  const activeSource = useMemo(() => {
+    if (activeTab === "heatmap" && activeHeatmap) {
+      const matchedIdx = matchEvidencePage(
+        sources,
+        activeHeatmap.page,
+        activeHeatmap.artifact.source_artifact_id,
+        legacySingleSource,
+      );
+      if (matchedIdx >= 0) return sources[matchedIdx] ?? null;
+    }
+    return sources[Math.min(sourceIndex, Math.max(0, sources.length - 1))] ?? null;
+  }, [activeTab, activeHeatmap, sources, sourceIndex, legacySingleSource]);
 
   const sourceUrl =
     previewUrl ??
@@ -105,19 +259,17 @@ export function ForensicViewer({
   const diffUrl = activeDiff ? artifactImageUrl(analysisId, activeDiff.artifact.artifact_id) : null;
   const baseImage = sourceUrl ?? heatmapUrl;
 
-  const activePage =
+  const activeEvidence =
     activeTab === "diff"
-      ? (activeDiff?.page ?? 1)
+      ? activeDiff
       : activeTab === "original"
-        ? (activeSource?.page ?? 1)
-        : (activeHeatmap?.page ?? activeSource?.page ?? 1);
+        ? activeSource
+        : (activeHeatmap ?? activeSource);
 
-  const bboxFindings = findings.filter((f) => {
-    if (!f.bbox) return false;
-    const multiPage = heatmaps.length > 1 || sources.length > 1;
-    if (multiPage && f.page != null) return f.page === activePage;
-    return true;
-  });
+  const bboxFindings = useMemo(
+    () => findings.filter((item) => findingMatchesPage(item, activeEvidence, legacySingleSource)),
+    [findings, activeEvidence, legacySingleSource],
+  );
 
   if (!baseImage && !diffUrl) {
     return (
@@ -195,124 +347,17 @@ export function ForensicViewer({
         </div>
 
         <TabsPanel value="heatmap" className="flex min-h-0 flex-1 flex-col">
-          <TransformWrapper initialScale={1} minScale={0.5} maxScale={6} centerOnInit>
-            {({ zoomIn, zoomOut, resetTransform }) => (
-              <div className="flex min-h-0 flex-1 flex-col">
-                <div className="flex items-center justify-end border-b border-line bg-raised px-3 py-1.5">
-                  <Toolbar aria-label={t("viewerToolbarLabel")}>
-                    <Tooltip label={t("zoomIn")}>
-                      <ToolbarButton
-                        onClick={() => zoomIn()}
-                        aria-label={t("zoomIn")}
-                        className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
-                      >
-                        <ZoomIn aria-hidden />
-                      </ToolbarButton>
-                    </Tooltip>
-                    <Tooltip label={t("zoomOut")}>
-                      <ToolbarButton
-                        onClick={() => zoomOut()}
-                        aria-label={t("zoomOut")}
-                        className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
-                      >
-                        <ZoomOut aria-hidden />
-                      </ToolbarButton>
-                    </Tooltip>
-                    <Tooltip label={t("resetZoom")}>
-                      <ToolbarButton
-                        onClick={() => resetTransform()}
-                        aria-label={t("resetZoom")}
-                        className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
-                      >
-                        <RotateCcw aria-hidden />
-                      </ToolbarButton>
-                    </Tooltip>
-                    {bboxFindings.length > 0 ? (
-                      <>
-                        <ToolbarSeparator />
-                        <Tooltip label={showBoxes ? t("hideBoxes") : t("showBoxes")}>
-                          <ToggleButton
-                            size="xs"
-                            pressed={showBoxes}
-                            onPressedChange={setShowBoxes}
-                            aria-label={t("toggleBoxes")}
-                          >
-                            <Scan aria-hidden />
-                            <span>{showBoxes ? t("hideBoxes") : t("showBoxes")}</span>
-                          </ToggleButton>
-                        </Tooltip>
-                      </>
-                    ) : null}
-                  </Toolbar>
-                </div>
-
-                <div className="relative flex min-h-[360px] flex-1 items-center justify-center overflow-hidden bg-canvas p-4">
-                  <TransformComponent
-                    wrapperStyle={{
-                      width: "100%",
-                      height: "100%",
-                      maxHeight: "calc(100dvh - 13rem)",
-                    }}
-                  >
-                    <div className="relative inline-block">
-                      {baseImage ? (
-                        // oxlint-disable-next-line nextjs/no-img-element -- dynamic forensic evidence stream
-                        <img
-                          src={baseImage}
-                          alt={t("documentAlt")}
-                          className="block max-h-[68dvh] w-auto select-none object-contain"
-                        />
-                      ) : null}
-                      {heatmapUrl && baseImage !== heatmapUrl ? (
-                        // oxlint-disable-next-line nextjs/no-img-element -- dynamic API heatmap stream
-                        <img
-                          src={heatmapUrl}
-                          alt={t("heatmapAlt")}
-                          style={{ opacity: opacity / 100 }}
-                          className="pointer-events-none absolute inset-0 size-full object-contain"
-                        />
-                      ) : null}
-                      {showBoxes
-                        ? bboxFindings.map((item) => {
-                            if (!item.bbox) return null;
-                            const boxStyle = normalizeBboxToPercent(item.bbox);
-                            const isSelected = selectedFinding === item;
-                            return (
-                              <button
-                                key={`${item.code}-${item.page ?? 0}-${boxStyle.left}-${boxStyle.top}`}
-                                type="button"
-                                aria-pressed={isSelected}
-                                onClick={() => onSelectFinding(item)}
-                                aria-label={`${item.code}: ${item.title}`}
-                                title={`${item.code}: ${item.title}`}
-                                style={boxStyle}
-                                className={cn(
-                                  "group/bbox absolute cursor-pointer rounded-sm border-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus",
-                                  isSelected
-                                    ? "border-accent bg-accent/15 shadow-[0_0_0_2px_var(--focus)]"
-                                    : "border-fail bg-fail/10 hover:bg-fail/20",
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    "pointer-events-none absolute -top-5 start-0 whitespace-nowrap rounded px-1 py-0.5 font-mono text-2xs font-medium shadow-panel transition-opacity",
-                                    isSelected
-                                      ? "bg-accent text-on-accent opacity-100"
-                                      : "bg-overlay text-ink opacity-0 group-hover/bbox:opacity-100 group-focus-visible/bbox:opacity-100",
-                                  )}
-                                >
-                                  {item.code}
-                                </span>
-                              </button>
-                            );
-                          })
-                        : null}
-                    </div>
-                  </TransformComponent>
-                </div>
-              </div>
-            )}
-          </TransformWrapper>
+          <ForensicImageCanvas
+            canvasKey={`heatmap-${activeHeatmap?.artifact.artifact_id ?? activeSource?.artifact.artifact_id ?? "none"}`}
+            baseImage={baseImage}
+            overlayUrl={heatmapUrl}
+            opacity={opacity}
+            bboxFindings={bboxFindings}
+            showBoxes={showBoxes}
+            onToggleBoxes={setShowBoxes}
+            selectedFinding={selectedFinding}
+            onSelectFinding={onSelectFinding}
+          />
         </TabsPanel>
 
         <TabsPanel value="diff" className="flex min-h-0 flex-1 items-center justify-center p-4">
@@ -337,18 +382,17 @@ export function ForensicViewer({
         </TabsPanel>
 
         {sourceUrl ? (
-          <TabsPanel
-            value="original"
-            className="flex min-h-0 flex-1 items-center justify-center p-4"
-          >
-            <div className="overflow-hidden rounded-lg border border-line bg-panel p-2 shadow-panel">
-              {/* oxlint-disable-next-line nextjs/no-img-element -- dynamic source document stream */}
-              <img
-                src={sourceUrl}
-                alt={t("documentAlt")}
-                className="mx-auto block max-h-[70dvh] w-auto object-contain"
-              />
-            </div>
+          <TabsPanel value="original" className="flex min-h-0 flex-1 flex-col">
+            <ForensicImageCanvas
+              canvasKey={`original-${activeSource?.artifact.artifact_id ?? "preview"}`}
+              baseImage={sourceUrl}
+              opacity={0}
+              bboxFindings={bboxFindings}
+              showBoxes={showBoxes}
+              onToggleBoxes={setShowBoxes}
+              selectedFinding={selectedFinding}
+              onSelectFinding={onSelectFinding}
+            />
           </TabsPanel>
         ) : null}
       </Tabs>
