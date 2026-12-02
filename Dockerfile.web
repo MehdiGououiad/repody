@@ -30,7 +30,7 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 # npm ships brace-expansion, tar, ip-address, and undici. The server only needs node.
 RUN apk upgrade --no-cache --available \
-  && apk add --no-cache libc6-compat \
+  && apk add --no-cache libc6-compat 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
   && rm -rf /usr/local/lib/node_modules/npm \
   && rm -f /usr/local/bin/npm /usr/local/bin/npx \
   && addgroup -g 10001 -S repody \
