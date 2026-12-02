@@ -1,3 +1,6 @@
+import { coreFetch, coreFetchJson } from "@/lib/api/core-fetch";
+import { responseApiError } from "@/lib/api/api-error";
+import type { components } from "@/lib/api/generated/schema";
 import type { FraudAnalysis, FraudAnalysisListResponse, FraudListParams } from "./types";
 
 const ANALYSES_PATH = "/api/core/v1/fraud/analyses";
@@ -17,16 +20,6 @@ type FraudScanJob = {
   analysis_id: string | null;
   error: string | null;
 };
-
-async function extractErrorDetail(response: Response): Promise<string> {
-  try {
-    const body = (await response.json()) as { detail?: unknown };
-    if (typeof body.detail === "string" && body.detail.trim()) return body.detail;
-  } catch {
-    // Ignore non-JSON error body.
-  }
-  return `HTTP ${response.status}`;
-}
 
 function requestSignal(timeoutMs: number, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -48,7 +41,7 @@ async function waitForScan(accepted: FraudScanJob, signal?: AbortSignal): Promis
     }).catch(() => null);
     const nextInterval = Math.min(interval * 2, 5_000);
     if (!status || status.status >= 500) return poll(job, nextInterval);
-    if (!status.ok) throw new Error(await extractErrorDetail(status));
+    if (!status.ok) throw await responseApiError(status);
     const updated = (await status.json()) as FraudScanJob;
     return poll(updated, nextInterval);
   }
@@ -62,17 +55,16 @@ export async function listAnalyses(
 ): Promise<FraudAnalysisListResponse> {
   const query = new URLSearchParams();
   if (params?.severity) query.set("severity", params.severity);
+  if (params?.requiresFourEyes != null) {
+    query.set("requires_four_eyes", String(params.requiresFourEyes));
+  }
   if (params?.q?.trim()) query.set("q", params.q.trim());
   if (params?.limit != null) query.set("limit", String(params.limit));
   if (params?.offset != null) query.set("offset", String(params.offset));
 
   const qs = query.toString();
   const url = qs ? `${ANALYSES_PATH}?${qs}` : ANALYSES_PATH;
-  const response = await fetch(url, { cache: "no-store", signal });
-  if (!response.ok) {
-    throw new Error(await extractErrorDetail(response));
-  }
-  return (await response.json()) as FraudAnalysisListResponse;
+  return coreFetchJson<FraudAnalysisListResponse>(url, { signal });
 }
 
 export async function analyzeDocument(
@@ -102,7 +94,7 @@ export async function analyzeDocument(
   }
   const response = await submit().catch(submit);
   if (!response.ok) {
-    throw new Error(await extractErrorDetail(response));
+    throw await responseApiError(response);
   }
   const accepted = (await response.json()) as FraudScanJob;
   const job = await waitForScan(accepted, options?.signal);
@@ -110,11 +102,10 @@ export async function analyzeDocument(
     const detail = job.status === "cancelled" ? "The scan was cancelled." : "The scan failed.";
     throw new Error(job.error ?? detail);
   }
-  const report = await fetch(`${ANALYSES_PATH}/${encodeURIComponent(job.analysis_id)}`, {
+  const report = await coreFetch(`${ANALYSES_PATH}/${encodeURIComponent(job.analysis_id)}`, {
     cache: "no-store",
     signal: requestSignal(15_000, options?.signal),
   });
-  if (!report.ok) throw new Error(await extractErrorDetail(report));
   return (await report.json()) as FraudAnalysis;
 }
 
@@ -128,17 +119,21 @@ export async function fetchAuditExtractedJson(
       signal,
     });
     if (!response.ok) return null;
-    const payload = (await response.json()) as {
-      documents?: { fields?: Record<string, unknown> }[];
-    };
-    const merged: Record<string, unknown> = {};
-    for (const doc of payload.documents ?? []) {
-      if (doc.fields && typeof doc.fields === "object") {
-        Object.assign(merged, doc.fields);
+    const { documents } = (await response.json()) as components["schemas"]["AuditDetail"];
+    const byDocument = new Map<string, Record<string, unknown>>();
+    for (const document of documents) {
+      const fields = document.fields.filter((field) => field.value != null);
+      if (fields.length === 0) continue;
+
+      const label = document.documentType || document.id;
+      let key = label;
+      for (let index = 2; byDocument.has(key); index++) {
+        key = `${label}_${index}`;
       }
+      byDocument.set(key, Object.fromEntries(fields.map(({ key: k, value }) => [k, value])));
     }
-    if (Object.keys(merged).length === 0) return null;
-    return JSON.stringify(merged, null, 2);
+    if (byDocument.size === 0) return null;
+    return JSON.stringify(Object.fromEntries(byDocument), null, 2);
   } catch {
     return null;
   }

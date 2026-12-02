@@ -25,6 +25,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
+import { useState } from "react";
 import { useCan, useNavItems } from "@/components/auth/access-context";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { popupItem, popupLabel } from "@/components/ui/popup";
@@ -87,7 +88,10 @@ export function CommandPalette() {
   const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
   const showSwitcher = useShowModuleSwitcher();
+  const [open, setOpen] = useState(false);
   const canWriteWorkflow = useCan("workflow:write");
+  const canReadWorkflows = useCan("workflow:read");
+  const canReadRuns = useCan("run:read");
   const canCreateWorkflow = hasIdp && canWriteWorkflow;
 
   const extraItems: MainNavItem[] = [
@@ -109,16 +113,17 @@ export function CommandPalette() {
   }
 
   const workflows =
-    $api.useQuery("get", "/v1/workflows", {}, { enabled: hasIdp }).data?.workflows ?? [];
+    $api.useQuery("get", "/v1/workflows", {}, { enabled: open && hasIdp && canReadWorkflows }).data
+      ?.workflows ?? [];
   const runs =
     $api.useQuery(
       "get",
       "/v1/audits",
       { params: { query: { limit: 8, offset: 0 } } },
-      { enabled: hasIdp },
+      { enabled: open && hasIdp && canReadRuns },
     ).data?.audits ?? [];
-  const fraudAnalyses = useRecentFraudAnalyses(hasFraud, 6).data?.items ?? [];
-  const recentCases = useRecentCases(hasCore, 6).data?.items ?? [];
+  const fraudAnalyses = useRecentFraudAnalyses(open && hasFraud, 6).data?.items ?? [];
+  const recentCases = useRecentCases(open && hasCore, 6).data?.items ?? [];
 
   const hasActions = canCreateWorkflow || hasFraud || hasCore;
 
@@ -148,7 +153,7 @@ export function CommandPalette() {
   };
 
   return (
-    <Dialog controller={palette}>
+    <Dialog controller={palette} onOpenChange={setOpen}>
       <DialogBackdrop />
       <DialogContent className="top-[12vh] w-[min(620px,calc(100vw-2rem))]">
         <DialogTitle className="sr-only">{tBar("searchPlaceholder")}</DialogTitle>

@@ -5,7 +5,8 @@ import { parseEnvModules } from "./manifests";
 type Availability = Pick<EntitlementState, "status" | "modules">;
 const unavailable: Availability = { status: "unconfigured", modules: [] };
 const refreshInterval = 5_000;
-let snapshot: { value: Availability; expiresAt: number } | undefined;
+const staleGraceMs = 30_000;
+let snapshot: { value: Availability; expiresAt: number; fetchedAt: number } | undefined;
 let refreshing: Promise<Availability> | undefined;
 
 export function isModuleInstalled(module: ModuleId): boolean {
@@ -13,11 +14,11 @@ export function isModuleInstalled(module: ModuleId): boolean {
   return config === undefined || parseEnvModules(config).includes(module);
 }
 
-async function readAvailability(origin: string): Promise<Availability> {
+async function readAvailability(origin: string): Promise<Availability | null> {
   try {
     const response = await fetch(`${origin}/v1/platform/modules`, {
       cache: "no-store",
-      signal: AbortSignal.timeout(500),
+      signal: AbortSignal.timeout(2_500),
     });
     if (response.ok) {
       const state = (await response.json()) as Availability;
@@ -26,7 +27,7 @@ async function readAvailability(origin: string): Promise<Availability> {
   } catch {
     // Core is authoritative for module licenses when it is configured.
   }
-  return unavailable;
+  return null;
 }
 
 export function moduleAvailability(): Promise<Availability> {
@@ -39,12 +40,27 @@ export function moduleAvailability(): Promise<Availability> {
     });
   }
 
-  if (snapshot && snapshot.expiresAt > Date.now()) return Promise.resolve(snapshot.value);
-  refreshing ??= readAvailability(origin).then((value) => {
-    const ttl = value === unavailable ? 500 : refreshInterval;
-    snapshot = { value, expiresAt: Date.now() + ttl };
+  const now = Date.now();
+  if (snapshot && snapshot.expiresAt > now) return Promise.resolve(snapshot.value);
+  refreshing ??= readAvailability(origin).then((fresh) => {
+    const fetchedAt = Date.now();
+    if (fresh) {
+      snapshot = { value: fresh, expiresAt: fetchedAt + refreshInterval, fetchedAt };
+      refreshing = undefined;
+      return fresh;
+    }
+    if (
+      snapshot &&
+      snapshot.value !== unavailable &&
+      fetchedAt - snapshot.fetchedAt < staleGraceMs
+    ) {
+      snapshot = { ...snapshot, expiresAt: fetchedAt + 1_000 };
+      refreshing = undefined;
+      return snapshot.value;
+    }
+    snapshot = { value: unavailable, expiresAt: fetchedAt + 1_000, fetchedAt };
     refreshing = undefined;
-    return value;
+    return unavailable;
   });
   return refreshing;
 }

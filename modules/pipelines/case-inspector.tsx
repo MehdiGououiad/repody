@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { Crumb, Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -28,6 +28,8 @@ import {
   TimelineItem,
 } from "@/components/ui/timeline";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
+import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { cn, formatBytes } from "@/lib/utils";
 import {
   createApproval,
@@ -47,16 +49,6 @@ import {
 } from "./helpers";
 import type { ApprovalTask, AuditChainVerification, AuditEventRecord, CaseRecord } from "./types";
 
-function subscribeDesktop(callback: () => void) {
-  const mql = window.matchMedia("(min-width: 1024px)");
-  mql.addEventListener("change", callback);
-  return () => mql.removeEventListener("change", callback);
-}
-
-function getIsDesktop() {
-  return window.matchMedia("(min-width: 1024px)").matches;
-}
-
 function auditEventTone(action: string): "neutral" | "pass" | "warn" | "fail" {
   if (action.includes("approved") || action.includes("completed")) return "pass";
   if (action.includes("rejected") || action.includes("failed")) return "fail";
@@ -73,21 +65,21 @@ function AuditTrailTab({
 }) {
   const t = useTranslations("cases");
   const format = useFormatter();
+  const { copied, copy } = useCopyToClipboard(1_500);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const auditQuery = useQuery({
     queryKey: ["core", "audit-events", caseId],
-    queryFn: () => fetchCaseAuditEvents(caseId),
+    queryFn: ({ signal }) => fetchCaseAuditEvents(caseId, 200, signal),
     retry: 1,
   });
 
   async function handleCopyEventHash(ev: AuditEventRecord) {
-    try {
-      await navigator.clipboard.writeText(ev.event_hash);
+    const ok = await copy(ev.event_hash);
+    if (ok) {
       setCopiedId(ev.id);
       toast.success(t("hashCopied"));
-      setTimeout(() => setCopiedId((prev) => (prev === ev.id ? null : prev)), 1500);
-    } catch {
+    } else {
       toast.error(t("copyFailed"));
     }
   }
@@ -164,7 +156,7 @@ function AuditTrailTab({
                     aria-label={t("copyEventHash")}
                     onClick={() => void handleCopyEventHash(ev)}
                   >
-                    {copiedId === ev.id ? (
+                    {copied && copiedId === ev.id ? (
                       <Check className="text-pass-ink" />
                     ) : (
                       <Copy className="text-ink-3" />
@@ -196,7 +188,7 @@ export function CaseInspector({
   const t = useTranslations("cases");
   const locale = useLocale();
   const queryClient = useQueryClient();
-  const isDesktop = useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
 
   const [localApproval, setLocalApproval] = useState<ApprovalTask | null>(initialApproval);
   const [leftTab, setLeftTab] = useState<"payload" | "audit">("payload");
@@ -212,8 +204,11 @@ export function CaseInspector({
 
   const pipelineQuery = useQuery({
     queryKey: ["core", "case-pipeline", initialCase.id, pipelineId],
-    queryFn: pipelineId ? () => fetchCasePipeline(pipelineId, initialCase.id) : skipToken,
-    refetchInterval: (query) => (query.state.data?.run.finished_at ? false : 5_000),
+    queryFn: pipelineId
+      ? ({ signal }) => fetchCasePipeline(pipelineId, initialCase.id, signal)
+      : skipToken,
+    refetchInterval: (query) =>
+      query.state.status === "error" || query.state.data?.run.finished_at ? false : 5_000,
   });
   const checkpoint = pipelineQuery.data?.checkpoint;
   const approval =
@@ -248,6 +243,8 @@ export function CaseInspector({
     setLocalApproval(next);
     void queryClient.invalidateQueries({ queryKey: ["core", "audit-events", initialCase.id] });
     void queryClient.invalidateQueries({ queryKey: ["core", "case-pipeline", initialCase.id] });
+    void queryClient.invalidateQueries({ queryKey: ["core", "cases"] });
+    void queryClient.invalidateQueries({ queryKey: ["core", "platform-summary"] });
   }
 
   async function handleOpenCheckpoint() {

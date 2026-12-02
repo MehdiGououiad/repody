@@ -6,11 +6,12 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Eye, Plus, RefreshCw } from "
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useFormatter, useNow, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { ListKeysHint, useListKeys } from "@/components/layout/list-keys";
 import { Page } from "@/components/layout/page";
+import { RelativeTime } from "@/components/shared/relative-time";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
@@ -23,7 +24,6 @@ import { rowEnter } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { listAnalyses } from "./api";
 import {
-  filterAnalyses,
   formatSourceLabel,
   FRAUD_SEVERITIES,
   severityToGlyph,
@@ -36,24 +36,6 @@ import type { FraudAnalysisSummary, FraudSeverity } from "./types";
 
 const PAGE_SIZE = 25;
 const LIVE_REFRESH_MS = 15_000;
-
-function RelativeTime({ value }: { value: string }) {
-  const format = useFormatter();
-  const now = useNow({ updateInterval: 60_000 });
-  const date = new Date(value);
-  const recent = now.getTime() - date.getTime() < 7 * 24 * 3600 * 1000;
-  return (
-    <time
-      dateTime={date.toISOString()}
-      title={format.dateTime(date, { dateStyle: "full", timeStyle: "short" })}
-      suppressHydrationWarning
-    >
-      {recent
-        ? format.relativeTime(date, now)
-        : format.dateTime(date, { day: "numeric", month: "short" })}
-    </time>
-  );
-}
 
 function AnalysisRow({ item, index }: { item: FraudAnalysisSummary; index: number }) {
   const t = useTranslations("fraud");
@@ -168,11 +150,30 @@ export function FraudWorkspace() {
 
   const offset = (page - 1) * PAGE_SIZE;
   const query = useQuery({
-    queryKey: ["fraud", "analyses", { severity, q: committedQuery, limit: PAGE_SIZE, offset }],
+    queryKey: [
+      "fraud",
+      "analyses",
+      {
+        severity,
+        requiresFourEyes: fourEyesOnly || null,
+        q: committedQuery,
+        limit: PAGE_SIZE,
+        offset,
+      },
+    ],
     queryFn: ({ signal }) =>
-      listAnalyses({ severity, q: committedQuery, limit: PAGE_SIZE, offset }, signal),
+      listAnalyses(
+        {
+          severity,
+          requiresFourEyes: fourEyesOnly ? true : null,
+          q: committedQuery,
+          limit: PAGE_SIZE,
+          offset,
+        },
+        signal,
+      ),
     placeholderData: keepPreviousData,
-    refetchInterval: page === 1 ? LIVE_REFRESH_MS : false,
+    refetchInterval: (q) => (page === 1 && q.state.status !== "error" ? LIVE_REFRESH_MS : false),
   });
 
   const counts = query.data?.counts_by_severity ?? {
@@ -184,9 +185,9 @@ export function FraudWorkspace() {
   };
   const allCount = totalSeverityCount(counts);
   const fourEyesCount = query.data?.requires_four_eyes_count ?? 0;
-  const visibleItems = filterAnalyses(query.data?.items ?? [], { fourEyesOnly });
-  const total = fourEyesOnly ? visibleItems.length : (query.data?.total ?? 0);
-  const pages = Math.max(1, Math.ceil((query.data?.total ?? 0) / PAGE_SIZE));
+  const visibleItems = query.data?.items ?? [];
+  const total = query.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const hasFilters = Boolean(severity || fourEyesOnly || committedQuery);
 
   function clearFilters() {
@@ -364,7 +365,7 @@ export function FraudWorkspace() {
             {t("queue.total", { total })}
             <ListKeysHint />
           </span>
-          {!fourEyesOnly && pages > 1 ? (
+          {pages > 1 ? (
             <div className="flex items-center gap-1">
               <span className="me-1 tabular-nums">{t("queue.page", { page, pages })}</span>
               <Button

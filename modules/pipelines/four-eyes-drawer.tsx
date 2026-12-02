@@ -30,6 +30,7 @@ import {
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { cn, shortId } from "@/lib/utils";
 import { submitCheckerDecision, submitMakerReview } from "./api";
 import {
@@ -98,7 +99,7 @@ export function FourEyesDrawer({
   const [actorOverride, setActorOverride] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy: copyHash } = useCopyToClipboard(1_500);
 
   const [lastOverrideSeq, setLastOverrideSeq] = useState(0);
   if (selectedOverrideField && selectedOverrideField.seq !== lastOverrideSeq) {
@@ -124,12 +125,10 @@ export function FourEyesDrawer({
   const isTerminal = approval.status === "approved" || approval.status === "rejected";
 
   async function handleCopyHash() {
-    try {
-      await navigator.clipboard.writeText(approval.payload_sha256);
-      setCopied(true);
+    const ok = await copyHash(approval.payload_sha256);
+    if (ok) {
       toast.success(t("hashCopied"));
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
+    } else {
       toast.error(t("copyFailed"));
     }
   }

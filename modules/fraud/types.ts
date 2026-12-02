@@ -4,6 +4,7 @@ export type FraudAnalysisMode = "standalone" | "pre_check" | "post_verify";
 
 export type ArtifactKind =
   | "source_document"
+  | "page_preview"
   | "pdf_revision_diff"
   | "forensic_heatmap"
   | "browser_screenshot"
@@ -18,6 +19,8 @@ export type ArtifactRef = {
   sha256: string;
   mime_type: string;
   byte_size: number;
+  source_artifact_id?: string | null;
+  page?: number | null;
 };
 
 export type FraudFinding = {
@@ -28,6 +31,7 @@ export type FraudFinding = {
   title: string;
   detail: string;
   page?: number | null;
+  source_artifact_id?: string | null;
   bbox?: [number, number, number, number] | null;
   evidence_artifact_id?: string | null;
 };
@@ -71,6 +75,7 @@ export type FraudAnalysisListResponse = {
 
 export type FraudListParams = {
   severity?: FraudSeverity | null;
+  requiresFourEyes?: boolean | null;
   q?: string | null;
   limit?: number;
   offset?: number;

@@ -2,8 +2,7 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { coreOrigin } from "@/lib/api/backend-origin";
-import { showModuleSwitcher } from "@/modules/core/entitlements";
+import { hasCore } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 import { CasesWorkspace } from "@/modules/pipelines/cases-workspace";
 
@@ -15,7 +14,7 @@ export async function generateMetadata() {
 
 export default async function CasesPage() {
   const entitlements = await fetchEntitlements();
-  if (!showModuleSwitcher(entitlements) && !coreOrigin()) {
+  if (!hasCore(entitlements)) {
     notFound();
   }
   return (

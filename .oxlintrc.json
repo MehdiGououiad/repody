@@ -49,10 +49,6 @@
             "patterns": [
               {
                 "group": [
-                  "@/modules/idp",
-                  "@/modules/idp/**",
-                  "../idp",
-                  "../idp/**",
                   "@/modules/fraud",
                   "@/modules/fraud/**",
                   "../fraud",
@@ -60,42 +56,9 @@
                   "@/modules/pipelines",
                   "@/modules/pipelines/**",
                   "../pipelines",
-                  "../pipelines/**",
-                  "@/modules/operator",
-                  "@/modules/operator/**",
-                  "../operator",
-                  "../operator/**"
+                  "../pipelines/**"
                 ],
                 "message": "modules/core cannot import feature modules."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["modules/idp/**"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": [
-                  "@/modules/fraud",
-                  "@/modules/fraud/**",
-                  "../fraud",
-                  "../fraud/**",
-                  "@/modules/pipelines",
-                  "@/modules/pipelines/**",
-                  "../pipelines",
-                  "../pipelines/**",
-                  "@/modules/operator",
-                  "@/modules/operator/**",
-                  "../operator",
-                  "../operator/**"
-                ],
-                "message": "modules/idp must stay isolated from other feature modules."
               }
             ]
           }
@@ -111,18 +74,10 @@
             "patterns": [
               {
                 "group": [
-                  "@/modules/idp",
-                  "@/modules/idp/**",
-                  "../idp",
-                  "../idp/**",
                   "@/modules/pipelines",
                   "@/modules/pipelines/**",
                   "../pipelines",
-                  "../pipelines/**",
-                  "@/modules/operator",
-                  "@/modules/operator/**",
-                  "../operator",
-                  "../operator/**"
+                  "../pipelines/**"
                 ],
                 "message": "modules/fraud must stay isolated from other feature modules."
               }
@@ -132,28 +87,15 @@
       }
     },
     {
-      "files": ["modules/operator/**"],
+      "files": ["modules/pipelines/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
               {
-                "group": [
-                  "@/modules/idp",
-                  "@/modules/idp/**",
-                  "../idp",
-                  "../idp/**",
-                  "@/modules/fraud",
-                  "@/modules/fraud/**",
-                  "../fraud",
-                  "../fraud/**",
-                  "@/modules/pipelines",
-                  "@/modules/pipelines/**",
-                  "../pipelines",
-                  "../pipelines/**"
-                ],
-                "message": "modules/operator must stay isolated from other feature modules."
+                "group": ["@/modules/fraud", "@/modules/fraud/**", "../fraud", "../fraud/**"],
+                "message": "modules/pipelines must stay isolated from other feature modules."
               }
             ]
           }

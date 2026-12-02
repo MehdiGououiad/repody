@@ -3,10 +3,12 @@ import {
   artifactImageUrl,
   artifactPageNumber,
   filterAnalyses,
+  findingMatchesPage,
   formatSourceLabel,
   FRAUD_SEVERITIES,
   groupArtifactsByKind,
   groupFindingsByTier,
+  locateFindingEvidence,
   normalizeBboxToPercent,
   severityBadgeClass,
   severityToGlyph,
@@ -160,5 +162,51 @@ describe("fraud helpers", () => {
     expect(shortAnalysisId("frd-1")).toBe("frd-1");
     expect(formatSourceLabel(["a.pdf", "b.png"], "Fallback")).toBe("a.pdf, b.png");
     expect(formatSourceLabel([], "Fallback")).toBe("Fallback");
+  });
+
+  test("locateFindingEvidence and findingMatchesPage disambiguate multi-document pages by source_artifact_id", () => {
+    const mk = (
+      id: string,
+      kind: ArtifactRef["kind"],
+      page: number,
+      sourceId: string,
+    ): ArtifactRef => ({
+      artifact_id: id,
+      module: "fraud",
+      kind,
+      storage_key: `fraud/frd-1/${id}.png`,
+      sha256: "abc",
+      mime_type: "image/png",
+      byte_size: 512,
+      page,
+      source_artifact_id: sourceId,
+    });
+    const pages = groupArtifactsByKind([
+      mk("p1", "page_preview", 1, "src-a"),
+      mk("p2", "page_preview", 1, "src-b"),
+      mk("h1", "forensic_heatmap", 1, "src-a"),
+      mk("h2", "forensic_heatmap", 1, "src-b"),
+    ]);
+    const findingB: FraudFinding = {
+      detector: "visual_classical",
+      tier: 3,
+      code: "ELA_ANOMALY",
+      severity: "high",
+      title: "Localized anomaly",
+      detail: "Detail",
+      page: 1,
+      source_artifact_id: "src-b",
+      bbox: [0.1, 0.1, 0.4, 0.4],
+    };
+
+    expect(
+      locateFindingEvidence(
+        findingB,
+        { heatmap: pages.heatmaps, diff: pages.diffs, original: pages.sources },
+        false,
+      ),
+    ).toEqual({ tab: "heatmap", index: 1 });
+    expect(findingMatchesPage(findingB, pages.heatmaps[0] ?? null, false)).toBe(false);
+    expect(findingMatchesPage(findingB, pages.heatmaps[1] ?? null, false)).toBe(true);
   });
 });
