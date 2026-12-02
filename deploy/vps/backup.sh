@@ -33,7 +33,7 @@ compose=(docker compose --env-file .env --env-file release.env)
 work="$(mktemp -d "${HOME}/.repody-backup.XXXXXX")"
 restore_db=
 cleanup() {
-  if [ -n "${restore_db}" ]; then docker rm -f "${restore_db}" > /dev/null 2>&1 || true; fi
+  if [[ -n "${restore_db}" ]]; then docker rm -f "${restore_db}" > /dev/null 2>&1 || true; fi
   rm -rf "${work}"
 }
 trap cleanup EXIT
@@ -54,12 +54,12 @@ backup() {
   restic cat config > /dev/null 2>&1 || restic init || return
   # A dump that failed halfway must not become a snapshot: dump to a file first.
   "${compose[@]}" exec -T postgres pg_dumpall -U repody > "${work}/postgres.sql" || return
-  test -s "${work}/postgres.sql" || return
+  [[ -s "${work}/postgres.sql" ]] || return
   restic backup --tag postgres --host "${project}" /data/dump/postgres.sql || return
-  if [ -f compose.modular-staging.yaml ] && grep -qx "${project}-module-postgres-1" <<< "${containers}"; then
+  if [[ -f compose.modular-staging.yaml ]] && grep -qx "${project}-module-postgres-1" <<< "${containers}"; then
     local mod_compose=("${compose[@]}" -f compose.yaml -f compose.modular-staging.yaml)
     "${mod_compose[@]}" exec -T module-postgres pg_dumpall -U repody_modules > "${work}/module-postgres.sql" || return
-    test -s "${work}/module-postgres.sql" || return
+    [[ -s "${work}/module-postgres.sql" ]] || return
     restic backup --tag module-postgres --host "${project}" /data/dump/module-postgres.sql || return
   fi
   restic backup --tag documents --host "${project}" /data/documents || return
@@ -78,7 +78,7 @@ restore_cluster() {
   local tag="$1" image="$2" attempt err_log
   restic restore latest --host "${project}" --tag "${tag}" --target /data/dump
   local dump="${work}/data/dump/${tag}.sql"
-  test -s "${dump}"
+  [[ -s "${dump}" ]]
   # A distinct bootstrap role allows restoring every original role from pg_dumpall.
   restore_db="$(docker run -d --rm --network none -e POSTGRES_HOST_AUTH_METHOD=trust \
     -e POSTGRES_USER="${restore_user}" -e POSTGRES_DB=postgres "${image}")"
@@ -88,7 +88,7 @@ restore_cluster() {
     fi
     sleep 1
   done
-  if [ "${attempt}" -eq 60 ]; then
+  if [[ "${attempt}" -eq 60 ]]; then
     echo "Postgres did not start for ${tag} restore." >&2
     return 1
   fi
@@ -102,12 +102,13 @@ restore_cluster() {
 }
 
 restored_count() {
-  docker exec "${restore_db}" psql -XAt -U "${restore_user}" -d "$1" \
-    -v ON_ERROR_STOP=1 -c "$2"
+  local db_name="$1" sql="$2"
+  docker exec "${restore_db}" psql -XAt -U "${restore_user}" -d "${db_name}" \
+    -v ON_ERROR_STOP=1 -c "${sql}"
 }
 
 restore_test() {
-  local containers
+  local mode="${1:-}" containers
   containers="$(docker ps --format '{{.Names}}')"
   restore_cluster postgres "${POSTGRES_IMAGE}"
   local runs workflows users tenants
@@ -119,7 +120,7 @@ restore_test() {
   tenants="$(restored_count hatchet 'select count(*) from "Tenant"')"
   echo "keycloak restored: ${users} users in the repody realm; hatchet restored: ${tenants} tenants"
   [[ "${users}" -gt 0 && "${tenants}" -gt 0 ]]
-  if [ "${1:-}" = "--modules" ] || grep -qx "${project}-module-postgres-1" <<< "${containers}"; then
+  if [[ "${mode}" = "--modules" ]] || grep -qx "${project}-module-postgres-1" <<< "${containers}"; then
     docker rm -f "${restore_db}" >/dev/null
     restore_db=
     restore_cluster module-postgres "${MODULE_POSTGRES_IMAGE}"
@@ -138,7 +139,7 @@ case "${1:-backup}" in
   backup) if backup; then ping ""; else ping "/fail"; exit 1; fi ;;
   check) check ;;
   restore-test)
-    if [ "$#" -gt 2 ] || { [ "$#" -eq 2 ] && [ "$2" != "--modules" ]; }; then
+    if [[ "$#" -gt 2 ]] || { [[ "$#" -eq 2 ]] && [[ "$2" != "--modules" ]]; }; then
       echo "usage: bash tools/backup.sh restore-test [--modules]" >&2; exit 2
     fi
     restore_test "${2:-}"

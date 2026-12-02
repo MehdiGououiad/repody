@@ -203,7 +203,7 @@ jobs:
         image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
         env:
           POSTGRES_USER: repody
-          POSTGRES_PASSWORD: repody
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: repody_services_test
         ports:
           - 5432:5432
@@ -252,21 +252,21 @@ jobs:
           git diff --exit-code lib/api/core-openapi.json
       - name: Alembic migrations (Core + Fraud on Postgres + pgvector)
         run: |
-          python3 -c "
+          uv run --no-sync --no-build python -c "
           import asyncio, asyncpg
           async def prep():
-              conn = await asyncpg.connect('postgresql://repody:repody@localhost:5432/repody_services_test')
+              conn = await asyncpg.connect('postgresql://repody@localhost:5432/repody_services_test')
               await conn.execute('CREATE DATABASE repody_core')
               await conn.execute('CREATE DATABASE repody_fraud')
               await conn.close()
-              fconn = await asyncpg.connect('postgresql://repody:repody@localhost:5432/repody_fraud')
+              fconn = await asyncpg.connect('postgresql://repody@localhost:5432/repody_fraud')
               await fconn.execute('CREATE EXTENSION IF NOT EXISTS vector')
               await fconn.close()
           asyncio.run(prep())
           "
-          REPODY_CORE_DATABASE_URL=postgresql+asyncpg://repody:repody@localhost:5432/repody_core \
+          REPODY_CORE_DATABASE_URL=postgresql+asyncpg://repody@localhost:5432/repody_core \
             uv run --no-sync --no-build --directory services/core alembic upgrade head
-          FRAUD_DATABASE_URL=postgresql+asyncpg://repody:repody@localhost:5432/repody_fraud \
+          FRAUD_DATABASE_URL=postgresql+asyncpg://repody@localhost:5432/repody_fraud \
             uv run --no-sync --no-build --directory services/fraud alembic upgrade head
       - name: Pytest (repody-common, repody-core, repody-fraud)
         run: |
