@@ -8,9 +8,8 @@ Create Date: 2026-12-02
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
-
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision: str = "0004_control_plane_stages"
 down_revision: str | None = "0003_drop_usage_entries"
