@@ -13,6 +13,8 @@ from repody_common.contracts import (
     FraudPostVerifyOutput,
     FraudPreCheckInput,
     FraudPreCheckOutput,
+    FraudScanInput,
+    FraudScanOutput,
     FraudSeverity,
     IdpDocumentContext,
 )
@@ -358,6 +360,7 @@ class FraudService:
             module="fraud",
             kind=item.kind,
             storage_key=key,
+            bucket=get_settings().s3_bucket,
             sha256=hashlib.sha256(item.data).hexdigest(),
             mime_type=item.mime_type,
             byte_size=len(item.data),
@@ -631,6 +634,15 @@ class FraudService:
             incomplete_page_coverage=any(
                 finding.code == _INCOMPLETE_PAGE_COVERAGE for finding in report.findings
             ),
+            document_type=report.document_type,
+            policy_version=report.policy_version,
+            decision_band=report.decision_band,
+            score_breakdown=(
+                report.score_breakdown.model_dump(mode="json")
+                if report.score_breakdown is not None
+                else None
+            ),
+            source_filenames=list(report.source_filenames),
             findings=report.findings,
             generated_artifacts=report.generated_artifacts,
         )
@@ -668,6 +680,77 @@ class FraudService:
             risk_score=report.risk_score,
             severity=report.severity,
             requires_four_eyes=report.requires_four_eyes,
+            incomplete_page_coverage=any(
+                finding.code == _INCOMPLETE_PAGE_COVERAGE for finding in report.findings
+            ),
+            document_type=report.document_type,
+            policy_version=report.policy_version,
+            decision_band=report.decision_band,
+            score_breakdown=(
+                report.score_breakdown.model_dump(mode="json")
+                if report.score_breakdown is not None
+                else None
+            ),
+            source_filenames=list(report.source_filenames),
+            findings=report.findings,
+            generated_artifacts=report.generated_artifacts,
+        )
+
+    async def run_scan(self, payload: FraudScanInput) -> FraudScanOutput:
+        """Run a full single-pass Tier 1-3 forensic scan orchestrated by Core."""
+        case = payload.case
+        artifacts = payload.artifacts or case.artifacts
+        has_sources = any(ref.kind == "source_document" for ref in artifacts)
+        if not has_sources and not payload.extracted_data:
+            raise ValidationError("Fraud scan requires a source document or extracted data.")
+
+        analysis_id = _stage_analysis_id(payload.stage_id, "scan")
+        report = (
+            await self._store.get_analysis(analysis_id, account=case.account_id)
+            if payload.stage_id
+            else None
+        )
+        if report is None:
+            blobs = await self._download_verified(artifacts)
+            doc_type = resolve_document_type(payload.document_type)
+            context = (
+                _sanitize_document_context(payload.document_context)
+                if payload.document_context
+                else _standalone_document_context(
+                    payload.extracted_data or None,
+                    doc_type=doc_type,
+                    locale=payload.locale,
+                )
+            )
+            report = await self._analyze(
+                analysis_id=analysis_id,
+                account_id=case.account_id,
+                case_id=case.case_id,
+                mode="standalone",
+                document_type=doc_type,
+                blobs=blobs,
+                source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _ in blobs],
+                extracted_data=payload.extracted_data or None,
+                document_context=context or None,
+            )
+        return FraudScanOutput(
+            analysis_id=report.id,
+            risk_score=report.risk_score,
+            severity=report.severity,
+            short_circuit_recommended=report.short_circuit_recommended,
+            requires_four_eyes=report.requires_four_eyes,
+            incomplete_page_coverage=any(
+                finding.code == _INCOMPLETE_PAGE_COVERAGE for finding in report.findings
+            ),
+            document_type=report.document_type,
+            policy_version=report.policy_version,
+            decision_band=report.decision_band,
+            score_breakdown=(
+                report.score_breakdown.model_dump(mode="json")
+                if report.score_breakdown is not None
+                else None
+            ),
+            source_filenames=list(report.source_filenames),
             findings=report.findings,
             generated_artifacts=report.generated_artifacts,
         )

@@ -35,6 +35,7 @@ class CoreSettings(BaseSettings):
     s3_endpoint_url: str = "http://localhost:8333"
     s3_region: str = "us-east-1"
     s3_bucket: str = "audit-documents"
+    s3_source_buckets: str = ""
     s3_access_key: str = "repody"
     s3_secret_key: SecretStr = SecretStr("")
 

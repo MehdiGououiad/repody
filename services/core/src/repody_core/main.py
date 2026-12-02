@@ -1,13 +1,65 @@
 """FastAPI entry point for ``repody-core``."""
 
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from repody_core.api import approvals, audit, cases, pipelines, platform
+from repody_core.api import approvals, audit, cases, fraud, pipelines, platform
 from repody_core.infra import db
 from repody_core.schemas.errors import CoreError
+
+MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
+
+
+class BodyLimitMiddleware:
+    """Pure ASGI request body size guard preventing unbounded memory buffering."""
+
+    def __init__(self, app: Any, *, max_bytes: int = MAX_REQUEST_BODY_BYTES) -> None:
+        self._app = app
+        self._max_bytes = max_bytes
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        for header_name, header_val in scope.get("headers", ()):
+            if header_name.lower() == b"content-length":
+                try:
+                    if int(header_val.decode("ascii")) > self._max_bytes:
+                        response = JSONResponse(
+                            {"detail": "Request body exceeds the maximum allowed size."},
+                            status_code=413,
+                        )
+                        await response(scope, receive, send)
+                        return
+                except ValueError:
+                    break
+
+        received = 0
+        exceeded = False
+
+        async def limited_receive() -> dict[str, Any]:
+            nonlocal received, exceeded
+            message = await receive()
+            if message["type"] == "http.request":
+                chunk = message.get("body", b"")
+                received += len(chunk)
+                if received > self._max_bytes:
+                    exceeded = True
+                    raise CoreError(413, "Request body exceeds the maximum allowed size.")
+            return message
+
+        try:
+            await self._app(scope, limited_receive, send)
+        except CoreError as exc:
+            if exceeded and exc.status_code == 413:
+                response = JSONResponse({"detail": exc.detail}, status_code=413)
+                await response(scope, receive, send)
+                return
+            raise
 
 
 @asynccontextmanager
@@ -19,6 +71,7 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     """Create the ``repody-core`` FastAPI application."""
     app = FastAPI(title="Repody Core", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(BodyLimitMiddleware, max_bytes=MAX_REQUEST_BODY_BYTES)
 
     @app.exception_handler(CoreError)
     async def core_error(_request: Request, exc: CoreError) -> JSONResponse:
@@ -28,6 +81,7 @@ def create_app() -> FastAPI:
         platform.router,
         cases.router,
         pipelines.router,
+        fraud.router,
         approvals.router,
         audit.router,
     ):

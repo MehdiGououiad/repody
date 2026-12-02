@@ -5,9 +5,11 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from repody_common.contracts import CaseRef
+from repody_common.contracts import ArtifactRef, CaseRef, FraudSeverity
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import PipelineStatus
+
+PipelineKind = Literal["pipeline", "fraud_scan"]
 
 
 class IdpPipelineStage(BaseModel):
@@ -22,6 +24,7 @@ class FraudPreCheckStage(BaseModel):
 
     kind: Literal["fraud_pre_check"] = "fraud_pre_check"
     short_circuit_on_critical: bool = True
+    document_type: str = Field(default="generic", max_length=80)
 
 
 class FraudPostVerifyStage(BaseModel):
@@ -29,6 +32,14 @@ class FraudPostVerifyStage(BaseModel):
 
     kind: Literal["fraud_post_verify"] = "fraud_post_verify"
     document_type: str = Field(default="generic", max_length=80)
+
+
+class FraudScanStage(BaseModel):
+    """Run a single-pass full Tier 1-3 Fraud Shield scan."""
+
+    kind: Literal["fraud_scan"] = "fraud_scan"
+    document_type: str = Field(default="generic", max_length=80)
+    locale: str | None = Field(default=None, max_length=35)
 
 
 class FourEyesGateStage(BaseModel):
@@ -40,7 +51,11 @@ class FourEyesGateStage(BaseModel):
 
 
 PipelineStage = Annotated[
-    IdpPipelineStage | FraudPreCheckStage | FraudPostVerifyStage | FourEyesGateStage,
+    IdpPipelineStage
+    | FraudPreCheckStage
+    | FraudPostVerifyStage
+    | FraudScanStage
+    | FourEyesGateStage,
     Field(discriminator="kind"),
 ]
 
@@ -51,14 +66,34 @@ class StartPipelineRequest(BaseModel):
     stages: list[PipelineStage] = Field(min_length=1)
 
 
+class StageResultResponse(BaseModel):
+    """Persisted output of one completed pipeline stage."""
+
+    id: str
+    stage_index: int
+    stage_kind: str
+    status: str
+    analysis_id: str | None = None
+    risk_score: int | None = None
+    severity: FraudSeverity | None = None
+    requires_four_eyes: bool = False
+    short_circuit_recommended: bool = False
+    output: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
 class PipelineRunResponse(BaseModel):
     """Persisted pipeline execution state."""
 
     id: str
     case_id: str
-    stages: list[dict[str, Any]]
+    kind: PipelineKind = "pipeline"
+    stages: list[PipelineStage]
     status: PipelineStatus
     hatchet_run_id: str | None
+    error: str | None = None
+    latest_approval_id: str | None = None
+    stage_results: list[StageResultResponse] = Field(default_factory=list)
     created_at: datetime
     finished_at: datetime | None
 
@@ -92,3 +127,23 @@ class PipelineApprovalState(BaseModel):
 class PipelineStatusUpdate(BaseModel):
     pipeline_id: str
     status: PipelineStatus
+    error: str | None = None
+    latest_approval_id: str | None = None
+
+
+class PipelineStageRecord(BaseModel):
+    """Checkpointed stage output persisted by Core during pipeline execution."""
+
+    pipeline_id: str
+    case_id: str
+    account_id: str | None = None
+    stage_index: int
+    stage_kind: str
+    status: str = "completed"
+    analysis_id: str | None = None
+    risk_score: int | None = None
+    severity: FraudSeverity | None = None
+    requires_four_eyes: bool = False
+    short_circuit_recommended: bool = False
+    output: dict[str, Any] = Field(default_factory=dict)
+    generated_artifacts: list[ArtifactRef] = Field(default_factory=list)

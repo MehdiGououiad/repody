@@ -1,15 +1,28 @@
-"""Database tables for ``repody_core`` (domain-agnostic cases, approvals, audit log)."""
+"""Database tables for ``repody_core`` (domain-agnostic cases, pipelines, approvals, audit log)."""
 
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, Index, Text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from repody_common.contracts import ArtifactKind, ModuleSource
+from repody_common.contracts import ArtifactKind, FraudSeverity, ModuleSource
 from repody_core.infra.db import Base, CreatedAt, UpdatedAt, UtcDateTime
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import CaseStatus, PipelineStatus
+from repody_core.schemas.pipelines import PipelineKind
 
 
 class Case(Base):
@@ -28,7 +41,9 @@ class Case(Base):
     updated_at: Mapped[UpdatedAt]
 
     artifacts: Mapped[list["Artifact"]] = relationship(
-        back_populates="case", cascade="all, delete-orphan"
+        back_populates="case",
+        cascade="all, delete-orphan",
+        order_by="Artifact.position",
     )
 
 
@@ -46,6 +61,9 @@ class Artifact(Base):
     sha256: Mapped[str]
     mime_type: Mapped[str]
     byte_size: Mapped[int] = mapped_column(BigInteger, default=0)
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    source_artifact_id: Mapped[str | None] = mapped_column(String(), nullable=True)
+    page: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[CreatedAt]
 
     case: Mapped[Case] = relationship(back_populates="artifacts")
@@ -55,15 +73,75 @@ class PipelineRun(Base):
     """Multi-module durable pipeline execution tracked by Hatchet."""
 
     __tablename__ = "pipeline_runs"
+    __table_args__ = (
+        Index(
+            "uq_pipeline_runs_account_idempotency",
+            text("COALESCE(account_id, '')"),
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
+        Index("ix_pipeline_runs_account_kind_created", "account_id", "kind", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(primary_key=True)
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[str | None] = mapped_column(index=True)
+    kind: Mapped[PipelineKind] = mapped_column(
+        String(32), default="pipeline", server_default="pipeline"
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     stages: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     status: Mapped[PipelineStatus] = mapped_column(default="queued")
     hatchet_run_id: Mapped[str | None]
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    latest_approval_id: Mapped[str | None] = mapped_column(index=True, nullable=True)
     dispatch_input: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[CreatedAt]
     finished_at: Mapped[UtcDateTime | None]
+
+    stage_results: Mapped[list["PipelineStageResult"]] = relationship(
+        back_populates="pipeline_run",
+        cascade="all, delete-orphan",
+        order_by="PipelineStageResult.stage_index",
+    )
+
+
+class PipelineStageResult(Base):
+    """Indexed, durable output of each completed stage in a ``PipelineRun``."""
+
+    __tablename__ = "pipeline_stage_results"
+    __table_args__ = (
+        UniqueConstraint("pipeline_run_id", "stage_index"),
+        Index(
+            "ix_stage_results_account_kind_created",
+            "account_id",
+            "stage_kind",
+            "created_at",
+        ),
+        Index("ix_stage_results_account_severity", "account_id", "severity"),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    pipeline_run_id: Mapped[str] = mapped_column(
+        ForeignKey("pipeline_runs.id", ondelete="CASCADE"), index=True
+    )
+    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[str | None] = mapped_column(index=True)
+    stage_index: Mapped[int] = mapped_column(Integer)
+    stage_kind: Mapped[str] = mapped_column(String(32), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="completed")
+    analysis_id: Mapped[str | None] = mapped_column(index=True, nullable=True)
+    risk_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    severity: Mapped[FraudSeverity | None] = mapped_column(String(16), nullable=True)
+    requires_four_eyes: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    short_circuit_recommended: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    output: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[CreatedAt]
+
+    pipeline_run: Mapped[PipelineRun] = relationship(back_populates="stage_results")
 
 
 class ApprovalTask(Base):

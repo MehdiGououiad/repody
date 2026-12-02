@@ -12,11 +12,11 @@ from repody_common.contracts import (
     FRAUD_PRE_CHECK_TASK as FRAUD_PRE_CHECK_TASK,
 )
 from repody_common.contracts import (
-    FRAUD_SCAN_TASK,
+    FRAUD_SCAN_TASK as FRAUD_SCAN_TASK,
 )
 from repody_fraud.schemas.jobs import ScanTaskInput
 
-FRAUD_SCAN_WORKFLOW = FRAUD_SCAN_TASK
+FRAUD_SCAN_WORKFLOW = "fraud.scan"
 FRAUD_SCAN_UPKEEP = "fraud.scan_upkeep"
 
 

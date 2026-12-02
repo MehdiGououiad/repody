@@ -10,6 +10,9 @@ from repody_common.contracts import (
     FraudPostVerifyOutput,
     FraudPreCheckInput,
     FraudPreCheckOutput,
+    FraudScanInput,
+    FraudScanOutput,
+    FraudSeverity,
     IdpStageInput,
     IdpStageOutput,
 )
@@ -21,13 +24,21 @@ from repody_core.schemas.approvals import (
 )
 from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
 from repody_core.schemas.cases import (
+    ArtifactResponse,
     CaseListResponse,
     CaseResponse,
     CaseStatus,
     CreateCaseRequest,
     PipelineStatus,
 )
-from repody_core.schemas.pipelines import PipelineRunResponse, PipelineTaskInput
+from repody_core.schemas.fraud import FraudAnalysisDetail, FraudAnalysisListResponse
+from repody_core.schemas.pipelines import (
+    PipelineKind,
+    PipelineRunResponse,
+    PipelineStageRecord,
+    PipelineTaskInput,
+    StageResultResponse,
+)
 
 
 class CoreStore(Protocol):
@@ -42,6 +53,14 @@ class CoreStore(Protocol):
     ) -> CaseResponse: ...
 
     async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None: ...
+
+    async def get_artifact(
+        self,
+        case_id: str,
+        artifact_id: str,
+        *,
+        account: str | None,
+    ) -> ArtifactResponse | None: ...
 
     async def list_cases(
         self,
@@ -62,7 +81,16 @@ class CoreStore(Protocol):
         actor_sub: str,
         account_id: str | None,
         dispatch_input: PipelineTaskInput,
+        kind: PipelineKind = "pipeline",
+        idempotency_key: str | None = None,
     ) -> PipelineRunResponse: ...
+
+    async def find_pipeline_by_idempotency_key(
+        self,
+        *,
+        account: str | None,
+        idempotency_key: str,
+    ) -> PipelineRunResponse | None: ...
 
     async def pending_pipeline_dispatches(self, limit: int) -> list[PipelineTaskInput]: ...
 
@@ -73,7 +101,27 @@ class CoreStore(Protocol):
         hatchet_run_id: str,
     ) -> PipelineRunResponse: ...
 
-    async def set_pipeline_status(self, pipeline_id: str, status: PipelineStatus) -> None: ...
+    async def set_pipeline_status(
+        self,
+        pipeline_id: str,
+        status: PipelineStatus,
+        *,
+        error: str | None = None,
+        latest_approval_id: str | None = None,
+    ) -> None: ...
+
+    async def record_stage_result(
+        self,
+        record: PipelineStageRecord,
+    ) -> StageResultResponse: ...
+
+    async def cancel_pipeline_run(
+        self,
+        pipeline_id: str,
+        *,
+        account: str | None,
+        actor_sub: str,
+    ) -> PipelineRunResponse: ...
 
     async def get_pipeline_run(
         self,
@@ -81,6 +129,31 @@ class CoreStore(Protocol):
         *,
         account: str | None,
     ) -> PipelineRunResponse | None: ...
+
+    async def list_case_pipelines(
+        self,
+        case_id: str,
+        *,
+        account: str | None,
+    ) -> list[PipelineRunResponse]: ...
+
+    async def list_fraud_analyses(
+        self,
+        *,
+        account: str | None,
+        severity: FraudSeverity | None = None,
+        q: str | None = None,
+        requires_four_eyes: bool | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> FraudAnalysisListResponse: ...
+
+    async def get_fraud_analysis(
+        self,
+        analysis_id: str,
+        *,
+        account: str | None,
+    ) -> FraudAnalysisDetail | None: ...
 
     async def create_approval(
         self,
@@ -152,17 +225,27 @@ class EventPublisher(Protocol):
 
 
 class CaseArtifactStorage(Protocol):
-    """Write immutable source documents for the Case registry."""
+    """Read and write immutable source and module artifacts for the Case registry."""
 
     async def put(self, key: str, data: bytes, mime_type: str) -> str: ...
+
+    async def get(
+        self,
+        key: str,
+        *,
+        bucket: str | None = None,
+        max_bytes: int | None = None,
+    ) -> bytes: ...
 
     async def delete(self, key: str) -> None: ...
 
 
 class PipelineDispatcher(Protocol):
-    """Port for queuing durable pipeline executions on ``pool=core``."""
+    """Port for queuing and cancelling durable pipeline executions on ``pool=core``."""
 
     async def dispatch_pipeline(self, task_input: PipelineTaskInput) -> str | None: ...
+
+    async def cancel_pipeline(self, hatchet_run_id: str) -> None: ...
 
 
 class StageInvoker(Protocol):
@@ -175,3 +258,5 @@ class StageInvoker(Protocol):
     async def run_fraud_post_verify(
         self, payload: FraudPostVerifyInput
     ) -> FraudPostVerifyOutput: ...
+
+    async def run_fraud_scan(self, payload: FraudScanInput) -> FraudScanOutput: ...

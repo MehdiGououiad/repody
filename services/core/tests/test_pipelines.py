@@ -14,6 +14,8 @@ from repody_common.contracts import (
     FraudPostVerifyOutput,
     FraudPreCheckInput,
     FraudPreCheckOutput,
+    FraudScanInput,
+    FraudScanOutput,
     IdpDocumentContext,
     IdpStageInput,
     IdpStageOutput,
@@ -25,6 +27,7 @@ from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
     FRAUD_POST_VERIFY_TASK,
     FRAUD_PRE_CHECK_TASK,
+    FRAUD_SCAN_TASK,
     IDP_STAGE_TASK,
     HatchetStageInvoker,
 )
@@ -160,6 +163,15 @@ class _FakeStageInvoker:
             requires_four_eyes=True,
         )
 
+    async def run_fraud_scan(self, payload: FraudScanInput) -> FraudScanOutput:
+        self.calls.append("fraud_scan")
+        return FraudScanOutput(
+            analysis_id="frd-scan-1",
+            risk_score=22,
+            severity="low",
+            document_type=payload.document_type,
+        )
+
 
 async def test_execute_pipeline_short_circuits_on_critical_fraud() -> None:
     invoker = _FakeStageInvoker(critical_pre_check=True)
@@ -259,6 +271,8 @@ class _FakeStub:
             return IdpStageOutput(idp_run_id="run-1", outcome="passed")
         if self.name == FRAUD_PRE_CHECK_TASK:
             return FraudPreCheckOutput(analysis_id="pre-1", risk_score=0, severity="clean")
+        if self.name == FRAUD_SCAN_TASK:
+            return FraudScanOutput(analysis_id="scan-1", risk_score=0, severity="clean")
         return FraudPostVerifyOutput(
             analysis_id="post-1",
             risk_score=0,
@@ -296,11 +310,13 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     await invoker.run_fraud_post_verify(
         FraudPostVerifyInput(case=case, artifacts=[], stage_id="pipe:2")
     )
+    await invoker.run_fraud_scan(FraudScanInput(case=case, artifacts=[], stage_id="pipe:3"))
 
     assert set(fake.stubs.registered) == {
         IDP_STAGE_TASK,
         FRAUD_PRE_CHECK_TASK,
         FRAUD_POST_VERIFY_TASK,
+        FRAUD_SCAN_TASK,
     }
     assert fake.stubs.registered[IDP_STAGE_TASK].calls[0][1] == [
         DesiredWorkerLabel(key="pool", value="idp", required=True),
@@ -311,10 +327,14 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     assert fake.stubs.registered[FRAUD_POST_VERIFY_TASK].calls[0][1] == [
         DesiredWorkerLabel(key="pool", value="fraud", required=True),
     ]
+    assert fake.stubs.registered[FRAUD_SCAN_TASK].calls[0][1] == [
+        DesiredWorkerLabel(key="pool", value="fraud", required=True),
+    ]
 
     assert fake.stubs.registered[FRAUD_PRE_CHECK_TASK].calls[0][2] == "pipe:0"
     assert fake.stubs.registered[IDP_STAGE_TASK].calls[0][2] == "pipe:1"
     assert fake.stubs.registered[FRAUD_POST_VERIFY_TASK].calls[0][2] == "pipe:2"
+    assert fake.stubs.registered[FRAUD_SCAN_TASK].calls[0][2] == "pipe:3"
 
 
 class _FakeDurableContext:
