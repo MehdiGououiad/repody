@@ -49,8 +49,9 @@ has shipped.
 | `lib/**/*.test.ts`           | Frontend helpers (`bun test`)                                                |
 | `e2e/tests/`                 | Playwright, in the browser, against the local stack                          |
 
-The integration tests create and migrate a `repody_test` database on the local Postgres
-(`AUDIT_DATABASE_URL` to use another).
+The integration tests create, migrate, and remove a unique `repody_test_*` database per
+session. Set `REPODY_TEST_POSTGRES_URL` to use a dedicated test Postgres with a role that
+can create databases.
 
 Playwright against a Compose stack: set `E2E_API_URL`, `E2E_WEB_URL=http://localhost:3000` and
 `E2E_AUTH_URL`, then `bun run test:platform`. The tests sign in as `E2E_KEYCLOAK_USER` /

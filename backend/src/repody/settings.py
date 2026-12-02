@@ -140,14 +140,13 @@ class Settings(BaseSettings):
     # Runs
     run_timeout_minutes: PositiveInt = 5
     max_queued_runs: NonNegativeInt = 200  # enqueue answers 503 beyond this (0 disables)
-    # Runs each workflow API key or signed-in user starts a minute (a Hatchet rate limit: more
-    # wait their turn in the queue; 0 disables).
+    # Runs an account starts a minute across direct IDP runs and Core stages. Direct runs without
+    # an account use their API key or user; unscoped Core stages share a group. 0 disables.
     runs_per_minute_per_client: NonNegativeInt = 600
     # Runs a worker processes at a time (its Hatchet slots).
     worker_concurrency: PositiveInt = 4
-    # Runs one client (API key or user) has in progress at once; its other runs wait, taking
-    # turns with other clients' (Hatchet round-robin concurrency), so one bulk upload cannot
-    # hold every worker slot.
+    # Runs one scheduling group has in progress at once. Its other runs take turns with
+    # other groups through Hatchet's round-robin concurrency.
     runs_in_progress_per_client: PositiveInt = 2
     # Finished runs (and their uploaded files) older than this are deleted; 0 keeps them.
     run_retention_days: NonNegativeInt = 0

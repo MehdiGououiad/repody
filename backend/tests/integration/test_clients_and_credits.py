@@ -4,6 +4,7 @@ import asyncio
 import io
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, call
 
 import httpx2
 import openai
@@ -17,7 +18,7 @@ from repody.app import execute, maintenance
 from repody.app.lifecycle import QUEUE_TIMEOUT, STUCK_MARGIN
 from repody.extraction import client as inference
 from repody.infra import db, queue
-from repody.infra.auth import User
+from repody.infra.auth import User, hash_api_key
 from repody.infra.models import Run
 from repody.infra.storage import get_store
 from repody.main import create_app
@@ -96,6 +97,26 @@ async def test_a_client_never_sees_or_changes_another_clients_work(as_user, mode
     assert (await acme.get("/v1/audits")).json()["total"] == 1
     assert (await platform.get(f"/v1/audits/{run}")).status_code == 200
     assert (await acme.get(f"/v1/runs/{run}/documents/{doc}/pages/1")).status_code == 200
+
+
+async def test_direct_runs_send_the_workflow_account_to_the_queue(as_user, monkeypatch):
+    acme, platform = as_user(ACME), as_user(PLATFORM)
+    assert (await acme.put("/v1/workflows/wf-acme", json=invoice_workflow())).status_code == 200
+    deployed = await acme.post("/v1/workflows/wf-acme/deploy")
+    assert deployed.status_code == 200
+    token = deployed.json()["apiKey"]
+
+    dispatch = AsyncMock(wraps=queue.dispatch)
+    monkeypatch.setattr(queue, "dispatch", dispatch)
+    signed_in = await platform.post("/v1/workflows/wf-acme/runs", files=FILE)
+    with_key = await platform.post(
+        "/v1/workflows/wf-acme/runs", files=FILE, headers={"Authorization": f"Bearer {token}"}
+    )
+    assert signed_in.status_code == with_key.status_code == 202
+    assert dispatch.await_args_list == [
+        call(signed_in.json()["runId"], PLATFORM.subject, account_id=ACME.account),
+        call(with_key.json()["runId"], hash_api_key(token)[:16], account_id=ACME.account),
+    ]
 
 
 async def test_shared_workflows_are_read_only_for_clients(api, as_user, model_answer):
@@ -287,7 +308,7 @@ async def test_a_run_the_queue_lost_gives_its_hold_back(
     await acme.put("/v1/workflows/wf-acme", json=invoice_workflow())
     await grant(platform, "client-acme", 10)
 
-    async def lost(_run_id: str, _client_key: str) -> str:
+    async def lost(_run_id: str, _client_key: str, *, account_id: str | None) -> str:
         return "task"
 
     monkeypatch.setattr(queue, "dispatch", lost)

@@ -1,16 +1,27 @@
 """Test setup.
 
 Unit tests need nothing. Integration tests use a migrated Postgres database
-(``repody_test``) from the local stack, an in-memory object store, and run each queued
+created for the test session, an in-memory object store, and run each queued
 run inline instead of on a Hatchet worker. Live tests (``-m live``) call a
 running stack at E2E_API_URL.
 """
 
 import os
+from uuid import uuid4
+
+from sqlalchemy.engine import make_url
 
 # Before any `repody` import: settings are read once and cached.
-os.environ.setdefault(
-    "AUDIT_DATABASE_URL", "postgresql+asyncpg://audit:audit-local-dev@127.0.0.1:5432/repody_test"
+# Prefer REPODY_TEST_POSTGRES_URL (explicit test server), falling back to AUDIT_DATABASE_URL
+# (for custom local Postgres ports/worktrees) and finally the default dev Postgres.
+TEST_DB_ADMIN_URL = make_url(
+    os.environ.get("REPODY_TEST_POSTGRES_URL")
+    or os.environ.get("AUDIT_DATABASE_URL")
+    or "postgresql+asyncpg://audit:audit-local-dev@127.0.0.1:5432/postgres"
+).set(database="postgres")
+TEST_DB_NAME = f"repody_test_{uuid4().hex}"
+os.environ["AUDIT_DATABASE_URL"] = TEST_DB_ADMIN_URL.set(database=TEST_DB_NAME).render_as_string(
+    hide_password=False
 )
 os.environ.update(
     AUDIT_OIDC_ENABLED="false",
@@ -41,9 +52,8 @@ from repody.app.seed import seed
 from repody.extraction import client as inference
 from repody.extraction import render
 from repody.infra import db, queue
-from repody.infra.storage import use_store
+from repody.infra.storage import ObjectTooLargeError, use_store
 from repody.main import create_app
-from repody.settings import get_settings
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -55,8 +65,13 @@ class MemoryStore:
     async def put(self, key: str, file: BinaryIO, content_type: str) -> None:
         self.objects[key] = file.read()
 
-    async def get(self, key: str, *, bucket: str | None = None) -> bytes:
-        return self.objects[key]
+    async def get(
+        self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
+    ) -> bytes:
+        data = self.objects[key]
+        if max_bytes is not None and len(data) > max_bytes:
+            raise ObjectTooLargeError("Stored object exceeds the read limit.")
+        return data
 
     async def delete(self, keys: list[str]) -> None:
         for key in keys:
@@ -72,19 +87,24 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 @pytest.fixture(scope="session")
 async def database() -> AsyncIterator[None]:
-    """Create ``repody_test`` once and migrate it with Alembic, as in production."""
-    url = get_settings().database_url.get_secret_value()
-    name = url.rsplit("/", 1)[1]
-    admin = await asyncpg.connect(url.replace("+asyncpg", "").rsplit("/", 1)[0] + "/postgres")
+    """Migrate a fresh database and remove only the database this session created."""
+    admin_dsn = TEST_DB_ADMIN_URL.set(drivername="postgresql").render_as_string(hide_password=False)
+    admin = await asyncpg.connect(admin_dsn)
     try:
-        await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
-        await admin.execute(f'CREATE DATABASE "{name}"')
+        await admin.execute(f'CREATE DATABASE "{TEST_DB_NAME}"')
     finally:
         await admin.close()
-    alembic = [sys.executable, "-m", "alembic", "upgrade", "head"]
-    await asyncio.to_thread(subprocess.run, alembic, cwd=BACKEND, check=True)
-    yield
-    await db.engine.dispose()
+    try:
+        alembic = [sys.executable, "-m", "alembic", "upgrade", "head"]
+        await asyncio.to_thread(subprocess.run, alembic, cwd=BACKEND, check=True)
+        yield
+    finally:
+        await db.engine.dispose()
+        admin = await asyncpg.connect(admin_dsn)
+        try:
+            await admin.execute(f'DROP DATABASE IF EXISTS "{TEST_DB_NAME}" WITH (FORCE)')
+        finally:
+            await admin.close()
 
 
 def _is_second_read(payload: dict) -> bool:
@@ -160,7 +180,7 @@ async def api(
         tables = ", ".join(t.name for t in reversed(db.Base.metadata.sorted_tables))
         await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
 
-    async def run_inline(run_id: str, _client_key: str) -> str:
+    async def run_inline(run_id: str, _client_key: str, *, account_id: str | None) -> str:
         await execute.process_run(run_id)
         return f"task-{run_id}"
 

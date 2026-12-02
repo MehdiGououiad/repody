@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 
 import pytest
 from alembic.config import Config
@@ -12,7 +13,6 @@ from repody.api.deps import optional_user
 from repody.app import execute
 from repody.infra.auth import User
 from repody.main import create_app
-from tests.conftest import BACKEND
 from tests.files import FILE, PDF
 from tests.integration.helpers import condition, document, invoice_workflow, rule
 
@@ -45,8 +45,9 @@ async def deploy(api: AsyncClient, workflow_id: str) -> dict[str, str]:
 
 def test_the_migration_matches_the_models(database):
     """``alembic check``: autogenerate finds nothing to change, so models and schema agree."""
-    config = Config(BACKEND / "alembic.ini")
-    config.set_main_option("script_location", str(BACKEND / "alembic"))
+    backend = Path(__file__).resolve().parents[2]
+    config = Config(backend / "alembic.ini")
+    config.set_main_option("script_location", str(backend / "alembic"))
     command.check(config)
 
 

@@ -207,7 +207,7 @@ async def test_bodies_are_limited_as_they_arrive(api, monkeypatch):
 
 
 async def test_queue_cap_and_position(api, monkeypatch):
-    async def keep_queued(_run_id: str, _client_key: str) -> str:
+    async def keep_queued(_run_id: str, _client_key: str, *, account_id: str | None) -> str:
         return "task"
 
     monkeypatch.setattr(queue, "dispatch", keep_queued)
@@ -245,7 +245,7 @@ async def test_markdown_with_nuextract(api, model_answer):
 
 
 async def test_a_queue_that_cannot_take_the_run_fails_it_at_once(api, monkeypatch):
-    async def down(_run_id: str, _client_key: str) -> str:
+    async def down(_run_id: str, _client_key: str, *, account_id: str | None) -> str:
         raise ConnectionError("Hatchet is not answering")
 
     monkeypatch.setattr(queue, "dispatch", down)
@@ -257,7 +257,7 @@ async def test_a_queue_that_cannot_take_the_run_fails_it_at_once(api, monkeypatc
 
 
 async def test_hatchet_giving_up_fails_the_run_where_it_stopped(api, monkeypatch):
-    async def keep_queued(_run_id: str, _client_key: str) -> str:
+    async def keep_queued(_run_id: str, _client_key: str, *, account_id: str | None) -> str:
         return "task"
 
     monkeypatch.setattr(queue, "dispatch", keep_queued)
@@ -281,7 +281,7 @@ async def test_hatchet_giving_up_fails_the_run_where_it_stopped(api, monkeypatch
 
 
 async def test_stopping_a_run_cancels_its_hatchet_run(api, monkeypatch, cancelled):
-    async def keep_queued(_run_id: str, _client_key: str) -> str:
+    async def keep_queued(_run_id: str, _client_key: str, *, account_id: str | None) -> str:
         return "task-hatchet-1"
 
     monkeypatch.setattr(queue, "dispatch", keep_queued)
@@ -295,7 +295,7 @@ async def test_a_run_whose_worker_died_starts_over_on_the_next(api, model_answer
     """Hatchet gives a dead worker's task to another worker: the run is still running, and the
     new delivery runs it to the end instead of leaving it running for ever."""
 
-    async def keep_queued(_run_id: str, _client_key: str) -> str:
+    async def keep_queued(_run_id: str, _client_key: str, *, account_id: str | None) -> str:
         return "task"
 
     monkeypatch.setattr(queue, "dispatch", keep_queued)
@@ -313,7 +313,7 @@ async def test_a_run_whose_worker_died_starts_over_on_the_next(api, model_answer
 
 
 async def test_maintenance_fails_the_runs_the_queue_lost(api, monkeypatch):
-    async def lost(_run_id: str, _client_key: str) -> str:
+    async def lost(_run_id: str, _client_key: str, *, account_id: str | None) -> str:
         return "task"
 
     monkeypatch.setattr(queue, "dispatch", lost)
@@ -345,7 +345,7 @@ async def test_a_run_that_keeps_losing_its_worker_fails_at_its_time_limit(
     """A document that kills its worker (out of memory) would be delivered again and again:
     every attempt counts from the run's first start, so it fails at the time limit."""
 
-    async def keep_queued(_run_id: str, _client_key: str) -> str:
+    async def keep_queued(_run_id: str, _client_key: str, *, account_id: str | None) -> str:
         return "task"
 
     monkeypatch.setattr(queue, "dispatch", keep_queued)
@@ -403,7 +403,7 @@ async def test_an_unreachable_database_leaves_the_run_to_hatchets_retry(api, mon
     """A Postgres restart while a run is saved must not fail it: the error goes to Hatchet,
     whose retry starts the run over (worker.py), instead of throwing the model's work away."""
 
-    async def keep_queued(_run_id: str, _client_key: str) -> str:
+    async def keep_queued(_run_id: str, _client_key: str, *, account_id: str | None) -> str:
         return "task"
 
     monkeypatch.setattr(queue, "dispatch", keep_queued)
