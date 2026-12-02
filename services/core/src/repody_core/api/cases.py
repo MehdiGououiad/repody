@@ -1,8 +1,8 @@
-"""Domain-agnostic cases API routes."""
+"""Domain-agnostic cases and artifact download API routes."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import ValidationError
 
 from repody_core.api.deps import StoreDep, require
@@ -21,19 +21,18 @@ MAX_CASE_BYTES = 25 * 1024 * 1024
 MAX_CASE_FILES = 20
 
 
-def _upload_type(data: bytes) -> str:
+def detect_upload_mime(data: bytes) -> str:
+    """Validate uploaded document magic bytes (PDF, PNG, JPEG, WebP)."""
     for prefix, kind in (
         (b"%PDF-", "application/pdf"),
         (b"\x89PNG\r\n\x1a\n", "image/png"),
         (b"\xff\xd8\xff", "image/jpeg"),
-        (b"II*\0", "image/tiff"),
-        (b"MM\0*", "image/tiff"),
     ):
         if data.startswith(prefix):
             return kind
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         return "image/webp"
-    raise HTTPException(415, "Upload a PDF, PNG, JPEG, TIFF, or WebP document.")
+    raise HTTPException(415, "Upload a PDF, PNG, JPEG, or WebP document.")
 
 
 @router.get("")
@@ -81,6 +80,32 @@ async def get_case(
     return await app_cases.get_case(store, case_id=case_id, account_id=user.account)
 
 
+@router.get("/{case_id}/artifacts/{artifact_id}")
+async def download_case_artifact(
+    case_id: str,
+    artifact_id: str,
+    store: StoreDep,
+    storage: Annotated[S3CaseStorage, Depends(get_case_storage)],
+    user: Annotated[CoreUser, require("case:read")],
+) -> Response:
+    """Download a source or module-generated artifact attached to a case."""
+    data, mime_type = await app_cases.get_case_artifact_bytes(
+        store,
+        storage,
+        case_id=case_id,
+        artifact_id=artifact_id,
+        account_id=user.account,
+    )
+    return Response(
+        content=data,
+        media_type=mime_type,
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.post(
     "/with-files",
     status_code=201,
@@ -111,7 +136,9 @@ async def upload_case(
         remaining -= len(data)
         if remaining < 0:
             raise HTTPException(413, "Case documents exceed the 25 MB upload limit.")
-        uploads.append(app_cases.SourceUpload(file.filename or "source", data, _upload_type(data)))
+        uploads.append(
+            app_cases.SourceUpload(file.filename or "source", data, detect_upload_mime(data))
+        )
     return await app_cases.create_case(
         store,
         actor_sub=user.subject,

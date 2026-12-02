@@ -22,6 +22,8 @@ from repody_common.contracts import (
     FraudPostVerifyOutput,
     FraudPreCheckInput,
     FraudPreCheckOutput,
+    FraudScanInput,
+    FraudScanOutput,
 )
 from repody_fraud.app.jobs import FraudJobs
 from repody_fraud.app.service import FraudService
@@ -30,6 +32,7 @@ from repody_fraud.infra.job_repository import ScanAttemptLostError, SqlFraudJobS
 from repody_fraud.infra.queue import (
     FRAUD_POST_VERIFY_TASK,
     FRAUD_PRE_CHECK_TASK,
+    FRAUD_SCAN_TASK,
     FRAUD_SCAN_UPKEEP,
     FRAUD_SCAN_WORKFLOW,
     hatchet,
@@ -111,6 +114,30 @@ def build_post_verify_workflow(
                 raise NonRetryableException(exc.detail) from exc
 
     return post_verify
+
+
+def build_case_scan_workflow(
+    client: Hatchet,
+) -> Standalone[FraudScanInput, FraudScanOutput]:
+    """Register ``fraud.scan_case`` (single-pass full forensic scan invoked by Core)."""
+
+    @client.task(
+        name=FRAUD_SCAN_TASK,
+        input_validator=FraudScanInput,
+        execution_timeout=timedelta(minutes=10),
+        retries=2,
+        desired_worker_labels=_FRAUD_POOL,
+        concurrency=_FRAUD_ACCOUNT_LIMIT,
+    )
+    async def scan_case(input: FraudScanInput, _ctx: Context) -> FraudScanOutput:
+        async with db.get_session_factory()() as session:
+            service = _build_worker_service(session)
+            try:
+                return await service.run_scan(input)
+            except ValidationError as exc:
+                raise NonRetryableException(exc.detail) from exc
+
+    return scan_case
 
 
 def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Workflow[EmptyModel]]:
@@ -202,6 +229,7 @@ def main() -> None:
     workflows: list[BaseWorkflow[Any]] = [
         build_pre_check_workflow(client),
         build_post_verify_workflow(client),
+        build_case_scan_workflow(client),
         *build_scan_workflows(client),
     ]
     worker = client.worker(

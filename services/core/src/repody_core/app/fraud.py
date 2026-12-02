@@ -1,0 +1,172 @@
+"""Core-owned Fraud Shield scan submission and report read use cases (ADR 014)."""
+
+from typing import Any
+
+from repody_common.contracts import FraudSeverity
+from repody_common.ports import EntitlementProvider
+from repody_core.app import cases as app_cases
+from repody_core.app import pipelines as app_pipelines
+from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
+from repody_core.schemas.cases import CreateCaseRequest
+from repody_core.schemas.errors import CoreError, ForbiddenError, NotFoundError
+from repody_core.schemas.fraud import (
+    FraudAnalysisDetail,
+    FraudAnalysisListResponse,
+    FraudScanJobResponse,
+)
+from repody_core.schemas.pipelines import (
+    FraudScanStage,
+    PipelineRunResponse,
+    StartPipelineRequest,
+)
+
+
+def _pipeline_to_scan_job(run: PipelineRunResponse) -> FraudScanJobResponse:
+    analysis_id = next(
+        (stage.analysis_id for stage in reversed(run.stage_results) if stage.analysis_id),
+        None,
+    )
+    return FraudScanJobResponse(
+        id=run.id,
+        case_id=run.case_id,
+        pipeline_id=run.id,
+        status=run.status,
+        analysis_id=analysis_id,
+        error=run.error,
+        created_at=run.created_at,
+    )
+
+
+async def submit_fraud_scan(
+    store: CoreStore,
+    dispatcher: PipelineDispatcher,
+    entitlements: EntitlementProvider,
+    storage: CaseArtifactStorage,
+    *,
+    actor_sub: str,
+    account_id: str | None,
+    uploads: tuple[app_cases.SourceUpload, ...],
+    extracted_data: dict[str, Any] | None = None,
+    case_id: str | None = None,
+    document_type: str = "generic",
+    locale: str | None = None,
+    idempotency_key: str | None = None,
+) -> FraudScanJobResponse:
+    """Submit a Fraud Shield scan as a one-stage Core pipeline (ADR 014)."""
+    if not entitlements.current().has_module("fraud"):
+        raise ForbiddenError("Module 'fraud' is not enabled and licensed for this installation.")
+    if not uploads and not extracted_data:
+        raise CoreError(422, "Provide at least one document file or extracted_data JSON.")
+
+    clean_idem = idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
+    if clean_idem is not None:
+        existing = await store.find_pipeline_by_idempotency_key(
+            account=account_id, idempotency_key=clean_idem
+        )
+        if existing is not None:
+            return _pipeline_to_scan_job(existing)
+
+    if case_id is not None and not uploads:
+        case = await app_cases.get_case(store, case_id=case_id, account_id=account_id)
+    else:
+        payload: dict[str, Any] = {}
+        if extracted_data:
+            payload["extracted_data"] = extracted_data
+        case = await app_cases.create_case(
+            store,
+            actor_sub=actor_sub,
+            account_id=account_id,
+            request=CreateCaseRequest(
+                external_ref=case_id,
+                input_payload=payload,
+            ),
+            uploads=uploads,
+            storage=storage,
+        )
+
+    run = await app_pipelines.start_pipeline(
+        store,
+        dispatcher,
+        entitlements,
+        case_id=case.id,
+        actor_sub=actor_sub,
+        account_id=account_id,
+        request=StartPipelineRequest(
+            stages=[FraudScanStage(document_type=document_type, locale=locale)]
+        ),
+        kind="fraud_scan",
+        idempotency_key=clean_idem,
+    )
+    return _pipeline_to_scan_job(run)
+
+
+async def get_fraud_scan_job(
+    store: CoreStore,
+    *,
+    job_id: str,
+    account_id: str | None,
+) -> FraudScanJobResponse:
+    run = await app_pipelines.get_pipeline(store, pipeline_id=job_id, account_id=account_id)
+    return _pipeline_to_scan_job(run)
+
+
+async def list_fraud_analyses(
+    store: CoreStore,
+    *,
+    account_id: str | None,
+    severity: FraudSeverity | None = None,
+    q: str | None = None,
+    requires_four_eyes: bool | None = None,
+    limit: int = 25,
+    offset: int = 0,
+) -> FraudAnalysisListResponse:
+    clean_q = q.strip() if q and q.strip() else None
+    return await store.list_fraud_analyses(
+        account=account_id,
+        severity=severity,
+        q=clean_q,
+        requires_four_eyes=requires_four_eyes,
+        limit=limit,
+        offset=offset,
+    )
+
+
+async def get_fraud_analysis(
+    store: CoreStore,
+    *,
+    analysis_id: str,
+    account_id: str | None,
+) -> FraudAnalysisDetail:
+    detail = await store.get_fraud_analysis(analysis_id, account=account_id)
+    if detail is None:
+        raise NotFoundError(f"Analysis {analysis_id} was not found.")
+    return detail
+
+
+async def get_fraud_artifact_bytes(
+    store: CoreStore,
+    storage: CaseArtifactStorage,
+    *,
+    analysis_id: str,
+    artifact_id: str,
+    account_id: str | None,
+) -> tuple[bytes, str]:
+    detail = await get_fraud_analysis(store, analysis_id=analysis_id, account_id=account_id)
+    target = next((a for a in detail.generated_artifacts if a.artifact_id == artifact_id), None)
+    if target is not None:
+        try:
+            data = await storage.get(
+                target.storage_key,
+                bucket=target.bucket,
+                max_bytes=app_cases.MAX_ARTIFACT_READ_BYTES,
+            )
+        except ValueError as exc:
+            raise CoreError(400, str(exc)) from exc
+        return data, target.mime_type
+    return await app_cases.get_case_artifact_bytes(
+        store,
+        storage,
+        case_id=detail.case_id,
+        artifact_id=artifact_id,
+        account_id=account_id,
+    )

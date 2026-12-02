@@ -7,11 +7,28 @@ from hatchet_sdk import DesiredWorkerLabel, Hatchet
 from hatchet_sdk.exceptions import IdempotencyCollisionError
 
 from repody_common.contracts import (
+    FRAUD_POST_VERIFY_TASK as FRAUD_POST_VERIFY_TASK,
+)
+from repody_common.contracts import (
+    FRAUD_PRE_CHECK_TASK as FRAUD_PRE_CHECK_TASK,
+)
+from repody_common.contracts import (
+    FRAUD_SCAN_TASK as FRAUD_SCAN_TASK,
+)
+from repody_common.contracts import (
+    IDP_STAGE_TASK as IDP_STAGE_TASK,
+)
+from repody_common.contracts import (
+    PIPELINE_WORKFLOW as PIPELINE_WORKFLOW,
+)
+from repody_common.contracts import (
     FourEyesApprovalEvent,
     FraudPostVerifyInput,
     FraudPostVerifyOutput,
     FraudPreCheckInput,
     FraudPreCheckOutput,
+    FraudScanInput,
+    FraudScanOutput,
     IdpStageInput,
     IdpStageOutput,
 )
@@ -20,11 +37,7 @@ from repody_core.settings import get_settings
 
 log = structlog.get_logger(__name__)
 
-PIPELINE_WORKFLOW = "pipeline-execute"
 APPROVAL_DECIDED_EVENT = "approval:decided"
-IDP_STAGE_TASK = "idp.extract_and_validate"
-FRAUD_PRE_CHECK_TASK = "fraud.pre_check"
-FRAUD_POST_VERIFY_TASK = "fraud.post_verify"
 
 
 @cache
@@ -53,14 +66,13 @@ class HatchetEventPublisher:
     async def dispatch_pipeline(self, task_input: PipelineTaskInput) -> str | None:
         if not get_settings().hatchet_enabled:
             return None
-        stub = hatchet().stubs.task(
+        stub = hatchet().stubs.workflow(
             name=PIPELINE_WORKFLOW,
             input_validator=PipelineTaskInput,
         )
         try:
-            ref = await stub.aio_run(
+            ref = await stub.aio_run_no_wait(
                 task_input,
-                wait_for_result=False,
                 desired_worker_labels=[DesiredWorkerLabel(key="pool", value="core", required=True)],
             )
         except IdempotencyCollisionError as exc:
@@ -71,6 +83,12 @@ class HatchetEventPublisher:
             hatchet_run_id=ref.workflow_run_id,
         )
         return ref.workflow_run_id
+
+    async def cancel_pipeline(self, hatchet_run_id: str) -> None:
+        if not get_settings().hatchet_enabled:
+            return
+        await hatchet().runs.aio_cancel(hatchet_run_id)
+        log.info("hatchet_pipeline_cancelled", hatchet_run_id=hatchet_run_id)
 
 
 class HatchetStageInvoker:
@@ -91,6 +109,11 @@ class HatchetStageInvoker:
             name=FRAUD_POST_VERIFY_TASK,
             input_validator=FraudPostVerifyInput,
             output_validator=FraudPostVerifyOutput,
+        )
+        self._fraud_scan_stub = client.stubs.task(
+            name=FRAUD_SCAN_TASK,
+            input_validator=FraudScanInput,
+            output_validator=FraudScanOutput,
         )
 
     async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput:
@@ -113,6 +136,16 @@ class HatchetStageInvoker:
 
     async def run_fraud_post_verify(self, payload: FraudPostVerifyInput) -> FraudPostVerifyOutput:
         return await self._fraud_post_stub.aio_run(
+            payload,
+            wait_for_result=True,
+            child_key=payload.stage_id,
+            desired_worker_labels=[
+                DesiredWorkerLabel(key="pool", value="fraud", required=True),
+            ],
+        )
+
+    async def run_fraud_scan(self, payload: FraudScanInput) -> FraudScanOutput:
+        return await self._fraud_scan_stub.aio_run(
             payload,
             wait_for_result=True,
             child_key=payload.stage_id,

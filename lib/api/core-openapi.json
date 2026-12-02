@@ -1,0 +1,4092 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Repody Core",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/v1/healthz/live": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Live",
+        "description": "Process liveness probe (no database check).",
+        "operationId": "live_v1_healthz_live_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/healthz": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Ready",
+        "description": "Readiness probe verifying Postgres reachability.",
+        "operationId": "ready_v1_healthz_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/modules": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Get Available Modules",
+        "description": "Return the operational module IDs for internal routing and navigation.",
+        "operationId": "get_available_modules_v1_platform_modules_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformModulesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/entitlements": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Get Entitlements",
+        "description": "Return the verified offline Ed25519 license state and active modules.",
+        "operationId": "get_entitlements_v1_platform_entitlements_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/me": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Get Actor",
+        "description": "Return the same actor subject the approval API records.",
+        "operationId": "get_actor_v1_platform_me_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/summary": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Get Platform Summary",
+        "description": "Return operational case/approval/audit counts and verified license status.",
+        "operationId": "get_platform_summary_v1_platform_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSummaryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cases": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "summary": "List Cases",
+        "description": "List cases scoped to the caller's account ordered newest first.",
+        "operationId": "list_cases_v1_cases_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "in_progress",
+                    "waiting_maker",
+                    "waiting_checker",
+                    "approved",
+                    "rejected",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "pending_maker",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "cases"
+        ],
+        "summary": "Create Case",
+        "description": "Create a domain-agnostic case (supports zero-document payloads).",
+        "operationId": "create_case_v1_cases_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cases/{case_id}": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "summary": "Get Case",
+        "description": "Retrieve a case scoped to the caller's account.",
+        "operationId": "get_case_v1_cases__case_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cases/{case_id}/artifacts/{artifact_id}": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "summary": "Download Case Artifact",
+        "description": "Download a source or module-generated artifact attached to a case.",
+        "operationId": "download_case_artifact_v1_cases__case_id__artifacts__artifact_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cases/with-files": {
+      "post": {
+        "tags": [
+          "cases"
+        ],
+        "summary": "Upload Case",
+        "description": "Create a case and store its source documents in the configured bucket.",
+        "operationId": "upload_case_v1_cases_with_files_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_case_v1_cases_with_files_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Case documents or multipart body exceed the size limit."
+          },
+          "415": {
+            "description": "A document type is unsupported."
+          },
+          "422": {
+            "description": "Case metadata or the multipart fields are invalid."
+          }
+        }
+      }
+    },
+    "/v1/cases/{case_id}/pipelines": {
+      "get": {
+        "tags": [
+          "pipelines"
+        ],
+        "summary": "List Case Pipelines",
+        "description": "List pipeline runs attached to a case ordered newest first.",
+        "operationId": "list_case_pipelines_v1_cases__case_id__pipelines_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PipelineRunResponse"
+                  },
+                  "title": "Response List Case Pipelines V1 Cases  Case Id  Pipelines Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "pipelines"
+        ],
+        "summary": "Start Pipeline",
+        "description": "Start a durable cross-module pipeline for an existing case.",
+        "operationId": "start_pipeline_v1_cases__case_id__pipelines_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartPipelineRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pipelines/{pipeline_id}": {
+      "get": {
+        "tags": [
+          "pipelines"
+        ],
+        "summary": "Get Pipeline",
+        "description": "Retrieve a pipeline run scoped to the caller's account.",
+        "operationId": "get_pipeline_v1_pipelines__pipeline_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pipeline Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pipelines/{pipeline_id}/cancel": {
+      "post": {
+        "tags": [
+          "pipelines"
+        ],
+        "summary": "Cancel Pipeline",
+        "description": "Cancel a non-terminal pipeline run and signal Hatchet.",
+        "operationId": "cancel_pipeline_v1_pipelines__pipeline_id__cancel_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pipeline Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/fraud/scans": {
+      "post": {
+        "tags": [
+          "fraud"
+        ],
+        "summary": "Submit Fraud Scan",
+        "description": "Accept documents and/or extracted fields and run a single-stage Fraud Shield pipeline.",
+        "operationId": "submit_fraud_scan_v1_fraud_scans_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_submit_fraud_scan_v1_fraud_scans_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FraudScanJobResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Uploaded files exceed the size limit."
+          },
+          "415": {
+            "description": "An uploaded file type is unsupported."
+          },
+          "422": {
+            "description": "Neither files nor valid extracted_data JSON were supplied."
+          }
+        }
+      }
+    },
+    "/v1/fraud/scans/{job_id}": {
+      "get": {
+        "tags": [
+          "fraud"
+        ],
+        "summary": "Get Fraud Scan Job",
+        "description": "Read the status of a Fraud Shield scan job.",
+        "operationId": "get_fraud_scan_job_v1_fraud_scans__job_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FraudScanJobResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/fraud/analyses": {
+      "get": {
+        "tags": [
+          "fraud"
+        ],
+        "summary": "List Fraud Analyses",
+        "description": "List Fraud Shield reports stored in Core with severity and Four-Eyes facets.",
+        "operationId": "list_fraud_analyses_v1_fraud_analyses_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "clean",
+                    "low",
+                    "medium",
+                    "high",
+                    "critical"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "requires_four_eyes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Requires Four Eyes"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FraudAnalysisListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/fraud/analyses/{analysis_id}": {
+      "get": {
+        "tags": [
+          "fraud"
+        ],
+        "summary": "Get Fraud Analysis",
+        "description": "Fetch a full explainable Fraud Shield report by analysis ID or pipeline ID.",
+        "operationId": "get_fraud_analysis_v1_fraud_analyses__analysis_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FraudAnalysisDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/fraud/analyses/{analysis_id}/artifacts/{artifact_id}": {
+      "get": {
+        "tags": [
+          "fraud"
+        ],
+        "summary": "Download Fraud Artifact",
+        "description": "Download a forensic heatmap, revision diff, or page preview artifact.",
+        "operationId": "download_fraud_artifact_v1_fraud_analyses__analysis_id__artifacts__artifact_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/approvals": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "List Approvals",
+        "description": "List Four-Eyes approval tasks scoped to the caller's account ordered newest first.",
+        "operationId": "list_approvals_v1_approvals_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "waiting_maker",
+                    "waiting_checker",
+                    "approved",
+                    "rejected",
+                    "returned_to_maker"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "pending_maker",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Create Approval",
+        "description": "Open a Four-Eyes approval checkpoint for a case.",
+        "operationId": "create_approval_v1_approvals_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApprovalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalTaskResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/approvals/{approval_id}": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Get Approval",
+        "description": "Read a Four-Eyes approval task and its audited field overrides.",
+        "operationId": "get_approval_v1_approvals__approval_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Approval Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalTaskResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/approvals/{approval_id}/make": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Submit Maker Review",
+        "description": "Record Maker review and optional field overrides, advancing to Checker.",
+        "operationId": "submit_maker_review_v1_approvals__approval_id__make_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Approval Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakerSubmitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalTaskResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/approvals/{approval_id}/check": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Submit Checker Decision",
+        "description": "Record independent Checker decision and notify Hatchet.",
+        "operationId": "submit_checker_decision_v1_approvals__approval_id__check_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Approval Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckerDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalTaskResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/audit-events": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "List Audit Events",
+        "description": "List hash-chained regulatory audit events visible to the caller.",
+        "operationId": "list_audit_events_v1_audit_events_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditEventResponse"
+                  },
+                  "title": "Response List Audit Events V1 Audit Events Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/audit-events/verify": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "Verify Audit Chain",
+        "description": "Verify SHA-256 hash-chain integrity across all stored audit events.",
+        "operationId": "verify_audit_chain_v1_audit_events_verify_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditChainVerificationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ActorResponse": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject"
+        ],
+        "title": "ActorResponse",
+        "description": "Authenticated caller subject recorded by Core approval and audit APIs."
+      },
+      "ApprovalListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalTaskResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ApprovalListResponse",
+        "description": "Paginated list of Four-Eyes approval tasks ordered newest first."
+      },
+      "ApprovalTaskResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "stage_name": {
+            "type": "string",
+            "title": "Stage Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting_maker",
+              "waiting_checker",
+              "approved",
+              "rejected",
+              "returned_to_maker"
+            ],
+            "title": "Status"
+          },
+          "payload_snapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload Snapshot"
+          },
+          "payload_sha256": {
+            "type": "string",
+            "title": "Payload Sha256"
+          },
+          "maker_sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maker Sub"
+          },
+          "maker_note": {
+            "type": "string",
+            "title": "Maker Note"
+          },
+          "maker_decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maker Decided At"
+          },
+          "checker_sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Sub"
+          },
+          "checker_note": {
+            "type": "string",
+            "title": "Checker Note"
+          },
+          "checker_decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Decided At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/FieldOverrideResponse"
+            },
+            "type": "array",
+            "title": "Overrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "stage_name",
+          "status",
+          "payload_snapshot",
+          "payload_sha256",
+          "maker_sub",
+          "maker_note",
+          "maker_decided_at",
+          "checker_sub",
+          "checker_note",
+          "checker_decided_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ApprovalTaskResponse",
+        "description": "Persisted Four-Eyes approval task state."
+      },
+      "ArtifactCreate": {
+        "properties": {
+          "module": {
+            "type": "string",
+            "enum": [
+              "core",
+              "idp",
+              "fraud",
+              "operator"
+            ],
+            "title": "Module",
+            "default": "core"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "source_document",
+              "page_preview",
+              "pdf_revision_diff",
+              "forensic_heatmap",
+              "browser_screenshot",
+              "playwright_trace",
+              "json_report"
+            ],
+            "title": "Kind",
+            "default": "source_document"
+          },
+          "storage_key": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Storage Key"
+          },
+          "bucket": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket"
+          },
+          "sha256": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Sha256"
+          },
+          "mime_type": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Mime Type"
+          },
+          "byte_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Byte Size"
+          },
+          "source_artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Artifact Id"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "storage_key",
+          "sha256",
+          "mime_type",
+          "byte_size"
+        ],
+        "title": "ArtifactCreate",
+        "description": "Metadata for attaching an artifact reference to a case."
+      },
+      "ArtifactRef": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "title": "Artifact Id"
+          },
+          "module": {
+            "type": "string",
+            "enum": [
+              "core",
+              "idp",
+              "fraud",
+              "operator"
+            ],
+            "title": "Module"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "source_document",
+              "page_preview",
+              "pdf_revision_diff",
+              "forensic_heatmap",
+              "browser_screenshot",
+              "playwright_trace",
+              "json_report"
+            ],
+            "title": "Kind"
+          },
+          "storage_key": {
+            "type": "string",
+            "title": "Storage Key"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type"
+          },
+          "byte_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Byte Size"
+          },
+          "bucket": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket"
+          },
+          "source_artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Artifact Id"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "module",
+          "kind",
+          "storage_key",
+          "sha256",
+          "mime_type",
+          "byte_size"
+        ],
+        "title": "ArtifactRef",
+        "description": "Reference to an immutable object stored in S3."
+      },
+      "ArtifactResponse": {
+        "properties": {
+          "module": {
+            "type": "string",
+            "enum": [
+              "core",
+              "idp",
+              "fraud",
+              "operator"
+            ],
+            "title": "Module",
+            "default": "core"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "source_document",
+              "page_preview",
+              "pdf_revision_diff",
+              "forensic_heatmap",
+              "browser_screenshot",
+              "playwright_trace",
+              "json_report"
+            ],
+            "title": "Kind",
+            "default": "source_document"
+          },
+          "storage_key": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Storage Key"
+          },
+          "bucket": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket"
+          },
+          "sha256": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Sha256"
+          },
+          "mime_type": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Mime Type"
+          },
+          "byte_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Byte Size"
+          },
+          "source_artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Artifact Id"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position",
+            "default": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "storage_key",
+          "sha256",
+          "mime_type",
+          "byte_size",
+          "id",
+          "case_id",
+          "created_at"
+        ],
+        "title": "ArtifactResponse",
+        "description": "Persisted artifact metadata."
+      },
+      "AuditChainVerificationResponse": {
+        "properties": {
+          "valid": {
+            "type": "boolean",
+            "title": "Valid"
+          },
+          "checked_count": {
+            "type": "integer",
+            "title": "Checked Count"
+          },
+          "first_broken_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Broken Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "valid",
+          "checked_count"
+        ],
+        "title": "AuditChainVerificationResponse",
+        "description": "Result of verifying the hash chain over stored audit events."
+      },
+      "AuditEventResponse": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "actor_sub": {
+            "type": "string",
+            "title": "Actor Sub"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "module": {
+            "type": "string",
+            "title": "Module"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "resource_id": {
+            "type": "string",
+            "title": "Resource Id"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detail"
+          },
+          "prev_hash": {
+            "type": "string",
+            "title": "Prev Hash"
+          },
+          "event_hash": {
+            "type": "string",
+            "title": "Event Hash"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "id",
+          "actor_sub",
+          "account_id",
+          "module",
+          "action",
+          "resource_id",
+          "detail",
+          "prev_hash",
+          "event_hash",
+          "created_at"
+        ],
+        "title": "AuditEventResponse",
+        "description": "One entry in the SHA-256 hash-chained audit ledger."
+      },
+      "Body_submit_fraud_scan_v1_fraud_scans_post": {
+        "properties": {
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "contentMediaType": "application/octet-stream"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "extracted_data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extracted Data"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "document_type": {
+            "type": "string",
+            "title": "Document Type",
+            "default": "generic"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          }
+        },
+        "type": "object",
+        "title": "Body_submit_fraud_scan_v1_fraud_scans_post"
+      },
+      "Body_upload_case_v1_cases_with_files_post": {
+        "properties": {
+          "case": {
+            "type": "string",
+            "title": "Case"
+          },
+          "files": {
+            "items": {
+              "type": "string",
+              "contentMediaType": "application/octet-stream"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "case",
+          "files"
+        ],
+        "title": "Body_upload_case_v1_cases_with_files_post"
+      },
+      "CaseListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CaseSummaryOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "CaseListResponse",
+        "description": "Paginated list of cases ordered newest first."
+      },
+      "CaseResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "input_payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input Payload"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_progress",
+              "waiting_maker",
+              "waiting_checker",
+              "approved",
+              "rejected",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactResponse"
+            },
+            "type": "array",
+            "title": "Artifacts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "external_ref",
+          "input_payload",
+          "status",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CaseResponse",
+        "description": "Case summary and current lifecycle state."
+      },
+      "CaseSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_progress",
+              "waiting_maker",
+              "waiting_checker",
+              "approved",
+              "rejected",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "artifact_count": {
+            "type": "integer",
+            "title": "Artifact Count",
+            "default": 0
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "approval_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "waiting_maker",
+                  "waiting_checker",
+                  "approved",
+                  "rejected",
+                  "returned_to_maker"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "external_ref",
+          "status",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CaseSummaryOut",
+        "description": "Lightweight case list row including latest Four-Eyes approval state."
+      },
+      "CheckerDecisionRequest": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "rejected",
+              "returned_to_maker"
+            ],
+            "title": "Decision"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "CheckerDecisionRequest",
+        "description": "Independent Checker decision (must be a distinct actor from Maker)."
+      },
+      "CoreHealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status"
+          },
+          "database": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database"
+          },
+          "oidc_enabled": {
+            "type": "boolean",
+            "title": "Oidc Enabled",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "CoreHealthResponse",
+        "description": "Service liveness/readiness report."
+      },
+      "CreateApprovalRequest": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Case Id"
+          },
+          "stage_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Stage Name"
+          },
+          "payload_snapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload Snapshot"
+          }
+        },
+        "type": "object",
+        "required": [
+          "case_id",
+          "stage_name"
+        ],
+        "title": "CreateApprovalRequest",
+        "description": "Open a Four-Eyes approval checkpoint for a case."
+      },
+      "CreateCaseRequest": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "input_payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input Payload"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactCreate"
+            },
+            "type": "array",
+            "title": "Artifacts"
+          }
+        },
+        "type": "object",
+        "title": "CreateCaseRequest",
+        "description": "Create a domain-agnostic case (artifacts, JSON input_payload, or both)."
+      },
+      "EntitlementState": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "grace",
+              "expired",
+              "invalid",
+              "unconfigured"
+            ],
+            "title": "Status"
+          },
+          "modules": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "idp",
+                "fraud",
+                "operator"
+              ]
+            },
+            "type": "array",
+            "title": "Modules",
+            "default": []
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "grace_ends_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grace Ends At"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "EntitlementState",
+        "description": "Verified runtime entitlement state exposed by ``repody-core``."
+      },
+      "FieldOverrideInput": {
+        "properties": {
+          "field_path": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Field Path"
+          },
+          "after_value": {
+            "title": "After Value"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field_path",
+          "after_value",
+          "reason"
+        ],
+        "title": "FieldOverrideInput",
+        "description": "Human field correction proposed during Maker review."
+      },
+      "FieldOverrideResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "approval_task_id": {
+            "type": "string",
+            "title": "Approval Task Id"
+          },
+          "field_path": {
+            "type": "string",
+            "title": "Field Path"
+          },
+          "before_value": {
+            "title": "Before Value"
+          },
+          "after_value": {
+            "title": "After Value"
+          },
+          "actor_sub": {
+            "type": "string",
+            "title": "Actor Sub"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "approval_task_id",
+          "field_path",
+          "before_value",
+          "after_value",
+          "actor_sub",
+          "reason",
+          "created_at"
+        ],
+        "title": "FieldOverrideResponse",
+        "description": "Immutable record of a human field edit."
+      },
+      "FourEyesGateStage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "four_eyes_gate",
+            "title": "Kind",
+            "default": "four_eyes_gate"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "stage_name": {
+            "type": "string",
+            "title": "Stage Name",
+            "default": "four_eyes_gate"
+          }
+        },
+        "type": "object",
+        "title": "FourEyesGateStage",
+        "description": "Pause the durable pipeline until Checker approval resolves."
+      },
+      "FraudAnalysisDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "pipeline_id": {
+            "type": "string",
+            "title": "Pipeline Id"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standalone",
+              "pre_check",
+              "post_verify"
+            ],
+            "title": "Mode"
+          },
+          "risk_score": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Risk Score"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "clean",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Severity"
+          },
+          "short_circuit_recommended": {
+            "type": "boolean",
+            "title": "Short Circuit Recommended",
+            "default": false
+          },
+          "requires_four_eyes": {
+            "type": "boolean",
+            "title": "Requires Four Eyes",
+            "default": false
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FraudFinding"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "generated_artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            },
+            "type": "array",
+            "title": "Generated Artifacts"
+          },
+          "source_filenames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Filenames"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "document_type": {
+            "type": "string",
+            "title": "Document Type",
+            "default": "generic"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version"
+          },
+          "decision_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Band"
+          },
+          "score_breakdown": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Breakdown"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "pipeline_id",
+          "mode",
+          "risk_score",
+          "severity",
+          "created_at"
+        ],
+        "title": "FraudAnalysisDetail",
+        "description": "Full explainable Fraud Shield report served by Core."
+      },
+      "FraudAnalysisListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FraudAnalysisSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "counts_by_severity": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "clean",
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ]
+            },
+            "type": "object",
+            "title": "Counts By Severity"
+          },
+          "requires_four_eyes_count": {
+            "type": "integer",
+            "title": "Requires Four Eyes Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "counts_by_severity"
+        ],
+        "title": "FraudAnalysisListResponse",
+        "description": "Paginated Fraud Shield history with global severity and review facets."
+      },
+      "FraudAnalysisSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "pipeline_id": {
+            "type": "string",
+            "title": "Pipeline Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standalone",
+              "pre_check",
+              "post_verify"
+            ],
+            "title": "Mode"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "source_filenames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Filenames"
+          },
+          "risk_score": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Risk Score"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "clean",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Severity"
+          },
+          "findings_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Findings Count",
+            "default": 0
+          },
+          "short_circuit_recommended": {
+            "type": "boolean",
+            "title": "Short Circuit Recommended",
+            "default": false
+          },
+          "requires_four_eyes": {
+            "type": "boolean",
+            "title": "Requires Four Eyes",
+            "default": false
+          },
+          "artifact_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Artifact Count",
+            "default": 0
+          },
+          "document_type": {
+            "type": "string",
+            "title": "Document Type",
+            "default": "generic"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version"
+          },
+          "decision_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Band"
+          },
+          "score_breakdown": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Breakdown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "pipeline_id",
+          "mode",
+          "created_at",
+          "risk_score",
+          "severity"
+        ],
+        "title": "FraudAnalysisSummary",
+        "description": "Lightweight Fraud Shield report row for paginated history views."
+      },
+      "FraudFinding": {
+        "properties": {
+          "detector": {
+            "type": "string",
+            "title": "Detector"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "title": "Tier"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "clean",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Severity"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bbox"
+          },
+          "source_artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Artifact Id"
+          },
+          "evidence_artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Artifact Id"
+          },
+          "signal_class": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "corroborating",
+              "contextual"
+            ],
+            "title": "Signal Class",
+            "default": "corroborating"
+          },
+          "signal_family": {
+            "type": "string",
+            "title": "Signal Family",
+            "default": "general"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "default": 0.8
+          },
+          "field_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field Path"
+          },
+          "evidence_data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detector",
+          "tier",
+          "code",
+          "severity",
+          "title",
+          "detail"
+        ],
+        "title": "FraudFinding",
+        "description": "Explainable evidence finding produced by Fraud Shield."
+      },
+      "FraudPostVerifyStage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "fraud_post_verify",
+            "title": "Kind",
+            "default": "fraud_post_verify"
+          },
+          "document_type": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Document Type",
+            "default": "generic"
+          }
+        },
+        "type": "object",
+        "title": "FraudPostVerifyStage",
+        "description": "Run post-extraction Fraud Shield logic and visual localization."
+      },
+      "FraudPreCheckStage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "fraud_pre_check",
+            "title": "Kind",
+            "default": "fraud_pre_check"
+          },
+          "short_circuit_on_critical": {
+            "type": "boolean",
+            "title": "Short Circuit On Critical",
+            "default": true
+          },
+          "document_type": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Document Type",
+            "default": "generic"
+          }
+        },
+        "type": "object",
+        "title": "FraudPreCheckStage",
+        "description": "Run deterministic pre-extraction Fraud Shield checks."
+      },
+      "FraudScanJobResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "pipeline_id": {
+            "type": "string",
+            "title": "Pipeline Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "waiting_approval",
+              "done",
+              "rejected",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "analysis_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "pipeline_id",
+          "status",
+          "created_at"
+        ],
+        "title": "FraudScanJobResponse",
+        "description": "Status of a Fraud Shield scan orchestrated as a one-stage Core pipeline."
+      },
+      "FraudScanStage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "fraud_scan",
+            "title": "Kind",
+            "default": "fraud_scan"
+          },
+          "document_type": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Document Type",
+            "default": "generic"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 35
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          }
+        },
+        "type": "object",
+        "title": "FraudScanStage",
+        "description": "Run a single-pass full Tier 1-3 Fraud Shield scan."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "IdpPipelineStage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "idp",
+            "title": "Kind",
+            "default": "idp"
+          },
+          "workflow_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Workflow Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workflow_id"
+        ],
+        "title": "IdpPipelineStage",
+        "description": "Run an IDP extraction and validation workflow."
+      },
+      "MakerSubmitRequest": {
+        "properties": {
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/FieldOverrideInput"
+            },
+            "type": "array",
+            "title": "Overrides"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "MakerSubmitRequest",
+        "description": "Maker review submission (with optional audited field overrides)."
+      },
+      "PipelineRunResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "pipeline",
+              "fraud_scan"
+            ],
+            "title": "Kind",
+            "default": "pipeline"
+          },
+          "stages": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/IdpPipelineStage"
+                },
+                {
+                  "$ref": "#/components/schemas/FraudPreCheckStage"
+                },
+                {
+                  "$ref": "#/components/schemas/FraudPostVerifyStage"
+                },
+                {
+                  "$ref": "#/components/schemas/FraudScanStage"
+                },
+                {
+                  "$ref": "#/components/schemas/FourEyesGateStage"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "four_eyes_gate": "#/components/schemas/FourEyesGateStage",
+                  "fraud_post_verify": "#/components/schemas/FraudPostVerifyStage",
+                  "fraud_pre_check": "#/components/schemas/FraudPreCheckStage",
+                  "fraud_scan": "#/components/schemas/FraudScanStage",
+                  "idp": "#/components/schemas/IdpPipelineStage"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "waiting_approval",
+              "done",
+              "rejected",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "hatchet_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hatchet Run Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latest_approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Approval Id"
+          },
+          "stage_results": {
+            "items": {
+              "$ref": "#/components/schemas/StageResultResponse"
+            },
+            "type": "array",
+            "title": "Stage Results"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "stages",
+          "status",
+          "hatchet_run_id",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "PipelineRunResponse",
+        "description": "Persisted pipeline execution state."
+      },
+      "PlatformModulesResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "grace",
+              "expired",
+              "invalid",
+              "unconfigured"
+            ],
+            "title": "Status"
+          },
+          "modules": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "idp",
+                "fraud",
+                "operator"
+              ]
+            },
+            "type": "array",
+            "title": "Modules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "modules"
+        ],
+        "title": "PlatformModulesResponse",
+        "description": "Installation-wide module availability with no customer or license details."
+      },
+      "PlatformSummaryResponse": {
+        "properties": {
+          "total_cases": {
+            "type": "integer",
+            "title": "Total Cases",
+            "default": 0
+          },
+          "pending_maker": {
+            "type": "integer",
+            "title": "Pending Maker",
+            "default": 0
+          },
+          "waiting_checker": {
+            "type": "integer",
+            "title": "Waiting Checker",
+            "default": 0
+          },
+          "approved": {
+            "type": "integer",
+            "title": "Approved",
+            "default": 0
+          },
+          "rejected": {
+            "type": "integer",
+            "title": "Rejected",
+            "default": 0
+          },
+          "returned_to_maker": {
+            "type": "integer",
+            "title": "Returned To Maker",
+            "default": 0
+          },
+          "audit_events_total": {
+            "type": "integer",
+            "title": "Audit Events Total",
+            "default": 0
+          },
+          "license_status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "grace",
+              "expired",
+              "invalid",
+              "unconfigured"
+            ],
+            "title": "License Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "license_status"
+        ],
+        "title": "PlatformSummaryResponse",
+        "description": "Operational summary counts and verified offline license status."
+      },
+      "StageResultResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "stage_index": {
+            "type": "integer",
+            "title": "Stage Index"
+          },
+          "stage_kind": {
+            "type": "string",
+            "title": "Stage Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "analysis_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Id"
+          },
+          "risk_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Score"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clean",
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "requires_four_eyes": {
+            "type": "boolean",
+            "title": "Requires Four Eyes",
+            "default": false
+          },
+          "short_circuit_recommended": {
+            "type": "boolean",
+            "title": "Short Circuit Recommended",
+            "default": false
+          },
+          "output": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Output"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "stage_index",
+          "stage_kind",
+          "status",
+          "created_at"
+        ],
+        "title": "StageResultResponse",
+        "description": "Persisted output of one completed pipeline stage."
+      },
+      "StartPipelineRequest": {
+        "properties": {
+          "stages": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/IdpPipelineStage"
+                },
+                {
+                  "$ref": "#/components/schemas/FraudPreCheckStage"
+                },
+                {
+                  "$ref": "#/components/schemas/FraudPostVerifyStage"
+                },
+                {
+                  "$ref": "#/components/schemas/FraudScanStage"
+                },
+                {
+                  "$ref": "#/components/schemas/FourEyesGateStage"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "four_eyes_gate": "#/components/schemas/FourEyesGateStage",
+                  "fraud_post_verify": "#/components/schemas/FraudPostVerifyStage",
+                  "fraud_pre_check": "#/components/schemas/FraudPreCheckStage",
+                  "fraud_scan": "#/components/schemas/FraudScanStage",
+                  "idp": "#/components/schemas/IdpPipelineStage"
+                }
+              }
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Stages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stages"
+        ],
+        "title": "StartPipelineRequest",
+        "description": "Start a durable multi-module pipeline for an existing case."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "description": "Keycloak access token",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

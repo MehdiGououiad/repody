@@ -13,6 +13,7 @@ from repody_core.app import cases as app_cases
 from repody_core.infra import db
 from repody_core.infra.auth import CoreUser
 from repody_core.schemas.audit import (
+    ActorResponse,
     CoreHealthResponse,
     PlatformModulesResponse,
     PlatformSummaryResponse,
@@ -68,9 +69,9 @@ async def get_entitlements(provider: EntitlementDep) -> EntitlementState:
 
 
 @router.get("/platform/me")
-async def get_actor(user: Annotated[CoreUser, require("case:read")]) -> dict[str, str]:
+async def get_actor(user: Annotated[CoreUser, require("case:read")]) -> ActorResponse:
     """Return the same actor subject the approval API records."""
-    return {"subject": user.subject}
+    return ActorResponse(subject=user.subject)
 
 
 @router.get("/platform/summary")

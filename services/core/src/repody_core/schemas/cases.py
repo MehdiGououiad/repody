@@ -27,6 +27,7 @@ PipelineStatus = Literal[
     "done",
     "rejected",
     "failed",
+    "cancelled",
 ]
 
 
@@ -40,6 +41,8 @@ class ArtifactCreate(BaseModel):
     sha256: str = Field(min_length=64, max_length=64)
     mime_type: str = Field(min_length=1)
     byte_size: int = Field(ge=0)
+    source_artifact_id: str | None = None
+    page: int | None = Field(default=None, ge=1)
 
 
 class ArtifactResponse(ArtifactCreate):
@@ -47,6 +50,7 @@ class ArtifactResponse(ArtifactCreate):
 
     id: str
     case_id: str
+    position: int = 0
     created_at: datetime
 
 
