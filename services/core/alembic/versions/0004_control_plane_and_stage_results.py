@@ -1,6 +1,6 @@
 """Add control-plane stage results, artifact ordering/attribution, and fix artifact kind CHECK.
 
-Revision ID: 0004_control_plane_and_stage_results
+Revision ID: 0004_control_plane_stages
 Revises: 0003_drop_usage_entries
 Create Date: 2026-12-02
 """
@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0004_control_plane_and_stage_results"
+revision: str = "0004_control_plane_stages"
 down_revision: str | None = "0003_drop_usage_entries"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
