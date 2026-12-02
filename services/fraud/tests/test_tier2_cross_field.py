@@ -1,6 +1,7 @@
 """Tier-2 cross-field logic tests: IBAN/BIC, ICAO 9303 MRZ, Decimal math, dates."""
 
-from repody_fraud.detectors.cross_field import analyze_cross_field_logic, compute_mrz_check_digit
+from repody_fraud.detectors.cross_field import analyze_cross_field
+from repody_fraud.detectors.semantic.identity import compute_mrz_check_digit
 
 
 def _make_valid_td3_mrz() -> list[str]:
@@ -39,7 +40,7 @@ def test_valid_iban_bic_mrz_and_math_pass_cleanly() -> None:
             "mrz_lines": mrz,
         },
     }
-    assert analyze_cross_field_logic(data) == []
+    assert analyze_cross_field(data) == []
 
 
 def test_corrupted_iban_bic_math_and_dates_are_flagged() -> None:
@@ -55,7 +56,7 @@ def test_corrupted_iban_bic_math_and_dates_are_flagged() -> None:
             "phone": "+3312",
         }
     }
-    codes = {f.code for f in analyze_cross_field_logic(data)}
+    codes = {f.code for f in analyze_cross_field(data)}
     assert {
         "INVALID_IBAN",
         "INVALID_BIC",
@@ -70,7 +71,7 @@ def test_tampered_mrz_check_digit_and_printed_mismatch() -> None:
     bad_line2 = mrz[1][:-1] + ("0" if mrz[1][-1] != "0" else "1")
     codes = {
         f.code
-        for f in analyze_cross_field_logic(
+        for f in analyze_cross_field(
             {
                 "Passport": {
                     "document_number": "99ZZ00000",
@@ -82,3 +83,26 @@ def test_tampered_mrz_check_digit_and_printed_mismatch() -> None:
     }
     assert "MRZ_CHECK_DIGIT_FAILED" in codes
     assert "MRZ_PRINTED_FIELD_MISMATCH" in codes
+
+
+def test_single_source_is_bound_only_when_the_extraction_names_one_document() -> None:
+    invoice = {"subtotal": "100.00", "tax": "20.00", "total": "199.00"}
+    candidates = analyze_cross_field({"Invoice": invoice}, single_source_artifact_id="source")
+    assert (
+        next(f for f in candidates if f.code == "MATH_TOTAL_MISMATCH").source_artifact_id
+        == "source"
+    )
+
+    candidates = analyze_cross_field(
+        {
+            "Invoice": invoice,
+            "IDCard": {"holder_name": "ALICE DUPONT"},
+            "Payslip": {"employee_name": "JEAN-LUC MARTIN"},
+        },
+        single_source_artifact_id="source",
+    )
+    assert {finding.code for finding in candidates} >= {
+        "MATH_TOTAL_MISMATCH",
+        "CROSS_DOC_NAME_MISMATCH",
+    }
+    assert all(finding.source_artifact_id is None for finding in candidates)

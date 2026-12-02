@@ -9,22 +9,20 @@ Implements two bounded, low-FPR zero-weight visual forensic checks:
 
 from __future__ import annotations
 
-import hashlib
 import io
 from collections.abc import Sequence
-from typing import Any, overload
+from typing import Any
 
 import cv2
 import numpy as np
 import structlog
 from PIL import Image
 
-from repody_common.contracts import ArtifactRef, FraudFinding
+from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.ingest import (
     EmbeddedImageInfo,
     NormalizedDocument,
     PdfTextBlock,
-    normalize_document,
 )
 from repody_fraud.detectors.render import (
     contours_to_normalized_bboxes,
@@ -698,7 +696,7 @@ def _evaluate_copy_move(
     return finding, clone_mask
 
 
-def _analyze_normalized_document(
+def analyze_visual_classical(
     document: NormalizedDocument,
     *,
     max_pages: int = 5,
@@ -737,62 +735,3 @@ def _analyze_normalized_document(
         )
 
     return DetectorResult(findings=findings, evidence=evidence)
-
-
-def analyze_visual_classical_bytes(
-    artifact_or_data: ArtifactRef | bytes,
-    data_or_mime: bytes | str,
-    *,
-    max_pages: int = 5,
-) -> DetectorResult:
-    """Backward-compatible wrapper accepting ``(artifact, data)`` or ``(data, mime_type)``."""
-    if isinstance(artifact_or_data, ArtifactRef):
-        if not isinstance(data_or_mime, bytes):
-            raise TypeError("Expected bytes as second argument when passing ArtifactRef.")
-        doc = normalize_document(artifact_or_data, data_or_mime, max_pages=max_pages, dpi=150)
-    else:
-        if not isinstance(data_or_mime, str):
-            raise TypeError("Expected mime_type str as second argument when passing raw bytes.")
-        ref = ArtifactRef(
-            artifact_id="art-inline",
-            module="fraud",
-            kind="source_document",
-            storage_key="inline",
-            sha256=hashlib.sha256(artifact_or_data).hexdigest(),
-            mime_type=data_or_mime,
-            byte_size=len(artifact_or_data),
-        )
-        doc = normalize_document(ref, artifact_or_data, max_pages=max_pages, dpi=150)
-
-    return _analyze_normalized_document(doc, max_pages=max_pages)
-
-
-@overload
-def analyze_visual_classical(
-    document: NormalizedDocument,
-    *,
-    max_pages: int = 5,
-) -> DetectorResult: ...
-
-
-@overload
-def analyze_visual_classical(
-    document: bytes,
-    mime_type: str,
-    *,
-    max_pages: int = 5,
-) -> DetectorResult: ...
-
-
-def analyze_visual_classical(
-    document: NormalizedDocument | bytes,
-    mime_type: str | None = None,
-    *,
-    max_pages: int = 5,
-) -> DetectorResult:
-    """Run lean classical visual forensics (native JPEG ELA + ZNCC-verified copy-move)."""
-    if isinstance(document, NormalizedDocument):
-        return _analyze_normalized_document(document, max_pages=max_pages)
-    if mime_type is None:
-        raise TypeError("mime_type is required when passing raw bytes to analyze_visual_classical.")
-    return analyze_visual_classical_bytes(document, mime_type, max_pages=max_pages)

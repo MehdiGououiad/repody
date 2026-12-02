@@ -28,7 +28,8 @@ def test_case_ref_supports_zero_document_payloads() -> None:
     assert case.input_payload["transfer_ref"] == "TX-99"
 
 
-def test_four_eyes_approval_rejects_same_maker_and_checker() -> None:
+@pytest.mark.parametrize("decision", ["approved", "rejected", "returned_to_maker"])
+def test_four_eyes_approval_rejects_same_maker_and_checker(decision: str) -> None:
     digest = "a" * 64
     now = datetime(2026, 11, 27, 15, 0, tzinfo=UTC)
     with pytest.raises(ValidationError, match="Four-eyes violation"):
@@ -38,7 +39,7 @@ def test_four_eyes_approval_rejects_same_maker_and_checker() -> None:
             payload_sha256=digest,
             maker_sub="user-1",
             checker_sub="user-1",
-            decision="approved",
+            decision=decision,  # type: ignore[arg-type]
             decided_at=now,
         )
 
@@ -48,7 +49,7 @@ def test_four_eyes_approval_rejects_same_maker_and_checker() -> None:
         payload_sha256=digest,
         maker_sub="user-1",
         checker_sub="user-2",
-        decision="approved",
+        decision=decision,  # type: ignore[arg-type]
         note="Verified against source scan.",
         decided_at=now,
     )

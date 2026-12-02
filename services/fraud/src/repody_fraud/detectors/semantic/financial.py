@@ -6,12 +6,24 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 from typing import Any
+
+from babel import Locale, UnknownLocaleError
+from babel.numbers import NumberFormatError, parse_decimal
 
 from repody_common.contracts import FraudFinding
 from repody_fraud.schemas.policy import FraudPolicy, locale_to_country_code
 
-_DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d", "%Y%m%d", "%m/%d/%Y")
+_DATE_FORMATS = (
+    "%Y-%m-%d",
+    "%d/%m/%Y",
+    "%d-%m-%Y",
+    "%d.%m.%Y",
+    "%Y/%m/%d",
+    "%Y%m%d",
+    "%m/%d/%Y",
+)
 _US_DATE_FORMATS = (
     "%Y-%m-%d",
     "%m/%d/%Y",
@@ -20,9 +32,13 @@ _US_DATE_FORMATS = (
     "%Y%m%d",
     "%d/%m/%Y",
     "%d-%m-%Y",
+    "%d.%m.%Y",
 )
 _ISO_DATE_RE = re.compile(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$")
-_DMY_OR_MDY_RE = re.compile(r"^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$")
+_DMY_OR_MDY_RE = re.compile(r"^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$")
+_DOT_GROUPED_INT_RE = re.compile(r"^-?\d{1,3}(?:\.\d{3})+$")
+_NAMED_DMY_RE = re.compile(r"^(\d{1,2})\.?\s+([^\W\d_]+)\.?,?\s+(\d{4})$")
+_NAMED_MDY_RE = re.compile(r"^([^\W\d_]+)\.?\s+(\d{1,2}),?\s+(\d{4})$")
 
 # Known statutory VAT rates (percent) for common EU/UK jurisdictions; 0% is always allowed (exempt).
 _STATUTORY_VAT_RATES: dict[str, set[Decimal]] = {
@@ -69,7 +85,62 @@ def _normalize_decimal_separators(cleaned: str) -> str:
     return f"{before}.{after}"
 
 
-def _parse_decimal_string(val: str) -> Decimal | None:
+@lru_cache(maxsize=64)
+def _parse_babel_locale(locale: str | None) -> Locale | None:
+    if not locale:
+        return None
+    try:
+        return Locale.parse(locale.replace("-", "_"))
+    except (UnknownLocaleError, ValueError):
+        return None
+
+
+@lru_cache(maxsize=64)
+def _month_name_map(locale: str | None) -> dict[str, int]:
+    """Build a casefolded month-name lookup from CLDR data for ``locale`` and English."""
+    names: dict[str, int] = {}
+    locales = [loc for loc in (_parse_babel_locale("en"), _parse_babel_locale(locale)) if loc]
+    for babel_loc in locales:
+        for context in ("format", "stand-alone"):
+            ctx_months = babel_loc.months.get(context, {})
+            for width in ("wide", "abbreviated"):
+                for month_num, label in ctx_months.get(width, {}).items():
+                    key = str(label).strip().rstrip(".").casefold()
+                    if key:
+                        names[key] = int(month_num)
+    return names
+
+
+def _try_babel_decimal(raw: str, locale: str | None) -> Decimal | None:
+    babel_locale = _parse_babel_locale(locale)
+    if babel_locale is None:
+        return None
+    symbols = babel_locale.number_symbols.get("latn", {})
+    group_sym = str(symbols.get("group") or "")
+    decimal_sym = str(symbols.get("decimal") or "")
+    candidate = re.sub(r"[^\d,.\-\s]", "", raw).strip()
+    if not candidate:
+        return None
+    if group_sym in ("\u202f", "\u00a0", " "):
+        candidate = re.sub(r"\s+", group_sym, candidate)
+    else:
+        candidate = re.sub(r"\s+", "", candidate)
+    if (
+        decimal_sym == ","
+        and group_sym != "."
+        and "." in candidate
+        and "," not in candidate
+        and _DOT_GROUPED_INT_RE.fullmatch(candidate)
+    ):
+        return Decimal(candidate.replace(".", ""))
+    try:
+        parsed = parse_decimal(candidate, locale=babel_locale, strict=True)
+    except NumberFormatError:
+        return None
+    return parsed if parsed.is_finite() else None
+
+
+def _parse_decimal_string(val: str, *, locale: str | None = None) -> Decimal | None:
     raw = val.strip()
     if not raw:
         return None
@@ -77,21 +148,22 @@ def _parse_decimal_string(val: str) -> Decimal | None:
     if accounting_negative:
         raw = raw[1:-1].strip()
 
-    cleaned = re.sub(r"[^\d,.\-]", "", raw)
-    if not cleaned or cleaned in ("-", ".", ","):
-        return None
-
-    normalized = _normalize_decimal_separators(cleaned)
-    try:
-        parsed = Decimal(normalized)
-    except InvalidOperation:
-        return None
-    if not parsed.is_finite():
-        return None
+    parsed = _try_babel_decimal(raw, locale)
+    if parsed is None:
+        cleaned = re.sub(r"[^\d,.\-]", "", raw)
+        if not cleaned or cleaned in ("-", ".", ","):
+            return None
+        normalized = _normalize_decimal_separators(cleaned)
+        try:
+            parsed = Decimal(normalized)
+        except InvalidOperation:
+            return None
+        if not parsed.is_finite():
+            return None
     return -abs(parsed) if accounting_negative else parsed
 
 
-def to_decimal(val: Any) -> Decimal | None:
+def to_decimal(val: Any, *, locale: str | None = None) -> Decimal | None:
     """Parse numeric values, currency-formatted strings, and accounting negatives to ``Decimal``."""
     if isinstance(val, bool) or val is None:
         return None
@@ -101,7 +173,7 @@ def to_decimal(val: Any) -> Decimal | None:
         dec = Decimal(str(val))
         return dec if dec.is_finite() else None
     if isinstance(val, str):
-        return _parse_decimal_string(val)
+        return _parse_decimal_string(val, locale=locale)
     return None
 
 
@@ -140,8 +212,26 @@ def _is_valid_ymd(year: int, month: int, day: int) -> bool:
         return False
 
 
+def _parse_named_month_date(text: str, *, locale: str | None = None) -> date | None:
+    month_map = _month_name_map(locale)
+    dmy = _NAMED_DMY_RE.match(text)
+    if dmy:
+        day, month_str, year = int(dmy.group(1)), dmy.group(2).casefold(), int(dmy.group(3))
+        month = month_map.get(month_str)
+        if month is not None and _is_valid_ymd(year, month, day):
+            return date(year, month, day)
+        return None
+    mdy = _NAMED_MDY_RE.match(text)
+    if mdy:
+        month_str, day, year = mdy.group(1).casefold(), int(mdy.group(2)), int(mdy.group(3))
+        month = month_map.get(month_str)
+        if month is not None and _is_valid_ymd(year, month, day):
+            return date(year, month, day)
+    return None
+
+
 def parse_date(val: Any, *, locale: str | None = None) -> date | None:
-    """Parse ISO or common regional date strings into ``datetime.date``."""
+    """Parse ISO, regional numeric, and CLDR named-month date strings into ``datetime.date``."""
     if isinstance(val, datetime):
         return val.date()
     if isinstance(val, date):
@@ -162,7 +252,7 @@ def parse_date(val: Any, *, locale: str | None = None) -> date | None:
             return datetime.strptime(text, fmt).replace(tzinfo=UTC).date()
         except ValueError:
             continue
-    return None
+    return _parse_named_month_date(text, locale=locale)
 
 
 def first_field(mapping: dict[str, Any], candidates: tuple[str, ...]) -> Any:
@@ -253,11 +343,19 @@ def _expected_line_totals(item: dict[str, Any], gross_line: Decimal) -> list[Dec
 
 
 def _check_single_line_item(
-    doc_name: str, idx: int, item: dict[str, Any]
+    doc_name: str,
+    idx: int,
+    item: dict[str, Any],
+    *,
+    locale: str | None = None,
 ) -> tuple[Decimal | None, FraudFinding | None]:
-    line_total = to_decimal(first_field(item, ("total", "amount", "line_total", "net_total")))
-    qty = to_decimal(first_field(item, ("quantity", "qty", "units")))
-    unit_price = to_decimal(first_field(item, ("unit_price", "price", "rate", "unit_cost")))
+    line_total = to_decimal(
+        first_field(item, ("total", "amount", "line_total", "net_total")), locale=locale
+    )
+    qty = to_decimal(first_field(item, ("quantity", "qty", "units")), locale=locale)
+    unit_price = to_decimal(
+        first_field(item, ("unit_price", "price", "rate", "unit_cost")), locale=locale
+    )
     if qty is None or unit_price is None or line_total is None:
         return line_total, None
 
@@ -298,7 +396,10 @@ def _check_single_line_item(
 
 
 def _check_line_item_formulas(
-    doc_name: str, raw_items: list[Any]
+    doc_name: str,
+    raw_items: list[Any],
+    *,
+    locale: str | None = None,
 ) -> tuple[list[FraudFinding], list[Decimal]]:
     findings: list[FraudFinding] = []
     item_amounts: list[Decimal] = []
@@ -306,7 +407,7 @@ def _check_line_item_formulas(
     for idx, item in enumerate(raw_items):
         if not isinstance(item, dict):
             continue
-        line_total, finding = _check_single_line_item(doc_name, idx, item)
+        line_total, finding = _check_single_line_item(doc_name, idx, item, locale=locale)
         if line_total is not None:
             item_amounts.append(line_total)
         if finding is not None:
@@ -705,11 +806,13 @@ def _check_invoice_line_items(
     raw_items: Any,
     subtotal: Decimal | None,
     total: Decimal | None,
+    *,
+    locale: str | None = None,
 ) -> tuple[list[FraudFinding], list[Decimal]]:
     if not isinstance(raw_items, list) or not raw_items:
         return [], []
 
-    findings, item_amounts = _check_line_item_formulas(doc_name, raw_items)
+    findings, item_amounts = _check_line_item_formulas(doc_name, raw_items, locale=locale)
     target = subtotal if subtotal is not None else total
     if target is None or len(item_amounts) != len(raw_items):
         return findings, item_amounts
@@ -746,15 +849,27 @@ def analyze_invoice(
     locale: str | None = None,
 ) -> list[FraudFinding]:
     """Verify invoice line-item arithmetic, totals, multi-rate VAT buckets, and sign coherence."""
-    subtotal = to_decimal(first_field(fields, ("subtotal", "amount_ht", "net_amount")))
-    tax = to_decimal(first_field(fields, ("tax", "tva", "vat", "tax_amount", "vat_amount")))
-    discount = to_decimal(first_field(fields, ("discount", "discount_amount", "invoice_discount")))
-    shipping = to_decimal(first_field(fields, ("shipping", "shipping_amount", "delivery_fee")))
-    total = to_decimal(first_field(fields, ("total", "total_amount", "amount_ttc", "gross_amount")))
+    subtotal = to_decimal(
+        first_field(fields, ("subtotal", "amount_ht", "net_amount")), locale=locale
+    )
+    tax = to_decimal(
+        first_field(fields, ("tax", "tva", "vat", "tax_amount", "vat_amount")), locale=locale
+    )
+    discount = to_decimal(
+        first_field(fields, ("discount", "discount_amount", "invoice_discount")), locale=locale
+    )
+    shipping = to_decimal(
+        first_field(fields, ("shipping", "shipping_amount", "delivery_fee")), locale=locale
+    )
+    total = to_decimal(
+        first_field(fields, ("total", "total_amount", "amount_ttc", "gross_amount")), locale=locale
+    )
 
     findings = _check_invoice_total_arithmetic(doc_name, subtotal, tax, discount, shipping, total)
     raw_items = first_field(fields, ("line_items", "items", "lines"))
-    item_findings, item_amounts = _check_invoice_line_items(doc_name, raw_items, subtotal, total)
+    item_findings, item_amounts = _check_invoice_line_items(
+        doc_name, raw_items, subtotal, total, locale=locale
+    )
     findings.extend(item_findings)
     findings.extend(_check_vat_buckets(doc_name, fields, subtotal, tax))
     findings.extend(_check_statutory_vat_sanity(doc_name, fields, subtotal, tax, locale=locale))
@@ -762,14 +877,20 @@ def analyze_invoice(
     return findings
 
 
-def _extract_deduction_entry(entry: Any) -> Decimal | None:
+def _extract_deduction_entry(entry: Any, *, locale: str | None = None) -> Decimal | None:
     if isinstance(entry, dict):
-        return to_decimal(first_field(entry, ("amount", "value", "total", "employee_amount")))
-    return to_decimal(entry)
+        return to_decimal(
+            first_field(entry, ("amount", "value", "total", "employee_amount")), locale=locale
+        )
+    return to_decimal(entry, locale=locale)
 
 
-def _sum_deduction_list(entries: list[Any]) -> Decimal | None:
-    vals = [amt for entry in entries if (amt := _extract_deduction_entry(entry)) is not None]
+def _sum_deduction_list(entries: list[Any], *, locale: str | None = None) -> Decimal | None:
+    vals = [
+        amt
+        for entry in entries
+        if (amt := _extract_deduction_entry(entry, locale=locale)) is not None
+    ]
     if not vals:
         return None
     if all(v <= 0 for v in vals):
@@ -777,10 +898,10 @@ def _sum_deduction_list(entries: list[Any]) -> Decimal | None:
     return sum(vals, Decimal("0"))
 
 
-def _sum_deduction_dict(mapping: dict[Any, Any]) -> Decimal | None:
+def _sum_deduction_dict(mapping: dict[Any, Any], *, locale: str | None = None) -> Decimal | None:
     vals: list[Decimal] = []
     for x in mapping.values():
-        val = to_decimal(x)
+        val = to_decimal(x, locale=locale)
         if val is not None:
             vals.append(abs(val))
     if not vals:
@@ -788,17 +909,17 @@ def _sum_deduction_dict(mapping: dict[Any, Any]) -> Decimal | None:
     return sum(vals, Decimal("0"))
 
 
-def _sum_deductions(raw_deductions: Any) -> Decimal | None:
+def _sum_deductions(raw_deductions: Any, *, locale: str | None = None) -> Decimal | None:
     """Sum deductions supplied as a list of dicts/numbers, a dict of amounts, or a scalar."""
     if raw_deductions is None:
         return None
     if isinstance(raw_deductions, int | float | Decimal | str):
-        val = to_decimal(raw_deductions)
+        val = to_decimal(raw_deductions, locale=locale)
         return abs(val) if val is not None else None
     if isinstance(raw_deductions, dict):
-        return _sum_deduction_dict(raw_deductions)
+        return _sum_deduction_dict(raw_deductions, locale=locale)
     if isinstance(raw_deductions, list):
-        return _sum_deduction_list(raw_deductions)
+        return _sum_deduction_list(raw_deductions, locale=locale)
     return None
 
 
@@ -1104,29 +1225,42 @@ def _check_payslip_ytd(
     return findings
 
 
-def analyze_payslip(doc_name: str, fields: dict[str, Any]) -> list[FraudFinding]:
+def analyze_payslip(
+    doc_name: str, fields: dict[str, Any], *, locale: str | None = None
+) -> list[FraudFinding]:
     """Verify payslip gross/net/deductions math, earnings sum, YTD monotonicity, and ratio bounds."""
-    gross_pay = to_decimal(first_field(fields, ("gross_pay", "gross_salary", "salaire_brut")))
+    gross_pay = to_decimal(
+        first_field(fields, ("gross_pay", "gross_salary", "salaire_brut")), locale=locale
+    )
     net_pay = to_decimal(
-        first_field(fields, ("net_pay", "net_salary", "net_a_payer", "salaire_net"))
+        first_field(fields, ("net_pay", "net_salary", "net_a_payer", "salaire_net")),
+        locale=locale,
     )
     base_salary = to_decimal(
-        first_field(fields, ("base_salary", "basic_pay", "base_pay", "salaire_de_base"))
+        first_field(fields, ("base_salary", "basic_pay", "base_pay", "salaire_de_base")),
+        locale=locale,
     )
     overtime = to_decimal(
-        first_field(fields, ("overtime", "overtime_pay", "heures_supplementaires"))
+        first_field(fields, ("overtime", "overtime_pay", "heures_supplementaires")),
+        locale=locale,
     )
-    bonuses = to_decimal(first_field(fields, ("bonuses", "bonus", "primes")))
-    allowances = to_decimal(first_field(fields, ("allowances", "commissions", "other_earnings")))
+    bonuses = to_decimal(first_field(fields, ("bonuses", "bonus", "primes")), locale=locale)
+    allowances = to_decimal(
+        first_field(fields, ("allowances", "commissions", "other_earnings")), locale=locale
+    )
     raw_deductions = first_field(fields, ("deductions", "withholdings", "cotisations"))
-    total_deductions = to_decimal(first_field(fields, ("total_deductions", "deductions_total")))
-    ytd_gross = to_decimal(first_field(fields, ("ytd_gross", "cumul_brut", "gross_ytd")))
-    ytd_net = to_decimal(first_field(fields, ("ytd_net", "cumul_net", "net_ytd")))
+    total_deductions = to_decimal(
+        first_field(fields, ("total_deductions", "deductions_total")), locale=locale
+    )
+    ytd_gross = to_decimal(
+        first_field(fields, ("ytd_gross", "cumul_brut", "gross_ytd")), locale=locale
+    )
+    ytd_net = to_decimal(first_field(fields, ("ytd_net", "cumul_net", "net_ytd")), locale=locale)
 
     if all(x is None for x in (gross_pay, net_pay, base_salary, ytd_gross, ytd_net)):
         return []
 
-    itemized_ded = _sum_deductions(raw_deductions)
+    itemized_ded = _sum_deductions(raw_deductions, locale=locale)
     effective_ded = _resolve_effective_deductions(itemized_ded, total_deductions)
 
     findings: list[FraudFinding] = []
@@ -1406,6 +1540,6 @@ def analyze_financial(
         k.lower() in ("gross_pay", "net_pay", "salaire_brut", "salaire_net", "ytd_gross")
         for k in fields
     ):
-        findings.extend(analyze_payslip(doc_name, fields))
+        findings.extend(analyze_payslip(doc_name, fields, locale=locale))
     findings.extend(analyze_dates(doc_name, fields, reference_date=reference_date, locale=locale))
     return findings

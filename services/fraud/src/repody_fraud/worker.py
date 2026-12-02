@@ -12,6 +12,7 @@ from hatchet_sdk import (
     EmptyModel,
     Hatchet,
 )
+from hatchet_sdk.exceptions import NonRetryableException
 from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone, Workflow
 from hatchet_sdk.types.idempotency import TTLBasedIdempotencyConfig
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +41,21 @@ from repody_fraud.schemas.jobs import SCAN_EXECUTION_TIMEOUT, ScanTaskInput
 from repody_fraud.settings import get_settings
 
 _FRAUD_POOL = [DesiredWorkerLabel(key="pool", value="fraud", required=True)]
+# Shared per-account concurrency across pre-check, post-verify, and standalone scans.
+_FRAUD_ACCOUNT_LIMIT = [
+    ConcurrencyExpression(
+        expression=(
+            "has(input.case) ? "
+            "(has(input.case.account_id) && input.case.account_id != null && input.case.account_id != '' "
+            "? 'account:' + input.case.account_id : 'system') : "
+            "'legacy:' + input.tenant_key"
+        ),
+        max_runs=1,
+        limit_strategy=ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
+        name="repody-fraud-per-account",
+        is_tenant_scoped=True,
+    )
+]
 
 
 def _build_worker_service(session: AsyncSession, *, scan_job_id: str | None = None) -> FraudService:
@@ -60,11 +76,15 @@ def build_pre_check_workflow(
         execution_timeout=timedelta(minutes=5),
         retries=2,
         desired_worker_labels=_FRAUD_POOL,
+        concurrency=_FRAUD_ACCOUNT_LIMIT,
     )
     async def pre_check(input: FraudPreCheckInput, _ctx: Context) -> FraudPreCheckOutput:
         async with db.get_session_factory()() as session:
             service = _build_worker_service(session)
-            return await service.run_pre_check(input)
+            try:
+                return await service.run_pre_check(input)
+            except ValidationError as exc:
+                raise NonRetryableException(exc.detail) from exc
 
     return pre_check
 
@@ -80,11 +100,15 @@ def build_post_verify_workflow(
         execution_timeout=timedelta(minutes=10),
         retries=2,
         desired_worker_labels=_FRAUD_POOL,
+        concurrency=_FRAUD_ACCOUNT_LIMIT,
     )
     async def post_verify(input: FraudPostVerifyInput, _ctx: Context) -> FraudPostVerifyOutput:
         async with db.get_session_factory()() as session:
             service = _build_worker_service(session)
-            return await service.run_post_verify(input)
+            try:
+                return await service.run_post_verify(input)
+            except ValidationError as exc:
+                raise NonRetryableException(exc.detail) from exc
 
     return post_verify
 
@@ -93,11 +117,6 @@ def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Work
     scan = client.workflow(
         name=FRAUD_SCAN_WORKFLOW,
         input_validator=ScanTaskInput,
-        concurrency=ConcurrencyExpression(
-            expression="input.tenant_key",
-            max_runs=1,
-            limit_strategy=ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
-        ),
         idempotency=TTLBasedIdempotencyConfig(
             key_expression="input.job_id",
             ttl=timedelta(days=1),
@@ -111,6 +130,7 @@ def build_scan_workflows(client: Hatchet) -> tuple[Workflow[ScanTaskInput], Work
         backoff_factor=2.0,
         backoff_max_seconds=30,
         desired_worker_labels=_FRAUD_POOL,
+        concurrency=_FRAUD_ACCOUNT_LIMIT,
     )
     async def run_scan(input: ScanTaskInput, ctx: Context) -> None:
         try:

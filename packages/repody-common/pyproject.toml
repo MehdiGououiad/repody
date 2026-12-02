@@ -5,6 +5,10 @@ description = "Shared contracts, offline licensing, identifiers, and port protoc
 requires-python = ">=3.14"
 dependencies = ["pydantic>=2.14.3", "pyjwt[crypto]>=2.15.1"]
 
+[project.optional-dependencies]
+db = ["sqlalchemy[asyncio]>=2.1.8", "asyncpg>=0.32.0"]
+s3 = ["boto3>=1.43.127"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

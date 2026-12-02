@@ -7,6 +7,12 @@ from pydantic import BaseModel, Field, model_validator
 
 CONTRACT_VERSION = "1.0"
 
+PIPELINE_WORKFLOW = "core.execute_pipeline"
+IDP_STAGE_TASK = "idp.extract_and_validate"
+FRAUD_PRE_CHECK_TASK = "fraud.pre_check"
+FRAUD_POST_VERIFY_TASK = "fraud.post_verify"
+FRAUD_SCAN_TASK = "fraud.scan"
+
 ModuleSource = Literal["core", "idp", "fraud", "operator"]
 ArtifactKind = Literal[
     "source_document",
@@ -33,6 +39,8 @@ class ArtifactRef(BaseModel):
     mime_type: str
     byte_size: int = Field(ge=0)
     bucket: str | None = None
+    source_artifact_id: str | None = None
+    page: int | None = Field(default=None, ge=1)
 
 
 class CaseRef(BaseModel):
@@ -61,6 +69,7 @@ class FraudFinding(BaseModel):
     detail: str
     page: int | None = Field(default=None, ge=1)
     bbox: tuple[float, float, float, float] | None = None
+    source_artifact_id: str | None = None
     evidence_artifact_id: str | None = None
     signal_class: SignalClass = "corroborating"
     signal_family: str = "general"
@@ -87,6 +96,7 @@ class FraudPreCheckOutput(BaseModel):
     risk_score: int = Field(ge=0, le=100)
     severity: FraudSeverity
     short_circuit_recommended: bool = False
+    incomplete_page_coverage: bool = False
     findings: list[FraudFinding] = Field(default_factory=list)
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
 
@@ -147,17 +157,6 @@ class FraudPostVerifyOutput(BaseModel):
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
 
 
-class FieldOverrideRecord(BaseModel):
-    """Immutable audit record of a human field correction during Maker review."""
-
-    field_path: str
-    before_value: Any
-    after_value: Any
-    actor_sub: str
-    reason: str = Field(min_length=1)
-    created_at: datetime
-
-
 class FourEyesApprovalEvent(BaseModel):
     """Signed Maker-Checker decision that resumes a paused Hatchet durable task."""
 
@@ -173,6 +172,6 @@ class FourEyesApprovalEvent(BaseModel):
 
     @model_validator(mode="after")
     def _enforce_four_eyes(self) -> Self:
-        if self.decision == "approved" and self.maker_sub == self.checker_sub:
+        if self.maker_sub == self.checker_sub:
             raise ValueError("Four-eyes violation: checker_sub must differ from maker_sub.")
         return self

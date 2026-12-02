@@ -9,11 +9,11 @@ import pikepdf
 import pytest
 from httpx import AsyncClient, Response
 from PIL import Image, ImageDraw
+from rapidfuzz.distance import Hamming
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
 from repody_fraud.app.service import FraudService
-from repody_fraud.detectors.fingerprint import hamming_distance
 from repody_fraud.schemas.analyses import (
     SEVERITY_KEYS,
     AnalysisMode,
@@ -264,14 +264,14 @@ class InMemoryFraudStore:
                 continue
             if exclude_case_id is not None and entry["case_id"] == exclude_case_id:
                 continue
-            dist = hamming_distance(entry["phash_bits"], phash_bits)
+            dist = Hamming.distance(entry["phash_bits"], phash_bits, pad=False)
             graph_match = bool(
                 object_graph_hash and entry.get("object_graph_hash") == object_graph_hash
             )
             pdq_dist: int | None = None
             prior_pdq = entry.get("pdq_bits")
             if pdq_bits and prior_pdq and len(pdq_bits) == len(prior_pdq):
-                pdq_dist = hamming_distance(prior_pdq, pdq_bits)
+                pdq_dist = Hamming.distance(prior_pdq, pdq_bits, pad=False)
             if dist <= max_distance or (pdq_dist is not None and pdq_dist <= 31):
                 matches.append(
                     FingerprintMatch(

@@ -10,25 +10,11 @@ from scipy.fft import dct
 from repody_fraud.detectors.render import render_pages_rgb
 from repody_fraud.schemas.analyses import PageFingerprint
 
-_PDQ_SIGNS = np.array([(-1.0) ** k for k in range(1, 17)], dtype=np.float64)
-
 
 def _hash_to_bitstring(value: imagehash.ImageHash) -> str:
     bits = value.hash.flatten()
     bitstring = "".join("1" if bool(bit) else "0" for bit in bits)
     return bitstring.ljust(64, "0")[:64]
-
-
-def hamming_distance_bits(a: str, b: str) -> int:
-    """Compute bitwise Hamming distance between equal-length ``0``/``1`` bitstrings."""
-    if len(a) != len(b):
-        raise ValueError("Bitstrings must have equal length.")
-    return sum(ch_a != ch_b for ch_a, ch_b in zip(a, b, strict=True))
-
-
-def hamming_distance(bits_a: str, bits_b: str) -> int:
-    """Compute bitwise Hamming distance between equal-length ``0``/``1`` bitstrings."""
-    return hamming_distance_bits(bits_a, bits_b)
 
 
 def _rgb_to_pdq_dct_block(rgb: np.ndarray) -> np.ndarray:
@@ -62,38 +48,6 @@ def compute_pdq_bits(rgb: np.ndarray) -> str:
     """Compute a 256-bit DCT PDQ perceptual hash bitstring (Meta PDQ design)."""
     block = _rgb_to_pdq_dct_block(rgb)
     return _dct_block_to_bits(block)
-
-
-def compute_pdq_dihedral_bits(rgb: np.ndarray) -> tuple[str, ...]:
-    """Compute all 8 D4 dihedral (rotation/flip) 256-bit PDQ hashes in a single DCT pass.
-
-    Order: ``(orig, rot90, rot180, rot270, fliplr, flipud, transpose, anti_transpose)``.
-    """
-    b = _rgb_to_pdq_dct_block(rgb)
-    row_s = _PDQ_SIGNS[:, None]
-    col_s = _PDQ_SIGNS[None, :]
-    bt = b.T
-
-    variants = (
-        b,  # 0 deg
-        bt * row_s,  # 90 deg CCW (flipud(transpose))
-        b * row_s * col_s,  # 180 deg
-        bt * col_s,  # 270 deg CCW (fliplr(transpose))
-        b * col_s,  # horizontal flip
-        b * row_s,  # vertical flip
-        bt,  # main-diagonal transpose
-        bt * row_s * col_s,  # anti-diagonal transpose
-    )
-    return tuple(_dct_block_to_bits(v) for v in variants)
-
-
-def min_pdq_dihedral_distance(
-    dihedral_hashes: tuple[str, ...] | list[str], target_bits: str
-) -> int:
-    """Return the minimum 256-bit Hamming distance across all 8 dihedral PDQ orientations."""
-    if not dihedral_hashes:
-        raise ValueError("dihedral_hashes must not be empty.")
-    return min(hamming_distance_bits(h, target_bits) for h in dihedral_hashes)
 
 
 def compute_page_hashes(rgb: np.ndarray, *, page: int = 1) -> PageFingerprint:

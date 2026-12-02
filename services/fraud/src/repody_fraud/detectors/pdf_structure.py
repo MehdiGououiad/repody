@@ -8,7 +8,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any
 
 import defusedxml.ElementTree as DefusedET
@@ -16,6 +16,7 @@ import pikepdf
 
 from repody_common.contracts import FraudFinding, SignalClass
 from repody_fraud.detectors.ingest import extract_pdf_revision_ends
+from repody_fraud.detectors.metadata_dates import parse_iso_datetime, parse_pdf_datetime
 
 # High-risk PDF/image editors and online re-savers that strongly indicate post-generation editing.
 CORROBORATING_EDITOR_PRODUCERS: tuple[str, ...] = (
@@ -55,18 +56,8 @@ CONTEXTUAL_EDITOR_PRODUCERS: tuple[str, ...] = (
     "ghostscript",
 )
 
-# Backwards-compatible aggregate export.
-SUSPICIOUS_PRODUCERS: tuple[str, ...] = (
-    *CORROBORATING_EDITOR_PRODUCERS,
-    "canva",
-)
-
 OVERLAY_SUBTYPES = frozenset({"/FreeText", "/Square", "/Circle", "/Stamp", "/Redact"})
 
-_PDF_DATE_RE = re.compile(
-    r"^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?"
-    r"(?:([Zz])|([+-])(\d{2})'?(\d{2})?'?)?$"
-)
 _SUBSET_PREFIX_RE = re.compile(r"^[A-Z]{6}\+")
 _STRICT_INSTITUTIONAL_DOC_TYPES = frozenset({"bank_statement", "payslip", "identity_doc"})
 _DATE_DRIFT_TOLERANCE_SECONDS = 120.0
@@ -90,48 +81,6 @@ def _docinfo_str(pdf: pikepdf.Pdf, key: str) -> str:
     if not pdf.docinfo or key not in pdf.docinfo:
         return ""
     return str(pdf.docinfo[key]).strip()
-
-
-def _parse_pdf_date(raw: str) -> datetime | None:
-    """Parse ISO 32000 PDF date string ``D:YYYYMMDDHHmmSSOHH'mm'`` into an aware UTC datetime."""
-    text = raw.strip()
-    if not text:
-        return None
-    match = _PDF_DATE_RE.match(text)
-    if not match:
-        return _parse_iso_date(text)
-    year = int(match.group(1))
-    month = int(match.group(2) or "1")
-    day = int(match.group(3) or "1")
-    hour = int(match.group(4) or "0")
-    minute = int(match.group(5) or "0")
-    second = int(match.group(6) or "0")
-    tz: timezone = UTC
-    if match.group(8):
-        sign = 1 if match.group(8) == "+" else -1
-        tz_h = int(match.group(9) or "0")
-        tz_m = int(match.group(10) or "0")
-        tz = timezone(timedelta(hours=sign * tz_h, minutes=sign * tz_m))
-    try:
-        return datetime(year, month, day, hour, minute, second, tzinfo=tz).astimezone(UTC)
-    except ValueError:
-        return None
-
-
-def _parse_iso_date(raw: str) -> datetime | None:
-    """Parse an XMP ISO-8601 timestamp string into an aware UTC datetime."""
-    text = raw.strip()
-    if not text:
-        return None
-    if text.endswith(("Z", "z")):
-        text = text[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
 
 
 def _dict_has_js_action(obj: Any) -> bool:
@@ -544,10 +493,10 @@ def _check_metadata_and_producer(
         allowed_producers=allowed_producers,
     )
 
-    info_created = _parse_pdf_date(snap.info_created_raw)
-    info_mod = _parse_pdf_date(snap.info_mod_raw)
-    xmp_created = _parse_iso_date(snap.xmp_created_raw)
-    xmp_mod = _parse_iso_date(snap.xmp_mod_raw)
+    info_created = parse_pdf_datetime(snap.info_created_raw)
+    info_mod = parse_pdf_datetime(snap.info_mod_raw)
+    xmp_created = parse_iso_datetime(snap.xmp_created_raw)
+    xmp_mod = parse_iso_datetime(snap.xmp_mod_raw)
 
     paradox = _check_timestamp_paradox(info_created, info_mod, xmp_created, xmp_mod)
     if paradox is not None:

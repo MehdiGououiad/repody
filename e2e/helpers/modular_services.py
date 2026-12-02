@@ -1271,14 +1271,15 @@ class SqliteFraudStore:
         pdq_bits: str | None,
         object_graph_hash: str | None,
     ) -> Any:
-        from repody_fraud.detectors.fingerprint import hamming_distance
+        from rapidfuzz.distance import Hamming
+
         from repody_fraud.schemas.analyses import FingerprintMatch
 
         row_map: dict[str, Any] = dict(row)
-        dist = hamming_distance(row_map["phash_bits"], phash_bits)
+        dist = Hamming.distance(row_map["phash_bits"], phash_bits, pad=False)
         prior_pdq = row_map["pdq_bits"]
         pdq_dist = (
-            hamming_distance(prior_pdq, pdq_bits)
+            Hamming.distance(prior_pdq, pdq_bits, pad=False)
             if pdq_bits and prior_pdq and len(pdq_bits) == len(prior_pdq)
             else None
         )

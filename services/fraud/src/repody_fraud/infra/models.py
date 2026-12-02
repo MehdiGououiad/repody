@@ -111,6 +111,7 @@ class FraudFindingRow(Base):
     detail: Mapped[str] = mapped_column(Text)
     page: Mapped[int | None] = mapped_column(Integer)
     bbox: Mapped[list[float] | None] = mapped_column(JSONB)
+    source_artifact_id: Mapped[str | None]
     evidence_artifact_id: Mapped[str | None]
     signal_class: Mapped[str] = mapped_column(
         String(24), default="corroborating", server_default="corroborating"
@@ -132,6 +133,12 @@ class DocumentFingerprint(Base):
     __table_args__ = (
         Index("ix_fingerprints_account_sha", "account_id", "sha256"),
         Index("ix_fingerprints_account_graph", "account_id", "object_graph_hash"),
+        Index(
+            "ix_document_fingerprints_phash_hnsw",
+            "phash_bits",
+            postgresql_using="hnsw",
+            postgresql_ops={"phash_bits": "bit_hamming_ops"},
+        ),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)

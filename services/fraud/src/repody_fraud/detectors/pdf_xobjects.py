@@ -20,6 +20,7 @@ from repody_fraud.detectors.ingest import (
     NormalizedDocument,
     normalize_document,
 )
+from repody_fraud.detectors.metadata_dates import parse_iso_datetime, parse_pdf_datetime
 
 log = structlog.get_logger(__name__)
 
@@ -43,7 +44,6 @@ IMAGE_EDITOR_MARKERS: tuple[str, ...] = (
 
 _EXIF_DATE_RE = re.compile(r"^(\d{4})[:-](\d{2})[:-](\d{2})[ T](\d{2}):(\d{2}):(\d{2})")
 _XMP_PACKET_RE = re.compile(rb"<x:xmpmeta\b.*?</x:xmpmeta>", re.DOTALL)
-_PDF_DATE_RE = re.compile(r"^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?")
 _XMP_EDITOR_KEYS = frozenset({"CreatorTool", "softwareAgent", "History"})
 
 
@@ -65,21 +65,6 @@ def _parse_exif_datetime(raw: str) -> datetime | None:
         return None
 
 
-def _parse_iso_datetime(raw: str) -> datetime | None:
-    text = raw.strip()
-    if not text:
-        return None
-    if text.endswith(("Z", "z")):
-        text = text[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(text)
-    except ValueError:
-        return _parse_exif_datetime(text)
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
-
-
 def _extract_pdf_creation_date(pdf_bytes: bytes | None) -> datetime | None:
     if not pdf_bytes or not pdf_bytes.lstrip().startswith(b"%PDF-"):
         return None
@@ -87,19 +72,7 @@ def _extract_pdf_creation_date(pdf_bytes: bytes | None) -> datetime | None:
         with pikepdf.open(io.BytesIO(pdf_bytes)) as pdf:
             if not pdf.docinfo or "/CreationDate" not in pdf.docinfo:
                 return None
-            raw = str(pdf.docinfo["/CreationDate"]).strip()
-            match = _PDF_DATE_RE.match(raw)
-            if not match:
-                return None
-            return datetime(
-                int(match.group(1)),
-                int(match.group(2) or "1"),
-                int(match.group(3) or "1"),
-                int(match.group(4) or "0"),
-                int(match.group(5) or "0"),
-                int(match.group(6) or "0"),
-                tzinfo=UTC,
-            )
+            return parse_pdf_datetime(str(pdf.docinfo["/CreationDate"]))
     except Exception:
         return None
 
@@ -190,9 +163,9 @@ def _inspect_xmp_packet(
         if key in _XMP_EDITOR_KEYS:
             matched_editors.update(_match_editor_markers(val, "XMP", allowlist))
         elif key == "CreateDate" and xmp_create is None:
-            xmp_create = _parse_iso_datetime(val)
+            xmp_create = parse_iso_datetime(val) or _parse_exif_datetime(val)
         elif key == "ModifyDate" and xmp_modify is None:
-            xmp_modify = _parse_iso_datetime(val)
+            xmp_modify = parse_iso_datetime(val) or _parse_exif_datetime(val)
 
     paradox_reasons: list[str] = []
     if xmp_create and xmp_modify and xmp_modify < xmp_create:

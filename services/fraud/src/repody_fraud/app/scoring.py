@@ -14,22 +14,23 @@ from repody_fraud.schemas.policy import (
 
 _DEFAULT_FAMILY_WEIGHTS: dict[str, float] = {
     "pdf_signatures": 0.78,
-    "pdf_revision": 0.76,
+    "pdf_revision_diff": 0.76,
     "pdf_text_mismatch": 0.78,
     "pdf_fonts": 0.72,
     "pdf_xobjects": 0.68,
     "pdf_structure": 0.66,
     "bank_ledger": 0.78,
     "financial_math": 0.72,
+    "date_logic": 0.72,
     "identity_mrz": 0.78,
-    "identity_checksum": 0.68,
+    "identity_banking": 0.74,
+    "identity_tax_id": 0.74,
+    "identity_contact": 0.65,
     "cross_document": 0.72,
     "template_reuse": 0.72,
-    "visual_neural": 0.70,
     "visual_classical": 0.62,
-    "genai_synthetic": 0.62,
-    "kyc_spoof": 0.66,
     "c2pa_provenance": 0.75,
+    "scan_coverage": 0.35,
     "general": 0.68,
 }
 
@@ -44,24 +45,6 @@ _DISALLOWED_EDITORS: tuple[str, ...] = (
     "inkscape",
     "foxit phantom",
     "nitro",
-)
-
-# Legacy critical deterministic proof codes supported by ``compute_risk_summary`` before
-# all callers populate ``signal_class="hard"`` explicitly.
-_LEGACY_HARD_PROOF_CODES: frozenset[str] = frozenset(
-    {
-        "PDF_SIG_INVALID",
-        "PDF_SIG_MODIFIED_AFTER_SIGNING",
-        "PDF_SIG_SHADOW_ATTACK",
-        "PDF_REVISION_VISUAL_CHANGE",
-        "PDF_REVISION_AMOUNT_ALTERED",
-        "C2PA_MANIFEST_TAMPERED",
-        "BANK_RUNNING_BALANCE_IMPOSSIBLE",
-        "MRZ_CHECK_DIGIT_FAILED",
-        "MRZ_PRINTED_FIELD_MISMATCH",
-        "PDF_TEXT_OCR_WHITEOUT_MISMATCH",
-        "ID_DATE_CHRONOLOGY_ERROR",
-    }
 )
 
 _SEVERITY_RANK: dict[FraudSeverity, int] = {
@@ -341,59 +324,3 @@ def score_findings(
         final_score=final_score,
     )
     return final_score, severity, short_circuit, requires_four_eyes, breakdown
-
-
-def compute_risk_score(
-    findings: list[FraudFinding],
-    *,
-    policy: FraudPolicy | None = None,
-    has_colocation: bool = False,
-) -> tuple[int, FraudSeverity, bool, bool]:
-    """Convenience wrapper around ``score_findings`` using the default generic policy."""
-    score, severity, short_circuit, requires_four_eyes, _breakdown = score_findings(
-        findings,
-        policy=policy or get_default_policy("generic"),
-        has_colocation=has_colocation,
-    )
-    return score, severity, short_circuit, requires_four_eyes
-
-
-def compute_risk_summary(
-    findings: list[FraudFinding],
-    *,
-    short_circuit_threshold: int = 80,
-    four_eyes_threshold: int = 40,
-) -> tuple[int, FraudSeverity, bool, bool]:
-    """Backward-compatible wrapper for legacy callers before policy-aware orchestration."""
-    if not findings:
-        return 0, "clean", False, False
-
-    normalized: list[FraudFinding] = []
-    for item in findings:
-        if (
-            item.signal_class == "corroborating"
-            and item.severity == "critical"
-            and item.code in _LEGACY_HARD_PROOF_CODES
-        ):
-            normalized.append(
-                item.model_copy(
-                    update={
-                        "signal_class": "hard",
-                        "confidence": max(item.confidence, 0.96),
-                    }
-                )
-            )
-        else:
-            normalized.append(item)
-
-    pol = get_default_policy("generic").model_copy(
-        update={
-            "short_circuit_threshold": max(1, min(100, short_circuit_threshold)),
-            "four_eyes_threshold": max(1, min(100, four_eyes_threshold)),
-        }
-    )
-    score, severity, short_circuit, requires_four_eyes, _breakdown = score_findings(
-        normalized,
-        policy=pol,
-    )
-    return score, severity, short_circuit, requires_four_eyes
