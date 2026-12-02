@@ -138,6 +138,10 @@ envFrom:
 {{- $licSecret := include "repody.secretName" (dict "root" . "override" .Values.license.existingSecret) -}}
 {{- $licTokenKey := default "REPODY_LICENSE_TOKEN" .Values.license.tokenKey -}}
 {{- $licPubKey := default "REPODY_LICENSE_PUBLIC_KEY" .Values.license.publicKeyKey -}}
+{{- $s3Secret := include "repody.secretName" (dict "root" . "override" .Values.fraud.s3.existingSecret) -}}
+{{- $s3AccessKey := default "AUDIT_S3_ACCESS_KEY" .Values.fraud.s3.accessKeySecretKey -}}
+{{- $s3SecretKey := default "AUDIT_S3_SECRET_KEY" .Values.fraud.s3.secretKeySecretKey -}}
+{{- $s3Endpoint := default (index .Values.config "AUDIT_S3_ENDPOINT_URL") .Values.fraud.s3.endpointUrl -}}
 - name: REPODY_CORE_DEPLOYMENT_ENVIRONMENT
   value: {{ index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
 - name: REPODY_CORE_DATABASE_URL
@@ -145,8 +149,30 @@ envFrom:
     secretKeyRef: { name: {{ $dbSecret }}, key: {{ $dbKey }} }
 - name: REPODY_CORE_DB_POOL_SIZE
   value: {{ .Values.core.database.poolSize | default 10 | toString | quote }}
+{{- with $s3Endpoint }}
+- name: REPODY_CORE_S3_ENDPOINT_URL
+  value: {{ . | toString | quote }}
+{{- end }}
+- name: REPODY_CORE_S3_REGION
+  value: {{ .Values.fraud.s3.region | default "us-east-1" | quote }}
+- name: REPODY_CORE_S3_BUCKET
+  value: {{ index .Values.config "AUDIT_S3_BUCKET" | default "audit-documents" | toString | quote }}
+{{- if .Values.modules.fraud.enabled }}
+- name: REPODY_CORE_S3_SOURCE_BUCKETS
+  value: {{ .Values.fraud.s3.bucket | default "fraud-artifacts" | quote }}
+{{- end }}
+- name: REPODY_CORE_S3_ACCESS_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ $s3Secret }}, key: {{ $s3AccessKey }} }
+- name: REPODY_CORE_S3_SECRET_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ $s3Secret }}, key: {{ $s3SecretKey }} }
+- name: REPODY_CORE_ENABLED_MODULES
+  value: {{ include "repody.enabledModules" . | quote }}
 - name: REPODY_CORE_OIDC_ENABLED
   value: {{ index .Values.config "AUDIT_OIDC_ENABLED" | default "true" | toString | quote }}
+- name: REPODY_CORE_REQUIRE_CLIENT_GROUP
+  value: {{ index .Values.config "AUDIT_REQUIRE_CLIENT_GROUP" | default "false" | toString | quote }}
 {{- with (index .Values.config "AUDIT_OIDC_ISSUER") }}
 - name: REPODY_CORE_OIDC_ISSUER
   value: {{ . | toString | quote }}
@@ -178,11 +204,6 @@ envFrom:
       {{- if not .Values.core.worker.enabled }}
       optional: true
       {{- end }}
-- name: SENTRY_DSN
-  valueFrom:
-    secretKeyRef: { name: {{ $secret }}, key: BUGSINK_DSN, optional: true }
-- name: SENTRY_RELEASE
-  value: {{ .Values.images.core.tag | default .Chart.AppVersion | quote }}
 {{- end }}
 
 {{/* Environment variables for repody-fraud Hatchet workers (ADR 014: no HTTP API). */}}
@@ -209,6 +230,8 @@ envFrom:
   value: {{ .Values.fraud.s3.region | default "us-east-1" | quote }}
 - name: FRAUD_S3_BUCKET
   value: {{ .Values.fraud.s3.bucket | default "fraud-artifacts" | quote }}
+- name: FRAUD_S3_SOURCE_BUCKETS
+  value: {{ index .Values.config "AUDIT_S3_BUCKET" | default "audit-documents" | toString | quote }}
 - name: FRAUD_S3_ACCESS_KEY
   valueFrom:
     secretKeyRef: { name: {{ $s3Secret }}, key: {{ $s3AccessKey }} }

@@ -39,9 +39,15 @@ function stackEnv() {
 function kubeconform(manifests) {
   const args = ["-strict", "-summary", "-"];
   const local = run("kubeconform", ["-v"]);
-  return local.status === 0
-    ? run("kubeconform", args, manifests)
-    : run("docker", ["run", "--rm", "-i", "ghcr.io/yannh/kubeconform:v0.7.0", ...args], manifests);
+  if (local.status === 0) {
+    return run("kubeconform", args, manifests);
+  }
+  const dockerArgs = ["run", "--rm", "-i", "ghcr.io/yannh/kubeconform:v0.7.0", ...args];
+  let result = run("docker", dockerArgs, manifests);
+  for (let attempt = 1; attempt < 3 && result.status !== 0; attempt += 1) {
+    result = run("docker", dockerArgs, manifests);
+  }
+  return result;
 }
 
 /** Render Helm chart, validate with kubeconform, and assert required/forbidden patterns. */
@@ -307,15 +313,30 @@ if (existsSync(MODULES_COMPOSE)) {
   );
 }
 
-/** Dependabot updates compose.yaml, not the image pinned in backup.sh: they must not drift. */
+/** Dependabot updates compose files, not the images pinned in backup.sh: they must not drift. */
 function samePostgres() {
-  const stack = readFileSync("deploy/vps/compose.yaml", "utf8").match(/image: (postgres:\S+)/)?.[1];
-  const backup = readFileSync("deploy/vps/backup.sh", "utf8").match(
-    /POSTGRES_IMAGE="([^"]+)"/,
-  )?.[1];
-  return stack && stack === backup
-    ? { status: 0 }
-    : { status: 1, stderr: `compose.yaml runs ${stack}, backup.sh restores into ${backup}` };
+  const backupScript = readFileSync("deploy/vps/backup.sh", "utf8");
+  const images = [
+    ["deploy/vps/compose.yaml", /image: (postgres:\S+)/, /^POSTGRES_IMAGE="([^"]+)"/m],
+    [
+      "deploy/vps/compose.modular-staging.yaml",
+      /image: (pgvector\/pgvector:\S+)/,
+      /^MODULE_POSTGRES_IMAGE="([^"]+)"/m,
+    ],
+    [
+      "deploy/compose.modules.yaml",
+      /image: (pgvector\/pgvector:\S+)/,
+      /^MODULE_POSTGRES_IMAGE="([^"]+)"/m,
+    ],
+  ];
+  for (const [file, stackPattern, backupPattern] of images) {
+    const stack = readFileSync(file, "utf8").match(stackPattern)?.[1];
+    const backup = backupScript.match(backupPattern)?.[1];
+    if (!stack || stack !== backup) {
+      return { status: 1, stderr: `${file} runs ${stack}, backup.sh restores into ${backup}` };
+    }
+  }
+  return { status: 0 };
 }
 
 let failed = false;

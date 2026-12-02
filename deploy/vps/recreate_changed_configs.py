@@ -15,14 +15,21 @@ import json
 import subprocess
 from pathlib import Path
 
-COMPOSE = ["docker", "compose", "--env-file", ".env", "--env-file", "release.env"]
+BASE_COMPOSE = ["docker", "compose", "--env-file", ".env", "--env-file", "release.env"]
 STATE = Path(".config-hashes.json")
-NEVER = {"postgres"}  # postgres-init only runs on an empty data volume
+NEVER = {"postgres", "module-postgres"}  # init configs only run on an empty data volume
+
+
+def _compose_cmd() -> list[str]:
+    if Path("compose.modular-staging.yaml").exists():
+        return [*BASE_COMPOSE, "-f", "compose.yaml", "-f", "compose.modular-staging.yaml"]
+    return [*BASE_COMPOSE]
 
 
 def main() -> None:
+    compose = _compose_cmd()
     rendered = subprocess.run(
-        [*COMPOSE, "config", "--format", "json"], check=True, capture_output=True, text=True
+        [*compose, "config", "--format", "json"], check=True, capture_output=True, text=True
     ).stdout
     stack = json.loads(rendered)
     hashes = {
@@ -41,7 +48,7 @@ def main() -> None:
         print(f"configs changed ({', '.join(sorted(changed))}): recreating {' '.join(services)}")
         subprocess.run(
             [
-                *COMPOSE,
+                *compose,
                 "up",
                 "-d",
                 "--wait",

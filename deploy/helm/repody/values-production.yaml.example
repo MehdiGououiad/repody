@@ -97,7 +97,6 @@ ingress:
   host: app.example.com
   apiHost: api.example.com
   # coreHost: core.example.com
-  # fraudHost: fraud.example.com
   tls:
     enabled: true
     secretName: repody-tls

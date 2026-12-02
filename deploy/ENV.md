@@ -178,19 +178,55 @@ is stored, never the address).
 The web container's own environment (Next.js). Locally it comes from `.env.local`
 (`deploy/env.auth.example`); on the VPS, from `deploy/vps/compose.yaml`.
 
-| Variable                                                                     | Purpose                                                                                         |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `BETTER_AUTH_URL`                                                            | The app's public URL (sign-in callbacks; requests from another origin are refused)              |
-| `BETTER_AUTH_SECRET`                                                         | Encrypts the session cookie (secret, at least 32 characters)                                    |
-| `AUTH_KEYCLOAK_ID` / `AUTH_KEYCLOAK_SECRET`                                  | The web app's Keycloak client (`repody-web`)                                                    |
-| `AUTH_KEYCLOAK_ISSUER`                                                       | The realm as the browser reaches it                                                             |
-| `AUTH_KEYCLOAK_INTERNAL_ISSUER`                                              | The realm as the web container reaches it (Compose: `http://keycloak:8080/realms/repody`)       |
-| `AUDIT_OIDC_ENABLED`                                                         | `false`: no sign-in, the API's dev user (local only)                                            |
-| `INTERNAL_API_URL` (or `BACKEND_URL`)                                        | Where `/api/v1/*` goes (Compose: `http://api:8000`); `BACKEND_URL` for `bun run ui` on a laptop |
-| `BUGSINK_DSN` / `BUGSINK_ENVIRONMENT`                                        | Server-side errors to Bugsink, and the environment they are tagged with                         |
-| `NEXT_PUBLIC_BUGSINK_DSN`                                                    | Browser errors to Bugsink; read when the image is built (a build argument)                      |
-| `REPODY_BRAND_NAME`, `_LOGO_URL`, `_ACCENT`, `_BASE`, `_CONTRAST`, `_RADIUS` | White-label name, logo and theme (`lib/theme/brand.ts`); unset keeps Repody's                   |
-| `REPODY_CONTACT_URL` / `REPODY_CONTACT_WHATSAPP`                             | Where a client asks for credits ([Credits](#credits))                                           |
+| Variable                                                                     | Purpose                                                                                                       |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_URL`                                                            | The app's public URL (sign-in callbacks; requests from another origin are refused)                            |
+| `BETTER_AUTH_SECRET`                                                         | Encrypts the session cookie (secret, at least 32 characters)                                                  |
+| `AUTH_KEYCLOAK_ID` / `AUTH_KEYCLOAK_SECRET`                                  | The web app's Keycloak client (`repody-web`)                                                                  |
+| `AUTH_KEYCLOAK_ISSUER`                                                       | The realm as the browser reaches it                                                                           |
+| `AUTH_KEYCLOAK_INTERNAL_ISSUER`                                              | The realm as the web container reaches it (Compose: `http://keycloak:8080/realms/repody`)                     |
+| `AUDIT_OIDC_ENABLED`                                                         | `false`: no sign-in, the API's dev user (local only)                                                          |
+| `INTERNAL_API_URL` (or `BACKEND_URL`)                                        | Where `/api/v1/*` goes (Compose: `http://api:8000`); `BACKEND_URL` for `bun run ui` on a laptop               |
+| `INTERNAL_CORE_API_URL` (or `CORE_API_URL`)                                  | Where `/api/core/v1/*` goes (Core Spine, including Fraud scan/report routes; Compose: `http://core-api:8000`) |
+| `REPODY_ENABLED_MODULES`                                                     | Comma-separated installed product modules (`idp`, `fraud`, or `idp,fraud`)                                    |
+| `BUGSINK_DSN` / `BUGSINK_ENVIRONMENT`                                        | Server-side errors to Bugsink, and the environment they are tagged with                                       |
+| `NEXT_PUBLIC_BUGSINK_DSN`                                                    | Browser errors to Bugsink; read when the image is built (a build argument)                                    |
+| `REPODY_BRAND_NAME`, `_LOGO_URL`, `_ACCENT`, `_BASE`, `_CONTRAST`, `_RADIUS` | White-label name, logo and theme (`lib/theme/brand.ts`); unset keeps Repody's                                 |
+| `REPODY_CONTACT_URL` / `REPODY_CONTACT_WHATSAPP`                             | Where a client asks for credits ([Credits](#credits))                                                         |
+
+## Core Spine (`REPODY_CORE_*`)
+
+Core Spine reads `REPODY_CORE_*` through [`services/core/src/repody_core/settings.py`](../services/core/src/repody_core/settings.py).
+
+| Variable                                                           | Default                       | Purpose                                                                                     |
+| ------------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `REPODY_CORE_DEPLOYMENT_ENVIRONMENT`                               | `development`                 | `production` and `staging` require OIDC                                                     |
+| `REPODY_CORE_DATABASE_URL`                                         | local Postgres                | `postgresql+asyncpg://…` (`repody_core`, secret)                                            |
+| `REPODY_CORE_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET`              | SeaweedFS / `audit-documents` | Object storage for case uploads                                                             |
+| `REPODY_CORE_S3_SOURCE_BUCKETS`                                    | empty                         | Additional buckets Core may serve artifacts from (e.g. `fraud-artifacts`)                   |
+| `REPODY_CORE_S3_ACCESS_KEY` / `_SECRET_KEY`                        | dev keys                      | S3 credentials (secret)                                                                     |
+| `REPODY_CORE_ENABLED_MODULES`                                      | `idp,fraud`                   | Deployed modules intersected with the offline Ed25519 license                               |
+| `REPODY_CORE_LICENSE_TOKEN` / `_LICENSE_PUBLIC_KEY_PEM`            | unset                         | Offline Ed25519 license JWT and public key PEM (secret)                                     |
+| `REPODY_CORE_OIDC_ENABLED` / `_ISSUER` / `_AUDIENCE` / `_JWKS_URL` | `false`                       | Keycloak JWT verification (`REPODY_CORE_REQUIRE_CLIENT_GROUP` scopes multi-tenant accounts) |
+| `REPODY_CORE_HATCHET_ENABLED` / `_WORKER_CONCURRENCY`              | `true` / `8`                  | Durable pipeline scheduling and `pool=core` worker slots                                    |
+| `REPODY_CORE_APPROVAL_SLA_HOURS`                                   | `72`                          | Four-Eyes review SLA target                                                                 |
+
+## Fraud Shield (`FRAUD_*`)
+
+Fraud Shield runs as a pure Hatchet worker (`pool=fraud`, no HTTP API or OIDC config per
+[ADR 014](../docs/adr/014-core-orchestrates-agents.md)) and reads `FRAUD_*` through
+[`services/fraud/src/repody_fraud/settings.py`](../services/fraud/src/repody_fraud/settings.py).
+
+| Variable                                                                   | Default             | Purpose                                                                     |
+| -------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------- |
+| `FRAUD_DATABASE_URL`                                                       | local Postgres      | `postgresql+asyncpg://…` (`repody_fraud` with `pgvector`, secret)           |
+| `FRAUD_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET`                            | `fraud-artifacts`   | Bucket where Fraud writes page previews, heatmaps, and revision diff PNGs   |
+| `FRAUD_S3_SOURCE_BUCKETS`                                                  | empty               | Additional buckets Fraud may read source documents from (`audit-documents`) |
+| `FRAUD_S3_ACCESS_KEY` / `_SECRET_KEY`                                      | dev keys            | S3 credentials (secret)                                                     |
+| `FRAUD_WORKER_CONCURRENCY`                                                 | `4`                 | Concurrent Hatchet task slots per worker replica                            |
+| `FRAUD_MAX_UPLOAD_BYTES` / `FRAUD_MAX_PAGES` / `FRAUD_MAX_PIXELS_PER_PAGE` | 25 MiB / 10 / 16 MP | Bounds for PDF/image normalization                                          |
+| `FRAUD_ENABLE_OCR_DIFF`                                                    | `true`              | Enable RapidOCR visible-text mismatch check on PDFs                         |
+| `FRAUD_TRUST_STORE_PEM_PATH`                                               | unset               | Optional PEM/DER trust store for local pyHanko PDF signature CA validation  |
 
 ## Observability
 

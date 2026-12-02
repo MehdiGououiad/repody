@@ -162,7 +162,7 @@ services:
       # set here rather than left to the image's default.
       SERVER_MSGQUEUE_KIND: postgres
       # Run history kept for a week: our own runs table is the record (AUDIT_RUN_RETENTION_DAYS).
-      SERVER_LIMITS_DEFAULT_707d0855-80ab-4e1f-a156-f1c4546cbf52_RETENTION_PERIOD: 168h
+      SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD: 168h
       # The dashboard, on the server's loopback only (plain HTTP through an SSH tunnel); each
       # stack on the server has its own port.
       SERVER_URL: http://localhost:${HATCHET_DASHBOARD_PORT:-8888}

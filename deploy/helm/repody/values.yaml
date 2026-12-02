@@ -231,7 +231,7 @@ ingress:
   enabled: true
   className: ""
   annotations:
-    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
   host: app.example.com
   # Optional: expose enabled APIs on dedicated hosts (integrators call /v1/... directly).
   apiHost: api.example.com

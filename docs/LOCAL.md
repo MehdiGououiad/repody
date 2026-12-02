@@ -87,16 +87,15 @@ The test creates a temporary dual-module license and an isolated Compose project
 It exercises both standalone modules and IDP-first orchestration through the actual web and
 service containers, then removes the fixture projects and volumes.
 
-Standalone Fraud scans use the CPU Fraud worker and Hatchet. Submit documents or structured fields
-to `POST /api/fraud/v1/analyses` and expect `202 Accepted` with a job ID. Keep the same
-`Idempotency-Key` when retrying a submission with the same inputs. Poll
-`GET /api/fraud/v1/analyses/jobs/{id}` until the job is terminal. Completed jobs return an
-`analysis_id` for the existing report endpoint. Use `POST /api/fraud/v1/analyses/jobs/{id}/cancel`
-to cancel a queued or running scan. Run the queue checks with
-`uv run --locked python e2e/helpers/compose_mode_check.py --mode fraud`. They cover acceptance
-with the worker stopped, replay and conflict handling, cancellation, and recovery after a worker crash
-between writing evidence and publishing the report. The Fraud worker sweeps abandoned attempt
-evidence after the settling window and preserves evidence attached to completed reports.
+Standalone Fraud scans are orchestrated by Core Spine and executed on the CPU Fraud worker pool
+(`pool=fraud`) via Hatchet ([ADR 014](./adr/014-core-orchestrates-agents.md)). Submit documents or
+structured fields to `POST /api/core/v1/fraud/scans` and expect `202 Accepted` with a scan/pipeline
+ID. Keep the same `Idempotency-Key` when retrying a submission with the same inputs. Poll
+`GET /api/core/v1/fraud/scans/{id}` until the scan is terminal (`done`, `failed`, or `cancelled`).
+Completed scans return an `analysis_id` for `GET /api/core/v1/fraud/analyses/{id}`. Use
+`POST /api/core/v1/pipelines/{id}/cancel` to cancel a queued or running scan. Run the end-to-end
+mode checks with `uv run --locked python e2e/helpers/compose_mode_check.py --mode fraud`. They cover
+acceptance with the worker stopped, idempotent replay, cancellation, recovery, and evidence download.
 
 The optional `oidc` profile adds a bundled Keycloak. For Kubernetes/OpenShift modular installs, see [CLUSTER.md](./CLUSTER.md#modular-deployment-profiles).
 
