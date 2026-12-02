@@ -1,6 +1,6 @@
 # Fraud decision benchmark
 
-The benchmark submits labeled documents through the Fraud API, waits for the CPU worker, and records
+The benchmark submits labeled documents through the Core Fraud API, waits for the Fraud CPU worker, and records
 the production decision bands. Run it against a fresh Compose project so results can be compared
 with the same policy, corpus, sample order, and prior fingerprint history. The benchmark creates
 reports and evidence on its target.
@@ -17,9 +17,9 @@ uv run --locked python benchmarks/fraud/evaluate.py /tmp/repody-fraud-samples/ma
 
 On Windows, use a new directory under `$env:TEMP` and enter the deployed build ID explicitly.
 For an isolated Compose project with a different web port, pass
-`--api-base http://127.0.0.1:<port>/api/fraud/v1/`. The optional
+`--api-base http://127.0.0.1:<port>/api/core/v1/fraud/`. The optional
 `REPODY_FRAUD_BENCHMARK_TOKEN` environment variable supplies a tester token when targeting an
-authenticated Fraud API directly.
+authenticated Core API directly.
 
 The fictional smoke corpus contains supported PDF and JPEG formats, UK/US English and French
 invoices (including ambiguous US `MM/DD/YYYY` dates), a bank statement with consistent and

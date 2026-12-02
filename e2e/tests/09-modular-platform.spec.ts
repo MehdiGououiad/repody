@@ -47,7 +47,7 @@ test.describe.serial("Phase 1 Modular Banking Platform E2E", () => {
       page.getByRole("heading", { level: 1, name: "Sovereign Automation Hub" }),
     ).toBeVisible();
 
-    // Open Service Health Popover and confirm repody-core and repody-fraud are online with latency.
+    // Open Service Health Popover and confirm repody-core is online with latency.
     const healthTrigger = page.getByRole("button", { name: /^Service health:/ });
     await expect(healthTrigger).toBeVisible();
     await healthTrigger.click();
@@ -55,10 +55,6 @@ test.describe.serial("Phase 1 Modular Banking Platform E2E", () => {
     const coreRow = page.locator("li", { hasText: "repody-core" });
     await expect(coreRow).toBeVisible();
     await expect(coreRow.getByText(/\d+\s*ms/)).toBeVisible();
-
-    const fraudRow = page.locator("li", { hasText: "repody-fraud" });
-    await expect(fraudRow).toBeVisible();
-    await expect(fraudRow.getByText(/\d+\s*ms/)).toBeVisible();
 
     await page.getByRole("button", { name: "Close service health" }).click();
 
@@ -95,8 +91,8 @@ test.describe.serial("Phase 1 Modular Banking Platform E2E", () => {
     await drawer.getByRole("button", { name: /Run forensic scan/ }).click();
 
     // Verify navigation to /fraud/[id].
-    await expect(page).toHaveURL(/\/fraud\/frd-[a-zA-Z0-9_-]+$/);
-    const match = page.url().match(/\/fraud\/(frd-[^/?#]+)/);
+    await expect(page).toHaveURL(/\/fraud\/frd[_-][a-zA-Z0-9_-]+$/);
+    const match = page.url().match(/\/fraud\/(frd[_-][^/?#]+)/);
     expect(match).not.toBeNull();
     createdFraudAnalysisId = match?.[1] ?? "";
 
@@ -132,12 +128,12 @@ test.describe.serial("Phase 1 Modular Banking Platform E2E", () => {
     page,
   }) => {
     const watch = watchModularErrors(page);
-    expect(createdFraudAnalysisId).toMatch(/^frd-/);
+    expect(createdFraudAnalysisId).toMatch(/^frd[_-]/);
 
     // Start from the Fraud Shield analysis and click Escalate to Pipelines & Approvals.
     await page.goto(`${MODULAR_WEB_URL}/fraud/${createdFraudAnalysisId}`);
     await page.getByRole("link", { name: /Escalate to Pipelines & Approvals/ }).click();
-    await expect(page).toHaveURL(/\/cases\?new=1&fraudAnalysisId=frd-/);
+    await expect(page).toHaveURL(/\/cases\?new=1&fraudAnalysisId=frd[_-]/);
 
     const drawer = page.getByRole("dialog");
     await expect(drawer.getByRole("heading", { name: "New governance pipeline" })).toBeVisible();

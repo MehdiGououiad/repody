@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { fraudOrigin } from "@/lib/api/backend-origin";
+import { coreOrigin } from "@/lib/api/backend-origin";
 import { verifySession } from "@/lib/auth/dal";
 import { hasModule } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
@@ -16,10 +16,10 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 async function loadServerAnalysis(id: string): Promise<FraudAnalysis | null> {
-  const origin = fraudOrigin();
+  const origin = coreOrigin();
   if (!origin) return null;
   const token = await verifySession();
-  const res = await fetch(`${origin}/v1/analyses/${encodeURIComponent(id)}`, {
+  const res = await fetch(`${origin}/v1/fraud/analyses/${encodeURIComponent(id)}`, {
     cache: "no-store",
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     signal: AbortSignal.timeout(5000),

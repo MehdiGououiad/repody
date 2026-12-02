@@ -18,7 +18,7 @@ import { useHasCore, useHasModule, useOidcEnabled } from "@/modules/core/entitle
 
 const REFRESH_MS = 30_000;
 
-type ServiceId = "idp" | "fraud" | "core";
+type ServiceId = "idp" | "core";
 
 type ServiceProbe = {
   id: ServiceId;
@@ -67,16 +67,12 @@ async function probeAll(specs: ServiceSpec[]): Promise<ServiceProbe[]> {
 export function BackendStatus() {
   const t = useTranslations("shell.health");
   const hasIdp = useHasModule("idp");
-  const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
   const oidcEnabled = useOidcEnabled();
 
   const specs: ServiceSpec[] = [
     ...(hasIdp
       ? [{ id: "idp" as const, serviceName: "repody-idp", url: "/api/v1/healthz/live" }]
-      : []),
-    ...(hasFraud
-      ? [{ id: "fraud" as const, serviceName: "repody-fraud", url: "/api/fraud/v1/healthz/live" }]
       : []),
     ...(hasCore
       ? [{ id: "core" as const, serviceName: "repody-core", url: "/api/core/v1/healthz/live" }]
@@ -88,7 +84,7 @@ export function BackendStatus() {
     isFetching,
     refetch,
   } = useQuery({
-    queryKey: ["service-health", hasIdp, hasFraud, hasCore],
+    queryKey: ["service-health", hasIdp, hasCore],
     queryFn: () => probeAll(specs),
     refetchInterval: REFRESH_MS,
     retry: false,

@@ -50,7 +50,7 @@ export function normalizeBboxToPercent(bbox: readonly [number, number, number, n
 }
 
 export function artifactImageUrl(analysisId: string, artifactId: string): string {
-  return `/api/fraud/v1/analyses/${encodeURIComponent(analysisId)}/artifacts/${encodeURIComponent(artifactId)}`;
+  return `/api/core/v1/fraud/analyses/${encodeURIComponent(analysisId)}/artifacts/${encodeURIComponent(artifactId)}`;
 }
 
 export function severityToGlyph(

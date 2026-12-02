@@ -7,7 +7,6 @@ from repody_fraud.schemas.analyses import (
     AnalysisMode,
     AnalysisResponse,
     FingerprintMatch,
-    FraudAnalysisListResponse,
     PageFingerprint,
 )
 from repody_fraud.schemas.policy import FraudPolicy, ScoreBreakdown
@@ -50,16 +49,6 @@ class FraudStore(Protocol):
         *,
         account: str | None,
     ) -> AnalysisResponse | None: ...
-
-    async def list_analyses(
-        self,
-        *,
-        account: str | None,
-        severity: FraudSeverity | None = None,
-        q: str | None = None,
-        limit: int = 25,
-        offset: int = 0,
-    ) -> FraudAnalysisListResponse: ...
 
     async def find_similar_fingerprints(
         self,

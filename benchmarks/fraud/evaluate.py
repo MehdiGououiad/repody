@@ -1,5 +1,5 @@
 # ruff: noqa: T201 - a command-line benchmark writes its report to stdout
-"""Evaluate Fraud Shield decisions through its standalone scan API."""
+"""Evaluate Fraud Shield decisions through Core's Fraud scan API (ADR 014)."""
 
 import argparse
 import hashlib
@@ -16,11 +16,18 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, Field
 
-from repody_fraud.schemas.jobs import ScanJobResponse
-
 Decision = Literal["auto_pass", "four_eyes_review", "short_circuit_reject"]
 Partition = Literal["smoke", "calibration", "holdout"]
 OUTCOMES = ("auto_pass", "four_eyes_review", "short_circuit_reject", "unscored")
+
+
+class ScanJob(BaseModel):
+    id: str
+    status: Literal[
+        "queued", "running", "waiting_approval", "done", "rejected", "failed", "cancelled"
+    ]
+    analysis_id: str | None = None
+    error: str | None = None
 
 
 class Sample(BaseModel):
@@ -98,7 +105,7 @@ def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout:
     with path.open("rb") as document:
         accepted = checked(
             client.post(
-                "analyses",
+                "scans",
                 headers={"Idempotency-Key": f"{run_id}-{sample.id}"},
                 data={
                     "document_type": sample.document_type,
@@ -111,16 +118,16 @@ def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout:
             202,
         )
 
-    job = ScanJobResponse.model_validate(accepted)
-    job_url = f"analyses/jobs/{job.id}"
+    job = ScanJob.model_validate(accepted)
+    job_url = f"scans/{job.id}"
     deadline = time.monotonic() + timeout
     while job.status in {"queued", "running"}:
         if time.monotonic() >= deadline:
             raise TimeoutError("Scan did not reach a terminal state before the deadline.")
         time.sleep(0.5)
-        job = ScanJobResponse.model_validate(checked(client.get(job_url), 200))
+        job = ScanJob.model_validate(checked(client.get(job_url), 200))
 
-    if job.status != "completed" or not job.analysis_id:
+    if job.status != "done" or not job.analysis_id:
         raise ScanError(f"Scan ended with status {job.status}.")
     return Report.model_validate(checked(client.get(f"analyses/{job.analysis_id}"), 200))
 
@@ -192,7 +199,7 @@ def evaluate(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
-    parser.add_argument("--api-base", default="http://127.0.0.1:3000/api/fraud/v1/")
+    parser.add_argument("--api-base", default="http://127.0.0.1:3000/api/core/v1/fraud/")
     parser.add_argument("--partition", choices=["smoke", "calibration", "holdout"], required=True)
     parser.add_argument("--timeout", type=float, default=180, help="Seconds to wait for one scan")
     parser.add_argument(

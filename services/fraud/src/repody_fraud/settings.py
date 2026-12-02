@@ -1,14 +1,13 @@
-"""Environment settings for ``repody-fraud`` (``FRAUD_*``)."""
+"""Environment settings for the ``repody-fraud`` Hatchet worker (``FRAUD_*``)."""
 
 from functools import lru_cache
-from typing import Self
 
-from pydantic import NonNegativeInt, PositiveFloat, PositiveInt, SecretStr, model_validator
+from pydantic import NonNegativeInt, PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class FraudSettings(BaseSettings):
-    """Configuration for Fraud Shield REST API and CPU/GPU Hatchet workers."""
+    """Configuration for Fraud Shield CPU Hatchet workers (ADR 014)."""
 
     model_config = SettingsConfigDict(
         env_prefix="FRAUD_",
@@ -20,7 +19,6 @@ class FraudSettings(BaseSettings):
     database_url: SecretStr = SecretStr("postgresql+asyncpg://localhost:5432/repody_fraud")
     db_pool_size: PositiveInt = 10
     db_max_overflow: NonNegativeInt = 4
-    health_timeout_seconds: PositiveFloat = 2.0
 
     # Object storage (SeaweedFS / S3)
     s3_endpoint_url: str = "http://localhost:8333"
@@ -30,15 +28,7 @@ class FraudSettings(BaseSettings):
     s3_bucket: str = "fraud-artifacts"
     s3_source_buckets: str = ""
 
-    # Auth (Keycloak OIDC)
-    oidc_enabled: bool = False
-    require_client_group: bool = False
-    oidc_issuer: str | None = None
-    oidc_audience: str | None = None
-    oidc_jwks_url: str | None = None
-
     # Hatchet worker
-    hatchet_enabled: bool = False
     worker_concurrency: PositiveInt = 4
 
     # Forensics thresholds
@@ -52,17 +42,6 @@ class FraudSettings(BaseSettings):
 
     # Optional on-prem PEM/DER trust store for PDF signature CA validation
     trust_store_pem_path: str | None = None
-
-    @model_validator(mode="after")
-    def _validate_runtime_security(self) -> Self:
-        if self.oidc_enabled and not self.oidc_issuer:
-            raise ValueError("FRAUD_OIDC_ISSUER is required when OIDC is enabled.")
-        if self.deployment_environment in ("production", "staging"):
-            if not self.oidc_enabled:
-                raise ValueError("FRAUD_OIDC_ENABLED must be true in production and staging.")
-            if not self.oidc_audience:
-                raise ValueError("FRAUD_OIDC_AUDIENCE is required in production and staging.")
-        return self
 
 
 @lru_cache

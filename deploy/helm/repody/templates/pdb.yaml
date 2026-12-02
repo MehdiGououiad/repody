@@ -9,11 +9,8 @@
 {{- $_ := set $components "core-worker" .Values.core.worker }}
 {{- end }}
 {{- end }}
-{{- if .Values.modules.fraud.enabled }}
-{{- $_ := set $components "fraud" .Values.fraud }}
-{{- if .Values.fraud.workers.enabled }}
+{{- if and .Values.modules.fraud.enabled .Values.fraud.workers.enabled }}
 {{- $_ := set $components "fraud-worker" .Values.fraud.workers }}
-{{- end }}
 {{- end }}
 {{- range $component, $spec := $components }}
 {{- with $spec.podDisruptionBudget }}

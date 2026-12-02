@@ -173,12 +173,9 @@ core:
       { enabled: false, minReplicas: 1, maxReplicas: 6, targetCPUUtilizationPercentage: 75 }
     podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
 
-# Fraud Shield Agent (rendered when modules.fraud.enabled is true):
+# Fraud Shield Agent (rendered when modules.fraud.enabled is true; Hatchet worker only per ADR 014):
 # Tier 1 PDF/C2PA/signature forensics, Tier 2 math/IBAN/MRZ checks, Tier 3 visual forensics.
 fraud:
-  replicas: 2
-  # Optional OIDC audience override (defaults to config.AUDIT_OIDC_AUDIENCE).
-  oidcAudience: ""
   # Logical DB `repody_fraud` (with pgvector) on shared Postgres, or point existingSecret to a
   # physically separate Postgres cluster Secret (Tier-1 bank isolation, ADR 013).
   database:
@@ -195,11 +192,6 @@ fraud:
     secretKeySecretKey: AUDIT_S3_SECRET_KEY
   # Non-secret FRAUD_* tuning overrides (no secrets/passwords/tokens).
   config: {}
-  resources:
-    requests: { cpu: 250m, memory: 512Mi, ephemeral-storage: 256Mi }
-    limits: { memory: 1Gi, ephemeral-storage: 2Gi }
-  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
-  podDisruptionBudget: { enabled: true, minAvailable: 1 }
   # Hatchet workers (label pool=fraud) that run the Fraud tasks.
   workers:
     enabled: true
@@ -244,7 +236,6 @@ ingress:
   # Optional: expose enabled APIs on dedicated hosts (integrators call /v1/... directly).
   apiHost: api.example.com
   coreHost: ""
-  fraudHost: ""
   tls:
     enabled: true
     secretName: repody-tls

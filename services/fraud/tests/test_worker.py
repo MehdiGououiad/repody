@@ -9,16 +9,12 @@ from repody_fraud.infra.queue import (
     FRAUD_POST_VERIFY_TASK,
     FRAUD_PRE_CHECK_TASK,
     FRAUD_SCAN_TASK,
-    FRAUD_SCAN_UPKEEP,
-    FRAUD_SCAN_WORKFLOW,
 )
 
 
 def test_worker_registers_fraud_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     client = Mock()
     client.task.side_effect = lambda **options: lambda _task: options["name"]
-    workflows = {name: Mock(name=name) for name in (FRAUD_SCAN_WORKFLOW, FRAUD_SCAN_UPKEEP)}
-    client.workflow.side_effect = lambda **options: workflows[options["name"]]
     settings = SimpleNamespace(worker_concurrency=2)
     monkeypatch.setattr(worker, "hatchet", lambda: client)
     monkeypatch.setattr(worker, "get_settings", lambda: settings)
@@ -27,9 +23,7 @@ def test_worker_registers_fraud_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
 
     config = client.worker.call_args.kwargs
     assert config["labels"] == {"pool": "fraud"}
-    expected = {FRAUD_PRE_CHECK_TASK, FRAUD_POST_VERIFY_TASK, FRAUD_SCAN_TASK} | set(
-        workflows.values()
-    )
+    expected = {FRAUD_PRE_CHECK_TASK, FRAUD_POST_VERIFY_TASK, FRAUD_SCAN_TASK}
     assert set(config["workflows"]) == expected
     assert config["lifespan"] is worker.lifespan
     task_options = {call.kwargs["name"]: call.kwargs for call in client.task.call_args_list}

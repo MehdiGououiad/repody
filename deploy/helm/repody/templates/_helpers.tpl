@@ -185,7 +185,7 @@ envFrom:
   value: {{ .Values.images.core.tag | default .Chart.AppVersion | quote }}
 {{- end }}
 
-{{/* Environment variables shared by repody-fraud API and CPU/GPU Hatchet workers. */}}
+{{/* Environment variables for repody-fraud Hatchet workers (ADR 014: no HTTP API). */}}
 {{- define "repody.fraudEnv" -}}
 {{- $secret := required "existingSecret is required" .Values.existingSecret -}}
 {{- $dbSecret := include "repody.secretName" (dict "root" . "override" .Values.fraud.database.existingSecret) -}}
@@ -215,38 +215,13 @@ envFrom:
 - name: FRAUD_S3_SECRET_KEY
   valueFrom:
     secretKeyRef: { name: {{ $s3Secret }}, key: {{ $s3SecretKey }} }
-- name: FRAUD_OIDC_ENABLED
-  value: {{ index .Values.config "AUDIT_OIDC_ENABLED" | default "true" | toString | quote }}
-{{- with (index .Values.config "AUDIT_OIDC_ISSUER") }}
-- name: FRAUD_OIDC_ISSUER
-  value: {{ . | toString | quote }}
-{{- end }}
-{{- $fraudAudience := default (index .Values.config "AUDIT_OIDC_AUDIENCE") .Values.fraud.oidcAudience }}
-{{- with $fraudAudience }}
-- name: FRAUD_OIDC_AUDIENCE
-  value: {{ . | toString | quote }}
-{{- end }}
-{{- with (index .Values.config "AUDIT_OIDC_JWKS_URL") }}
-- name: FRAUD_OIDC_JWKS_URL
-  value: {{ . | toString | quote }}
-{{- end }}
-- name: FRAUD_HATCHET_ENABLED
-  value: {{ ternary "true" "false" .Values.fraud.workers.enabled | quote }}
 - name: HATCHET_CLIENT_TOKEN
   valueFrom:
     secretKeyRef:
       name: {{ $secret }}
       key: HATCHET_CLIENT_TOKEN
-      {{- if not .Values.fraud.workers.enabled }}
-      optional: true
-      {{- end }}
 {{- range $k, $v := .Values.fraud.config }}
 - name: {{ $k }}
   value: {{ $v | toString | quote }}
 {{- end }}
-- name: SENTRY_DSN
-  valueFrom:
-    secretKeyRef: { name: {{ $secret }}, key: BUGSINK_DSN, optional: true }
-- name: SENTRY_RELEASE
-  value: {{ .Values.images.fraud.tag | default .Chart.AppVersion | quote }}
 {{- end }}

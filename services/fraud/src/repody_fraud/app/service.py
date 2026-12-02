@@ -41,7 +41,6 @@ from repody_fraud.schemas.analyses import (
     AnalysisResponse,
     DetectorResult,
     FingerprintMatch,
-    FraudAnalysisListResponse,
     GeneratedEvidence,
     PageFingerprint,
     evidence_storage_prefix,
@@ -105,34 +104,6 @@ def _score_scan(
         four_eyes = True
         breakdown = breakdown.model_copy(update={"decision_band": "four_eyes_review"})
     return findings + coverage_warnings, score, severity, short_circuit, four_eyes, breakdown
-
-
-def _standalone_sources(
-    analysis_id: str,
-    files: list[tuple[str, bytes, str]],
-    max_upload_bytes: int,
-) -> list[tuple[ArtifactRef, bytes]]:
-    sources: list[tuple[ArtifactRef, bytes]] = []
-    for idx, (file_name, raw, mime_type) in enumerate(files):
-        if not raw:
-            raise ValidationError(f"{file_name} is empty.")
-        if len(raw) > max_upload_bytes:
-            raise ValidationError(f"{file_name} exceeds maximum upload size.")
-        sources.append(
-            (
-                ArtifactRef(
-                    artifact_id=new_id("src"),
-                    module="fraud",
-                    kind="source_document",
-                    storage_key=f"fraud/{analysis_id}/source-{idx}-{file_name}",
-                    sha256=hashlib.sha256(raw).hexdigest(),
-                    mime_type=mime_type,
-                    byte_size=len(raw),
-                ),
-                raw,
-            )
-        )
-    return sources
 
 
 def _findings_for_source(
@@ -755,56 +726,6 @@ class FraudService:
             generated_artifacts=report.generated_artifacts,
         )
 
-    async def run_standalone_analysis(
-        self,
-        *,
-        files: list[tuple[str, bytes, str]],
-        extracted_data: dict[str, Any] | None,
-        account_id: str | None,
-        case_id: str | None = None,
-        document_type: str = "generic",
-        locale: str | None = None,
-        analysis_id: str | None = None,
-    ) -> AnalysisResponse:
-        """Run the full set of checks for standalone scans."""
-        if not files and not extracted_data:
-            raise ValidationError("Provide at least one file or extracted_data JSON.")
-
-        analysis_id = analysis_id or new_id("frd")
-        doc_type = resolve_document_type(document_type)
-        return await self._analyze(
-            analysis_id=analysis_id,
-            account_id=account_id,
-            case_id=case_id or new_id("case"),
-            mode="standalone",
-            document_type=doc_type,
-            blobs=_standalone_sources(analysis_id, files, get_settings().max_upload_bytes),
-            source_filenames=[filename for filename, _, _ in files],
-            extracted_data=extracted_data,
-            document_context=_standalone_document_context(
-                extracted_data, doc_type=doc_type, locale=locale
-            ),
-        )
-
-    async def list_analyses(
-        self,
-        *,
-        account_id: str | None,
-        severity: FraudSeverity | None = None,
-        q: str | None = None,
-        limit: int = 25,
-        offset: int = 0,
-    ) -> FraudAnalysisListResponse:
-        """List Fraud Shield analyses visible to ``account_id`` ordered newest first."""
-        clean_q = q.strip() if q and q.strip() else None
-        return await self._store.list_analyses(
-            account=account_id,
-            severity=severity,
-            q=clean_q,
-            limit=limit,
-            offset=offset,
-        )
-
     async def get_analysis(
         self,
         analysis_id: str,
@@ -816,17 +737,3 @@ class FraudService:
         if record is None:
             raise NotFoundError(f"Analysis {analysis_id} was not found.")
         return record
-
-    async def get_artifact_bytes(
-        self,
-        analysis_id: str,
-        artifact_id: str,
-        *,
-        account_id: str | None,
-    ) -> tuple[bytes, str]:
-        """Download a generated forensic heatmap/diff/preview artifact for ``analysis_id``."""
-        record = await self.get_analysis(analysis_id, account_id=account_id)
-        target = next((a for a in record.generated_artifacts if a.artifact_id == artifact_id), None)
-        if target is None:
-            raise NotFoundError(f"Artifact {artifact_id} was not found.")
-        return await self._storage.get_bytes(target.storage_key), target.mime_type

@@ -3,14 +3,13 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Text, case, cast, func, or_, select, text
+from sqlalchemy import case, cast, or_, select, text
 from sqlalchemy.dialects.postgresql import BIT
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
-from repody_fraud.infra.job_repository import SqlFraudJobStore
 from repody_fraud.infra.models import (
     DocumentFingerprint,
     FraudAnalysis,
@@ -18,12 +17,9 @@ from repody_fraud.infra.models import (
     FraudPolicyRow,
 )
 from repody_fraud.schemas.analyses import (
-    SEVERITY_KEYS,
     AnalysisMode,
     AnalysisResponse,
     FingerprintMatch,
-    FraudAnalysisListResponse,
-    FraudAnalysisSummary,
     PageFingerprint,
 )
 from repody_fraud.schemas.policy import (
@@ -90,9 +86,8 @@ def _analysis_to_schema(row: FraudAnalysis) -> AnalysisResponse:
 class SqlFraudStore:
     """Async SQLAlchemy 2.1 + pgvector persistence backend for Fraud Shield."""
 
-    def __init__(self, session: AsyncSession, *, scan_job_id: str | None = None) -> None:
+    def __init__(self, session: AsyncSession) -> None:
         self._session = session
-        self._scan_job_id = scan_job_id
 
     async def ping(self) -> bool:
         await self._session.execute(text("SELECT 1"))
@@ -195,9 +190,9 @@ class SqlFraudStore:
             ],
         )
         self._session.add(row)
-        if fingerprint_batches or self._scan_job_id is not None:
+        if fingerprint_batches:
             await self._session.flush()
-            for sha256, fingerprints in fingerprint_batches or []:
+            for sha256, fingerprints in fingerprint_batches:
                 self._add_fingerprints(
                     analysis_id=analysis_id,
                     case_id=case_id,
@@ -205,8 +200,6 @@ class SqlFraudStore:
                     sha256=sha256,
                     fingerprints=fingerprints,
                 )
-        if self._scan_job_id is not None:
-            await SqlFraudJobStore(self._session).publish(self._scan_job_id, analysis_id)
         await self._session.commit()
         return _analysis_to_schema(row)
 
@@ -225,118 +218,6 @@ class SqlFraudStore:
             stmt = stmt.where(FraudAnalysis.account_id == account)
         row = await self._session.scalar(stmt)
         return _analysis_to_schema(row) if row else None
-
-    async def list_analyses(
-        self,
-        *,
-        account: str | None,
-        severity: FraudSeverity | None = None,
-        q: str | None = None,
-        limit: int = 25,
-        offset: int = 0,
-    ) -> FraudAnalysisListResponse:
-        facet_filters: list[Any] = []
-        if account is not None:
-            facet_filters.append(FraudAnalysis.account_id == account)
-        if q:
-            facet_filters.append(
-                or_(
-                    FraudAnalysis.id.icontains(q, autoescape=True),
-                    FraudAnalysis.case_id.icontains(q, autoescape=True),
-                    cast(FraudAnalysis.source_filenames, Text).icontains(q, autoescape=True),
-                )
-            )
-
-        facet_stmt = (
-            select(
-                FraudAnalysis.severity,
-                func.count(FraudAnalysis.id),
-                func.coalesce(
-                    func.sum(case((FraudAnalysis.requires_four_eyes.is_(True), 1), else_=0)),
-                    0,
-                ),
-            )
-            .where(*facet_filters)
-            .group_by(FraudAnalysis.severity)
-        )
-        facet_rows = (await self._session.execute(facet_stmt)).all()
-        counts_by_severity: dict[FraudSeverity, int] = dict.fromkeys(SEVERITY_KEYS, 0)
-        requires_four_eyes_count = 0
-        for sev, cnt, four_eyes_cnt in facet_rows:
-            if sev in counts_by_severity:
-                counts_by_severity[sev] = int(cnt)
-            requires_four_eyes_count += int(four_eyes_cnt or 0)
-
-        total = (
-            counts_by_severity[severity]
-            if severity is not None
-            else sum(counts_by_severity.values())
-        )
-        if total == 0:
-            return FraudAnalysisListResponse(
-                items=[],
-                total=0,
-                counts_by_severity=counts_by_severity,
-                requires_four_eyes_count=requires_four_eyes_count,
-            )
-
-        list_filters = [*facet_filters]
-        if severity is not None:
-            list_filters.append(FraudAnalysis.severity == severity)
-
-        rows = list(
-            await self._session.scalars(
-                select(FraudAnalysis)
-                .where(*list_filters)
-                .order_by(FraudAnalysis.created_at.desc(), FraudAnalysis.id.desc())
-                .offset(offset)
-                .limit(limit)
-            )
-        )
-        if not rows:
-            return FraudAnalysisListResponse(
-                items=[],
-                total=total,
-                counts_by_severity=counts_by_severity,
-                requires_four_eyes_count=requires_four_eyes_count,
-            )
-
-        analysis_ids = [row.id for row in rows]
-        finding_rows = (
-            await self._session.execute(
-                select(FraudFindingRow.analysis_id, func.count(FraudFindingRow.id))
-                .where(FraudFindingRow.analysis_id.in_(analysis_ids))
-                .group_by(FraudFindingRow.analysis_id)
-            )
-        ).all()
-        findings_counts = {aid: int(cnt) for aid, cnt in finding_rows}
-
-        items = [
-            FraudAnalysisSummary(
-                id=row.id,
-                case_id=row.case_id,
-                mode=row.mode,
-                created_at=row.created_at,
-                source_filenames=list(row.source_filenames or []),
-                risk_score=row.risk_score,
-                severity=row.severity,
-                findings_count=findings_counts.get(row.id, 0),
-                short_circuit_recommended=row.short_circuit_recommended,
-                requires_four_eyes=row.requires_four_eyes,
-                artifact_count=len(row.generated_artifacts or []),
-                document_type=resolve_document_type(row.document_type),
-                policy_version=row.policy_version,
-                decision_band=row.decision_band,  # type: ignore[arg-type]
-                score_breakdown=_parse_breakdown(row.score_breakdown),
-            )
-            for row in rows
-        ]
-        return FraudAnalysisListResponse(
-            items=items,
-            total=total,
-            counts_by_severity=counts_by_severity,
-            requires_four_eyes_count=requires_four_eyes_count,
-        )
 
     def _add_fingerprints(
         self,

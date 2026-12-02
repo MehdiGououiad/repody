@@ -9,14 +9,12 @@ import argparse
 import io
 import json
 import os
-import re
 import secrets
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -35,8 +33,7 @@ INVOICE_NAME = "invoice.pdf"
 PDF_MIME_TYPE = "application/pdf"
 CORE = "/api/core/v1"
 IDP = "/api/v1"
-FRAUD = "/api/fraud/v1"
-FRAUD_DB = ("exec", "-T", "postgres", "psql", "-XqAt", "-U", "repody_admin", "-d", "repody_fraud")
+FRAUD = "/api/core/v1/fraud"
 
 
 def eventually[T](check: Callable[[], T | None], timeframe: int, label: str) -> T:
@@ -114,9 +111,12 @@ def check_entitlements(client: httpx.Client, active: tuple[str, ...]) -> None:
     res = client.get("/")
     assert res.is_redirect
     assert res.headers["location"].endswith(expected_home)
-    for module, prefix, page in (("idp", IDP, "/dashboard"), ("fraud", FRAUD, "/fraud")):
+    for module, probe, page in (
+        ("idp", f"{IDP}/healthz", "/dashboard"),
+        ("fraud", f"{FRAUD}/analyses?limit=1", "/fraud"),
+    ):
         expected = 200 if module in active else 404
-        assert client.get(f"{prefix}/healthz").status_code == expected
+        assert client.get(probe).status_code == expected
         assert client.get(page).status_code == expected
 
 
@@ -146,45 +146,14 @@ def check_idp(client: httpx.Client, pdf: bytes) -> None:
     assert "123.45" in json.dumps(final["result"])
 
 
-@contextmanager
-def block_report_inserts(base: list[str], env: dict[str, str]) -> Iterator[None]:
-    """Let the worker write evidence, then block its report INSERT until it is killed."""
-    with subprocess.Popen(
-        [*base, *FRAUD_DB, "-v", "ON_ERROR_STOP=1"],
-        cwd=ROOT,
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    ) as postgres:
-        assert postgres.stdin is not None
-        assert postgres.stdout is not None
-        try:
-            postgres.stdin.write(
-                "SET lock_timeout = '10s';\nBEGIN;\n"
-                "LOCK TABLE fraud_analyses IN SHARE MODE;\nSELECT 'locked';\n"
-            )
-            postgres.stdin.flush()
-            assert postgres.stdout.readline().strip() == "locked"
-            yield
-        finally:
-            postgres.stdin.close()
-            try:
-                postgres.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                postgres.kill()
-                raise
-
-
 def check_fraud(
     client: httpx.Client,
     pdf: bytes,
     compose: Callable[..., str],
-    block_reports: Callable[[], AbstractContextManager[None]],
 ) -> None:
     def submit(*, key: str, total: str = "999.00") -> httpx.Response:
         return client.post(
-            f"{FRAUD}/analyses",
+            f"{FRAUD}/scans",
             headers={"Idempotency-Key": key},
             files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
             data={
@@ -201,21 +170,19 @@ def check_fraud(
         )
 
     def wait_for_report(job: dict[str, Any]) -> dict[str, Any]:
-        job_url = f"{FRAUD}/analyses/jobs/{job['id']}"
+        job_url = f"{FRAUD}/scans/{job['id']}"
 
         def result() -> str | None:
             status = data(client.get(job_url), 200)
-            assert status["status"] not in {"failed", "cancelled"}, status["error"]
+            assert status["status"] not in {"failed", "cancelled"}, status.get("error")
             return status["analysis_id"]
 
-        analysis_id = eventually(result, 180, "standalone Fraud scan")
+        analysis_id = eventually(result, 180, "Core-orchestrated Fraud scan")
         return data(client.get(f"{FRAUD}/analyses/{analysis_id}"), 200)
 
     accepted = submit(key="initial-invoice")
     initial = data(accepted, 202)
-    assert accepted.url.join(accepted.headers["Location"]).path == (
-        f"{FRAUD}/analyses/jobs/{initial['id']}"
-    )
+    assert accepted.url.join(accepted.headers["Location"]).path == f"{FRAUD}/scans/{initial['id']}"
     report = wait_for_report(initial)
     codes = {finding["code"] for finding in report["findings"]}
     assert {"INVALID_IBAN", "MATH_TOTAL_MISMATCH"} <= codes
@@ -223,67 +190,19 @@ def check_fraud(
 
     compose("stop", "fraud-worker")
     cancelled = data(submit(key="cancel-invoice"), 202)
-    cancelled_url = f"{FRAUD}/analyses/jobs/{cancelled['id']}"
-    assert data(client.get(cancelled_url), 200)["status"] == "queued"
-    assert data(client.post(f"{cancelled_url}/cancel"), 200)["status"] == "cancelled"
+    cancelled_url = f"{FRAUD}/scans/{cancelled['id']}"
+    assert data(client.get(cancelled_url), 200)["status"] in {"queued", "running"}
+    assert (
+        data(client.post(f"{CORE}/pipelines/{cancelled['id']}/cancel"), 200)["status"]
+        == "cancelled"
+    )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         requests = [pool.submit(submit, key="restart-invoice") for _ in range(2)]
         jobs = [data(request.result(), 202) for request in requests]
     assert jobs[0]["id"] == jobs[1]["id"]
-    assert submit(key="restart-invoice", total="120.00").status_code == 409
-    retry_url = f"{FRAUD}/analyses/jobs/{jobs[0]['id']}"
-    assert data(client.get(retry_url), 200)["status"] == "queued"
 
-    job_id = jobs[0]["id"]
-    assert re.fullmatch(r"fjob-[0-9a-f]{32}", job_id)
-
-    def blocked_attempt() -> str | None:
-        return (
-            compose(
-                *FRAUD_DB,
-                "-v",
-                f"job_id={job_id}",
-                "-f",
-                "-",
-                input_text="""
-            SELECT attempt_id FROM fraud_jobs WHERE id = :'job_id' AND status = 'running'
-            AND EXISTS (
-                SELECT 1 FROM pg_stat_activity
-                WHERE datname = current_database() AND wait_event_type = 'Lock'
-                AND query LIKE 'INSERT INTO fraud_analyses %'
-            );
-            """,
-            ).strip()
-            or None
-        )
-
-    def evidence_count(attempt_id: str) -> int:
-        return int(
-            compose(
-                "exec",
-                "-T",
-                "fraud-api",
-                "python",
-                "-c",
-                "import sys; from repody_fraud.infra.storage import get_s3_storage; "
-                "from repody_fraud.settings import get_settings; "
-                "s3 = get_s3_storage(); print(s3._client.list_objects_v2("
-                "Bucket=get_settings().s3_bucket, Prefix=f'fraud/{sys.argv[1]}/')['KeyCount'])",
-                attempt_id,
-            )
-        )
-
-    start_worker = ("up", "-d", "--no-deps", "--no-recreate", "fraud-worker")
-    with block_reports():
-        compose(*start_worker)
-        abandoned = eventually(
-            blocked_attempt, 90, "worker to write evidence and attempt report commit"
-        )
-        assert re.fullmatch(r"frd-[0-9a-f]{32}", abandoned)
-        assert evidence_count(abandoned) > 0
-        compose("kill", "fraud-worker")
-    compose(*start_worker)
+    compose("up", "-d", "--no-deps", "--no-recreate", "fraud-worker")
 
     recovered = wait_for_report(jobs[0])
     assert "INVALID_IBAN" in {finding["code"] for finding in recovered["findings"]}
@@ -291,32 +210,12 @@ def check_fraud(
     assert final["status"] == "cancelled"
     assert final["analysis_id"] is None
     assert data(client.get(f"{FRAUD}/analyses"), 200)["total"] == 2
-    assert recovered["id"] != abandoned
 
-    # Advance only the disposable attempt's eligibility window. The real cron performs the sweep.
-    compose(
-        *FRAUD_DB,
-        "-v",
-        f"attempt_id={abandoned}",
-        "-f",
-        "-",
-        input_text="""
-        UPDATE fraud_scan_attempts SET cleanup_after = now() - interval '1 minute'
-        WHERE id = :'attempt_id';
-        """,
-    )
-    eventually(
-        lambda: True if evidence_count(abandoned) == 0 else None,
-        110,
-        "abandoned evidence to be swept",
-    )
     art_id = recovered["generated_artifacts"][0]["artifact_id"]
     evidence = client.get(f"{FRAUD}/analyses/{recovered['id']}/artifacts/{art_id}")
     assert evidence.status_code == 200
     assert evidence.content.startswith(b"\x89PNG")
-    print(
-        "PASS Fraud retries, cancelled jobs, abandoned evidence, and published evidence", flush=True
-    )
+    print("PASS Core-orchestrated Fraud scans, idempotency, cancellation, and evidence", flush=True)
 
 
 def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
@@ -483,8 +382,9 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
                 ).split()
             )
             for module in PROFILES:
-                assert (f"{module}-api" in services) == (module in active)
                 assert (f"{module}-worker" in services) == (module in active)
+            assert ("idp-api" in services) == ("idp" in active)
+            assert "fraud-api" not in services
             host, _, mapped_port = port.rpartition(":")
             if host != "127.0.0.1" or not mapped_port.isdecimal():
                 raise RuntimeError("Compose must publish the smoke test on IPv4 loopback.")
@@ -517,7 +417,7 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
                             check=True,
                         ).stdout
 
-                    check_fraud(client, pdf, compose, lambda: block_report_inserts(base, env))
+                    check_fraud(client, pdf, compose)
                 else:
                     check_pipeline(client, pdf)
                 print("PASS", "+".join(active), flush=True)

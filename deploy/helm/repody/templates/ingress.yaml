@@ -7,9 +7,6 @@
 {{- if and (include "repody.coreEnabled" .) .Values.ingress.coreHost }}
 {{- $routes = append $routes (dict "host" .Values.ingress.coreHost "service" (printf "%s-core" $fullname) "port" 8000) }}
 {{- end }}
-{{- if and .Values.modules.fraud.enabled .Values.ingress.fraudHost }}
-{{- $routes = append $routes (dict "host" .Values.ingress.fraudHost "service" (printf "%s-fraud" $fullname) "port" 8000) }}
-{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

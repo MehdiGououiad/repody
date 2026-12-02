@@ -233,35 +233,15 @@ def test_policy_defaults_and_analysis_schema_extensions() -> None:
     assert summary.decision_band is None
 
 
-def test_fraud_settings_requires_oidc_in_production_and_staging() -> None:
-    from pydantic import ValidationError
-
+def test_fraud_settings_are_worker_only_without_http_or_oidc_fields() -> None:
     from repody_fraud.settings import FraudSettings
 
-    for env in ("production", "staging"):
-        with pytest.raises(ValidationError, match="FRAUD_OIDC_ENABLED"):
-            FraudSettings(deployment_environment=env, oidc_enabled=False)
-
-        with pytest.raises(ValidationError, match="FRAUD_OIDC_ISSUER"):
-            FraudSettings(
-                deployment_environment=env,
-                oidc_enabled=True,
-                oidc_issuer=None,
-                oidc_audience="repody-api",
-            )
-
-        with pytest.raises(ValidationError, match="FRAUD_OIDC_AUDIENCE"):
-            FraudSettings(
-                deployment_environment=env,
-                oidc_enabled=True,
-                oidc_issuer="https://auth.example.com/realms/repody",
-                oidc_audience=None,
-            )
-
-        valid = FraudSettings(
-            deployment_environment=env,
-            oidc_enabled=True,
-            oidc_issuer="https://auth.example.com/realms/repody",
-            oidc_audience="repody-api",
-        )
-        assert valid.oidc_enabled is True
+    settings = FraudSettings(
+        deployment_environment="production",
+        s3_bucket="fraud-artifacts",
+        s3_source_buckets="audit-documents, core-cases",
+    )
+    assert settings.s3_bucket == "fraud-artifacts"
+    assert settings.s3_source_buckets == "audit-documents, core-cases"
+    assert not hasattr(settings, "oidc_enabled")
+    assert not hasattr(settings, "cors_origins")

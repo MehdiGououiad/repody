@@ -63,7 +63,9 @@ describe("fraud helpers", () => {
       width: "50.00%",
       height: "50.00%",
     });
-    expect(artifactImageUrl("frd-1", "art-2")).toBe("/api/fraud/v1/analyses/frd-1/artifacts/art-2");
+    expect(artifactImageUrl("frd-1", "art-2")).toBe(
+      "/api/core/v1/fraud/analyses/frd-1/artifacts/art-2",
+    );
   });
 
   test("severityToMeterTone, severityToGlyph, and severityBadgeClass map all severities accessibly", () => {

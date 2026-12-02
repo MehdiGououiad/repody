@@ -2297,7 +2297,6 @@ dependencies = [
     { name = "c2pa-python" },
     { name = "defusedxml" },
     { name = "exifread" },
-    { name = "fastapi" },
     { name = "fonttools" },
     { name = "hatchet-sdk" },
     { name = "holidays" },
@@ -2315,9 +2314,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyhanko" },
-    { name = "pyjwt", extra = ["crypto"] },
     { name = "pypdfium2" },
-    { name = "python-multipart" },
     { name = "python-stdnum" },
     { name = "rapidfuzz" },
     { name = "rapidocr" },
@@ -2327,7 +2324,6 @@ dependencies = [
     { name = "scipy" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "structlog" },
-    { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.metadata]
@@ -2339,7 +2335,6 @@ requires-dist = [
     { name = "c2pa-python", specifier = ">=0.39.0" },
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "exifread", specifier = ">=3.5.0" },
-    { name = "fastapi", specifier = ">=0.162.3" },
     { name = "fonttools", specifier = ">=4.68.0" },
     { name = "hatchet-sdk", specifier = ">=1.46.0,<2" },
     { name = "holidays", specifier = ">=0.100" },
@@ -2357,9 +2352,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pydantic-settings", specifier = ">=2.16.2" },
     { name = "pyhanko", specifier = ">=0.38.2" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
-    { name = "python-multipart", specifier = ">=0.0.33" },
     { name = "python-stdnum", specifier = ">=2.2" },
     { name = "rapidfuzz", specifier = ">=3.14.0" },
     { name = "rapidocr", specifier = ">=3.10.0" },
@@ -2369,7 +2362,6 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.16.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.8" },
     { name = "structlog", specifier = ">=26.1.0" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
 
 [[package]]

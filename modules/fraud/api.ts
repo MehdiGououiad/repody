@@ -1,10 +1,19 @@
 import type { FraudAnalysis, FraudAnalysisListResponse, FraudListParams } from "./types";
 
-const ANALYSES_PATH = "/api/fraud/v1/analyses";
+const ANALYSES_PATH = "/api/core/v1/fraud/analyses";
+const SCANS_PATH = "/api/core/v1/fraud/scans";
 
 type FraudScanJob = {
   id: string;
-  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  status:
+    | "queued"
+    | "running"
+    | "waiting_maker"
+    | "waiting_checker"
+    | "done"
+    | "rejected"
+    | "failed"
+    | "cancelled";
   analysis_id: string | null;
   error: string | null;
 };
@@ -25,7 +34,7 @@ function requestSignal(timeoutMs: number, signal?: AbortSignal) {
 }
 
 async function waitForScan(accepted: FraudScanJob, signal?: AbortSignal): Promise<FraudScanJob> {
-  const statusUrl = `${ANALYSES_PATH}/jobs/${encodeURIComponent(accepted.id)}`;
+  const statusUrl = `${SCANS_PATH}/${encodeURIComponent(accepted.id)}`;
   const deadline = Date.now() + 95 * 60_000;
 
   async function poll(job: FraudScanJob, interval: number): Promise<FraudScanJob> {
@@ -84,7 +93,7 @@ export async function analyzeDocument(
   const headers = { "Idempotency-Key": crypto.randomUUID() };
   function submit() {
     options?.signal?.throwIfAborted();
-    return fetch(ANALYSES_PATH, {
+    return fetch(SCANS_PATH, {
       method: "POST",
       headers,
       body: form,
