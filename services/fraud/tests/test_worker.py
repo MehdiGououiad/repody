@@ -8,6 +8,7 @@ from repody_fraud import worker
 from repody_fraud.infra.queue import (
     FRAUD_POST_VERIFY_TASK,
     FRAUD_PRE_CHECK_TASK,
+    FRAUD_SCAN_TASK,
     FRAUD_SCAN_UPKEEP,
     FRAUD_SCAN_WORKFLOW,
 )
@@ -26,13 +27,16 @@ def test_worker_registers_fraud_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
 
     config = client.worker.call_args.kwargs
     assert config["labels"] == {"pool": "fraud"}
-    expected = {FRAUD_PRE_CHECK_TASK, FRAUD_POST_VERIFY_TASK} | set(workflows.values())
+    expected = {FRAUD_PRE_CHECK_TASK, FRAUD_POST_VERIFY_TASK, FRAUD_SCAN_TASK} | set(
+        workflows.values()
+    )
     assert set(config["workflows"]) == expected
     assert config["lifespan"] is worker.lifespan
     task_options = {call.kwargs["name"]: call.kwargs for call in client.task.call_args_list}
     expected_labels = [DesiredWorkerLabel(key="pool", value="fraud", required=True)]
     assert task_options[FRAUD_PRE_CHECK_TASK]["desired_worker_labels"] == expected_labels
     assert task_options[FRAUD_POST_VERIFY_TASK]["desired_worker_labels"] == expected_labels
+    assert task_options[FRAUD_SCAN_TASK]["desired_worker_labels"] == expected_labels
     client.worker.return_value.start.assert_called_once_with()
 
 

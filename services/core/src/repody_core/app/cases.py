@@ -1,4 +1,4 @@
-"""Use cases for domain-agnostic cases and operational platform summaries."""
+"""Use cases for domain-agnostic cases, artifacts, and operational platform summaries."""
 
 import hashlib
 from dataclasses import dataclass
@@ -17,9 +17,10 @@ from repody_core.schemas.cases import (
     CaseStatusFilter,
     CreateCaseRequest,
 )
-from repody_core.schemas.errors import ForbiddenError, NotFoundError
+from repody_core.schemas.errors import CoreError, ForbiddenError, NotFoundError
 
 log = structlog.get_logger(__name__)
+MAX_ARTIFACT_READ_BYTES = 50 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -36,10 +37,18 @@ def normalize_case_status(status: CaseStatusFilter | None) -> CaseStatus | None:
     return status
 
 
+async def _cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys: list[str]) -> None:
+    for key in keys:
+        try:
+            await storage.delete(key)
+        except Exception:
+            log.warning("case_upload_cleanup_failed", case_id=case_id, key=key)
+
+
 async def _store_source_uploads(
     storage: CaseArtifactStorage, case_id: str, uploads: tuple[SourceUpload, ...]
-) -> list[ArtifactCreate]:
-    """Return verified artifact metadata and clean up if a storage write fails."""
+) -> tuple[list[ArtifactCreate], list[str]]:
+    """Return verified artifact metadata and uploaded keys, cleaning up on write error."""
     artifacts: list[ArtifactCreate] = []
     stored: list[str] = []
     try:
@@ -58,13 +67,9 @@ async def _store_source_uploads(
                 )
             )
     except Exception:
-        for key in stored:
-            try:
-                await storage.delete(key)
-            except Exception:
-                log.warning("case_upload_cleanup_failed", case_id=case_id)
+        await _cleanup_stored_keys(storage, case_id, stored)
         raise
-    return artifacts
+    return artifacts, stored
 
 
 async def create_case(
@@ -81,21 +86,28 @@ async def create_case(
         raise ForbiddenError("Upload case documents to attach them to a client case.")
     case_id = new_id("case")
     artifacts = list(request.artifacts)
+    uploaded_keys: list[str] = []
     if uploads:
         if storage is None:
             raise RuntimeError("Source document storage is not configured.")
-        artifacts.extend(await _store_source_uploads(storage, case_id, uploads))
+        uploaded_artifacts, uploaded_keys = await _store_source_uploads(storage, case_id, uploads)
+        artifacts.extend(uploaded_artifacts)
     scoped_request = request.model_copy(
         update={
             "account_id": account_id if account_id is not None else request.account_id,
             "artifacts": artifacts,
         }
     )
-    return await store.create_case(
-        case_id=case_id,
-        actor_sub=actor_sub,
-        request=scoped_request,
-    )
+    try:
+        return await store.create_case(
+            case_id=case_id,
+            actor_sub=actor_sub,
+            request=scoped_request,
+        )
+    except Exception:
+        if storage is not None and uploaded_keys:
+            await _cleanup_stored_keys(storage, case_id, uploaded_keys)
+        raise
 
 
 async def get_case(store: CoreStore, *, case_id: str, account_id: str | None) -> CaseResponse:
@@ -104,6 +116,29 @@ async def get_case(store: CoreStore, *, case_id: str, account_id: str | None) ->
     if case is None:
         raise NotFoundError(f"Case {case_id} was not found.")
     return case
+
+
+async def get_case_artifact_bytes(
+    store: CoreStore,
+    storage: CaseArtifactStorage,
+    *,
+    case_id: str,
+    artifact_id: str,
+    account_id: str | None,
+) -> tuple[bytes, str]:
+    """Download an authenticated case or module-generated artifact from S3."""
+    artifact = await store.get_artifact(case_id, artifact_id, account=account_id)
+    if artifact is None:
+        raise NotFoundError(f"Artifact {artifact_id} was not found.")
+    try:
+        data = await storage.get(
+            artifact.storage_key,
+            bucket=artifact.bucket,
+            max_bytes=MAX_ARTIFACT_READ_BYTES,
+        )
+    except ValueError as exc:
+        raise CoreError(400, str(exc)) from exc
+    return data, artifact.mime_type
 
 
 async def list_cases(

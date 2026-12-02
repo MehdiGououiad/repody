@@ -8,6 +8,7 @@ import structlog
 from hatchet_sdk import (
     ConcurrencyExpression,
     ConcurrencyLimitStrategy,
+    Context,
     DesiredWorkerLabel,
     DurableContext,
     EmptyModel,
@@ -16,7 +17,7 @@ from hatchet_sdk import (
     UserEventCondition,
     or_,
 )
-from hatchet_sdk.runnables.workflow import Standalone, Workflow
+from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone, Workflow
 from hatchet_sdk.types.idempotency import TTLBasedIdempotencyConfig
 from sqlalchemy.exc import IntegrityError
 
@@ -31,10 +32,12 @@ from repody_core.infra.queue import (
 )
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.schemas.cases import PipelineStatus
+from repody_core.schemas.errors import ConflictError
 from repody_core.schemas.hashing import canonical_sha256
 from repody_core.schemas.pipelines import (
     PipelineApprovalRequest,
     PipelineApprovalState,
+    PipelineStageRecord,
     PipelineStatusUpdate,
     PipelineTaskInput,
 )
@@ -116,7 +119,24 @@ async def read_pipeline_approval(
 
 async def record_pipeline_status(input: PipelineStatusUpdate, _ctx: Any) -> None:
     async with db.get_session_factory()() as session:
-        await SqlCoreStore(session).set_pipeline_status(input.pipeline_id, input.status)
+        try:
+            await SqlCoreStore(session).set_pipeline_status(
+                input.pipeline_id,
+                input.status,
+                error=input.error,
+                latest_approval_id=input.latest_approval_id,
+            )
+        except ConflictError:
+            log.info(
+                "pipeline_status_already_terminal",
+                pipeline_id=input.pipeline_id,
+                attempted=input.status,
+            )
+
+
+async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Any) -> None:
+    async with db.get_session_factory()() as session:
+        await SqlCoreStore(session).record_stage_result(input)
 
 
 # Re-read only if a decision event was lost (its push failed after the commit); a decision normally
@@ -130,12 +150,7 @@ async def wait_for_pipeline_approval(
     read_approval: Standalone[PipelineApprovalRequest, PipelineApprovalState],
     approval_sla: timedelta,
 ) -> PipelineApprovalState:
-    """Wait durably for the checker's decision, until the approval deadline.
-
-    Each round reads the committed state, then waits for the decision event. Events pushed since
-    just before the read also count (``consider_events_since``), so a decision taken between the
-    read and the wait is not missed.
-    """
+    """Wait durably for the checker's decision, until the approval deadline."""
     deadline = await ctx.aio_now() + approval_sla
     attempt = 0
     while True:
@@ -169,12 +184,13 @@ async def wait_for_pipeline_approval(
 def build_pipeline_workflows(
     client: Hatchet,
 ) -> tuple[
-    Standalone[PipelineTaskInput, dict[str, Any]],
+    Workflow[PipelineTaskInput],
     Standalone[PipelineApprovalRequest, PipelineApprovalState],
     Standalone[PipelineStatusUpdate, None],
+    Standalone[PipelineStageRecord, None],
     Workflow[EmptyModel],
 ]:
-    """Keep database operations in children of the durable pipeline."""
+    """Build Core's Hatchet durable pipeline workflow, failure hook, and DB helper tasks."""
     settings = get_settings()
     invoker = HatchetStageInvoker(client)
     core_pool = [DesiredWorkerLabel(key="pool", value="core", required=True)]
@@ -203,28 +219,66 @@ def build_pipeline_workflows(
         desired_worker_labels=core_pool,
         retries=2,
     )(record_pipeline_status)
+    record_stage = client.task(
+        name="core.pipeline_stage_result",
+        input_validator=PipelineStageRecord,
+        desired_worker_labels=core_pool,
+        retries=2,
+    )(record_pipeline_stage_result)
 
-    @client.durable_task(
+    pipeline = client.workflow(
         name=PIPELINE_WORKFLOW,
         input_validator=PipelineTaskInput,
-        execution_timeout=timedelta(hours=settings.approval_sla_hours + 1),
-        schedule_timeout=timedelta(hours=1),
-        desired_worker_labels=core_pool,
         idempotency=TTLBasedIdempotencyConfig(
             key_expression="has(input.pipeline_run_id) && input.pipeline_run_id != null "
             "? input.pipeline_run_id : input.case.case_id",
             ttl=timedelta(days=7),
         ),
     )
+
+    @pipeline.durable_task(
+        name="execute",
+        execution_timeout=timedelta(hours=settings.approval_sla_hours + 1),
+        schedule_timeout=timedelta(hours=1),
+        desired_worker_labels=core_pool,
+    )
     async def execute_pipeline(input: PipelineTaskInput, ctx: DurableContext) -> dict[str, Any]:
-        async def set_status(status: PipelineStatus) -> None:
+        status_step = 0
+
+        async def set_status(
+            status: PipelineStatus,
+            *,
+            error: str | None = None,
+            latest_approval_id: str | None = None,
+        ) -> None:
+            nonlocal status_step
             if input.pipeline_run_id:
+                status_step += 1
                 await record_status.aio_run(
-                    PipelineStatusUpdate(pipeline_id=input.pipeline_run_id, status=status)
+                    PipelineStatusUpdate(
+                        pipeline_id=input.pipeline_run_id,
+                        status=status,
+                        error=error,
+                        latest_approval_id=latest_approval_id,
+                    ),
+                    child_key=f"status:{input.pipeline_run_id}:{status_step}",
+                )
+
+        async def on_stage_result(record: PipelineStageRecord) -> None:
+            if input.pipeline_run_id:
+                await record_stage.aio_run(
+                    record,
+                    child_key=f"stage_result:{input.pipeline_run_id}:{record.stage_index}",
                 )
 
         async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
-            await set_status("waiting_approval")
+            # Create or load the ApprovalTask first, then link latest_approval_id on PipelineRun.
+            initial_state = await read_approval.aio_run(
+                request, child_key=f"approval:{request.approval_id}:init"
+            )
+            if initial_state.status == "invalid":
+                return initial_state
+            await set_status("waiting_approval", latest_approval_id=request.approval_id)
             state = await wait_for_pipeline_approval(
                 request, ctx, read_approval, timedelta(hours=settings.approval_sla_hours)
             )
@@ -235,34 +289,57 @@ def build_pipeline_workflows(
         await set_status("running")
         try:
             result = await execute_pipeline_stages(
-                input, invoker=invoker, wait_for_approval=wait_for_approval
+                input,
+                invoker=invoker,
+                wait_for_approval=wait_for_approval,
+                on_stage_result=on_stage_result,
             )
-        except Exception:
-            await set_status("failed")
+        except Exception as exc:
+            await set_status("failed", error=str(exc) or "Pipeline stage failed.")
             raise
         status: PipelineStatus
+        error_msg: str | None = None
         if result["status"] == "completed":
             status = "done"
         elif result["status"] in ("short_circuited", "rejected"):
             status = "rejected"
         else:
             status = "failed"
-        await set_status(status)
+            error_msg = f"Pipeline ended with status: {result['status']}."
+        await set_status(status, error=error_msg)
         return result
 
-    return execute_pipeline, read_approval, record_status, upkeep
+    @pipeline.on_failure_task(retries=2)
+    async def on_pipeline_failure(input: PipelineTaskInput, _ctx: Context) -> None:
+        if not input.pipeline_run_id:
+            return
+        async with db.get_session_factory()() as session:
+            try:
+                await SqlCoreStore(session).set_pipeline_status(
+                    input.pipeline_run_id,
+                    "failed",
+                    error="Pipeline execution terminated unexpectedly.",
+                )
+            except ConflictError:
+                log.info(
+                    "pipeline_failure_hook_already_terminal",
+                    pipeline_id=input.pipeline_run_id,
+                )
+
+    return pipeline, read_approval, record_status, record_stage, upkeep
 
 
 def main() -> None:
     """Start the ``pool=core`` Hatchet worker."""
     settings = get_settings()
     client = hatchet()
+    workflows: list[BaseWorkflow[Any]] = list(build_pipeline_workflows(client))
     worker = client.worker(
         "repody-core-worker",
         slots=settings.worker_concurrency,
         durable_slots=settings.worker_concurrency,
         labels={"pool": "core"},
-        workflows=list(build_pipeline_workflows(client)),
+        workflows=workflows,
         lifespan=lifespan,
     )
     worker.start()

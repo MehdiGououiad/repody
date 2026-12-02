@@ -18,6 +18,7 @@ def test_core_tables_exist_without_idp_coupling() -> None:
         "cases",
         "artifacts",
         "pipeline_runs",
+        "pipeline_stage_results",
         "approval_tasks",
         "field_overrides",
         "audit_events",

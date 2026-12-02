@@ -8,8 +8,15 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from pydantic import TypeAdapter
 
-from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
+from repody_common.contracts import (
+    ArtifactRef,
+    FourEyesApprovalEvent,
+    FourEyesDecision,
+    FraudFinding,
+    FraudSeverity,
+)
 from repody_common.entitlements import (
     EntitlementState,
     LicenseClaims,
@@ -33,9 +40,33 @@ from repody_core.schemas.cases import (
     CaseStatus,
     CaseSummaryOut,
     CreateCaseRequest,
+    PipelineStatus,
+)
+from repody_core.schemas.errors import ConflictError, NotFoundError
+from repody_core.schemas.fraud import (
+    SEVERITY_KEYS,
+    FraudAnalysisDetail,
+    FraudAnalysisListResponse,
+    FraudAnalysisMode,
+    FraudAnalysisSummary,
 )
 from repody_core.schemas.hashing import GENESIS_HASH, compute_event_hash
-from repody_core.schemas.pipelines import PipelineRunResponse, PipelineTaskInput
+from repody_core.schemas.pipelines import (
+    PipelineKind,
+    PipelineRunResponse,
+    PipelineStage,
+    PipelineStageRecord,
+    PipelineTaskInput,
+    StageResultResponse,
+)
+
+_STAGES_ADAPTER: TypeAdapter[list[PipelineStage]] = TypeAdapter(list[PipelineStage])
+_FRAUD_STAGE_KINDS = ("fraud_scan", "fraud_pre_check", "fraud_post_verify")
+_STAGE_KIND_TO_MODE: dict[str, FraudAnalysisMode] = {
+    "fraud_scan": "standalone",
+    "fraud_pre_check": "pre_check",
+    "fraud_post_verify": "post_verify",
+}
 
 
 class InMemoryCoreStore:
@@ -44,6 +75,9 @@ class InMemoryCoreStore:
     def __init__(self) -> None:
         self.cases: dict[str, CaseResponse] = {}
         self.pipelines: dict[str, PipelineRunResponse] = {}
+        self.pipeline_accounts: dict[str, str | None] = {}
+        self.pipeline_idempotency: dict[tuple[str | None, str], str] = {}
+        self.stage_results: list[tuple[str, str, str | None, StageResultResponse]] = []
         self.approvals: dict[str, ApprovalTaskResponse] = {}
         self.events: list[AuditEventResponse] = []
 
@@ -115,9 +149,12 @@ class InMemoryCoreStore:
                     sha256=item.sha256,
                     mime_type=item.mime_type,
                     byte_size=item.byte_size,
+                    position=pos,
+                    source_artifact_id=item.source_artifact_id,
+                    page=item.page,
                     created_at=now,
                 )
-                for item in request.artifacts
+                for pos, item in enumerate(request.artifacts)
             ],
         )
         self.cases[case_id] = case
@@ -136,6 +173,18 @@ class InMemoryCoreStore:
         if case is None or (account is not None and case.account_id != account):
             return None
         return case
+
+    async def get_artifact(
+        self,
+        case_id: str,
+        artifact_id: str,
+        *,
+        account: str | None,
+    ) -> ArtifactResponse | None:
+        case = await self.get_case(case_id, account=account)
+        if case is None:
+            return None
+        return next((a for a in case.artifacts if a.id == artifact_id), None)
 
     async def list_cases(
         self,
@@ -196,27 +245,50 @@ class InMemoryCoreStore:
         actor_sub: str,
         account_id: str | None,
         dispatch_input: PipelineTaskInput,
+        kind: PipelineKind = "pipeline",
+        idempotency_key: str | None = None,
     ) -> PipelineRunResponse:
+        _ = dispatch_input
         now = datetime.now(UTC)
         run = PipelineRunResponse(
             id=pipeline_id,
             case_id=case_id,
-            stages=deepcopy(stages),
+            kind=kind,
+            stages=_STAGES_ADAPTER.validate_python(deepcopy(stages)),
             status="queued",
             hatchet_run_id=None,
+            error=None,
+            latest_approval_id=None,
+            stage_results=[],
             created_at=now,
             finished_at=None,
         )
         self.pipelines[pipeline_id] = run
+        self.pipeline_accounts[pipeline_id] = account_id
+        if idempotency_key is not None:
+            self.pipeline_idempotency[(account_id, idempotency_key)] = pipeline_id
         self._append(
             actor_sub=actor_sub,
             account_id=account_id,
             module="core",
             action="pipeline.started",
             resource_id=pipeline_id,
-            detail={"case_id": case_id, "stage_count": len(stages)},
+            detail={"case_id": case_id, "kind": kind, "stage_count": len(stages)},
         )
         return run
+
+    async def find_pipeline_by_idempotency_key(
+        self,
+        *,
+        account: str | None,
+        idempotency_key: str,
+    ) -> PipelineRunResponse | None:
+        pid = self.pipeline_idempotency.get((account, idempotency_key))
+        return self.pipelines.get(pid) if pid else None
+
+    async def pending_pipeline_dispatches(self, limit: int) -> list[PipelineTaskInput]:
+        _ = limit
+        return []
 
     async def set_pipeline_hatchet_run(
         self,
@@ -226,6 +298,111 @@ class InMemoryCoreStore:
     ) -> PipelineRunResponse:
         updated = self.pipelines[pipeline_id].model_copy(update={"hatchet_run_id": hatchet_run_id})
         self.pipelines[pipeline_id] = updated
+        return updated
+
+    async def set_pipeline_status(
+        self,
+        pipeline_id: str,
+        status: PipelineStatus,
+        *,
+        error: str | None = None,
+        latest_approval_id: str | None = None,
+    ) -> None:
+        run = self.pipelines.get(pipeline_id)
+        if run is None:
+            raise NotFoundError(f"Pipeline {pipeline_id} was not found.")
+        if run.finished_at is not None:
+            if run.status == status:
+                return
+            raise ConflictError("Pipeline already reached a terminal state.")
+        updates: dict[str, Any] = {"status": status}
+        if error is not None:
+            updates["error"] = error
+        if latest_approval_id is not None:
+            updates["latest_approval_id"] = latest_approval_id
+        if status in ("done", "rejected", "failed", "cancelled"):
+            updates["finished_at"] = datetime.now(UTC)
+        self.pipelines[pipeline_id] = run.model_copy(update=updates)
+
+    async def record_stage_result(self, record: PipelineStageRecord) -> StageResultResponse:
+        now = datetime.now(UTC)
+        res = StageResultResponse(
+            id=new_id("stg"),
+            stage_index=record.stage_index,
+            stage_kind=record.stage_kind,
+            status=record.status,
+            analysis_id=record.analysis_id,
+            risk_score=record.risk_score,
+            severity=record.severity,
+            requires_four_eyes=record.requires_four_eyes,
+            short_circuit_recommended=record.short_circuit_recommended,
+            output=deepcopy(record.output),
+            created_at=now,
+        )
+        self.stage_results = [
+            entry
+            for entry in self.stage_results
+            if not (entry[0] == record.pipeline_id and entry[3].stage_index == record.stage_index)
+        ]
+        self.stage_results.append((record.pipeline_id, record.case_id, record.account_id, res))
+        run = self.pipelines.get(record.pipeline_id)
+        if run is not None:
+            existing = [r for r in run.stage_results if r.stage_index != record.stage_index]
+            existing.append(res)
+            existing.sort(key=lambda r: r.stage_index)
+            self.pipelines[record.pipeline_id] = run.model_copy(update={"stage_results": existing})
+        case = self.cases.get(record.case_id)
+        if case is not None and record.generated_artifacts:
+            known = {a.id for a in case.artifacts}
+            new_arts = list(case.artifacts)
+            for ref in record.generated_artifacts:
+                if ref.artifact_id in known:
+                    continue
+                known.add(ref.artifact_id)
+                new_arts.append(
+                    ArtifactResponse(
+                        id=ref.artifact_id,
+                        case_id=record.case_id,
+                        module=ref.module,
+                        kind=ref.kind,
+                        storage_key=ref.storage_key,
+                        bucket=ref.bucket,
+                        sha256=ref.sha256,
+                        mime_type=ref.mime_type,
+                        byte_size=ref.byte_size,
+                        position=len(new_arts),
+                        source_artifact_id=ref.source_artifact_id,
+                        page=ref.page,
+                        created_at=now,
+                    )
+                )
+            self.cases[record.case_id] = case.model_copy(update={"artifacts": new_arts})
+        return res
+
+    async def cancel_pipeline_run(
+        self,
+        pipeline_id: str,
+        *,
+        account: str | None,
+        actor_sub: str,
+    ) -> PipelineRunResponse:
+        run = await self.get_pipeline_run(pipeline_id, account=account)
+        if run is None:
+            raise NotFoundError(f"Pipeline {pipeline_id} was not found.")
+        if run.finished_at is not None:
+            if run.status == "cancelled":
+                return run
+            raise ConflictError("Pipeline already reached a terminal state.")
+        updated = run.model_copy(update={"status": "cancelled", "finished_at": datetime.now(UTC)})
+        self.pipelines[pipeline_id] = updated
+        self._append(
+            actor_sub=actor_sub,
+            account_id=self.pipeline_accounts.get(pipeline_id),
+            module="core",
+            action="pipeline.cancelled",
+            resource_id=pipeline_id,
+            detail={"case_id": run.case_id},
+        )
         return updated
 
     async def get_pipeline_run(
@@ -241,6 +418,128 @@ class InMemoryCoreStore:
         if account is not None and (case is None or case.account_id != account):
             return None
         return run
+
+    async def list_case_pipelines(
+        self,
+        case_id: str,
+        *,
+        account: str | None,
+    ) -> list[PipelineRunResponse]:
+        case = await self.get_case(case_id, account=account)
+        if case is None:
+            return []
+        matched = [run for run in self.pipelines.values() if run.case_id == case_id]
+        matched.sort(key=lambda r: (r.created_at, r.id), reverse=True)
+        return matched
+
+    async def list_fraud_analyses(
+        self,
+        *,
+        account: str | None,
+        severity: FraudSeverity | None = None,
+        q: str | None = None,
+        requires_four_eyes: bool | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> FraudAnalysisListResponse:
+        q_lower = q.lower() if q else None
+        facet_rows: list[tuple[str, str, StageResultResponse]] = []
+        for pid, cid, acc, res in self.stage_results:
+            if res.stage_kind not in _FRAUD_STAGE_KINDS:
+                continue
+            if account is not None and acc != account:
+                continue
+            if q_lower:
+                filenames = " ".join(str(n) for n in (res.output.get("source_filenames") or []))
+                haystack = f"{res.analysis_id or ''} {cid} {pid} {filenames}".lower()
+                if q_lower not in haystack:
+                    continue
+            facet_rows.append((pid, cid, res))
+
+        counts_by_severity: dict[FraudSeverity, int] = dict.fromkeys(SEVERITY_KEYS, 0)
+        requires_four_eyes_count = 0
+        for _pid, _cid, res in facet_rows:
+            sev = res.severity or "clean"
+            counts_by_severity[sev] = counts_by_severity.get(sev, 0) + 1
+            if res.requires_four_eyes:
+                requires_four_eyes_count += 1
+
+        filtered = [
+            (pid, cid, res)
+            for pid, cid, res in facet_rows
+            if (severity is None or (res.severity or "clean") == severity)
+            and (requires_four_eyes is None or res.requires_four_eyes is requires_four_eyes)
+        ]
+        filtered.sort(key=lambda row: (row[2].created_at, row[2].id), reverse=True)
+        page = filtered[offset : offset + limit]
+        items = [
+            FraudAnalysisSummary(
+                id=res.analysis_id or res.id,
+                case_id=cid,
+                pipeline_id=pid,
+                mode=_STAGE_KIND_TO_MODE.get(res.stage_kind, "standalone"),
+                created_at=res.created_at,
+                source_filenames=list(res.output.get("source_filenames") or []),
+                risk_score=int(res.risk_score or 0),
+                severity=res.severity or "clean",
+                findings_count=len(res.output.get("findings") or []),
+                short_circuit_recommended=res.short_circuit_recommended,
+                requires_four_eyes=res.requires_four_eyes,
+                artifact_count=len(res.output.get("generated_artifacts") or []),
+                document_type=str(res.output.get("document_type") or "generic"),
+                policy_version=res.output.get("policy_version"),
+                decision_band=res.output.get("decision_band"),
+                score_breakdown=res.output.get("score_breakdown"),
+            )
+            for pid, cid, res in page
+        ]
+        return FraudAnalysisListResponse(
+            items=items,
+            total=len(filtered),
+            counts_by_severity=counts_by_severity,
+            requires_four_eyes_count=requires_four_eyes_count,
+        )
+
+    async def get_fraud_analysis(
+        self,
+        analysis_id: str,
+        *,
+        account: str | None,
+    ) -> FraudAnalysisDetail | None:
+        matches = [
+            (pid, cid, acc, res)
+            for pid, cid, acc, res in self.stage_results
+            if res.stage_kind in _FRAUD_STAGE_KINDS
+            and (account is None or acc == account)
+            and analysis_id in {res.analysis_id, pid, res.id}
+        ]
+        if not matches:
+            return None
+        matches.sort(key=lambda row: row[3].stage_index, reverse=True)
+        pid, cid, acc, res = matches[0]
+        out = res.output
+        return FraudAnalysisDetail(
+            id=res.analysis_id or res.id,
+            case_id=cid,
+            pipeline_id=pid,
+            account_id=acc,
+            mode=_STAGE_KIND_TO_MODE.get(res.stage_kind, "standalone"),
+            risk_score=int(res.risk_score or 0),
+            severity=res.severity or "clean",
+            short_circuit_recommended=res.short_circuit_recommended,
+            requires_four_eyes=res.requires_four_eyes,
+            findings=[FraudFinding.model_validate(item) for item in out.get("findings") or []],
+            generated_artifacts=[
+                ArtifactRef.model_validate(item) for item in out.get("generated_artifacts") or []
+            ],
+            source_filenames=list(out.get("source_filenames") or []),
+            explanation=out.get("explanation"),
+            document_type=str(out.get("document_type") or "generic"),
+            policy_version=out.get("policy_version"),
+            decision_band=out.get("decision_band"),
+            score_breakdown=out.get("score_breakdown"),
+            created_at=res.created_at,
+        )
 
     async def create_approval(
         self,
@@ -454,11 +753,12 @@ class InMemoryCoreStore:
 
 
 class FakeHatchetGateway:
-    """Captures emitted approval events and dispatched pipelines."""
+    """Captures emitted approval events, dispatched pipelines, and cancellations."""
 
     def __init__(self) -> None:
         self.events: list[FourEyesApprovalEvent] = []
         self.dispatched: list[PipelineTaskInput] = []
+        self.cancelled: list[str] = []
 
     async def publish_approval_decision(self, event: FourEyesApprovalEvent) -> None:
         self.events.append(event)
@@ -466,6 +766,39 @@ class FakeHatchetGateway:
     async def dispatch_pipeline(self, task_input: PipelineTaskInput) -> str | None:
         self.dispatched.append(task_input)
         return f"hatchet-{len(self.dispatched)}"
+
+    async def cancel_pipeline(self, hatchet_run_id: str) -> None:
+        self.cancelled.append(hatchet_run_id)
+
+
+class InMemoryCaseStorage:
+    """In-memory ``CaseArtifactStorage`` test double."""
+
+    def __init__(self, *, bucket: str = "audit-documents") -> None:
+        self.bucket = bucket
+        self.objects: dict[tuple[str, str], tuple[bytes, str]] = {}
+        self.deleted_keys: list[str] = []
+
+    async def put(self, key: str, data: bytes, mime_type: str) -> str:
+        self.objects[(self.bucket, key)] = (data, mime_type)
+        return self.bucket
+
+    async def get(
+        self,
+        key: str,
+        *,
+        bucket: str | None = None,
+        max_bytes: int | None = None,
+    ) -> bytes:
+        target_bucket = bucket or self.bucket
+        data, _ = self.objects[(target_bucket, key)]
+        if max_bytes is not None and len(data) > max_bytes:
+            raise ValueError("Artifact exceeds the read limit.")
+        return data
+
+    async def delete(self, key: str) -> None:
+        self.deleted_keys.append(key)
+        self.objects.pop((self.bucket, key), None)
 
 
 class StaticEntitlementProvider:
@@ -509,6 +842,11 @@ def core_store() -> InMemoryCoreStore:
 @pytest.fixture
 def core_gateway() -> FakeHatchetGateway:
     return FakeHatchetGateway()
+
+
+@pytest.fixture
+def core_storage() -> InMemoryCaseStorage:
+    return InMemoryCaseStorage()
 
 
 @pytest.fixture

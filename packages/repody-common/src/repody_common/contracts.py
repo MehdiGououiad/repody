@@ -7,11 +7,11 @@ from pydantic import BaseModel, Field, model_validator
 
 CONTRACT_VERSION = "1.0"
 
-PIPELINE_WORKFLOW = "core.execute_pipeline"
+PIPELINE_WORKFLOW = "pipeline-execute"
 IDP_STAGE_TASK = "idp.extract_and_validate"
 FRAUD_PRE_CHECK_TASK = "fraud.pre_check"
 FRAUD_POST_VERIFY_TASK = "fraud.post_verify"
-FRAUD_SCAN_TASK = "fraud.scan"
+FRAUD_SCAN_TASK = "fraud.scan_case"
 
 ModuleSource = Literal["core", "idp", "fraud", "operator"]
 ArtifactKind = Literal[
@@ -97,6 +97,11 @@ class FraudPreCheckOutput(BaseModel):
     severity: FraudSeverity
     short_circuit_recommended: bool = False
     incomplete_page_coverage: bool = False
+    document_type: str = "generic"
+    policy_version: str | None = None
+    decision_band: str | None = None
+    score_breakdown: dict[str, Any] | None = None
+    source_filenames: list[str] = Field(default_factory=list)
     findings: list[FraudFinding] = Field(default_factory=list)
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
 
@@ -153,6 +158,44 @@ class FraudPostVerifyOutput(BaseModel):
     risk_score: int = Field(ge=0, le=100)
     severity: FraudSeverity
     requires_four_eyes: bool
+    incomplete_page_coverage: bool = False
+    document_type: str = "generic"
+    policy_version: str | None = None
+    decision_band: str | None = None
+    score_breakdown: dict[str, Any] | None = None
+    source_filenames: list[str] = Field(default_factory=list)
+    findings: list[FraudFinding] = Field(default_factory=list)
+    generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
+
+
+class FraudScanInput(BaseModel):
+    """Input to ``fraud.scan_case`` (single-pass full Tier 1-3 forensic scan)."""
+
+    contract_version: str = CONTRACT_VERSION
+    case: CaseRef
+    artifacts: list[ArtifactRef] = Field(default_factory=list)
+    extracted_data: dict[str, Any] = Field(default_factory=dict)
+    document_context: dict[str, IdpDocumentContext] = Field(default_factory=dict)
+    document_type: str = "generic"
+    locale: str | None = None
+    stage_id: str | None = None
+
+
+class FraudScanOutput(BaseModel):
+    """Full single-pass Fraud Shield report returned to Core."""
+
+    contract_version: str = CONTRACT_VERSION
+    analysis_id: str
+    risk_score: int = Field(ge=0, le=100)
+    severity: FraudSeverity
+    short_circuit_recommended: bool = False
+    requires_four_eyes: bool = False
+    incomplete_page_coverage: bool = False
+    document_type: str = "generic"
+    policy_version: str | None = None
+    decision_band: str | None = None
+    score_breakdown: dict[str, Any] | None = None
+    source_filenames: list[str] = Field(default_factory=list)
     findings: list[FraudFinding] = Field(default_factory=list)
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
 

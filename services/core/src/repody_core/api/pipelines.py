@@ -12,6 +12,20 @@ from repody_core.schemas.pipelines import PipelineRunResponse, StartPipelineRequ
 router = APIRouter(tags=["pipelines"])
 
 
+@router.get("/cases/{case_id}/pipelines")
+async def list_case_pipelines(
+    case_id: str,
+    store: StoreDep,
+    user: Annotated[CoreUser, require("case:read")],
+) -> list[PipelineRunResponse]:
+    """List pipeline runs attached to a case ordered newest first."""
+    return await app_pipelines.list_case_pipelines(
+        store,
+        case_id=case_id,
+        account_id=user.account,
+    )
+
+
 @router.post("/cases/{case_id}/pipelines", status_code=202)
 async def start_pipeline(
     case_id: str,
@@ -43,5 +57,22 @@ async def get_pipeline(
     return await app_pipelines.get_pipeline(
         store,
         pipeline_id=pipeline_id,
+        account_id=user.account,
+    )
+
+
+@router.post("/pipelines/{pipeline_id}/cancel")
+async def cancel_pipeline(
+    pipeline_id: str,
+    store: StoreDep,
+    dispatcher: DispatcherDep,
+    user: Annotated[CoreUser, require("case:write")],
+) -> PipelineRunResponse:
+    """Cancel a non-terminal pipeline run and signal Hatchet."""
+    return await app_pipelines.cancel_pipeline(
+        store,
+        dispatcher,
+        pipeline_id=pipeline_id,
+        actor_sub=user.subject,
         account_id=user.account,
     )

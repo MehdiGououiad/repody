@@ -47,6 +47,12 @@ class PlatformModulesResponse(BaseModel):
     modules: tuple[ModuleId, ...]
 
 
+class ActorResponse(BaseModel):
+    """Authenticated caller subject recorded by Core approval and audit APIs."""
+
+    subject: str
+
+
 class PlatformCounts(BaseModel):
     """Operational SQL counts scoped to an account or the entire platform."""
 
