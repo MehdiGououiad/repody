@@ -4,6 +4,7 @@
     ".claude/skills/**",
     "lib/api/generated/**",
     "lib/api/openapi.json",
+    "lib/api/core-openapi.json",
     "lib/api/catalog.json",
     "deploy/helm/**/templates/**",
     "e2e/fixtures/**"
