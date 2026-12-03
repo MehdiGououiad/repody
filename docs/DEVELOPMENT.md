@@ -46,11 +46,12 @@ has shipped.
 | `backend/tests/unit/`        | Pure code: rendering, the model request, rules, settings                     |
 | `backend/tests/integration/` | The app on Postgres, each run processed inline (no Hatchet), the model faked |
 | `backend/tests/live/`        | A running stack (`E2E_API_URL`)                                              |
+| `services/core/tests/`       | Core's API and use cases on Postgres, with Hatchet and object storage faked  |
 | `lib/**/*.test.ts`           | Frontend helpers (`bun test`)                                                |
 | `e2e/tests/`                 | Playwright, in the browser, against the local stack                          |
 
-The integration tests create, migrate, and remove a unique `repody_test_*` database per
-session. Set `REPODY_TEST_POSTGRES_URL` to use a dedicated test Postgres with a role that
+The IDP integration tests and the Core tests create, migrate, and remove a unique database per
+session (`repody_test_*`, `repody_core_test_*`). Set `REPODY_TEST_POSTGRES_URL` to use a dedicated test Postgres with a role that
 can create databases.
 
 Playwright against a Compose stack: set `E2E_API_URL`, `E2E_WEB_URL=http://localhost:3000` and
