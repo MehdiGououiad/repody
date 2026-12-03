@@ -209,9 +209,9 @@ async def test_whiteout_pdf_and_bank_statement_running_balance_short_circuit(
             document_type="invoice",
         )
     )
-    assert wo_out.short_circuit_recommended is True
-    assert wo_out.decision_band == "short_circuit_reject"
-    assert wo_out.risk_score >= 85
+    # A whiteout mask alone goes to a reviewer: genuine table fills can look like one.
+    assert wo_out.short_circuit_recommended is False
+    assert wo_out.decision_band == "four_eyes_review"
     assert any(f.code == "PDF_WHITEOUT_MASK_OVER_TEXT" for f in wo_out.findings)
 
     bank_payload = {

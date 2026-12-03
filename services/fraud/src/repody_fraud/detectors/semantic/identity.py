@@ -81,11 +81,57 @@ def _parse_mrz_name(name_zone: str) -> tuple[str, str]:
     return " ".join(surname.split()), " ".join(given.split())
 
 
+# ICAO Doc 9303 Part 3 (8th edition, 2021), section 6.A: the Latin characters that do not become
+# their base letter, with every transliteration the table allows. A State picks one, so a printed
+# MÜLLER may read MUELLER, MUXXLLER or MULLER in the MRZ. Every other accented letter becomes its
+# base letter (NFKD without combining marks).
+_ICAO_TRANSLITERATIONS: dict[str, tuple[str, ...]] = {
+    "Ä": ("AE", "A"),
+    "Å": ("AA", "A"),
+    "Æ": ("AE",),
+    "Ð": ("D",),
+    "Ñ": ("N", "NXX"),
+    "Ö": ("OE", "O"),
+    "Ø": ("OE",),
+    "Ü": ("UE", "UXX", "U"),
+    "Þ": ("TH",),
+    "Œ": ("OE",),
+    "ẞ": ("SS",),
+    "ß": ("SS",),
+    "Đ": ("D",),
+    "Ħ": ("H",),
+    "Ł": ("L",),
+    "Ŀ": ("L",),
+    "Ŋ": ("N",),
+    "Ŧ": ("T",),
+}
+# A name with many such letters is compared on the first (recommended) choices only.
+_MAX_NAME_VARIANTS = 64
+
+
+def _clean_mrz_name(ascii_upper: str) -> str:
+    return " ".join(re.sub(r"[^A-Z0-9\s]", " ", ascii_upper).split())
+
+
 def _normalize_name_for_mrz(raw: str) -> str:
-    decomposed = unicodedata.normalize("NFKD", raw)
-    ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    cleaned = re.sub(r"[^A-Z0-9\s]", " ", ascii_only.upper())
-    return " ".join(cleaned.split())
+    return _name_mrz_variants(raw)[0]
+
+
+def _name_mrz_variants(raw: str) -> list[str]:
+    """Every MRZ spelling ICAO Doc 9303 allows for a printed name, the recommended one first."""
+    options: list[tuple[str, ...]] = []
+    for ch in raw.upper():
+        if ch in _ICAO_TRANSLITERATIONS:
+            options.append(_ICAO_TRANSLITERATIONS[ch])
+            continue
+        decomposed = unicodedata.normalize("NFKD", ch)
+        options.append(("".join(c for c in decomposed if not unicodedata.combining(c)),))
+    variants = [""]
+    for choice in options:
+        if len(variants) * len(choice) > _MAX_NAME_VARIANTS:
+            choice = choice[:1]
+        variants = [v + c for v in variants for c in choice]
+    return list(dict.fromkeys(_clean_mrz_name(v) for v in variants))
 
 
 def _parse_mrz_td3(lines: list[str]) -> _MrzGeometry:
@@ -292,7 +338,8 @@ def _check_mrz_printed_name(
     printed = str(first_field(doc_fields, aliases) or "")
     if not printed or not mrz_name:
         return None
-    if _names_compatible(_normalize_name_for_mrz(printed), _normalize_name_for_mrz(mrz_name)):
+    mrz_norm = _normalize_name_for_mrz(mrz_name)
+    if any(_names_compatible(variant, mrz_norm) for variant in _name_mrz_variants(printed)):
         return None
     return _mrz_printed_mismatch(
         doc_name=doc_name,

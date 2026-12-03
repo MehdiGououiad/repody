@@ -521,7 +521,8 @@ def test_pdf_text_mismatch_detects_whiteout_rect_raster_patch_and_ocr_contradict
     )
     findings = analyze_pdf_text_mismatch(whiteout_pdf, enable_ocr_diff=False)
     assert any(
-        f.code == "PDF_WHITEOUT_MASK_OVER_TEXT" and f.signal_class == "hard" for f in findings
+        f.code == "PDF_WHITEOUT_MASK_OVER_TEXT" and f.signal_class == "corroborating"
+        for f in findings
     )
 
     # Benign white background rect drawn BEFORE text, even with another white footer box drawn
@@ -565,7 +566,8 @@ def test_pdf_text_mismatch_detects_whiteout_rect_raster_patch_and_ocr_contradict
     pdf.save(buf, compress_streams=False)
     raster_findings = analyze_pdf_text_mismatch(buf.getvalue(), enable_ocr_diff=False)
     assert any(
-        f.code == "PDF_RASTER_PATCH_OVER_TEXT" and f.signal_class == "hard" for f in raster_findings
+        f.code == "PDF_RASTER_PATCH_OVER_TEXT" and f.signal_class == "corroborating"
+        for f in raster_findings
     )
 
     # 3) OCR vs PDF text-layer diff (deterministic OCR runner returning altered amount).

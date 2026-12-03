@@ -704,8 +704,10 @@ def _detect_whiteout_mask_finding(
         detector="pdf_text_mismatch",
         tier=1,
         code="PDF_WHITEOUT_MASK_OVER_TEXT",
-        severity="critical",
-        signal_class="hard",
+        # Corroborating, not hard: genuine documents trigger it (table fills drawn through a `cm`
+        # transform, a company stamp over the signature line), so it never rejects on its own.
+        severity="high",
+        signal_class="corroborating",
         signal_family="pdf_text_mismatch",
         confidence=0.96,
         title="Opaque whiteout vector mask drawn over native PDF text",
@@ -779,8 +781,10 @@ def _detect_raster_patch_finding(
         detector="pdf_text_mismatch",
         tier=1,
         code="PDF_RASTER_PATCH_OVER_TEXT",
-        severity="critical",
-        signal_class="hard",
+        # Corroborating, not hard: genuine documents trigger it (table fills drawn through a `cm`
+        # transform, a company stamp over the signature line), so it never rejects on its own.
+        severity="high",
+        signal_class="corroborating",
         signal_family="pdf_text_mismatch",
         confidence=0.95,
         title="Raster image XObject pasted over native PDF text",
