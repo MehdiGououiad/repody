@@ -20,7 +20,7 @@ from pyhanko.sign.validation.status import SignatureCoverageLevel
 from pyhanko_certvalidator import ValidationContext
 
 from repody_common.contracts import FraudFinding
-from repody_fraud.detectors.ingest import extract_pdf_revision_ends
+from repody_fraud.detectors.document import extract_pdf_revision_ends
 
 log = structlog.get_logger(__name__)
 _ALNUM_RE = re.compile(r"[A-Za-z0-9]+")

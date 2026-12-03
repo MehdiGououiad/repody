@@ -1077,7 +1077,7 @@
     "hubTitle": "Sovereign Automation Hub",
     "hubSubtitle": "Launch your licensed agents independently or orchestrate end-to-end pipelines.",
     "idpDesc": "Structured extraction, schema templates, and automated business-rule validation with human exception review.",
-    "fraudDesc": "Zero-training on-prem forensics: PDF revision diffs, digital signature integrity, C2PA provenance, and pixel tampering localization.",
+    "fraudDesc": "On-prem PDF forensics: broken signatures, changes after signing, and text edited between saved versions, sent to a reviewer.",
     "pipelinesTitle": "Pipelines & Approvals",
     "pipelinesDesc": "Route cases across Fraud Pre-Check, IDP extraction, and Fraud Post-Verify with immutable Maker-Checker approval gates.",
     "hubLive": {

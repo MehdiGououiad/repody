@@ -1,39 +1,17 @@
-"""PostgreSQL + pgvector repository implementing ``FraudStore``."""
+"""PostgreSQL repository implementing ``FraudStore``."""
 
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import case, cast, or_, select, text
-from sqlalchemy.dialects.postgresql import BIT
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
-from repody_fraud.infra.models import (
-    DocumentFingerprint,
-    FraudAnalysis,
-    FraudFindingRow,
-    FraudPolicyRow,
-)
-from repody_fraud.schemas.analyses import (
-    AnalysisMode,
-    AnalysisResponse,
-    FingerprintMatch,
-    PageFingerprint,
-)
-from repody_fraud.schemas.policy import (
-    FraudPolicy,
-    ScoreBreakdown,
-    get_default_policy,
-    resolve_document_type,
-)
-
-
-def _pdq_distance(a: str | None, b: str | None) -> int | None:
-    if not a or not b or len(a) != len(b):
-        return None
-    return sum(ch_a != ch_b for ch_a, ch_b in zip(a, b, strict=True))
+from repody_fraud.infra.models import FraudAnalysis, FraudFindingRow
+from repody_fraud.schemas.analyses import AnalysisMode, AnalysisResponse
+from repody_fraud.schemas.policy import ScoreBreakdown, resolve_document_type
 
 
 def _parse_breakdown(raw: dict[str, Any] | None) -> ScoreBreakdown | None:
@@ -74,7 +52,6 @@ def _analysis_to_schema(row: FraudAnalysis) -> AnalysisResponse:
         ],
         generated_artifacts=[ArtifactRef.model_validate(item) for item in row.generated_artifacts],
         source_filenames=list(row.source_filenames or []),
-        explanation=row.explanation,
         document_type=resolve_document_type(row.document_type),
         policy_version=row.policy_version,
         decision_band=row.decision_band,  # type: ignore[arg-type]
@@ -84,7 +61,7 @@ def _analysis_to_schema(row: FraudAnalysis) -> AnalysisResponse:
 
 
 class SqlFraudStore:
-    """Async SQLAlchemy 2.1 + pgvector persistence backend for Fraud Shield."""
+    """Async SQLAlchemy persistence for Fraud Shield analyses."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -92,40 +69,6 @@ class SqlFraudStore:
     async def ping(self) -> bool:
         await self._session.execute(text("SELECT 1"))
         return True
-
-    async def get_policy(
-        self,
-        *,
-        account_id: str | None,
-        document_type: str,
-    ) -> FraudPolicy:
-        resolved = resolve_document_type(document_type)
-        default_policy = get_default_policy(resolved)
-
-        stmt = (
-            select(FraudPolicyRow)
-            .where(
-                FraudPolicyRow.document_type == resolved,
-                or_(
-                    FraudPolicyRow.account_id == account_id,
-                    FraudPolicyRow.account_id.is_(None),
-                )
-                if account_id is not None
-                else FraudPolicyRow.account_id.is_(None),
-            )
-            .order_by(
-                case((FraudPolicyRow.account_id == account_id, 0), else_=1)
-                if account_id is not None
-                else FraudPolicyRow.updated_at.desc(),
-                FraudPolicyRow.updated_at.desc(),
-            )
-            .limit(1)
-        )
-        row = await self._session.scalar(stmt)
-        if row is None or not isinstance(row.config_json, dict):
-            return default_policy
-        merged = {**default_policy.model_dump(), **row.config_json, "document_type": resolved}
-        return FraudPolicy.model_validate(merged)
 
     async def save_analysis(
         self,
@@ -141,9 +84,7 @@ class SqlFraudStore:
         findings: list[FraudFinding],
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
-        explanation: str | None,
         score_breakdown: ScoreBreakdown | None = None,
-        fingerprint_batches: list[tuple[str, list[PageFingerprint]]] | None = None,
     ) -> AnalysisResponse:
         now = datetime.now(UTC)
         resolved_doc_type = (
@@ -158,7 +99,6 @@ class SqlFraudStore:
             severity=severity,
             short_circuit_recommended=short_circuit_recommended,
             requires_four_eyes=requires_four_eyes,
-            explanation=explanation,
             generated_artifacts=[a.model_dump(mode="json") for a in generated_artifacts],
             source_filenames=list(source_filenames or []),
             document_type=resolved_doc_type,
@@ -190,16 +130,6 @@ class SqlFraudStore:
             ],
         )
         self._session.add(row)
-        if fingerprint_batches:
-            await self._session.flush()
-            for sha256, fingerprints in fingerprint_batches:
-                self._add_fingerprints(
-                    analysis_id=analysis_id,
-                    case_id=case_id,
-                    account_id=account_id,
-                    sha256=sha256,
-                    fingerprints=fingerprints,
-                )
         await self._session.commit()
         return _analysis_to_schema(row)
 
@@ -218,77 +148,3 @@ class SqlFraudStore:
             stmt = stmt.where(FraudAnalysis.account_id == account)
         row = await self._session.scalar(stmt)
         return _analysis_to_schema(row) if row else None
-
-    def _add_fingerprints(
-        self,
-        *,
-        analysis_id: str,
-        case_id: str | None,
-        account_id: str | None,
-        sha256: str,
-        fingerprints: list[PageFingerprint],
-    ) -> None:
-        now = datetime.now(UTC)
-        for fp in fingerprints:
-            self._session.add(
-                DocumentFingerprint(
-                    id=new_id("fp"),
-                    analysis_id=analysis_id,
-                    case_id=case_id,
-                    account_id=account_id,
-                    page=fp.page,
-                    sha256=sha256,
-                    phash_bits=cast(fp.phash_bits, BIT(64)),
-                    dhash_bits=cast(fp.dhash_bits, BIT(64)),
-                    pdq_bits=fp.pdq_bits,
-                    object_graph_hash=fp.object_graph_hash,
-                    created_at=now,
-                )
-            )
-
-    async def find_similar_fingerprints(
-        self,
-        *,
-        phash_bits: str,
-        account: str | None,
-        max_distance: int,
-        exclude_case_id: str | None,
-        pdq_bits: str | None = None,
-        object_graph_hash: str | None = None,
-    ) -> list[FingerprintMatch]:
-        distance_expr: Any = DocumentFingerprint.phash_bits.hamming_distance(phash_bits)
-        stmt = (
-            select(
-                DocumentFingerprint.id,
-                DocumentFingerprint.analysis_id,
-                DocumentFingerprint.case_id,
-                DocumentFingerprint.page,
-                DocumentFingerprint.sha256,
-                DocumentFingerprint.pdq_bits,
-                DocumentFingerprint.object_graph_hash,
-                distance_expr.label("distance"),
-            )
-            .where(distance_expr <= max_distance)
-            .order_by(distance_expr.asc())
-            .limit(5)
-        )
-        if account is not None:
-            stmt = stmt.where(DocumentFingerprint.account_id == account)
-        if exclude_case_id is not None:
-            stmt = stmt.where(DocumentFingerprint.case_id.is_distinct_from(exclude_case_id))
-        rows = (await self._session.execute(stmt)).all()
-        return [
-            FingerprintMatch(
-                fingerprint_id=row.id,
-                prior_analysis_id=row.analysis_id,
-                prior_case_id=row.case_id,
-                page=row.page,
-                hamming_distance=int(row.distance),
-                prior_sha256=row.sha256,
-                pdq_hamming_distance=_pdq_distance(row.pdq_bits, pdq_bits),
-                object_graph_match=bool(
-                    object_graph_hash and row.object_graph_hash == object_graph_hash
-                ),
-            )
-            for row in rows
-        ]

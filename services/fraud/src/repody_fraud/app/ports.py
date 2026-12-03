@@ -3,26 +3,14 @@
 from typing import Protocol
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
-from repody_fraud.schemas.analyses import (
-    AnalysisMode,
-    AnalysisResponse,
-    FingerprintMatch,
-    PageFingerprint,
-)
-from repody_fraud.schemas.policy import FraudPolicy, ScoreBreakdown
+from repody_fraud.schemas.analyses import AnalysisMode, AnalysisResponse
+from repody_fraud.schemas.policy import ScoreBreakdown
 
 
 class FraudStore(Protocol):
-    """Persistence port for Fraud Shield analyses, policies, and perceptual fingerprints."""
+    """Persistence port for Fraud Shield analyses."""
 
     async def ping(self) -> bool: ...
-
-    async def get_policy(
-        self,
-        *,
-        account_id: str | None,
-        document_type: str,
-    ) -> FraudPolicy: ...
 
     async def save_analysis(
         self,
@@ -38,9 +26,7 @@ class FraudStore(Protocol):
         findings: list[FraudFinding],
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
-        explanation: str | None,
         score_breakdown: ScoreBreakdown | None = None,
-        fingerprint_batches: list[tuple[str, list[PageFingerprint]]] | None = None,
     ) -> AnalysisResponse: ...
 
     async def get_analysis(
@@ -50,20 +36,9 @@ class FraudStore(Protocol):
         account: str | None,
     ) -> AnalysisResponse | None: ...
 
-    async def find_similar_fingerprints(
-        self,
-        *,
-        phash_bits: str,
-        account: str | None,
-        max_distance: int,
-        exclude_case_id: str | None,
-        pdq_bits: str | None = None,
-        object_graph_hash: str | None = None,
-    ) -> list[FingerprintMatch]: ...
-
 
 class ArtifactStorage(Protocol):
-    """S3-compatible object storage port for reading source files and storing evidence PNGs."""
+    """S3-compatible object storage port: source files in, page previews out."""
 
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> None: ...
 

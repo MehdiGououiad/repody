@@ -1,10 +1,14 @@
-"""Orchestration use cases for standalone, pre-check, and post-verify Fraud Shield passes."""
+"""Fraud Shield use cases: inspect a case's source files and decide whether a person should look.
+
+Three file checks run on each PDF (signatures, edit history, metadata). An image gets a page
+preview but no checks, so it is marked as not fully inspected and goes to review. Business checks
+on the extracted data (totals, dates, cross-document consistency) are IDP workflow rules.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
-from typing import Any
 
 from repody_common.contracts import (
     ArtifactRef,
@@ -15,47 +19,23 @@ from repody_common.contracts import (
     FraudPreCheckOutput,
     FraudScanInput,
     FraudScanOutput,
-    FraudSeverity,
-    IdpDocumentContext,
 )
 from repody_common.ids import new_id
-from repody_fraud.app.corroboration import corroborate_and_elevate
 from repody_fraud.app.ports import ArtifactStorage, FraudStore
-from repody_fraud.app.scoring import score_findings
-from repody_fraud.detectors.c2pa_provenance import analyze_c2pa_for_document
-from repody_fraud.detectors.cross_field import analyze_cross_field
-from repody_fraud.detectors.fingerprint import compute_page_hashes, compute_pdq_bits
-from repody_fraud.detectors.ingest import NormalizedDocument, PdfTextBlock, normalize_document
-from repody_fraud.detectors.pdf_fonts import analyze_pdf_fonts
-from repody_fraud.detectors.pdf_revision_diff import analyze_pdf_revision_diff
+from repody_fraud.app.scoring import INCOMPLETE_COVERAGE, score_findings
+from repody_fraud.detectors.document import Document, load_document
+from repody_fraud.detectors.pdf_metadata import analyze_pdf_metadata
+from repody_fraud.detectors.pdf_revisions import analyze_pdf_revisions
 from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
-from repody_fraud.detectors.pdf_structure import (
-    analyze_pdf_structure,
-    compute_pdf_object_graph_hash,
-)
-from repody_fraud.detectors.pdf_text_mismatch import analyze_pdf_text_mismatch
-from repody_fraud.detectors.pdf_xobjects import analyze_pdf_xobjects
-from repody_fraud.detectors.visual_classical import analyze_visual_classical
 from repody_fraud.schemas.analyses import (
     AnalysisMode,
     AnalysisResponse,
-    DetectorResult,
-    FingerprintMatch,
     GeneratedEvidence,
-    PageFingerprint,
     evidence_storage_prefix,
 )
 from repody_fraud.schemas.errors import NotFoundError, ValidationError
-from repody_fraud.schemas.policy import (
-    DocumentType,
-    FraudPolicy,
-    ScoreBreakdown,
-    normalize_locale,
-    resolve_document_type,
-)
+from repody_fraud.schemas.policy import DocumentType, resolve_document_type
 from repody_fraud.settings import get_settings
-
-_INCOMPLETE_PAGE_COVERAGE = "INCOMPLETE_PAGE_COVERAGE"
 
 
 def _stage_analysis_id(stage_id: str | None, prefix: str) -> str:
@@ -64,236 +44,45 @@ def _stage_analysis_id(stage_id: str | None, prefix: str) -> str:
     return "frd_" + hashlib.sha256(f"{prefix}:{stage_id}".encode()).hexdigest()
 
 
-def _record_page_coverage(doc: NormalizedDocument, warnings: list[FraudFinding]) -> None:
-    inspected_pages = len(doc.pages_rgb)
-    if inspected_pages < doc.page_count:
-        warnings.append(
-            FraudFinding(
-                detector="scan_coverage",
-                tier=1,
-                code=_INCOMPLETE_PAGE_COVERAGE,
-                severity="low",
-                title="Page inspection was limited",
-                source_artifact_id=doc.artifact.artifact_id,
-                detail=(
-                    f"{doc.artifact.storage_key.rsplit('/', 1)[-1]}: "
-                    f"page-level checks inspected {inspected_pages} of {doc.page_count} pages."
-                ),
-                signal_class="contextual",
-                signal_family="scan_coverage",
-                evidence_data={
-                    "source_artifact_id": doc.artifact.artifact_id,
-                    "inspected_pages": inspected_pages,
-                    "total_pages": doc.page_count,
-                },
-            )
-        )
-
-
-def _score_scan(
-    findings: list[FraudFinding],
-    text_by_source: dict[str, list[PdfTextBlock]],
-    coverage_warnings: list[FraudFinding],
-    policy: FraudPolicy,
-) -> tuple[list[FraudFinding], int, FraudSeverity, bool, bool, ScoreBreakdown]:
-    findings, has_colocation = corroborate_and_elevate(findings, text_by_source)
-    score, severity, short_circuit, four_eyes, breakdown = score_findings(
-        findings, policy=policy, has_colocation=has_colocation
-    )
-    if coverage_warnings and not four_eyes:
-        four_eyes = True
-        breakdown = breakdown.model_copy(update={"decision_band": "four_eyes_review"})
-    return findings + coverage_warnings, score, severity, short_circuit, four_eyes, breakdown
-
-
-def _findings_for_source(
-    findings: list[FraudFinding], source_artifact_id: str
-) -> list[FraudFinding]:
-    return [
-        finding.model_copy(update={"source_artifact_id": source_artifact_id})
-        for finding in findings
-    ]
-
-
-def _sanitize_document_context(
-    raw_context: dict[str, IdpDocumentContext],
-) -> dict[str, IdpDocumentContext]:
-    return {
-        key: ctx.model_copy(update={"locale": normalize_locale(ctx.locale)})
-        for key, ctx in raw_context.items()
-    }
-
-
-def _standalone_document_context(
-    extracted_data: dict[str, Any] | None,
-    *,
-    doc_type: DocumentType,
-    locale: str | None,
-) -> dict[str, IdpDocumentContext]:
-    normalized_locale = normalize_locale(locale)
-    if normalized_locale is None:
-        return {}
-    entry = IdpDocumentContext(
-        document_type=doc_type if doc_type != "generic" else None,
-        locale=normalized_locale,
-    )
-    if extracted_data:
-        non_none = [value for value in extracted_data.values() if value is not None]
-        if non_none and all(isinstance(value, dict) for value in non_none):
-            return {key: entry for key, value in extracted_data.items() if isinstance(value, dict)}
-    label = doc_type if doc_type != "generic" else "document"
-    return {label: entry}
-
-
-def _post_verify_document_type(payload: FraudPostVerifyInput) -> DocumentType:
-    explicit = resolve_document_type(payload.document_type)
-    if explicit != "generic":
-        return explicit
-    if (
-        not payload.extracted_data
-        or payload.document_context.keys() != payload.extracted_data.keys()
-    ):
-        return "generic"
-    observed: set[DocumentType] = {
-        resolve_document_type(context.document_type)
-        for context in payload.document_context.values()
-    }
-    return observed.pop() if len(observed) == 1 else "generic"
-
-
-def _compute_doc_fingerprints(
-    doc: NormalizedDocument,
-    object_graph_hash: str | None,
-) -> list[PageFingerprint]:
-    """Compute 64-bit pHash/dHash and 256-bit DCT PDQ bitstrings from Stage-0 RGB pages."""
-    fingerprints: list[PageFingerprint] = []
-    for page_num, rgb in enumerate(doc.pages_rgb, start=1):
-        base = compute_page_hashes(rgb, page=page_num)
-        pdq_bits = compute_pdq_bits(rgb)
-        fingerprints.append(
-            base.model_copy(
-                update={
-                    "pdq_bits": pdq_bits,
-                    "object_graph_hash": object_graph_hash if page_num == 1 else None,
-                }
-            )
-        )
-    return fingerprints
-
-
-def _build_template_reuse_finding(
-    doc: NormalizedDocument,
-    fp: PageFingerprint,
-    match: FingerprintMatch,
-) -> FraudFinding:
-    """Describe exact resubmissions and similar layouts without inferring tampering."""
-    prior_label = match.prior_case_id or match.prior_analysis_id
-    is_exact = bool(match.prior_sha256 and match.prior_sha256.lower() == doc.sha256.lower())
-    evidence_data: dict[str, Any] = {
-        "kind": "template_reuse",
-        "match_type": "exact_resubmission" if is_exact else "similar_template",
-        "prior_case_id": match.prior_case_id,
-        "prior_analysis_id": match.prior_analysis_id,
-        "prior_page": match.page,
-        "hamming_distance": match.hamming_distance,
-        "pdq_hamming_distance": match.pdq_hamming_distance,
-        "object_graph_match": match.object_graph_match,
-    }
-    if is_exact:
-        return FraudFinding(
-            detector="fingerprint",
-            tier=1,
-            code="TEMPLATE_REUSE_DETECTED",
-            severity="medium",
-            signal_class="contextual",
-            signal_family="template_reuse",
-            confidence=0.55,
-            title="Exact duplicate document resubmitted across cases",
-            detail=(
-                f"Page {fp.page} is byte-identical (SHA-256 match) to prior case '{prior_label}' "
-                f"(Hamming distance={match.hamming_distance})."
-            ),
-            page=fp.page,
-            evidence_data=evidence_data,
-        )
-
+def _coverage_finding(doc: Document, detail: str) -> FraudFinding:
     return FraudFinding(
-        detector="fingerprint",
+        detector="scan_coverage",
         tier=1,
-        code="TEMPLATE_REUSE_DETECTED",
-        severity="medium",
+        code=INCOMPLETE_COVERAGE,
+        severity="low",
         signal_class="contextual",
-        signal_family="template_reuse",
-        confidence=0.55,
-        title="Document shares a template with a prior submission",
-        detail=(
-            f"Page {fp.page} differs in SHA-256 from prior case '{prior_label}' but matches its "
-            f"visual/structural template (pHash distance={match.hamming_distance}"
-            f"{f', PDQ distance={match.pdq_hamming_distance}' if match.pdq_hamming_distance is not None else ''}"
-            f"{', PDF object-graph match' if match.object_graph_match else ''})."
-        ),
-        page=fp.page,
-        evidence_data=evidence_data,
+        signal_family="scan_coverage",
+        title="Not fully inspected",
+        detail=f"{doc.artifact.storage_key.rsplit('/', 1)[-1]}: {detail}",
+        source_artifact_id=doc.artifact.artifact_id,
+        evidence_data={"total_pages": doc.page_count},
     )
 
 
-def _run_stage1_detectors_sync(
-    doc: NormalizedDocument,
-    policy: FraudPolicy,
-    *,
-    max_pages: int,
-    trust_store_pem_path: str | None,
-    enable_ocr_diff: bool,
-) -> tuple[list[FraudFinding], DetectorResult | None, list[PageFingerprint]]:
-    """Run Tier-1 detectors sequentially on a single worker thread to cap PDF parser RSS."""
-    findings: list[FraudFinding] = []
-    diff_result: DetectorResult | None = None
-    object_graph_hash: str | None = None
-
-    if doc.is_pdf:
-        findings.extend(
-            analyze_pdf_structure(
-                doc.raw_bytes,
-                document_type=policy.document_type,
-                allowed_producers=policy.allowed_producers,
+def inspect_document(
+    doc: Document, *, max_pages: int, trust_store: str | None
+) -> list[FraudFinding]:
+    """The file checks for one document (CPU work: run it in a thread)."""
+    if not doc.is_pdf:
+        return [_coverage_finding(doc, "images get no file checks yet; a person should look.")]
+    findings = [
+        *analyze_pdf_signatures(
+            doc.raw_bytes, trust_store_pem_path=trust_store, revision_ends=doc.revision_ends
+        ),
+        *analyze_pdf_revisions(doc.raw_bytes, doc.revision_ends, max_pages=max_pages),
+        *analyze_pdf_metadata(doc.raw_bytes),
+    ]
+    if doc.page_count > max_pages:
+        findings.append(
+            _coverage_finding(
+                doc, f"the edit history was compared on {max_pages} of {doc.page_count} pages."
             )
         )
-        font_findings = analyze_pdf_fonts(doc.raw_bytes, document=doc, max_pages=max_pages)
-        findings.extend(font_findings)
-        findings.extend(
-            analyze_pdf_xobjects(
-                doc,
-                max_pages=max_pages,
-                allowed_producers=policy.allowed_producers,
-            )
-        )
-        findings.extend(
-            analyze_pdf_text_mismatch(
-                doc,
-                max_pages=max_pages,
-                enable_ocr_diff=enable_ocr_diff,
-                has_font_anomaly=bool(font_findings),
-            )
-        )
-        findings.extend(
-            analyze_pdf_signatures(
-                doc.raw_bytes,
-                trust_store_pem_path=trust_store_pem_path,
-                revision_ends=doc.pdf_revision_ends,
-            )
-        )
-        findings.extend(analyze_c2pa_for_document(doc))
-        diff_result = analyze_pdf_revision_diff(doc.raw_bytes, max_pages=max_pages)
-        object_graph_hash = compute_pdf_object_graph_hash(doc.raw_bytes)
-    else:
-        findings.extend(analyze_c2pa_for_document(doc))
-
-    fingerprints = _compute_doc_fingerprints(doc, object_graph_hash)
-    return findings, diff_result, fingerprints
+    return [f.model_copy(update={"source_artifact_id": doc.artifact.artifact_id}) for f in findings]
 
 
 class FraudService:
-    """Runs single-pass Stage 0 and Tier 1-3 forensic engines with calibrated banking scoring."""
+    """Runs the file checks on a case's sources and stores the analysis."""
 
     def __init__(
         self,
@@ -301,33 +90,19 @@ class FraudService:
         storage: ArtifactStorage,
         *,
         trust_store_pem_path: str | None = None,
-        enable_ocr_diff: bool | None = None,
     ) -> None:
         self._store = store
         self._storage = storage
-        settings = get_settings()
-        self._trust_store_pem_path = (
-            trust_store_pem_path
-            if trust_store_pem_path is not None
-            else settings.trust_store_pem_path
-        )
-        self._enable_ocr_diff = (
-            enable_ocr_diff if enable_ocr_diff is not None else settings.enable_ocr_diff
-        )
+        self._trust_store = trust_store_pem_path or get_settings().trust_store_pem_path
 
-    async def _persist_artifact(
-        self,
-        analysis_id: str,
-        item: GeneratedEvidence,
-        *,
-        source_artifact_id: str,
-        page: int | None,
+    async def _store_preview(
+        self, analysis_id: str, item: GeneratedEvidence, source: ArtifactRef, page: int
     ) -> ArtifactRef:
-        art_id = new_id("art")
-        key = f"{evidence_storage_prefix(analysis_id)}{art_id}-{item.file_name}"
+        # The key is derived from the analysis and the page: a retried scan overwrites, not adds.
+        key = f"{evidence_storage_prefix(analysis_id)}{source.artifact_id}-{item.file_name}"
         await self._storage.put_bytes(key, item.data, item.mime_type)
         return ArtifactRef(
-            artifact_id=art_id,
+            artifact_id="art-" + hashlib.sha256(key.encode()).hexdigest()[:32],
             module="fraud",
             kind=item.kind,
             storage_key=key,
@@ -335,140 +110,9 @@ class FraudService:
             sha256=hashlib.sha256(item.data).hexdigest(),
             mime_type=item.mime_type,
             byte_size=len(item.data),
-            source_artifact_id=source_artifact_id,
+            source_artifact_id=source.artifact_id,
             page=page,
         )
-
-    async def _normalize_and_persist_previews(
-        self,
-        analysis_id: str,
-        artifact_ref: ArtifactRef,
-        data: bytes,
-    ) -> tuple[NormalizedDocument, list[ArtifactRef]]:
-        settings = get_settings()
-        doc = await asyncio.to_thread(
-            normalize_document,
-            artifact_ref,
-            data,
-            max_pages=settings.max_pages,
-            max_pixels_per_page=settings.max_pixels_per_page,
-        )
-        preview_refs: list[ArtifactRef] = []
-        for page, preview in enumerate(doc.page_previews, start=1):
-            preview_refs.append(
-                await self._persist_artifact(
-                    analysis_id,
-                    preview,
-                    source_artifact_id=artifact_ref.artifact_id,
-                    page=page,
-                )
-            )
-        return doc, preview_refs
-
-    async def _persist_evidence(
-        self,
-        analysis_id: str,
-        source_artifact_id: str,
-        result: DetectorResult,
-    ) -> tuple[list[FraudFinding], list[ArtifactRef]]:
-        findings = list(result.findings)
-        artifacts: list[ArtifactRef] = []
-
-        for finding_idx, item in result.evidence:
-            finding = findings[finding_idx] if 0 <= finding_idx < len(findings) else None
-            ref = await self._persist_artifact(
-                analysis_id,
-                item,
-                source_artifact_id=source_artifact_id,
-                page=finding.page if finding is not None else None,
-            )
-            artifacts.append(ref)
-            if finding is not None:
-                findings[finding_idx] = finding.model_copy(
-                    update={"evidence_artifact_id": ref.artifact_id}
-                )
-
-        return findings, artifacts
-
-    async def _check_template_reuse(
-        self,
-        doc: NormalizedDocument,
-        fingerprints: list[PageFingerprint],
-        *,
-        case_id: str | None,
-        account_id: str | None,
-    ) -> list[FraudFinding]:
-        settings = get_settings()
-        findings: list[FraudFinding] = []
-        matched_prior: set[str] = set()
-        for fp in fingerprints:
-            matches = await self._store.find_similar_fingerprints(
-                phash_bits=fp.phash_bits,
-                account=account_id,
-                max_distance=settings.phash_max_hamming_distance,
-                exclude_case_id=case_id,
-                pdq_bits=fp.pdq_bits,
-                object_graph_hash=fp.object_graph_hash,
-            )
-            for match in matches:
-                prior_label = match.prior_case_id or match.prior_analysis_id
-                if prior_label in matched_prior:
-                    continue
-                matched_prior.add(prior_label)
-                findings.append(_build_template_reuse_finding(doc, fp, match))
-        return findings
-
-    async def _run_stage1_for_doc(
-        self,
-        *,
-        analysis_id: str,
-        case_id: str | None,
-        account_id: str | None,
-        doc: NormalizedDocument,
-        policy: FraudPolicy,
-    ) -> tuple[list[FraudFinding], list[ArtifactRef], list[PageFingerprint]]:
-        settings = get_settings()
-        findings, diff_result, fingerprints = await asyncio.to_thread(
-            _run_stage1_detectors_sync,
-            doc,
-            policy,
-            max_pages=settings.max_pages,
-            trust_store_pem_path=self._trust_store_pem_path,
-            enable_ocr_diff=self._enable_ocr_diff,
-        )
-        artifacts: list[ArtifactRef] = []
-        if diff_result is not None:
-            diff_findings, diff_artifacts = await self._persist_evidence(
-                analysis_id, doc.artifact.artifact_id, diff_result
-            )
-            findings.extend(diff_findings)
-            artifacts.extend(diff_artifacts)
-
-        findings.extend(
-            await self._check_template_reuse(
-                doc,
-                fingerprints,
-                case_id=case_id,
-                account_id=account_id,
-            )
-        )
-        return _findings_for_source(findings, doc.artifact.artifact_id), artifacts, fingerprints
-
-    async def _run_stage3_for_doc(
-        self,
-        *,
-        analysis_id: str,
-        doc: NormalizedDocument,
-    ) -> tuple[list[FraudFinding], list[ArtifactRef]]:
-        settings = get_settings()
-        result = await asyncio.to_thread(
-            analyze_visual_classical,
-            doc,
-            max_pages=settings.max_pages,
-        )
-        source_id = doc.artifact.artifact_id
-        findings, artifacts = await self._persist_evidence(analysis_id, source_id, result)
-        return _findings_for_source(findings, source_id), artifacts
 
     async def _download_verified(
         self, artifacts: list[ArtifactRef]
@@ -503,61 +147,28 @@ class FraudService:
         mode: AnalysisMode,
         document_type: DocumentType,
         blobs: list[tuple[ArtifactRef, bytes]],
-        source_filenames: list[str],
-        extracted_data: dict[str, Any] | None = None,
-        document_context: dict[str, IdpDocumentContext] | None = None,
     ) -> AnalysisResponse:
-        policy = await self._store.get_policy(account_id=account_id, document_type=document_type)
-        single_source_id = blobs[0][0].artifact_id if len(blobs) == 1 else None
-        findings = (
-            analyze_cross_field(
-                extracted_data,
-                document_type=policy.document_type,
-                policy=policy,
-                document_context=document_context,
-                single_source_artifact_id=single_source_id,
-            )
-            if extracted_data
-            else []
-        )
-        coverage_warnings: list[FraudFinding] = []
-        generated: list[ArtifactRef] = []
-        text_by_source: dict[str, list[PdfTextBlock]] = {}
-        pending_fingerprints: list[tuple[str, list[PageFingerprint]]] = []
-
+        settings = get_settings()
+        findings: list[FraudFinding] = []
+        previews: list[ArtifactRef] = []
         for ref, raw in blobs:
-            doc, previews = await self._normalize_and_persist_previews(analysis_id, ref, raw)
-            _record_page_coverage(doc, coverage_warnings)
-            generated.extend(previews)
-            text_by_source[ref.artifact_id] = doc.pdf_text_blocks
-
-            if mode != "post_verify":
-                pre_findings, pre_evidence, fingerprints = await self._run_stage1_for_doc(
-                    analysis_id=analysis_id,
-                    case_id=case_id,
-                    account_id=account_id,
-                    doc=doc,
-                    policy=policy,
+            try:
+                doc = await asyncio.to_thread(load_document, ref, raw, max_pages=settings.max_pages)
+            except ValueError as exc:
+                raise ValidationError(f"{ref.artifact_id}: {exc}") from exc
+            for page, item in enumerate(doc.previews, start=1):
+                previews.append(await self._store_preview(analysis_id, item, ref, page))
+            findings.extend(
+                await asyncio.to_thread(
+                    inspect_document,
+                    doc,
+                    max_pages=settings.max_pages,
+                    trust_store=self._trust_store,
                 )
-                findings.extend(pre_findings)
-                generated.extend(pre_evidence)
-                if fingerprints:
-                    pending_fingerprints.append((doc.sha256, fingerprints))
-
-            if mode != "pre_check":
-                visual_findings, visual_evidence = await self._run_stage3_for_doc(
-                    analysis_id=analysis_id,
-                    doc=doc,
-                )
-                findings.extend(visual_findings)
-                generated.extend(visual_evidence)
-
-        findings, score, severity, short_circuit, four_eyes, breakdown = _score_scan(
-            findings, text_by_source, coverage_warnings, policy
+            )
+        score, severity, requires_review, breakdown = score_findings(
+            findings, document_type=document_type
         )
-        if document_context:
-            breakdown = breakdown.model_copy(update={"document_context": document_context})
-
         return await self._store.save_analysis(
             analysis_id=analysis_id,
             case_id=case_id,
@@ -565,175 +176,113 @@ class FraudService:
             mode=mode,
             risk_score=score,
             severity=severity,
-            short_circuit_recommended=short_circuit,
-            requires_four_eyes=four_eyes,
+            short_circuit_recommended=False,
+            requires_four_eyes=requires_review,
             findings=findings,
-            generated_artifacts=generated,
-            source_filenames=source_filenames,
-            explanation=None,
+            generated_artifacts=previews,
+            source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _ in blobs],
             score_breakdown=breakdown,
-            fingerprint_batches=pending_fingerprints,
+        )
+
+    async def _scan(
+        self,
+        *,
+        prefix: str,
+        mode: AnalysisMode,
+        stage_id: str | None,
+        case_id: str | None,
+        account_id: str | None,
+        artifacts: list[ArtifactRef],
+        document_type: str | None,
+    ) -> AnalysisResponse:
+        analysis_id = _stage_analysis_id(stage_id, prefix)
+        if stage_id:
+            existing = await self._store.get_analysis(analysis_id, account=account_id)
+            if existing is not None:
+                return existing
+        blobs = await self._download_verified(artifacts)
+        if not blobs:
+            raise ValidationError("A fraud scan needs a source document.")
+        return await self._analyze(
+            analysis_id=analysis_id,
+            account_id=account_id,
+            case_id=case_id,
+            mode=mode,
+            document_type=resolve_document_type(document_type),
+            blobs=blobs,
         )
 
     async def run_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
-        """Inspect each source with Tier-1 forensics before recommending a case decision."""
+        """Inspect the sources before extraction. It never rejects: Fraud only flags."""
         case = payload.case
-        analysis_id = _stage_analysis_id(payload.stage_id, "pre")
-        report = (
-            await self._store.get_analysis(analysis_id, account=case.account_id)
-            if payload.stage_id
-            else None
+        report = await self._scan(
+            prefix="pre",
+            mode="pre_check",
+            stage_id=payload.stage_id,
+            case_id=case.case_id,
+            account_id=case.account_id,
+            artifacts=payload.artifacts or case.artifacts,
+            document_type=payload.document_type,
         )
-        if report is None:
-            blobs = await self._download_verified(payload.artifacts or case.artifacts)
-            if not blobs:
-                raise ValidationError("Fraud pre-check requires a source document.")
-            report = await self._analyze(
-                analysis_id=analysis_id,
-                account_id=case.account_id,
-                case_id=case.case_id,
-                mode="pre_check",
-                document_type=resolve_document_type(payload.document_type),
-                blobs=blobs,
-                source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _ in blobs],
-            )
-        return FraudPreCheckOutput(
-            analysis_id=report.id,
-            risk_score=report.risk_score,
-            severity=report.severity,
-            short_circuit_recommended=report.short_circuit_recommended,
-            incomplete_page_coverage=any(
-                finding.code == _INCOMPLETE_PAGE_COVERAGE for finding in report.findings
-            ),
-            document_type=report.document_type,
-            policy_version=report.policy_version,
-            decision_band=report.decision_band,
-            score_breakdown=(
-                report.score_breakdown.model_dump(mode="json")
-                if report.score_breakdown is not None
-                else None
-            ),
-            source_filenames=list(report.source_filenames),
-            findings=report.findings,
-            generated_artifacts=report.generated_artifacts,
-        )
+        return FraudPreCheckOutput.model_validate(_output_fields(report))
 
     async def run_post_verify(self, payload: FraudPostVerifyInput) -> FraudPostVerifyOutput:
-        """Run semantic and visual checks after IDP extraction."""
+        """Decide on review after extraction, reusing the pre-check's analysis when there is one."""
         case = payload.case
-        artifacts = payload.artifacts or case.artifacts
-        if not payload.extracted_data and not any(
-            ref.kind == "source_document" for ref in artifacts
-        ):
-            raise ValidationError("Fraud post-verify requires a source document or extracted data.")
-
-        analysis_id = _stage_analysis_id(payload.stage_id, "post")
-        report = (
-            await self._store.get_analysis(analysis_id, account=case.account_id)
-            if payload.stage_id
-            else None
-        )
-        if report is None:
-            blobs = await self._download_verified(artifacts)
-            report = await self._analyze(
-                analysis_id=analysis_id,
-                account_id=case.account_id,
-                case_id=case.case_id,
-                mode="post_verify",
-                document_type=_post_verify_document_type(payload),
-                blobs=blobs,
-                source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _ in blobs],
-                extracted_data=payload.extracted_data,
-                document_context=_sanitize_document_context(payload.document_context),
+        report = None
+        if payload.pre_check_analysis_id:
+            report = await self._store.get_analysis(
+                payload.pre_check_analysis_id, account=case.account_id
             )
-        return FraudPostVerifyOutput(
-            analysis_id=report.id,
-            risk_score=report.risk_score,
-            severity=report.severity,
-            requires_four_eyes=report.requires_four_eyes,
-            incomplete_page_coverage=any(
-                finding.code == _INCOMPLETE_PAGE_COVERAGE for finding in report.findings
-            ),
-            document_type=report.document_type,
-            policy_version=report.policy_version,
-            decision_band=report.decision_band,
-            score_breakdown=(
-                report.score_breakdown.model_dump(mode="json")
-                if report.score_breakdown is not None
-                else None
-            ),
-            source_filenames=list(report.source_filenames),
-            findings=report.findings,
-            generated_artifacts=report.generated_artifacts,
-        )
+        if report is None:
+            report = await self._scan(
+                prefix="post",
+                mode="post_verify",
+                stage_id=payload.stage_id,
+                case_id=case.case_id,
+                account_id=case.account_id,
+                artifacts=payload.artifacts or case.artifacts,
+                document_type=payload.document_type,
+            )
+        return FraudPostVerifyOutput.model_validate(_output_fields(report))
 
     async def run_scan(self, payload: FraudScanInput) -> FraudScanOutput:
-        """Run a full single-pass Tier 1-3 forensic scan orchestrated by Core."""
+        """A standalone scan, started by Core for the Fraud-only product."""
         case = payload.case
-        artifacts = payload.artifacts or case.artifacts
-        has_sources = any(ref.kind == "source_document" for ref in artifacts)
-        if not has_sources and not payload.extracted_data:
-            raise ValidationError("Fraud scan requires a source document or extracted data.")
-
-        analysis_id = _stage_analysis_id(payload.stage_id, "scan")
-        report = (
-            await self._store.get_analysis(analysis_id, account=case.account_id)
-            if payload.stage_id
-            else None
+        report = await self._scan(
+            prefix="scan",
+            mode="standalone",
+            stage_id=payload.stage_id,
+            case_id=case.case_id,
+            account_id=case.account_id,
+            artifacts=payload.artifacts or case.artifacts,
+            document_type=payload.document_type,
         )
-        if report is None:
-            blobs = await self._download_verified(artifacts)
-            doc_type = resolve_document_type(payload.document_type)
-            context = (
-                _sanitize_document_context(payload.document_context)
-                if payload.document_context
-                else _standalone_document_context(
-                    payload.extracted_data or None,
-                    doc_type=doc_type,
-                    locale=payload.locale,
-                )
-            )
-            report = await self._analyze(
-                analysis_id=analysis_id,
-                account_id=case.account_id,
-                case_id=case.case_id,
-                mode="standalone",
-                document_type=doc_type,
-                blobs=blobs,
-                source_filenames=[ref.storage_key.rsplit("/", 1)[-1] for ref, _ in blobs],
-                extracted_data=payload.extracted_data or None,
-                document_context=context or None,
-            )
-        return FraudScanOutput(
-            analysis_id=report.id,
-            risk_score=report.risk_score,
-            severity=report.severity,
-            short_circuit_recommended=report.short_circuit_recommended,
-            requires_four_eyes=report.requires_four_eyes,
-            incomplete_page_coverage=any(
-                finding.code == _INCOMPLETE_PAGE_COVERAGE for finding in report.findings
-            ),
-            document_type=report.document_type,
-            policy_version=report.policy_version,
-            decision_band=report.decision_band,
-            score_breakdown=(
-                report.score_breakdown.model_dump(mode="json")
-                if report.score_breakdown is not None
-                else None
-            ),
-            source_filenames=list(report.source_filenames),
-            findings=report.findings,
-            generated_artifacts=report.generated_artifacts,
-        )
+        return FraudScanOutput.model_validate(_output_fields(report))
 
-    async def get_analysis(
-        self,
-        analysis_id: str,
-        *,
-        account_id: str | None,
-    ) -> AnalysisResponse:
-        """Retrieve a Fraud Shield analysis scoped to ``account_id``."""
+    async def get_analysis(self, analysis_id: str, *, account_id: str | None) -> AnalysisResponse:
+        """A stored analysis, scoped to ``account_id``."""
         record = await self._store.get_analysis(analysis_id, account=account_id)
         if record is None:
             raise NotFoundError(f"Analysis {analysis_id} was not found.")
         return record
+
+
+def _output_fields(report: AnalysisResponse) -> dict[str, object]:
+    """The fields of a Fraud stage output (the pre-check has no review flag and ignores it)."""
+    return {
+        "analysis_id": report.id,
+        "risk_score": report.risk_score,
+        "severity": report.severity,
+        "requires_four_eyes": report.requires_four_eyes,
+        "incomplete_page_coverage": any(f.code == INCOMPLETE_COVERAGE for f in report.findings),
+        "document_type": report.document_type,
+        "policy_version": report.policy_version,
+        "decision_band": report.decision_band,
+        "score_breakdown": (
+            report.score_breakdown.model_dump(mode="json") if report.score_breakdown else None
+        ),
+        "source_filenames": list(report.source_filenames),
+        "findings": report.findings,
+        "generated_artifacts": report.generated_artifacts,
+    }
