@@ -223,7 +223,32 @@ jobs:
           printf '%s' "${GH_TOKEN}" | remote "docker login ghcr.io -u '${GITHUB_ACTOR}' --password-stdin > /dev/null \
             && cd ${DIR} && ${compose} pull --quiet; status=\$?; docker logout ghcr.io > /dev/null; exit \$status"
 
-          remote "cd ${DIR} && ${compose} up -d --wait --wait-timeout 600 --remove-orphans"
+          # The migrations first, beside the release that runs: a failing one stops the deploy here,
+          # before any service is recreated, so the stack keeps running the previous release. Each
+          # one's container stays on the server for docker logs. Staging shows its output here;
+          # production's stays on the server (an error can quote data, and these logs are public).
+          databases=(postgres)
+          migrations=(migrate)
+          if [[ "$MODULAR_STAGING" == true ]]; then
+            databases+=(module-postgres)
+            migrations+=(core-migrate fraud-migrate)
+          fi
+          remote "cd ${DIR} && ${compose} up -d --wait --wait-timeout 300 ${databases[*]}"
+          for job in "${migrations[@]}"; do
+            name="${PROJECT}-${job}-predeploy"
+            if ! remote "cd ${DIR} && { docker rm -f ${name} > /dev/null 2>&1 || true; } && ${compose} run -T --no-deps --name ${name} ${job} > /dev/null 2>&1"; then
+              if [[ "$TARGET" == staging ]]; then remote "docker logs --tail 80 ${name} 2>&1" || true; fi
+              echo "::error::${job} failed: no service was recreated, ${TARGET} still runs its previous release (docker logs ${name})"
+              exit 1
+            fi
+            echo "${job}: done"
+          done
+
+          if ! remote "cd ${DIR} && ${compose} up -d --wait --wait-timeout 600 --remove-orphans"; then
+            remote "cd ${DIR} && ${compose} ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'" || true
+            echo "::error::a service did not turn healthy: read its logs on the server (deploy/vps/README.md#logs)"
+            exit 1
+          fi
           # A config whose content alone changed does not recreate its service (Compose hashes
           # the service definition, not the config's content): recreate those services.
           if [ -f deploy/vps/recreate_changed_configs.py ]; then
