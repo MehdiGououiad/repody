@@ -279,6 +279,7 @@ async def execute_pipeline_stages(
         return finish("completed" if decision.status == "approved" else decision.status)
 
     document_context: dict[str, IdpDocumentContext] = {}
+    reviewed_analyses: set[str] = set()
     for position, stage in enumerate(stages):
         gate = None
         fraud_analysis_id = None
@@ -308,12 +309,17 @@ async def execute_pipeline_stages(
                     risk_score=pre.risk_score,
                     severity=pre.severity,
                     short_circuit_recommended=pre.short_circuit_recommended,
+                    requires_four_eyes=pre.requires_four_eyes,
                     output=payload_out,
                     generated_artifacts=pre.generated_artifacts,
                 )
             )
             if stage.short_circuit_on_critical and pre.short_circuit_recommended:
                 return finish("short_circuited")
+            # A finding that needs a person is reviewed before the extraction runs (ADR 015).
+            if pre.requires_four_eyes:
+                gate = FourEyesGateStage(stage_name="fraud_pre_check")
+                fraud_analysis_id = pre.analysis_id
         elif isinstance(stage, IdpPipelineStage):
             idp_out = await invoker.run_idp(
                 IdpStageInput(
@@ -373,7 +379,8 @@ async def execute_pipeline_stages(
                     generated_artifacts=post.generated_artifacts,
                 )
             )
-            if post.requires_four_eyes:
+            # Post-verify may return the pre-check's analysis: one review per analysis.
+            if post.requires_four_eyes and post.analysis_id not in reviewed_analyses:
                 gate = FourEyesGateStage(stage_name="fraud_post_verify")
                 fraud_analysis_id = post.analysis_id
         elif isinstance(stage, FraudScanStage):
@@ -410,6 +417,8 @@ async def execute_pipeline_stages(
             gate = stage
 
         if gate is not None:
+            if fraud_analysis_id is not None:
+                reviewed_analyses.add(fraud_analysis_id)
             decision = await review(position, gate, fraud_analysis_id)
             if decision.status != "approved":
                 return finish(decision.status)

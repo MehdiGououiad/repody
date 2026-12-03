@@ -125,10 +125,18 @@ async def test_pipeline_api_enforces_entitlements_and_audits(
 
 
 class _FakeStageInvoker:
-    def __init__(self, *, critical_pre_check: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        critical_pre_check: bool = False,
+        pre_check_needs_review: bool = False,
+        post_verify_reuses_pre_check: bool = False,
+    ) -> None:
         self.calls: list[str] = []
         self.post_verify_inputs: list[FraudPostVerifyInput] = []
         self._critical = critical_pre_check
+        self._pre_review = pre_check_needs_review
+        self._reuse = post_verify_reuses_pre_check
 
     async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
         self.calls.append("fraud_pre_check")
@@ -137,6 +145,7 @@ class _FakeStageInvoker:
             risk_score=95 if self._critical else 5,
             severity="critical" if self._critical else "clean",
             short_circuit_recommended=self._critical,
+            requires_four_eyes=self._pre_review,
         )
 
     async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput:
@@ -157,7 +166,7 @@ class _FakeStageInvoker:
         self.calls.append("fraud_post_verify")
         self.post_verify_inputs.append(payload)
         return FraudPostVerifyOutput(
-            analysis_id="frd-post-1",
+            analysis_id="frd-pre-1" if self._reuse else "frd-post-1",
             risk_score=10,
             severity="low",
             requires_four_eyes=True,
@@ -405,3 +414,49 @@ async def test_approval_wait_times_out_at_the_deadline() -> None:
         timedelta(minutes=15),
         timedelta(minutes=10),
     ]
+
+
+async def test_a_pre_check_that_needs_review_opens_a_gate_before_extraction() -> None:
+    invoker = _FakeStageInvoker(pre_check_needs_review=True)
+    waits: list[str] = []
+
+    async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        waits.append(request.approval_id)
+        return PipelineApprovalState(status="approved")
+
+    result = await execute_pipeline_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-pre",
+            case=CaseRef(case_id="case-pre"),
+            stages=[FraudPreCheckStage(), IdpPipelineStage(workflow_id="wf-1")],
+        ),
+        invoker=invoker,
+        wait_for_approval=wait_for_approval,
+    )
+    assert result["status"] == "completed"
+    assert waits == ["pipe-pre:review:0"]
+    assert invoker.calls == ["fraud_pre_check", "idp"]
+
+
+async def test_one_review_when_post_verify_returns_the_pre_check_analysis() -> None:
+    invoker = _FakeStageInvoker(pre_check_needs_review=True, post_verify_reuses_pre_check=True)
+    waits: list[str] = []
+
+    async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        waits.append(request.approval_id)
+        return PipelineApprovalState(status="approved")
+
+    await execute_pipeline_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-once",
+            case=CaseRef(case_id="case-once"),
+            stages=[
+                FraudPreCheckStage(),
+                IdpPipelineStage(workflow_id="wf-1"),
+                FraudPostVerifyStage(),
+            ],
+        ),
+        invoker=invoker,
+        wait_for_approval=wait_for_approval,
+    )
+    assert waits == ["pipe-once:review:0"]
