@@ -196,9 +196,11 @@ the deploy with its name.
 
 Push a release tag ([Releasing](#releasing)), or run **Actions → Deploy → Run workflow** from
 that tag (_Use workflow from → Tags_), with its version, for example `1.0.0`. The first
-deploy creates the databases. Postgres and SeaweedFS turn healthy, then Hatchet Lite; `migrate`
-applies the migrations and `hatchet-token` writes a new Hatchet API token, and both exit; then
-Keycloak, the API, the workers, web and cloudflared start. The run fails if any health check fails, or if `https://app.example.com` doesn't answer.
+deploy creates the databases. Postgres turns healthy and the migrations run first, beside the
+release that is running: a failing migration stops the deploy before any service is recreated,
+so the stack keeps running its previous release. Then SeaweedFS and Hatchet Lite turn healthy,
+`hatchet-token` writes a new Hatchet API token, and Keycloak, the API, the workers, web and
+cloudflared start. The run fails if any health check fails, or if `https://app.example.com` doesn't answer.
 
 **Rolling back** is the same thing: run Deploy from the previous version's tag. The migrations are
 forward-only, so check the release notes before going back across a schema change.
@@ -591,4 +593,4 @@ From your machine, run `tailscale ssh deploy@<server>`, then `cd /opt/repody` (o
 | 502 from the app host                                       | `docker compose … logs cloudflared`; the tunnel routes use the service names `web` and `keycloak`        |
 | Sign-in fails with `invalid redirect_uri`                   | `APP_HOST` matches the domain; it was baked into the realm on first import (fix it in the admin console) |
 | A run fails with a model timeout right after a Modal deploy | Wake the model first (deploy/modal/README.md, "Check it")                                                |
-| `migrate` exited with an error                              | `docker compose … logs migrate`; the API and workers wait for it                                         |
+| `migrate` exited with an error                              | `docker logs <project>-migrate-predeploy`; nothing was recreated, the previous release still runs        |
