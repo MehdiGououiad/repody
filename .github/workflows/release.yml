@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read # the staging run of the tagged commit
       packages: write # tag the images with the version
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -38,6 +39,20 @@ jobs:
             || { echo "::error::v${version} is not on master: tag a commit staging ran"; exit 1; }
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "build=${GITHUB_SHA::12}" >> "${GITHUB_OUTPUT}"
+
+      # Signed images are not enough: a commit whose staging deploy failed (its migrations, its
+      # smoke test) has them too. The tagged commit's CI run on master must have deployed staging.
+      - name: Check that staging ran the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          staged=false
+          for run in $(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&branch=master" --jq '.workflow_runs[].id'); do
+            if gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/jobs?filter=latest&per_page=100" --jq '.jobs[] | select((.name | startswith("deploy-staging")) and .conclusion == "success") | .id' | grep -q .; then
+              staged=true
+            fi
+          done
+          [[ "${staged}" == true ]] || { echo "::error::staging has no successful deploy of ${GITHUB_SHA::12}: tag a master commit staging ran"; exit 1; }
 
       - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
