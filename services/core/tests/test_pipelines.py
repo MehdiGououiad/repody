@@ -42,7 +42,7 @@ from repody_core.schemas.pipelines import (
     PipelineTaskInput,
 )
 from repody_core.settings import get_settings
-from repody_core.worker import APPROVAL_SAFETY_READ, wait_for_pipeline_approval
+from repody_core.worker import wait_for_pipeline_approval
 
 
 @pytest.mark.parametrize("restrict_deployment", [False, True])
@@ -347,10 +347,11 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
 
 
 class _FakeDurableContext:
-    """Advances a clock by each wait's sleep, as if nothing woke it earlier."""
+    """A clock that a wait advances to its first condition: the next event, or its sleep."""
 
-    def __init__(self, start: datetime) -> None:
+    def __init__(self, start: datetime, events_after: list[timedelta] | None = None) -> None:
         self.now = start
+        self.events_after = list(events_after or [])
         self.waits: list[Any] = []
 
     async def aio_now(self) -> datetime:
@@ -359,7 +360,8 @@ class _FakeDurableContext:
     async def aio_wait_for(self, signal_key: str, condition: Any) -> dict[str, Any]:
         self.waits.append((signal_key, condition))
         sleep, _event = condition.conditions
-        self.now += sleep.duration
+        event = self.events_after.pop(0) if self.events_after else None
+        self.now += min(sleep.duration, event) if event is not None else sleep.duration
         return {}
 
 
@@ -367,52 +369,73 @@ class _FakeApprovalReader:
     def __init__(self, states: list[PipelineApprovalState]) -> None:
         self.states = states
         self.child_keys: list[str] = []
+        self.requests: list[PipelineApprovalRequest] = []
 
-    async def aio_run(self, _request: PipelineApprovalRequest, child_key: str) -> Any:
+    async def aio_run(self, request: PipelineApprovalRequest, child_key: str) -> Any:
         self.child_keys.append(child_key)
+        self.requests.append(request)
         return self.states.pop(0)
 
 
-async def test_approval_wait_wakes_on_events_since_each_read_with_a_rare_safety_read() -> None:
+async def test_approval_waits_once_for_the_decision_event_and_rereads_by_id() -> None:
     start = datetime(2026, 12, 1, tzinfo=UTC)
-    ctx = _FakeDurableContext(start)
-    decided = start + timedelta(minutes=20)
+    ctx = _FakeDurableContext(start, events_after=[timedelta(hours=20)])
+    decided = start + timedelta(hours=20)
     reader = _FakeApprovalReader(
         [
-            PipelineApprovalState(status="waiting_checker"),
             PipelineApprovalState(status="waiting_checker"),
             PipelineApprovalState(status="approved", checker_decided_at=decided),
         ]
     )
-    request = PipelineApprovalRequest(approval_id="apr-1", case_id="case-1")
+    request = PipelineApprovalRequest(
+        approval_id="apr-1",
+        case_id="case-1",
+        stage_name="fraud_post_verify",
+        initial_payload={"extracted_data": {"total": "1"}},
+    )
 
     state = await wait_for_pipeline_approval(request, ctx, reader, timedelta(hours=72))  # type: ignore[arg-type]
 
     assert state.status == "approved"
-    assert reader.child_keys == ["approval:apr-1:0", "approval:apr-1:1", "approval:apr-1:2"]
-    assert [key for key, _ in ctx.waits] == ["four-eyes:apr-1:0", "four-eyes:apr-1:1"]
-    for round_index, (_key, condition) in enumerate(ctx.waits):
-        sleep, event = condition.conditions
-        assert sleep.duration == APPROVAL_SAFETY_READ
-        assert event.event_key == APPROVAL_DECIDED_EVENT
-        assert event.scope == "apr-1"
-        # Events pushed since just before this round's read still wake it.
-        assert event.consider_events_since == start + round_index * APPROVAL_SAFETY_READ
+    assert reader.child_keys == ["approval:apr-1:0", "approval:apr-1:1"]
+    assert all(r.initial_payload is None for r in reader.requests)  # reads carry only the id
+    assert [key for key, _ in ctx.waits] == ["four-eyes:apr-1:0"]
+    sleep, event = ctx.waits[0][1].conditions
+    assert sleep.duration == timedelta(hours=72)  # the deadline is the only timer
+    assert event.event_key == APPROVAL_DECIDED_EVENT
+    assert event.scope == "apr-1"
+    assert event.consider_events_since == start  # a decision pushed during the read still counts
+
+
+async def test_a_return_to_the_maker_waits_again_for_the_next_decision() -> None:
+    start = datetime(2026, 12, 1, tzinfo=UTC)
+    ctx = _FakeDurableContext(start, events_after=[timedelta(hours=1), timedelta(hours=2)])
+    reader = _FakeApprovalReader(
+        [
+            PipelineApprovalState(status="waiting_checker"),
+            PipelineApprovalState(status="returned_to_maker"),
+            PipelineApprovalState(status="rejected", checker_decided_at=start + timedelta(hours=3)),
+        ]
+    )
+    request = PipelineApprovalRequest(approval_id="apr-3", case_id="case-3")
+
+    state = await wait_for_pipeline_approval(request, ctx, reader, timedelta(hours=72))  # type: ignore[arg-type]
+
+    assert state.status == "rejected"
+    second_sleep = ctx.waits[1][1].conditions[0]
+    assert second_sleep.duration == timedelta(hours=71)  # what is left of the same deadline
 
 
 async def test_approval_wait_times_out_at_the_deadline() -> None:
     ctx = _FakeDurableContext(datetime(2026, 12, 1, tzinfo=UTC))
-    reader = _FakeApprovalReader([PipelineApprovalState(status="waiting_checker")] * 10)
+    reader = _FakeApprovalReader([PipelineApprovalState(status="waiting_checker")] * 2)
     request = PipelineApprovalRequest(approval_id="apr-2", case_id="case-2")
 
     state = await wait_for_pipeline_approval(request, ctx, reader, timedelta(minutes=40))  # type: ignore[arg-type]
 
     assert state.status == "timed_out"
-    # 15 + 15 + 10 minutes, then the deadline has passed.
     assert [condition.conditions[0].duration for _, condition in ctx.waits] == [
-        timedelta(minutes=15),
-        timedelta(minutes=15),
-        timedelta(minutes=10),
+        timedelta(minutes=40)
     ]
 
 

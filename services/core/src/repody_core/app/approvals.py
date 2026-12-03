@@ -210,8 +210,9 @@ async def submit_checker_decision(
     )
     try:
         await publisher.publish_approval_decision(event)
+        await store.mark_decision_event_pushed(updated.id, event.decided_at)
     except Exception:
-        # The waiting pipeline re-reads the committed decision within 15 minutes.
+        # The decision is committed: the upkeep cron pushes its event within a minute.
         log.warning("approval_notification_failed", approval_id=updated.id)
     return updated
 

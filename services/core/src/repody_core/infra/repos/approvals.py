@@ -3,11 +3,11 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from repody_common.contracts import FourEyesDecision
+from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
 from repody_core.infra.models import ApprovalTask, Case, FieldOverride
 from repody_core.infra.repos.audit import AuditRepoMixin
@@ -251,6 +251,7 @@ class ApprovalsRepoMixin(AuditRepoMixin):
         task.checker_sub = checker_sub
         task.checker_note = note
         task.checker_decided_at = now
+        task.decision_event_pushed_at = None
         task.updated_at = now
         case.status = case_status
         case.updated_at = now
@@ -288,3 +289,39 @@ class ApprovalsRepoMixin(AuditRepoMixin):
         if task.updated_at != expected_updated_at:
             raise ConflictError("Approval changed during review. Reload it before trying again.")
         return task
+
+    async def pending_decision_events(self, limit: int) -> list[FourEyesApprovalEvent]:
+        tasks = await self._session.scalars(
+            select(ApprovalTask)
+            .where(
+                ApprovalTask.checker_decided_at.is_not(None),
+                ApprovalTask.decision_event_pushed_at.is_(None),
+            )
+            .order_by(ApprovalTask.checker_decided_at)
+            .limit(limit)
+        )
+        return [
+            FourEyesApprovalEvent(
+                approval_id=task.id,
+                case_id=task.case_id,
+                payload_sha256=task.payload_sha256,
+                maker_sub=task.maker_sub or "",
+                checker_sub=task.checker_sub or "",
+                decision=task.status,  # type: ignore[arg-type]  # decided statuses only
+                note=task.checker_note,
+                decided_at=task.checker_decided_at or datetime.now(UTC),
+            )
+            for task in tasks
+        ]
+
+    async def mark_decision_event_pushed(self, approval_id: str, decided_at: datetime) -> None:
+        # Only that decision: a later one (after a return to the maker) still needs its push.
+        await self._session.execute(
+            update(ApprovalTask)
+            .where(
+                ApprovalTask.id == approval_id,
+                ApprovalTask.checker_decided_at == decided_at,
+            )
+            .values(decision_event_pushed_at=datetime.now(UTC))
+        )
+        await self._session.commit()

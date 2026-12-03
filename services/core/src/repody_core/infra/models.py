@@ -154,6 +154,13 @@ class ApprovalTask(Base):
             name="ck_approval_tasks_four_eyes_distinct_actors",
         ),
         Index("ix_approval_tasks_case_status", "case_id", "status"),
+        Index(
+            "ix_approval_tasks_decision_event_pending",
+            "checker_decided_at",
+            postgresql_where=text(
+                "checker_decided_at IS NOT NULL AND decision_event_pushed_at IS NULL"
+            ),
+        ),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)
@@ -168,6 +175,8 @@ class ApprovalTask(Base):
     checker_sub: Mapped[str | None]
     checker_note: Mapped[str] = mapped_column(Text, default="")
     checker_decided_at: Mapped[UtcDateTime | None]
+    # NULL from a Checker decision until its Hatchet event is pushed (the upkeep cron retries).
+    decision_event_pushed_at: Mapped[UtcDateTime | None]
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 

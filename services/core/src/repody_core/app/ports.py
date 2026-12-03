@@ -206,6 +206,10 @@ class CoreStore(Protocol):
         account_id: str | None,
     ) -> ApprovalTaskResponse: ...
 
+    async def pending_decision_events(self, limit: int) -> list[FourEyesApprovalEvent]: ...
+
+    async def mark_decision_event_pushed(self, approval_id: str, decided_at: datetime) -> None: ...
+
     async def list_audit_events(
         self,
         *,

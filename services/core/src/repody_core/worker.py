@@ -52,9 +52,21 @@ async def lifespan() -> AsyncGenerator[None]:
 
 
 async def recover_dispatches(_input: EmptyModel, _ctx: Any) -> None:
+    """Every minute: start the pipelines whose dispatch failed, and push the Checker decisions
+    whose event failed (the waiting pipeline wakes only on that event or its deadline)."""
     async with db.get_session_factory()() as session:
         pending = await SqlCoreStore(session).pending_pipeline_dispatches(20)
+        decisions = await SqlCoreStore(session).pending_decision_events(50)
     dispatcher = HatchetEventPublisher()
+    for event in decisions:
+        try:
+            await dispatcher.publish_approval_decision(event)
+            async with db.get_session_factory()() as session:
+                await SqlCoreStore(session).mark_decision_event_pushed(
+                    event.approval_id, event.decided_at
+                )
+        except Exception:
+            log.warning("approval_event_still_pending", approval_id=event.approval_id)
     for item in pending:
         pipeline_id = item.pipeline_run_id
         if pipeline_id is None:
@@ -139,24 +151,25 @@ async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Any) ->
         await SqlCoreStore(session).record_stage_result(input)
 
 
-# Re-read only if a decision event was lost (its push failed after the commit); a decision normally
-# wakes the wait at once through its event.
-APPROVAL_SAFETY_READ = timedelta(minutes=15)
-
-
 async def wait_for_pipeline_approval(
     request: PipelineApprovalRequest,
     ctx: DurableContext,
     read_approval: Standalone[PipelineApprovalRequest, PipelineApprovalState],
     approval_sla: timedelta,
 ) -> PipelineApprovalState:
-    """Wait durably for the checker's decision, until the approval deadline."""
+    """Wait durably for the Checker's decision, until the approval deadline.
+
+    One durable wait per decision (https://docs.hatchet.run/v1/durable-event-waits.md): the
+    decision's event wakes it, the deadline ends it. Every decision's event is pushed: the request
+    pushes it and the upkeep cron retries a failed push. A re-read carries only the approval's id.
+    """
     deadline = await ctx.aio_now() + approval_sla
+    lookup = request.model_copy(update={"initial_payload": None})
     attempt = 0
     while True:
         read_at = await ctx.aio_now()
         state = await read_approval.aio_run(
-            request, child_key=f"approval:{request.approval_id}:{attempt}"
+            lookup, child_key=f"approval:{request.approval_id}:{attempt}"
         )
         if state.status == "invalid":
             return state
@@ -170,7 +183,7 @@ async def wait_for_pipeline_approval(
         await ctx.aio_wait_for(
             f"four-eyes:{request.approval_id}:{attempt}",
             or_(
-                SleepCondition(min(remaining, APPROVAL_SAFETY_READ)),
+                SleepCondition(remaining),
                 UserEventCondition(
                     event_key=APPROVAL_DECIDED_EVENT,
                     scope=request.approval_id,
