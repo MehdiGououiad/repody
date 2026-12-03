@@ -910,7 +910,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 128
                 },
                 {
                   "type": "null"
@@ -2425,7 +2426,8 @@
           "case_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -2435,13 +2437,16 @@
           },
           "document_type": {
             "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
             "title": "Document Type",
             "default": "generic"
           },
           "locale": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 35
               },
               {
                 "type": "null"
@@ -2785,7 +2790,8 @@
           "account_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 128
               },
               {
                 "type": "null"
@@ -2796,7 +2802,8 @@
           "external_ref": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -4029,6 +4036,7 @@
               }
             },
             "type": "array",
+            "maxItems": 20,
             "minItems": 1,
             "title": "Stages"
           }

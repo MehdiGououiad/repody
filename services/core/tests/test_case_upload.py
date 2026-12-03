@@ -2,7 +2,9 @@
 
 from typing import Any
 
+import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 
 from repody_core.api.cases import MAX_CASE_BYTES
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store, optional_user
@@ -10,6 +12,7 @@ from repody_core.infra.auth import CoreUser
 from repody_core.infra.storage import get_case_storage
 from repody_core.main import create_app
 from repody_core.schemas.cases import CreateCaseRequest
+from repody_core.schemas.pipelines import StartPipelineRequest
 
 
 async def test_case_upload_rejects_oversized_body_before_storage(core_store: Any) -> None:
@@ -66,3 +69,15 @@ async def test_tenant_requires_uploaded_pipeline_sources(
         )
         assert started.status_code == 403
     assert core_gateway.dispatched == []
+
+
+def test_a_case_payload_must_fit_in_an_agent_task() -> None:
+    CreateCaseRequest(input_payload={"blob": "x" * (200 * 1024)})
+    with pytest.raises(ValidationError, match="Upload large data as an artifact"):
+        CreateCaseRequest(input_payload={"blob": "x" * (300 * 1024)})
+
+
+def test_a_pipeline_has_at_most_twenty_stages() -> None:
+    StartPipelineRequest.model_validate({"stages": [{"kind": "fraud_scan"}] * 20})
+    with pytest.raises(ValidationError):
+        StartPipelineRequest.model_validate({"stages": [{"kind": "fraud_scan"}] * 21})
