@@ -688,3 +688,43 @@ def test_babel_locale_decimal_and_date_parsing() -> None:
         "total": "1.190",
     }
     assert analyze_invoice("invoice", clean_de_invoice, locale="de-DE") == []
+
+
+def _td1_with_name(name_zone: str) -> list[str]:
+    lines = _make_td1_mrz()
+    return [lines[0], lines[1], name_zone.ljust(30, "<")[:30]]
+
+
+def test_mrz_name_accepts_every_icao_9303_transliteration() -> None:
+    base = {
+        "document_number": "12AB34567",
+        "birth_date": "1990-05-12",
+        "expiry_date": "2032-05-12",
+        "nationality": "FRA",
+    }
+    # ICAO Doc 9303 Part 3, section 6: a State may write Ü as UE, UXX or U, Ñ as N or NXX.
+    cases = [
+        ("Müller", "Jürgen", "MUELLER<<JUERGEN"),
+        ("Müller", "Jürgen", "MULLER<<JURGEN"),
+        ("Müller", "Jürgen", "MUXXLLER<<JUXXRGEN"),
+        ("Øster", "Åsa", "OESTER<<AASA"),
+        ("Straße", "Zoë", "STRASSE<<ZOE"),
+        ("Peña", "José", "PENXXA<<JOSE"),
+        ("Łukasz-Nowak", "Ðorđe", "LUKASZ<NOWAK<<DORDE"),
+    ]
+    for surname, given, zone in cases:
+        fields = {**base, "surname": surname, "given_names": given}
+        assert validate_mrz_lines(_td1_with_name(zone), fields, doc_name="ID") == [], zone
+
+
+def test_mrz_name_still_flags_a_different_name() -> None:
+    fields = {
+        "document_number": "12AB34567",
+        "birth_date": "1990-05-12",
+        "expiry_date": "2032-05-12",
+        "nationality": "FRA",
+        "surname": "Müller",
+        "given_names": "Jürgen",
+    }
+    findings = validate_mrz_lines(_td1_with_name("MEYER<<JUERGEN"), fields, doc_name="ID")
+    assert {f.code for f in findings} == {"MRZ_PRINTED_FIELD_MISMATCH"}
