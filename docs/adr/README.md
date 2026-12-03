@@ -10,6 +10,7 @@
 | [012](./012-hosted-demo-on-a-vps.md)               | The hosted demo runs on one VPS with Compose; client installations use Helm |
 | [013](./013-modular-three-agent-platform.md)       | Core spine + three isolated modules (IDP, Fraud Shield, Operator)           |
 | [014](./014-core-orchestrates-agents.md)           | Core orchestrates; IDP, Fraud and Operator are Hatchet worker agents        |
+| [015](./015-agents-keep-no-tables.md)              | Agents keep no tables; Core owns workflows, runs, credits and users         |
 
 Current platform shape: [ADR 009](./009-simple-backend.md) (IDP backend), [ADR 013](./013-modular-three-agent-platform.md) (modular deployment), and [ADR 014](./014-core-orchestrates-agents.md) (Core control plane & worker-only agents).
 
