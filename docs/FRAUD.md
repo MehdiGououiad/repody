@@ -21,6 +21,7 @@ Business checks on the extracted data (totals, VAT, dates, the same name or IBAN
 ## How to read a result
 
 - `requires_four_eyes` and `decision_band` (`auto_pass` or `four_eyes_review`) say whether a person must look. `short_circuit_recommended` is always false.
+- Core opens a Four-Eyes gate when any Fraud stage needs review. A pre-check is reviewed before the extraction runs, and a post-verify that returns the same analysis is not reviewed twice.
 - `risk_score` and `severity` are those of the worst finding: context findings are `low`, an edit between versions is `high`, a broken signature is `critical`.
 - Each finding keeps its evidence (`evidence_data`), and `score_breakdown.review_codes` lists the codes that sent the document to review. `policy_version` names the rule set.
 

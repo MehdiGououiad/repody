@@ -96,6 +96,8 @@ class FraudPreCheckOutput(BaseModel):
     risk_score: int = Field(ge=0, le=100)
     severity: FraudSeverity
     short_circuit_recommended: bool = False
+    # Added in December 2026 (ADR 015): an older Fraud worker leaves it out, read as False.
+    requires_four_eyes: bool = False
     incomplete_page_coverage: bool = False
     document_type: str = "generic"
     policy_version: str | None = None
