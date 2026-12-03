@@ -4,7 +4,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.entitlements import EntitlementState
 from repody_core.api.deps import (
@@ -84,6 +86,7 @@ async def test_empty_db_list_and_summary_endpoints(
 
 async def test_cases_approvals_summary_and_case_audit_timeline(
     core_store: Any,
+    db_session: AsyncSession,
     core_gateway: Any,
     entitlement_factory: Any,
 ) -> None:
@@ -250,13 +253,17 @@ async def test_cases_approvals_summary_and_case_audit_timeline(
 
         # Assign strictly ordered timestamps so newest-first sorting is deterministic.
         for idx, cid in enumerate((c1["id"], c2["id"], c3["id"], c4["id"], c5["id"])):
-            ts = base_time + timedelta(minutes=idx)
-            core_store.cases[cid] = core_store.cases[cid].model_copy(update={"created_at": ts})
-        for idx, aid in enumerate((a2["id"], a3["id"], a4_old["id"], a4_new["id"], a5["id"])):
-            ts = base_time + timedelta(minutes=idx)
-            core_store.approvals[aid] = core_store.approvals[aid].model_copy(
-                update={"created_at": ts}
+            await db_session.execute(
+                text("UPDATE cases SET created_at = :ts WHERE id = :id"),
+                {"ts": base_time + timedelta(minutes=idx), "id": cid},
             )
+        for idx, aid in enumerate((a2["id"], a3["id"], a4_old["id"], a4_new["id"], a5["id"])):
+            await db_session.execute(
+                text("UPDATE approval_tasks SET created_at = :ts WHERE id = :id"),
+                {"ts": base_time + timedelta(minutes=idx), "id": aid},
+            )
+        await db_session.commit()
+        events_total = await db_session.scalar(text("SELECT count(*) FROM audit_events"))
 
         # 1) GET /v1/cases ordering, latest approval metadata, and artifact_count.
         all_cases = (await client.get("/v1/cases")).json()
@@ -346,7 +353,7 @@ async def test_cases_approvals_summary_and_case_audit_timeline(
             "approved": 1,
             "rejected": 1,
             "returned_to_maker": 1,
-            "audit_events_total": len(core_store.events),
+            "audit_events_total": events_total,
             "license_status": "active",
         }
 
@@ -359,7 +366,7 @@ async def test_cases_approvals_summary_and_case_audit_timeline(
         ]
         assert c3_events == sorted(c3_events, key=lambda ev: ev["seq"])
         all_events = (await client.get("/v1/audit-events")).json()
-        assert len(all_events) == len(core_store.events)
+        assert len(all_events) == events_total
         assert len(all_events) > len(c3_events)
 
 
