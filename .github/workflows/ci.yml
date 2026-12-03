@@ -1,9 +1,10 @@
 name: CI
 
-# Every push and pull request is tested: the jobs its changed files concern (the `changes`
-# filter), all of them for a tag or a manual run. A master commit, or a pre-release tag
-# (v1.2.3-rc.1), then publishes its signed images and runs on staging (publish, deploy-staging
-# below). A release tag (v1.2.3) is release.yml's: it promotes those images to production.
+# A pull request runs the jobs its changed files concern (the `changes` filter). A master commit,
+# a tag or a manual run runs every job: a push never relies on a diff with the commit before it,
+# which misses changes when that commit's run was cancelled or replaced in the queue.
+# A master commit, or a pre-release tag (v1.2.3-rc.1), then publishes its signed images and runs
+# on staging (publish, deploy-staging below). A release tag (v1.2.3) is release.yml's: it promotes those images to production.
 #
 # Slow stages (backend tests, services checks, frontend build, platform) run side by side while
 # fast checks (lint, typecheck, unit tests) share a runner to skip redundant VM/install overhead.
@@ -11,8 +12,8 @@ name: CI
 # a job skipped for unchanged files does not.
 #
 # The costly job (the platform: building the default images and starting the Compose stack) runs on
-# a pull request only when platform-relevant files change; every master commit still runs it before
-# it publishes.
+# a pull request only when platform-relevant files change; every master commit runs it before it
+# publishes.
 on:
   push:
     branches: [master]
@@ -44,17 +45,10 @@ jobs:
       deploy: ${{ steps.filter.outputs.deploy }}
       platform: ${{ steps.filter.outputs.platform }}
     steps:
-      # A push or a manual run compares with git history: full history keeps the base commit
-      # local, so it needs no credentials to fetch it. A pull request asks the API and needs no
-      # checkout.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name != 'pull_request' && github.ref_type != 'tag'
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # A tag has no previous commit to compare with: it runs every job.
+      # Pull requests only: the filter lists the changed files through the API (no checkout).
+      # Every other event runs every job.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        if: github.ref_type != 'tag'
+        if: github.event_name == 'pull_request'
         id: filter
         with:
           filters: |
@@ -119,7 +113,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
     defaults:
       run:
         working-directory: backend
@@ -153,7 +147,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
     services:
       # The same image as compose.yaml.
       postgres:
@@ -197,7 +191,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.services == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.services == 'true'
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
@@ -284,7 +278,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.services == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.services == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -332,7 +326,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -382,11 +376,8 @@ jobs:
     timeout-minutes: 10
     needs: changes
     if: |
-      github.ref_type == 'tag' ||
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.deploy == 'true' ||
-      (github.event_name == 'push' &&
-        (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'))
+      github.event_name != 'pull_request' ||
+      needs.changes.outputs.deploy == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -403,11 +394,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: changes
     if: |
-      github.ref_type == 'tag' ||
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.platform == 'true' ||
-      (github.event_name == 'push' &&
-        (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'))
+      github.event_name != 'pull_request' ||
+      needs.changes.outputs.platform == 'true'
     timeout-minutes: 30
     env:
       REPODY_IMAGE_TAG: ci-${{ github.sha }}
