@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import structlog
 
@@ -20,7 +20,12 @@ from repody_core.schemas.approvals import (
     MakerSubmitRequest,
 )
 from repody_core.schemas.audit import AuditChainVerificationResponse, AuditEventResponse
-from repody_core.schemas.errors import ConflictError, FourEyesViolationError, NotFoundError
+from repody_core.schemas.errors import (
+    ConflictError,
+    FourEyesViolationError,
+    InvalidInputError,
+    NotFoundError,
+)
 from repody_core.schemas.hashing import (
     GENESIS_HASH,
     AuditChainItem,
@@ -36,24 +41,44 @@ def apply_field_override(
     field_path: str,
     after_value: Any,
 ) -> tuple[dict[str, Any], Any]:
-    """Return a copy of ``snapshot`` with ``field_path`` updated and its previous value."""
+    """Return a copy of ``snapshot`` with ``field_path`` set, and the value it replaced.
+
+    The path is dot-separated (``invoice.total``, ``line_items.0.amount``): a segment names a key
+    of an object or, when the parent is a list, an index into it. Every parent must already exist,
+    so a correction never rebuilds the extracted data; the last key of an object may be new (a
+    field the extraction missed).
+    """
     updated = deepcopy(snapshot)
-    parts = [part for part in field_path.split(".") if part]
-    if not parts:
-        raise ConflictError("Override field_path must not be empty.")
+    parts = field_path.split(".")
+    if not field_path or any(not part for part in parts):
+        raise InvalidInputError(f"Override path {field_path!r} has an empty segment.")
 
-    cursor: dict[str, Any] = updated
-    for segment in parts[:-1]:
-        child = cursor.get(segment)
-        if not isinstance(child, dict):
-            child = {}
-            cursor[segment] = child
-        cursor = child
-
-    leaf = parts[-1]
-    before_value = deepcopy(cursor.get(leaf))
-    cursor[leaf] = after_value
-    return updated, before_value
+    cursor: Any = updated
+    for depth, segment in enumerate(parts):
+        last = depth == len(parts) - 1
+        where = ".".join(parts[: depth + 1])
+        if isinstance(cursor, list):
+            items = cast(list[Any], cursor)
+            if not segment.isdigit() or int(segment) >= len(items):
+                raise InvalidInputError(f"Override path {where!r} is not an item of the list.")
+            index = int(segment)
+            if last:
+                before_value = deepcopy(items[index])
+                items[index] = after_value
+                return updated, before_value
+            cursor = items[index]
+        elif isinstance(cursor, dict):
+            fields = cast(dict[str, Any], cursor)
+            if last:
+                before_value = deepcopy(fields.get(segment))
+                fields[segment] = after_value
+                return updated, before_value
+            if segment not in fields:
+                raise InvalidInputError(f"Override path {where!r} does not exist.")
+            cursor = fields[segment]
+        else:
+            raise InvalidInputError(f"Override path {where!r} goes inside a single value.")
+    raise AssertionError("unreachable: the loop returns on the last segment")
 
 
 async def create_approval(

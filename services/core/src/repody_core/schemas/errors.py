@@ -24,6 +24,13 @@ class ConflictError(CoreError):
         super().__init__(409, detail)
 
 
+class InvalidInputError(CoreError):
+    """The request is well formed but refers to something that doesn't exist in the resource."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(422, detail)
+
+
 class ForbiddenError(CoreError):
     """Caller or installation lacks license entitlement or permission."""
 
