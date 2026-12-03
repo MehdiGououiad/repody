@@ -1077,7 +1077,7 @@
     "hubTitle": "Hub d'Automatisation Souveraine",
     "hubSubtitle": "Lancez vos agents sous licence indépendamment ou orchestrez des pipelines de bout en bout.",
     "idpDesc": "Extraction structurée, modèles de schéma et validation par règles métier avec revue humaine des exceptions.",
-    "fraudDesc": "Analyse forensique sur site sans entraînement : diff de révisions PDF, signatures, provenance C2PA et localisation visuelle.",
+    "fraudDesc": "Analyse forensique PDF sur site : signatures rompues, modifications après signature et texte modifié entre les versions enregistrées, transmis à un relecteur.",
     "pipelinesTitle": "Pipelines & Approbations",
     "pipelinesDesc": "Acheminez les dossiers entre pré-contrôle fraude, extraction IDP et post-vérification avec validation Maker-Checker immuable.",
     "hubLive": {

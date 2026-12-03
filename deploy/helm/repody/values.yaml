@@ -174,7 +174,7 @@ core:
     podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
 
 # Fraud Shield Agent (rendered when modules.fraud.enabled is true; Hatchet worker only per ADR 014):
-# Tier 1 PDF/C2PA/signature forensics, Tier 2 math/IBAN/MRZ checks, Tier 3 visual forensics.
+# PDF file checks: signatures, edit history and metadata (docs/FRAUD.md).
 fraud:
   # Logical DB `repody_fraud` (with pgvector) on shared Postgres, or point existingSecret to a
   # physically separate Postgres cluster Secret (Tier-1 bank isolation, ADR 013).

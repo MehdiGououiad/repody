@@ -217,16 +217,15 @@ Fraud Shield runs as a pure Hatchet worker (`pool=fraud`, no HTTP API or OIDC co
 [ADR 014](../docs/adr/014-core-orchestrates-agents.md)) and reads `FRAUD_*` through
 [`services/fraud/src/repody_fraud/settings.py`](../services/fraud/src/repody_fraud/settings.py).
 
-| Variable                                                                   | Default             | Purpose                                                                     |
-| -------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------- |
-| `FRAUD_DATABASE_URL`                                                       | local Postgres      | `postgresql+asyncpg://…` (`repody_fraud` with `pgvector`, secret)           |
-| `FRAUD_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET`                            | `fraud-artifacts`   | Bucket where Fraud writes page previews, heatmaps, and revision diff PNGs   |
-| `FRAUD_S3_SOURCE_BUCKETS`                                                  | empty               | Additional buckets Fraud may read source documents from (`audit-documents`) |
-| `FRAUD_S3_ACCESS_KEY` / `_SECRET_KEY`                                      | dev keys            | S3 credentials (secret)                                                     |
-| `FRAUD_WORKER_CONCURRENCY`                                                 | `4`                 | Concurrent Hatchet task slots per worker replica                            |
-| `FRAUD_MAX_UPLOAD_BYTES` / `FRAUD_MAX_PAGES` / `FRAUD_MAX_PIXELS_PER_PAGE` | 25 MiB / 10 / 16 MP | Bounds for PDF/image normalization                                          |
-| `FRAUD_ENABLE_OCR_DIFF`                                                    | `true`              | Enable RapidOCR visible-text mismatch check on PDFs                         |
-| `FRAUD_TRUST_STORE_PEM_PATH`                                               | unset               | Optional PEM/DER trust store for local pyHanko PDF signature CA validation  |
+| Variable                                        | Default           | Purpose                                                                     |
+| ----------------------------------------------- | ----------------- | --------------------------------------------------------------------------- |
+| `FRAUD_DATABASE_URL`                            | local Postgres    | `postgresql+asyncpg://…` (`repody_fraud` with `pgvector`, secret)           |
+| `FRAUD_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET` | `fraud-artifacts` | Bucket where Fraud writes the page previews reviewers see                   |
+| `FRAUD_S3_SOURCE_BUCKETS`                       | empty             | Additional buckets Fraud may read source documents from (`audit-documents`) |
+| `FRAUD_S3_ACCESS_KEY` / `_SECRET_KEY`           | dev keys          | S3 credentials (secret)                                                     |
+| `FRAUD_WORKER_CONCURRENCY`                      | `4`               | Concurrent Hatchet task slots per worker replica                            |
+| `FRAUD_MAX_UPLOAD_BYTES` / `FRAUD_MAX_PAGES`    | 25 MiB / 10       | A case's source files in total; pages previewed and compared                |
+| `FRAUD_TRUST_STORE_PEM_PATH`                    | unset             | Optional PEM/DER trust store for local pyHanko PDF signature CA validation  |
 
 ## Observability
 

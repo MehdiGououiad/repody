@@ -1,73 +1,179 @@
-"""Shared synthetic forensic fixtures and in-memory test doubles for ``repody_fraud``."""
+"""Test PDFs, a test signing certificate and in-memory doubles for ``repody_fraud``."""
 
+import hashlib
 import io
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-import numpy as np
 import pikepdf
 import pytest
-from PIL import Image, ImageDraw
-from rapidfuzz.distance import Hamming
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+from pyhanko.pdf_utils import generic
+from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+from pyhanko.sign import signers
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
-from repody_common.ids import new_id
 from repody_fraud.app.service import FraudService
-from repody_fraud.schemas.analyses import (
-    AnalysisMode,
-    AnalysisResponse,
-    FingerprintMatch,
-    PageFingerprint,
-)
-from repody_fraud.schemas.policy import (
-    FraudPolicy,
-    ScoreBreakdown,
-    get_default_policy,
-    resolve_document_type,
-)
+from repody_fraud.schemas.analyses import AnalysisMode, AnalysisResponse
+from repody_fraud.schemas.policy import ScoreBreakdown
 
 
-class InMemoryArtifactStorage:
-    """In-memory ``ArtifactStorage`` test double."""
+def text_pdf(
+    content: bytes = b"BT /F1 12 Tf 72 720 Td (INVOICE TOTAL 120.00) Tj ET",
+    *,
+    producer: str = "RepodyERP 2.0",
+    linearize: bool = False,
+    docinfo: dict[str, str] | None = None,
+    xmp: dict[str, str] | None = None,
+) -> bytes:
+    """A one-page PDF with Helvetica text and the given metadata."""
+    pdf = pikepdf.Pdf.new()
+    page = pdf.add_blank_page(page_size=(595, 842))
+    page.Resources = pikepdf.Dictionary(
+        Font=pikepdf.Dictionary(
+            F1=pikepdf.Dictionary(
+                Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica
+            )
+        )
+    )
+    page.Contents = pdf.make_stream(content)
+    pdf.docinfo["/Producer"] = producer
+    for key, value in (docinfo or {}).items():
+        pdf.docinfo[key] = value
+    with pdf.open_metadata(set_pikepdf_as_editor=False) as meta:
+        meta["pdf:Producer"] = producer
+        for key, value in (xmp or {}).items():
+            meta[key] = value
+    out = io.BytesIO()
+    pdf.save(out, compress_streams=False, linearize=linearize)
+    return out.getvalue()
 
+
+def append_text(data: bytes, content: bytes) -> bytes:
+    """An incremental update that draws more text on page 1."""
+    buf = io.BytesIO(data)
+    writer = IncrementalPdfFileWriter(buf, strict=False)
+    writer.add_stream_to_page(0, writer.add_object(generic.StreamObject(stream_data=content)))
+    writer.write_in_place()
+    return buf.getvalue()
+
+
+def tampered_pdf() -> bytes:
+    """A PDF whose later save paints a different total over the original one."""
+    return append_text(
+        text_pdf(), b"q 1 1 1 rg 150 712 80 20 re f Q BT /F1 12 Tf 300 720 Td (9999.00) Tj ET"
+    )
+
+
+def signing_cert(tmp_path: Path) -> tuple[Path, Path]:
+    """A self-signed certificate and key that can sign test PDFs."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name(
+        [
+            x509.NameAttribute(NameOID.COUNTRY_NAME, "FR"),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Repody Test Bank CA"),
+            x509.NameAttribute(NameOID.COMMON_NAME, "Repody Test Signer"),
+        ]
+    )
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=365))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=True,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=True,
+                crl_sign=True,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    cert_path, key_path = tmp_path / "signer.pem", tmp_path / "signer.key"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return cert_path, key_path
+
+
+def sign(data: bytes, cert_path: Path, key_path: Path, field: str = "Sig1") -> bytes:
+    signer = signers.SimpleSigner.load(key_file=str(key_path), cert_file=str(cert_path))
+    assert signer is not None
+    out = io.BytesIO()
+    signers.sign_pdf(
+        IncrementalPdfFileWriter(io.BytesIO(data), strict=False),
+        signers.PdfSignatureMetadata(field_name=field),
+        signer=signer,
+        output=out,
+    )
+    return out.getvalue()
+
+
+def png_bytes() -> bytes:
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (64, 32), (240, 240, 240)).save(out, format="PNG")
+    return out.getvalue()
+
+
+def source(
+    data: bytes, *, artifact_id: str = "art-src", mime: str = "application/pdf"
+) -> ArtifactRef:
+    return ArtifactRef(
+        artifact_id=artifact_id,
+        module="core",
+        kind="source_document",
+        storage_key=f"cases/c1/{artifact_id}.{'pdf' if mime.endswith('pdf') else 'png'}",
+        bucket="core-artifacts",
+        sha256=hashlib.sha256(data).hexdigest(),
+        mime_type=mime,
+        byte_size=len(data),
+    )
+
+
+class InMemoryStorage:
     def __init__(self) -> None:
-        self.objects: dict[str, tuple[bytes, str]] = {}
+        self.objects: dict[str, bytes] = {}
 
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> None:
-        self.objects[key] = (data, content_type)
+        self.objects[key] = data
 
     async def get_bytes(
         self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
     ) -> bytes:
-        data = self.objects[key][0]
+        data = self.objects[key]
         if max_bytes is not None and len(data) > max_bytes:
             raise ValueError("Artifact exceeds the read limit.")
         return data
 
 
-class InMemoryFraudStore:
-    """In-memory ``FraudStore`` test double with perceptual Hamming search and policy lookup."""
-
+class InMemoryStore:
     def __init__(self) -> None:
         self.analyses: dict[str, AnalysisResponse] = {}
-        self.fingerprints: list[dict[str, Any]] = []
-        self.policies: dict[tuple[str | None, str], FraudPolicy] = {}
 
     async def ping(self) -> bool:
         return True
-
-    async def get_policy(
-        self,
-        *,
-        account_id: str | None,
-        document_type: str,
-    ) -> FraudPolicy:
-        resolved = resolve_document_type(document_type)
-        if (account_id, resolved) in self.policies:
-            return self.policies[(account_id, resolved)].model_copy(deep=True)
-        if (None, resolved) in self.policies:
-            return self.policies[(None, resolved)].model_copy(deep=True)
-        return get_default_policy(resolved)
 
     async def save_analysis(
         self,
@@ -83,11 +189,9 @@ class InMemoryFraudStore:
         findings: list[FraudFinding],
         generated_artifacts: list[ArtifactRef],
         source_filenames: list[str] | None = None,
-        explanation: str | None,
         score_breakdown: ScoreBreakdown | None = None,
-        fingerprint_batches: list[tuple[str, list[PageFingerprint]]] | None = None,
     ) -> AnalysisResponse:
-        resp = AnalysisResponse(
+        report = AnalysisResponse(
             id=analysis_id,
             case_id=case_id,
             account_id=account_id,
@@ -96,227 +200,37 @@ class InMemoryFraudStore:
             severity=severity,
             short_circuit_recommended=short_circuit_recommended,
             requires_four_eyes=requires_four_eyes,
-            findings=list(findings),
-            generated_artifacts=list(generated_artifacts),
+            findings=findings,
+            generated_artifacts=generated_artifacts,
             source_filenames=list(source_filenames or []),
-            explanation=explanation,
-            document_type=(
-                resolve_document_type(score_breakdown.document_type)
-                if score_breakdown
-                else "generic"
-            ),
+            document_type=score_breakdown.document_type if score_breakdown else "generic",
             policy_version=score_breakdown.policy_version if score_breakdown else None,
             decision_band=score_breakdown.decision_band if score_breakdown else None,
             score_breakdown=score_breakdown,
             created_at=datetime.now(UTC),
         )
-        self.analyses[analysis_id] = resp
-        for sha256, fingerprints in fingerprint_batches or []:
-            await self._add_fingerprints(
-                analysis_id=analysis_id,
-                case_id=case_id,
-                account_id=account_id,
-                sha256=sha256,
-                fingerprints=fingerprints,
-            )
-        return resp
+        self.analyses[analysis_id] = report
+        return report
 
     async def get_analysis(
-        self,
-        analysis_id: str,
-        *,
-        account: str | None,
+        self, analysis_id: str, *, account: str | None
     ) -> AnalysisResponse | None:
-        record = self.analyses.get(analysis_id)
-        if record is None or (account is not None and record.account_id != account):
+        report = self.analyses.get(analysis_id)
+        if report is None or (account is not None and report.account_id != account):
             return None
-        return record
-
-    async def _add_fingerprints(
-        self,
-        *,
-        analysis_id: str,
-        case_id: str | None,
-        account_id: str | None,
-        sha256: str,
-        fingerprints: list[PageFingerprint],
-    ) -> None:
-        for fp in fingerprints:
-            self.fingerprints.append(
-                {
-                    "id": new_id("fp"),
-                    "analysis_id": analysis_id,
-                    "case_id": case_id,
-                    "account_id": account_id,
-                    "page": fp.page,
-                    "sha256": sha256,
-                    "phash_bits": fp.phash_bits,
-                    "dhash_bits": fp.dhash_bits,
-                    "pdq_bits": fp.pdq_bits,
-                    "object_graph_hash": fp.object_graph_hash,
-                }
-            )
-
-    async def find_similar_fingerprints(
-        self,
-        *,
-        phash_bits: str,
-        account: str | None,
-        max_distance: int,
-        exclude_case_id: str | None,
-        pdq_bits: str | None = None,
-        object_graph_hash: str | None = None,
-    ) -> list[FingerprintMatch]:
-        matches: list[FingerprintMatch] = []
-        for entry in self.fingerprints:
-            if account is not None and entry["account_id"] != account:
-                continue
-            if exclude_case_id is not None and entry["case_id"] == exclude_case_id:
-                continue
-            dist = Hamming.distance(entry["phash_bits"], phash_bits, pad=False)
-            graph_match = bool(
-                object_graph_hash and entry.get("object_graph_hash") == object_graph_hash
-            )
-            pdq_dist: int | None = None
-            prior_pdq = entry.get("pdq_bits")
-            if pdq_bits and prior_pdq and len(pdq_bits) == len(prior_pdq):
-                pdq_dist = Hamming.distance(prior_pdq, pdq_bits, pad=False)
-            if dist <= max_distance or (pdq_dist is not None and pdq_dist <= 31):
-                matches.append(
-                    FingerprintMatch(
-                        fingerprint_id=entry["id"],
-                        prior_analysis_id=entry["analysis_id"],
-                        prior_case_id=entry["case_id"],
-                        page=entry["page"],
-                        hamming_distance=dist,
-                        prior_sha256=entry.get("sha256"),
-                        pdq_hamming_distance=pdq_dist,
-                        object_graph_match=graph_match,
-                    )
-                )
-        matches.sort(key=lambda m: m.hamming_distance)
-        return matches[:5]
-
-
-def _page_pdf_bytes(
-    image: Image.Image,
-    *,
-    info_producer: str,
-    xmp_producer: str | None = None,
-) -> bytes:
-    """Create a clean PDF page wrapping a rendered bitmap image via ``pikepdf``."""
-    pdf = pikepdf.Pdf.new()
-    width, height = image.size
-    page = pdf.add_blank_page(page_size=(width, height))
-    raw_rgb = image.convert("RGB").tobytes()
-    img_stream = pikepdf.Stream(
-        pdf,
-        raw_rgb,
-        Type=pikepdf.Name("/XObject"),
-        Subtype=pikepdf.Name("/Image"),
-        Width=width,
-        Height=height,
-        ColorSpace=pikepdf.Name("/DeviceRGB"),
-        BitsPerComponent=8,
-    )
-    page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Im0=img_stream))
-    page.Contents = pikepdf.Stream(
-        pdf,
-        f"q {width} 0 0 {height} 0 0 cm /Im0 Do Q".encode("ascii"),
-    )
-    pdf.docinfo["/Producer"] = info_producer
-    with pdf.open_metadata(set_pikepdf_as_editor=False) as meta:
-        meta["pdf:Producer"] = xmp_producer or info_producer
-    out = io.BytesIO()
-    pdf.save(out)
-    return out.getvalue()
-
-
-def make_clean_pdf(label: str = "INVOICE #2026-001 TOTAL 120.00") -> bytes:
-    """Build a valid single-revision PDF with consistent metadata."""
-    img = Image.new("RGB", (600, 300), color=(248, 250, 252))
-    draw = ImageDraw.Draw(img)
-    draw.rectangle([(24, 24), (576, 276)], outline=(30, 41, 59), width=3)
-    draw.text((48, 80), label, fill=(15, 23, 42))
-    return _page_pdf_bytes(img, info_producer="RepodyERP 2.0")
-
-
-def make_tampered_incremental_pdf() -> bytes:
-    """Build a real ISO 32000 incremental PDF revision altering visual pixels & /Producer."""
-    from pyhanko.pdf_utils import generic
-    from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
-
-    img_rev1 = Image.new("RGB", (600, 300), color=(255, 255, 255))
-    d1 = ImageDraw.Draw(img_rev1)
-    d1.rectangle([(20, 20), (580, 280)], outline=(0, 0, 0), width=4)
-    d1.rectangle([(80, 100), (260, 180)], fill=(30, 64, 175))
-
-    rev1_bytes = _page_pdf_bytes(img_rev1, info_producer="OfficialBilling 1.0")
-    buf = io.BytesIO(rev1_bytes)
-    writer = IncrementalPdfFileWriter(buf, strict=False)
-    overlay_ref = writer.add_object(
-        generic.StreamObject(stream_data=b"q 0.9 0.1 0.1 rg 320 60 220 140 re f Q")
-    )
-    writer.add_stream_to_page(0, overlay_ref)
-    writer.set_info(
-        generic.DictionaryObject(
-            {generic.NameObject("/Producer"): generic.TextStringObject("Adobe Photoshop 25.0")}
-        )
-    )
-    writer.write_in_place()
-    return buf.getvalue()
-
-
-def make_js_pdf() -> bytes:
-    """Build a PDF containing an embedded ``/OpenAction`` JavaScript dictionary."""
-    base = make_clean_pdf("JS CHECK")
-    pdf = pikepdf.open(io.BytesIO(base))
-    pdf.Root["/OpenAction"] = pikepdf.Dictionary(
-        S=pikepdf.Name("/JavaScript"),
-        JS="app.alert('test');",
-    )
-    out = io.BytesIO()
-    pdf.save(out)
-    return out.getvalue()
-
-
-def make_clean_jpeg() -> bytes:
-    """Create a smooth uniform JPEG image."""
-    rng = np.random.default_rng(7)
-    arr = np.full((320, 480, 3), 210, dtype=np.int16)
-    noise = rng.integers(-6, 7, size=(320, 480, 3), dtype=np.int16)
-    arr = np.clip(arr + noise, 0, 255).astype(np.uint8)
-    buf = io.BytesIO()
-    Image.fromarray(arr).save(buf, format="JPEG", quality=92)
-    return buf.getvalue()
-
-
-def make_tampered_copy_move_png() -> bytes:
-    """Create an image with a high-detail textured patch cloned (copy-move) cleanly."""
-    rng = np.random.default_rng(42)
-    arr = np.full((400, 600, 3), 235, dtype=np.uint8)
-    patch = rng.integers(0, 255, size=(120, 120, 3), dtype=np.uint8)
-    # Paint the exact textured patch in two distinct locations >= 25px apart.
-    arr[40:160, 40:160] = patch
-    arr[220:340, 400:520] = patch
-    buf = io.BytesIO()
-    Image.fromarray(arr).save(buf, format="PNG")
-    return buf.getvalue()
+        return report
 
 
 @pytest.fixture
-def fraud_store() -> InMemoryFraudStore:
-    return InMemoryFraudStore()
+def storage() -> InMemoryStorage:
+    return InMemoryStorage()
 
 
 @pytest.fixture
-def fraud_storage() -> InMemoryArtifactStorage:
-    return InMemoryArtifactStorage()
+def store() -> InMemoryStore:
+    return InMemoryStore()
 
 
 @pytest.fixture
-def fraud_service(
-    fraud_store: InMemoryFraudStore,
-    fraud_storage: InMemoryArtifactStorage,
-) -> FraudService:
-    return FraudService(store=fraud_store, storage=fraud_storage)
+def service(store: InMemoryStore, storage: InMemoryStorage) -> FraudService:
+    return FraudService(store=store, storage=storage)

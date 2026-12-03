@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Repody Fraud Shield — zero-training sovereign document integrity and forensics Hatchet worker"
 requires-python = ">=3.14"
 dependencies = [
-  "repody-common",
+  "repody-common[s3]",
   "pydantic>=2.14.3",
   "pydantic-settings>=2.16.2",
   "sqlalchemy[asyncio]>=2.1.8",
@@ -12,32 +12,13 @@ dependencies = [
   "alembic>=1.20.1",
   "pgvector>=0.5.1",
   "hatchet-sdk>=1.46.0,<2",
-  "boto3>=1.43.127",
   "structlog>=26.1.0",
-  "httpx>=0.28.1",
   "pyhanko>=0.38.2",
   "pikepdf>=10.18.3",
   "pypdfium2>=5.15.2",
   "pdfplumber>=0.11.11",
-  "fonttools>=4.68.0",
-  "rapidfuzz>=3.14.0",
-  "exifread>=3.5.0",
   "defusedxml>=0.7.1",
-  "holidays>=0.100",
-  "rapidocr>=3.10.0",
   "pillow>=13.0.0",
-  "c2pa-python>=0.39.0",
-  "imagehash>=4.3.2",
-  "schwifty>=2026.11.4",
-  "phonenumberslite>=9.0.44",
-  "Babel>=2.17.0",
-  "numpy>=2.4.0",
-  "scipy>=1.16.0",
-  "opencv-python-headless>=5.1.0.95",
-  "scikit-image>=0.26.0",
-  "onnxruntime>=1.32.0",
-  "pycountry>=26.2.16",
-  "python-stdnum>=2.2",
 ]
 
 [tool.uv.sources]
