@@ -63,7 +63,8 @@ PipelineStage = Annotated[
 class StartPipelineRequest(BaseModel):
     """Start a durable multi-module pipeline for an existing case."""
 
-    stages: list[PipelineStage] = Field(min_length=1)
+    # A pipeline chains a few agents; more stages than this is a malformed request.
+    stages: list[PipelineStage] = Field(min_length=1, max_length=20)
 
 
 class StageResultResponse(BaseModel):

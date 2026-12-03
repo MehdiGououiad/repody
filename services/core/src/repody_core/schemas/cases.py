@@ -1,12 +1,16 @@
 """Case and pipeline schemas (domain-agnostic: supports zero-document jobs)."""
 
+import json
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from repody_common.contracts import ArtifactKind, ModuleSource
 from repody_core.schemas.approvals import ApprovalStatus
+
+# A case payload is copied into each agent task; Hatchet messages stop at 4 MB.
+MAX_INPUT_PAYLOAD_BYTES = 256 * 1024
 
 CaseStatus = Literal[
     "open",
@@ -57,10 +61,23 @@ class ArtifactResponse(ArtifactCreate):
 class CreateCaseRequest(BaseModel):
     """Create a domain-agnostic case (artifacts, JSON input_payload, or both)."""
 
-    account_id: str | None = None
-    external_ref: str | None = None
+    account_id: str | None = Field(default=None, max_length=128)
+    external_ref: str | None = Field(default=None, max_length=255)
     input_payload: dict[str, Any] = Field(default_factory=dict)
     artifacts: list[ArtifactCreate] = Field(default_factory=list)
+
+    @field_validator("input_payload")
+    @classmethod
+    def _payload_fits_in_a_task(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """The payload travels in every agent task's input, under Hatchet's 4 MB gRPC limit;
+        documents and other large data go as artifacts."""
+        size = len(json.dumps(value, separators=(",", ":"), default=str).encode())
+        if size > MAX_INPUT_PAYLOAD_BYTES:
+            raise ValueError(
+                f"input_payload is {size} bytes; the limit is {MAX_INPUT_PAYLOAD_BYTES}. "
+                "Upload large data as an artifact."
+            )
+        return value
 
 
 class CaseResponse(BaseModel):

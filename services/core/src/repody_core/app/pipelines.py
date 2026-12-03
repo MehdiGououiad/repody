@@ -218,7 +218,6 @@ async def execute_pipeline_stages(
     on_stage_result: Callable[[PipelineStageRecord], Awaitable[None]] | None = None,
 ) -> dict[str, Any]:
     """Execute ordered cross-module pipeline stages using child tasks and HITL waits."""
-    results: list[dict[str, Any]] = []
     pre_check_analysis_id: str | None = None
     case = task_input.case
     initial_fields = case.input_payload.get("extracted_data")
@@ -234,7 +233,6 @@ async def execute_pipeline_stages(
             "case_id": case.case_id,
             "pipeline_run_id": task_input.pipeline_run_id,
             "status": status,
-            "results": results,
         }
 
     async def review(
@@ -251,7 +249,7 @@ async def execute_pipeline_stages(
                 initial_payload["extracted_data"] = extracted_data
             if fraud_analysis_id is not None:
                 initial_payload["fraud_analysis_id"] = fraud_analysis_id
-        decision = await wait_for_approval(
+        return await wait_for_approval(
             PipelineApprovalRequest(
                 approval_id=approval_id,
                 case_id=case.case_id,
@@ -259,22 +257,11 @@ async def execute_pipeline_stages(
                 initial_payload=initial_payload,
             )
         )
-        results.append(
-            {"stage": "four_eyes_gate", "approval_id": approval_id, "decision": decision.status}
-        )
-        return decision
 
     stages = task_input.stages
     if not stages and task_input.approval_id:
         decision = await wait_for_approval(
             PipelineApprovalRequest(approval_id=task_input.approval_id, case_id=case.case_id)
-        )
-        results.append(
-            {
-                "stage": "four_eyes_gate",
-                "approval_id": task_input.approval_id,
-                "decision": decision.status,
-            }
         )
         return finish("completed" if decision.status == "approved" else decision.status)
 
@@ -297,7 +284,6 @@ async def execute_pipeline_stages(
             )
             pre_check_analysis_id = pre.analysis_id
             payload_out = pre.model_dump(mode="json")
-            results.append({"stage": "fraud_pre_check", "output": payload_out})
             await persist_stage(
                 PipelineStageRecord(
                     pipeline_id=task_input.pipeline_run_id or "",
@@ -332,7 +318,6 @@ async def execute_pipeline_stages(
             extracted_data = dict(idp_out.extracted_data)
             document_context = idp_out.document_context
             payload_out = idp_out.model_dump(mode="json")
-            results.append({"stage": "idp", "output": payload_out})
             await persist_stage(
                 PipelineStageRecord(
                     pipeline_id=task_input.pipeline_run_id or "",
@@ -363,7 +348,6 @@ async def execute_pipeline_stages(
                 )
             )
             payload_out = post.model_dump(mode="json")
-            results.append({"stage": "fraud_post_verify", "output": payload_out})
             await persist_stage(
                 PipelineStageRecord(
                     pipeline_id=task_input.pipeline_run_id or "",
@@ -396,7 +380,6 @@ async def execute_pipeline_stages(
                 )
             )
             payload_out = scan.model_dump(mode="json")
-            results.append({"stage": "fraud_scan", "output": payload_out})
             await persist_stage(
                 PipelineStageRecord(
                     pipeline_id=task_input.pipeline_run_id or "",

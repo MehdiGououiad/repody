@@ -22,6 +22,7 @@ from repody_core.app import cases as app_cases
 from repody_core.app import fraud as app_fraud
 from repody_core.infra.auth import CoreUser
 from repody_core.infra.storage import S3CaseStorage, get_case_storage
+from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES
 from repody_core.schemas.fraud import (
     FraudAnalysisDetail,
     FraudAnalysisListResponse,
@@ -34,6 +35,8 @@ router = APIRouter(prefix="/fraud", tags=["fraud"])
 def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
     if raw is None or not raw.strip():
         return None
+    if len(raw.encode()) > MAX_INPUT_PAYLOAD_BYTES:
+        raise HTTPException(422, f"extracted_data is larger than {MAX_INPUT_PAYLOAD_BYTES} bytes.")
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -62,10 +65,10 @@ async def submit_fraud_scan(
     user: Annotated[CoreUser, require("case:write")],
     files: Annotated[list[UploadFile] | None, File(max_length=MAX_CASE_FILES)] = None,
     extracted_data: Annotated[str | None, Form()] = None,
-    case_id: Annotated[str | None, Form()] = None,
-    document_type: Annotated[str, Form()] = "generic",
-    locale: Annotated[str | None, Form()] = None,
-    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    case_id: Annotated[str | None, Form(max_length=255)] = None,
+    document_type: Annotated[str, Form(min_length=1, max_length=80)] = "generic",
+    locale: Annotated[str | None, Form(max_length=35)] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None,
 ) -> FraudScanJobResponse:
     """Accept documents and/or extracted fields and run a single-stage Fraud Shield pipeline."""
     parsed_extracted = _parse_extracted_json(extracted_data)
