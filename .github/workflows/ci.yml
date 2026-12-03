@@ -266,7 +266,8 @@ jobs:
         run: |
           uv run --no-sync --no-build pytest -q --tb=short benchmarks/fraud
           uv run --no-sync --no-build --directory packages/repody-common pytest -q --tb=short
-          REPODY_TEST_POSTGRES_URL=postgresql+asyncpg://repody@localhost:5432/postgres \n            uv run --no-sync --no-build --directory services/core pytest -q --tb=short
+          REPODY_TEST_POSTGRES_URL=postgresql+asyncpg://repody@localhost:5432/postgres \
+            uv run --no-sync --no-build --directory services/core pytest -q --tb=short
           uv run --no-sync --no-build --directory services/fraud pytest -q --tb=short
 
   # ── Frontend (Next.js, repository root) ────────────────────────────────────────────────────
