@@ -32,9 +32,12 @@ from repody_rules.schema import NUMBER_TYPES, TEMPORAL_TYPES
 DECIMAL = Context(prec=28, traps=[InvalidOperation, DivisionByZero, Overflow])
 Temporal = date | datetime | time
 APOSTROPHE = chr(0x2019)  # a Swiss thousands separator, as typeset
+MISSING_VALUE = "rules.missing_value"
+OVERFLOW = "rules.overflow"
 
 
-class Missing(Exception):  # noqa: N818 (a rule outcome, not a fault)
+# A rule outcome, not a fault: no Error suffix.
+class Missing(Exception):  # noqa: N818
     """Nothing to check: the rule is skipped (``key`` says why)."""
 
     def __init__(self, key: str, **params: JsonValue) -> None:
@@ -90,6 +93,22 @@ def literal(text: str, template_type: str | None) -> Any:
     return text
 
 
+def _as_type(value: object, template_type: str) -> Any:
+    """An extracted JSON value as its type, or None when it does not have it."""
+    if template_type in NUMBER_TYPES:
+        return number(value)
+    if template_type == "boolean":
+        return value if isinstance(value, bool) else None
+    if template_type not in TEMPORAL_TYPES:
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        return _ISO[template_type](value.strip())
+    except ValueError:
+        return None
+
+
 def zone(name: str | None) -> tzinfo:
     """The IANA zone (``Europe/Paris``); UTC when unset. Raises ValueError or KeyError."""
     return UTC if not name or name.upper() == "UTC" else ZoneInfo(name)
@@ -114,25 +133,15 @@ class Reader:
         """The value as its type. Raises Missing when it is empty or (no locale) mistyped,
         Invalid when it is text that does not parse."""
         if is_empty(value):
-            raise Missing("rules.missing_value", field=name)
+            raise Missing(MISSING_VALUE, field=name)
         if isinstance(value, str) and self.locale and template_type in NUMBER_TYPES | {"date"}:
             try:
                 return self.amount(value) if template_type in NUMBER_TYPES else self.date(value)
             except ValueError:
                 raise Invalid("rules.unparseable", field=name, value=value) from None
-        if template_type in NUMBER_TYPES:
-            found: Any = number(value)
-        elif template_type == "boolean":
-            found = value if isinstance(value, bool) else None
-        elif template_type in TEMPORAL_TYPES:
-            try:
-                found = _ISO[template_type](value.strip()) if isinstance(value, str) else None
-            except ValueError:
-                found = None
-        else:
-            found = value
+        found = _as_type(value, template_type)
         if found is None:
-            raise Missing("rules.missing_value", field=name)
+            raise Missing(MISSING_VALUE, field=name)
         return found
 
     def amount(self, text: str) -> Decimal:

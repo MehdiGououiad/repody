@@ -1,18 +1,22 @@
-"""Record what 1.0's engine (backend/src/repody/rules) returns for representative rules.
+"""Record what 1.0's engine (backend/src/repody/rules) returns for representative rules,
+in ../tests/golden_1_0.json. From the repository root, then format that file (oxfmt):
 
-From the repository root, then format the file (oxfmt):
-
-    PYTHONPATH=backend/src uv run python packages/repody-rules/scripts/make_golden_1_0.py \
-        packages/repody-rules/tests/golden_1_0.json
+    PYTHONPATH=backend/src uv run python packages/repody-rules/scripts/make_golden_1_0.py
 """
 
 import json
-import sys
 from collections import Counter
+from pathlib import Path
 
 from repody.rules.evaluate import SchemaTypes, evaluate_rules, rule_issues
 from repody.schemas.catalog import TABLE_TYPE, field_key
 from repody.schemas.workflow import WorkflowDefinition
+
+PURCHASE_ORDER = "Purchase Order"
+BANK_STATEMENT = "Bank Statement"
+UNIT_PRICE = "Unit Price"
+CITY = "address.city"
+OUT = Path(__file__).resolve().parent.parent / "tests" / "golden_1_0.json"
 
 
 def leaves(fields, prefix=""):
@@ -75,14 +79,14 @@ DEFINITION = {
         },
         {
             "id": "po",
-            "documentType": "Purchase Order",
+            "documentType": PURCHASE_ORDER,
             "schema": [f("approved_total"), f("vendor_name", "verbatim-string")],
         },
         {
             "id": "bs",
-            "documentType": "Bank Statement",
+            "documentType": BANK_STATEMENT,
             "schema": [
-                f("lines", "object-array", [f("Label", "verbatim-string"), f("Unit Price")]),
+                f("lines", "object-array", [f("Label", "verbatim-string"), f(UNIT_PRICE)]),
                 f("closing"),
             ],
         },
@@ -155,7 +159,7 @@ RULES = [
     rule("dates", [cond("c", field("due_date"), ">", field("issue_date"))]),
     rule("date-lit", [cond("c", field("issue_date"), ">=", lit("2024-01-01"))]),
     rule("datetime", [cond("c", field("issued_at"), "<", lit("2024-01-02T06:00:00Z"))]),
-    rule("nested", [cond("c", field("address.city"), "==", lit("Paris"))]),
+    rule("nested", [cond("c", field(CITY), "==", lit("Paris"))]),
     rule("prefixed", [cond("c", field("Invoice.total"), "==", lit("120"))]),
     rule(
         "cross",
@@ -176,10 +180,10 @@ RULES = [
         applies=("inv", "bs"),
         scope="cross",
     ),
-    rule("sum", [cond("c", agg("sum_rows", "Unit Price"), "==", lit("94"))], applies=("bs",)),
+    rule("sum", [cond("c", agg("sum_rows", UNIT_PRICE), "==", lit("94"))], applies=("bs",)),
     rule(
         "sum-where",
-        [cond("c", agg("sum_rows_where", "Unit Price", "Label", "CARD"), "==", lit("-6"))],
+        [cond("c", agg("sum_rows_where", UNIT_PRICE, "Label", "CARD"), "==", lit("-6"))],
         applies=("bs",),
     ),
     rule(
@@ -189,7 +193,7 @@ RULES = [
     ),
     rule(
         "sum-vs-field",
-        [cond("c", agg("sum_rows", "Unit Price"), "<=", field("closing"))],
+        [cond("c", agg("sum_rows", UNIT_PRICE), "<=", field("closing"))],
         applies=("bs",),
     ),
     rule("table-exists", [cond("c", agg("count_rows_where"), "EXISTS")], applies=("bs",)),
@@ -203,10 +207,10 @@ RULES = [
 ]
 
 ROWS = [
-    {"Label": "Card payment", "Unit Price": -10.5},
+    {"Label": "Card payment", UNIT_PRICE: -10.5},
     {"Label": "Card refund", "unit_price": 4.5},
-    {"Label": "Transfer", "Unit Price": 100},
-    {"Label": "Card fee", "Unit Price": "n/a"},
+    {"Label": "Transfer", UNIT_PRICE: 100},
+    {"Label": "Card fee", UNIT_PRICE: "n/a"},
 ]
 GOOD = {
     "Invoice": {
@@ -226,11 +230,11 @@ GOOD = {
         "due_date": "2024-02-15",
         "issued_at": "2024-01-02T10:00:00+05:00",
         "tags": ["a"],
-        "address.city": "paris",
+        CITY: "paris",
         "address.zip": "75001",
     },
-    "Purchase Order": {"approved_total": 120, "vendor_name": "Acme  sarl"},
-    "Bank Statement": {"lines": ROWS, "closing": 120},
+    PURCHASE_ORDER: {"approved_total": 120, "vendor_name": "Acme  sarl"},
+    BANK_STATEMENT: {"lines": ROWS, "closing": 120},
 }
 BAD = {
     "Invoice": {
@@ -248,21 +252,21 @@ BAD = {
         "issue_date": "2023-12-31",
         "issued_at": "2024-01-02T07:00:00+00:00",
         "tags": [],
-        "address.city": "Lyon",
+        CITY: "Lyon",
     },
-    "Purchase Order": {"approved_total": 100, "vendor_name": "Acme"},
-    "Bank Statement": {"lines": ROWS[:2], "closing": -100},
+    PURCHASE_ORDER: {"approved_total": 100, "vendor_name": "Acme"},
+    BANK_STATEMENT: {"lines": ROWS[:2], "closing": -100},
 }
 MISSING = {
     "Invoice": dict.fromkeys(GOOD["Invoice"]),
-    "Bank Statement": {"lines": None, "closing": None},
+    BANK_STATEMENT: {"lines": None, "closing": None},
 }
 MISTYPED = {
     "Invoice": {**GOOD["Invoice"], "total": "120,00", "paid": "yes", "issue_date": "15/01/2024"},
-    "Purchase Order": GOOD["Purchase Order"],
-    "Bank Statement": {"lines": "none", "closing": "1 000"},
+    PURCHASE_ORDER: GOOD[PURCHASE_ORDER],
+    BANK_STATEMENT: {"lines": "none", "closing": "1 000"},
 }
-NO_PO = {"Invoice": GOOD["Invoice"], "Bank Statement": GOOD["Bank Statement"]}
+NO_PO = {"Invoice": GOOD["Invoice"], BANK_STATEMENT: GOOD[BANK_STATEMENT]}
 
 TYPES = {}
 for doc in DEFINITION["documents"]:
@@ -280,7 +284,7 @@ def rows_of(case):
     ]
 
 
-def main(out):
+def main():
     definition = WorkflowDefinition.model_validate({**DEFINITION, "rules": RULES})
     types = schema_types(definition)
     issues = {r.id: rule_issues(r, types) for r in definition.rules}
@@ -314,9 +318,9 @@ def main(out):
         "dumped": definition.model_dump(include={"rules"})["rules"],
         "cases": cases,
     }
-    with open(out, "w", encoding="utf-8", newline="\n") as fh:
+    with OUT.open("w", encoding="utf-8", newline="\n") as fh:
         json.dump(golden, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
 
 
-main(sys.argv[1])
+main()

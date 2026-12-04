@@ -6,7 +6,7 @@ is an error, skipped or passed, in that order.
 """
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, time
 from decimal import Decimal, InvalidOperation, Overflow, localcontext
 from functools import reduce
@@ -56,6 +56,8 @@ from repody_rules.schema import (
 )
 from repody_rules.values import (
     DECIMAL,
+    MISSING_VALUE,
+    OVERFLOW,
     Invalid,
     Missing,
     Reader,
@@ -95,6 +97,26 @@ class Outcome:
     tolerance: str | None = None
     rows: tuple[int, ...] = ()
 
+    def but(
+        self,
+        *,
+        fields: tuple[str, ...],
+        key: str | None = None,
+        params: dict[str, JsonValue] | None = None,
+        rows: tuple[int, ...] | None = None,
+    ) -> "Outcome":
+        """This outcome with other fields and, optionally, another key, params or rows."""
+        return Outcome(
+            self.status,
+            self.key if key is None else key,
+            self.params if params is None else params,
+            fields,
+            self.left,
+            self.right,
+            self.tolerance,
+            self.rows if rows is None else rows,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class Env:
@@ -108,7 +130,25 @@ class Env:
     index: int = 0
 
     def at(self, table: Leaf, rows: list[dict[str, Any]], index: int) -> "Env":
-        return replace(self, scope=replace(self.scope, table=table), rows=rows, index=index)
+        """This environment on one row of ``table``."""
+        scope = Scope(self.scope.schema, self.scope.allowed, table)
+        return Env(scope, self.reader, self.docs, self.tolerance, rows, index)
+
+    def but(
+        self,
+        *,
+        tolerance: Tolerance | None = None,
+        docs: dict[str, list[Document]] | None = None,
+    ) -> "Env":
+        """This environment with another tolerance (when given) or other documents."""
+        return Env(
+            self.scope,
+            self.reader,
+            self.docs if docs is None else docs,
+            tolerance or self.tolerance,
+            self.rows,
+            self.index,
+        )
 
 
 def _show(value: object) -> str | None:
@@ -166,7 +206,7 @@ def _table(name: str, env: Env) -> tuple[Leaf, list[dict[str, Any]]]:
     raw, leaf = _locate(name, env)
     table = env.reader.read(raw, leaf.template_type, name)
     if not isinstance(table, list):
-        raise Missing("rules.missing_value", field=name)
+        raise Missing(MISSING_VALUE, field=name)
     return leaf, [row for row in table if isinstance(row, dict)]  # pyright: ignore[reportUnknownVariableType]
 
 
@@ -208,7 +248,7 @@ def _calc(op: ArithmeticOp, numbers: list[Decimal]) -> Decimal:
     except ZeroDivisionError:  # DivisionByZero and 0 / 0
         raise Invalid("rules.division_by_zero") from None
     except (Overflow, InvalidOperation):
-        raise Invalid("rules.overflow") from None
+        raise Invalid(OVERFLOW) from None
 
 
 def _legacy_sum(node: Aggregate, env: Env) -> Decimal:
@@ -224,32 +264,40 @@ def _legacy_sum(node: Aggregate, env: Env) -> Decimal:
     return sum((cell for cell in cells if cell is not None), Decimal(0))
 
 
-def _agg(node: Agg, env: Env) -> Decimal:
+def _selected(node: Agg, env: Env) -> list[Env]:
+    """Each row of the table that ``where`` holds on; an error in it stops the aggregate."""
     leaf, rows = _table(node.table, env)
-    cells: list[Decimal] = []
-    count = 0
+    selected: list[Env] = []
     for index in range(len(rows)):
         row_env = env.at(leaf, rows, index)
-        if node.where:
-            outcome = _check(node.where, row_env)
-            if outcome.status == "error":
-                raise Invalid(outcome.key, **outcome.params)
-            if outcome.status != "passed":
-                continue
-        count += 1
-        if node.fn != "count":
-            try:
-                cells.append(_number(Column(kind="column", column=node.column), row_env))
-            except Invalid:
-                raise
-            except Missing:
-                continue
+        outcome = _check(node.where, row_env) if node.where else None
+        if outcome and outcome.status == "error":
+            raise Invalid(outcome.key, **outcome.params)
+        if outcome is None or outcome.status == "passed":
+            selected.append(row_env)
+    return selected
+
+
+def _cell_number(column: str, row_env: Env) -> Decimal | None:
+    """A row's cell as a number; None when it is empty."""
+    try:
+        return _number(Column(kind="column", column=column), row_env)
+    except Invalid:
+        raise
+    except Missing:
+        return None
+
+
+def _agg(node: Agg, env: Env) -> Decimal:
+    selected = _selected(node, env)
     if node.fn == "count":
-        return Decimal(count)
+        return Decimal(len(selected))
+    found = (_cell_number(node.column, row_env) for row_env in selected)
+    cells = [cell for cell in found if cell is not None]
     if node.fn == "sum":
         return reduce(DECIMAL.add, cells, Decimal(0))
     if not cells:
-        raise Missing("rules.missing_value", field=f"{node.table}.{node.column}")
+        raise Missing(MISSING_VALUE, field=f"{node.table}.{node.column}")
     return min(cells) if node.fn == "min" else max(cells)
 
 
@@ -285,7 +333,7 @@ def _value(node: Value, env: Env, hint: str | None) -> Any:
             try:
                 return shift(_value(inner, env, None), days, months, years)
             except OverflowError:
-                raise Invalid("rules.overflow") from None
+                raise Invalid(OVERFLOW) from None
 
 
 def _date(node: Value, env: Env) -> date:
@@ -343,33 +391,42 @@ def _holds(op: Operator, a: Any, b: Any, env: Env) -> bool:
             }[op]
 
 
-def _compare(node: Condition, env: Env) -> Outcome:
-    if node.tolerance:
-        env = replace(env, tolerance=node.tolerance)
-    left_type = static_type(node.left, env.scope)
-    right_type = static_type(node.right, env.scope) if node.right else None
-    if node.operator in ("EXISTS", "IS_EMPTY"):
-        try:
-            _value(node.left, env, right_type)
-            present = True
-        except Invalid:
+def _present(node: Value, env: Env, hint: str | None) -> bool:
+    """Whether a value was extracted (a missing document still skips the check)."""
+    try:
+        _value(node, env, hint)
+    except Invalid:
+        raise
+    except Missing as missing:
+        if missing.key != MISSING_VALUE:
             raise
-        except Missing as missing:
-            if missing.key != "rules.missing_value":
-                raise
-            present = False
-        return _done(present == (node.operator == "EXISTS"), node)
-    left = _value(node.left, env, right_type)
+        return False
+    return True
+
+
+def _right(node: Condition, env: Env, left_type: str | None) -> Any:
+    """The right side; a literal ``IN`` list is the comma-separated values."""
     match node.right:
         case None:
             raise Missing("rules.incomplete")
         case LiteralValue(value=raw) if node.operator in ("IN", "NOT_IN"):
             try:
-                right: Any = [literal(part, left_type) for part in raw.split(",") if part.strip()]
+                return [literal(part, left_type) for part in raw.split(",") if part.strip()]
             except ValueError:
                 raise Invalid("rules.bad_literal", value=raw) from None
         case _:
-            right = _value(node.right, env, left_type)
+            return _value(node.right, env, left_type)
+
+
+def _compare(node: Condition, env: Env) -> Outcome:
+    env = env.but(tolerance=node.tolerance)
+    left_type = static_type(node.left, env.scope)
+    right_type = static_type(node.right, env.scope) if node.right else None
+    if node.operator in ("EXISTS", "IS_EMPTY"):
+        present = _present(node.left, env, right_type)
+        return _done(present == (node.operator == "EXISTS"), node)
+    left = _value(node.left, env, right_type)
+    right = _right(node, env, left_type)
     tolerance = env.tolerance
     if tolerance is None and node.operator in ("==", "!=", "IN", "NOT_IN"):
         tolerance = DEFAULT_TOLERANCE
@@ -404,7 +461,7 @@ def _combine(outcomes: list[Outcome], order: dict[Status, int]) -> Outcome:
     first = min(outcomes, key=lambda o: order[o.status])
     alike = (o for o in outcomes if o.status == first.status)
     fields = (f for o in (alike if first.status == "failed" else outcomes) for f in o.fields)
-    return replace(first, fields=tuple(dict.fromkeys(fields)))
+    return first.but(fields=tuple(dict.fromkeys(fields)))
 
 
 def _rows(node: ForEachRow, env: Env) -> Outcome:
@@ -417,8 +474,8 @@ def _rows(node: ForEachRow, env: Env) -> Outcome:
     fields = tuple(dict.fromkeys((node.table, *result.fields)))
     if failing:
         params: dict[str, JsonValue] = {"table": node.table, "count": len(failing)}
-        return replace(result, key="rules.rows_failed", params=params, fields=fields, rows=failing)
-    return replace(result, fields=fields)
+        return result.but(key="rules.rows_failed", params=params, fields=fields, rows=failing)
+    return result.but(fields=fields)
 
 
 def _check(node: Predicate, env: Env) -> Outcome:
@@ -453,7 +510,7 @@ def _check(node: Predicate, env: Env) -> Outcome:
     except ZeroDivisionError:
         return _stopped("error", Invalid("rules.division_by_zero"), node)
     except ArithmeticError:  # a number past 28 digits
-        return _stopped("error", Invalid("rules.overflow"), node)
+        return _stopped("error", Invalid(OVERFLOW), node)
 
 
 def _stopped(status: Status, why: Missing, node: Predicate) -> Outcome:
@@ -497,25 +554,22 @@ def _result(rule: Rule, outcome: Outcome) -> RuleResult:
 def evaluate_rule(rule: Rule, env: Env) -> RuleResult:
     if not rule.conditions:
         return _result(rule, Outcome("skipped", "rules.no_conditions", {}))
-    env = replace(env, tolerance=rule.tolerance)
+    env = env.but(tolerance=rule.tolerance)
+    every: Predicate = All(kind="all", predicates=rule.conditions)
     each = _per_document(rule, env.scope)
     if each is None:
-        return _result(rule, _check(All(kind="all", predicates=rule.conditions), env))
+        return _result(rule, _check(every, env))
     documents = env.docs.get(each, [])
     if not documents:
-        fields = tuple(dict.fromkeys(field_names(All(kind="all", predicates=rule.conditions))))
+        fields = tuple(dict.fromkeys(field_names(every)))
         missing = Outcome("skipped", "rules.missing_document", {"document_type": each}, fields)
         return _result(rule, missing)
-    outcomes = [
-        _check(
-            All(kind="all", predicates=rule.conditions), replace(env, docs={**env.docs, each: [d]})
-        )
-        for d in documents
-    ]
+    outcomes = [_check(every, env.but(docs={**env.docs, each: [d]})) for d in documents]
     outcome = _combine(outcomes, _WORST)
     if outcome.status == "failed" and len(documents) > 1:
         failed = [d.id or str(i) for i, d in enumerate(documents) if outcomes[i].status == "failed"]
-        outcome = replace(outcome, params={**outcome.params, "documents": list[JsonValue](failed)})
+        params: dict[str, JsonValue] = {**outcome.params, "documents": list[JsonValue](failed)}
+        outcome = outcome.but(fields=outcome.fields, params=params)
     return _result(rule, outcome)
 
 

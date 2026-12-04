@@ -196,5 +196,5 @@ def field_names(node: Value | Predicate | None) -> Iterator[str]:
         ):
             yield from field_names(a)
             yield from field_names(b)
-        case LiteralValue() | Column() | None:
-            pass
+        case _:  # a literal, a column or nothing: no field
+            return

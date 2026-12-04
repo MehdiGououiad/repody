@@ -81,65 +81,77 @@ def _table(name: str, scope: Scope, path: str) -> Iterator[Found]:
         yield path, "type_mismatch", f"{name} is not an object-array field."
 
 
+def _arithmetic(node: Arithmetic, scope: Scope, path: str) -> Iterator[Found]:
+    a, b = node.left, node.right
+    if not (a.field.strip() and b.field.strip()):
+        yield path, "incomplete", "Choose both fields of the arithmetic."
+        return
+    for ref in (a, b):
+        yield from _field(ref.field, scope, path)
+    for ref in (a, b):
+        if static_type(ref, scope) not in NUMBER_TYPES | {None}:
+            message = f"Arithmetic needs number fields; {ref.field} is not a number."
+            yield path, "type_mismatch", message
+
+
+def _aggregate(node: Aggregate, scope: Scope, path: str) -> Iterator[Found]:
+    if not node.table.strip():
+        yield path, "incomplete", "Choose the table field to aggregate."
+    elif node.fn != "count_rows_where" and not node.column.strip():
+        yield path, "incomplete", "Choose the column to sum."
+    else:
+        yield from _legacy_aggregate(node, scope, path)
+
+
+def _agg(node: Agg, scope: Scope, path: str) -> Iterator[Found]:
+    issues = list(_table(node.table, scope, path))
+    yield from issues
+    if issues:
+        return
+    rows = Scope(scope.schema, scope.allowed, scope.schema.resolve(node.table, scope.allowed))
+    if node.fn != "count" and not node.column.strip():
+        yield path, "incomplete", "Choose the column."
+    elif node.fn != "count":
+        column = Column(kind="column", column=node.column)
+        yield from _typed(column, NUMBER_TYPES, "number", rows, path)
+    if node.where:
+        yield from _predicate(node.where, rows, f"{path}.where")
+
+
+def _column(node: Column, scope: Scope, path: str) -> Iterator[Found]:
+    if scope.table is None:
+        yield path, "no_row", "A column is read only inside a row check."
+    elif scope.column(node.column) is None:
+        yield path, "unknown_column", f"Unknown column {node.column}."
+
+
 def _value(node: Value, scope: Scope, path: str) -> Iterator[Found]:
-    numbers = NUMBER_TYPES
+    """A literal is checked by what it is compared with."""
     match node:
+        case FieldRef(field=name) if not name.strip():
+            yield path, "incomplete", "Choose a field."
         case FieldRef(field=name):
-            if not name.strip():
-                yield path, "incomplete", "Choose a field."
-            else:
-                yield from _field(name, scope, path)
-        case LiteralValue():
-            pass
-        case Arithmetic(left=a, right=b):
-            if not (a.field.strip() and b.field.strip()):
-                yield path, "incomplete", "Choose both fields of the arithmetic."
-                return
-            for ref in (a, b):
-                yield from _field(ref.field, scope, path)
-            for ref in (a, b):
-                if static_type(ref, scope) not in numbers | {None}:
-                    yield (
-                        path,
-                        "type_mismatch",
-                        f"Arithmetic needs number fields; {ref.field} is not a number.",
-                    )
-        case Aggregate(fn=fn, table=table, column=column):
-            if not table.strip():
-                yield path, "incomplete", "Choose the table field to aggregate."
-            elif fn != "count_rows_where" and not column.strip():
-                yield path, "incomplete", "Choose the column to sum."
-            else:
-                yield from _legacy_aggregate(node, scope, path)
+            yield from _field(name, scope, path)
+        case Arithmetic():
+            yield from _arithmetic(node, scope, path)
+        case Aggregate():
+            yield from _aggregate(node, scope, path)
         case Calc(args=args):
             for i, arg in enumerate(args):
-                yield from _typed(arg, numbers, "number", scope, f"{path}.args[{i}]")
+                yield from _typed(arg, NUMBER_TYPES, "number", scope, f"{path}.args[{i}]")
         case Abs(value=inner) | Round(value=inner):
-            yield from _typed(inner, numbers, "number", scope, f"{path}.value")
-        case Agg(fn=fn, table=table, column=column, where=where):
-            issues = list(_table(table, scope, path))
-            yield from issues
-            if issues:
-                return
-            rows = Scope(scope.schema, scope.allowed, scope.schema.resolve(table, scope.allowed))
-            if fn != "count" and not column.strip():
-                yield path, "incomplete", "Choose the column."
-            elif fn != "count":
-                yield from _typed(
-                    Column(kind="column", column=column), numbers, "number", rows, path
-                )
-            if where:
-                yield from _predicate(where, rows, f"{path}.where")
-        case Column(column=column):
-            if scope.table is None:
-                yield path, "no_row", "A column is read only inside a row check."
-            elif scope.column(column) is None:
-                yield path, "unknown_column", f"Unknown column {column}."
+            yield from _typed(inner, NUMBER_TYPES, "number", scope, f"{path}.value")
+        case Agg():
+            yield from _agg(node, scope, path)
+        case Column():
+            yield from _column(node, scope, path)
         case DateDiff(start=start, end=end):
             yield from _typed(start, DATE_TYPES, "date", scope, f"{path}.start")
             yield from _typed(end, DATE_TYPES, "date", scope, f"{path}.end")
         case DateShift(value=inner):
             yield from _typed(inner, DATE_TYPES, "date", scope, f"{path}.value")
+        case _:  # a literal
+            return
 
 
 def _legacy_aggregate(node: Aggregate, scope: Scope, path: str) -> Iterator[Found]:
@@ -160,52 +172,62 @@ def _legacy_aggregate(node: Aggregate, scope: Scope, path: str) -> Iterator[Foun
             yield path, "type_mismatch", f"Sums need a number column; {node.column} is {found}."
 
 
-def _condition(node: Condition, scope: Scope, path: str) -> Iterator[Found]:
-    """1.0's checks, in 1.0's order: what is incomplete, then unknown, then mistyped."""
-    right = node.right
-    unary = node.operator in ("EXISTS", "IS_EMPTY")
-    if isinstance(node.left, FieldRef) and not node.left.field.strip():
-        yield path, "incomplete", "Choose a field on the left."
-        return
-    issues = list(_value(node.left, scope, f"{path}.left"))
-    if incomplete := [issue for issue in issues if issue[1] == "incomplete"]:
-        yield incomplete[0]
-        return
+def _filled(right: Value | None) -> bool:
     match right:
         case None:
-            filled = False
+            return False
         case FieldRef(field=text) | LiteralValue(value=text):
-            filled = bool(text.strip())
+            return bool(text.strip())
         case _:
-            filled = True
-    if not unary and not filled:
-        yield path, "incomplete", "Enter a value or field on the right."
-        return
-    if right is not None and not unary:
-        issues += _value(right, scope, f"{path}.right")
-    if issues:
-        yield issues[0]
-        return
+            return True
+
+
+def _first_problem(node: Condition, scope: Scope, path: str, unary: bool) -> Found | None:
+    """What is incomplete (the left side first), then what is unknown."""
+    if isinstance(node.left, FieldRef) and not node.left.field.strip():
+        return path, "incomplete", "Choose a field on the left."
+    issues = list(_value(node.left, scope, f"{path}.left"))
+    if incomplete := [issue for issue in issues if issue[1] == "incomplete"]:
+        return incomplete[0]
+    if not unary and not _filled(node.right):
+        return path, "incomplete", "Enter a value or field on the right."
+    if node.right is not None and not unary:
+        issues += _value(node.right, scope, f"{path}.right")
+    return issues[0] if issues else None
+
+
+def _operator(node: Condition, kind: str | None, path: str) -> Found | None:
+    if not kind or node.operator in operators_for(kind):
+        return None
+    if is_list_type(kind) or kind == TABLE_TYPE:
+        return path, "operator", f"{kind} fields are lists: check them with EXISTS or IS_EMPTY."
+    message = f"{node.operator} compares numbers or dates; the left side is {kind}."
+    return path, "operator", message
+
+
+def _literals(node: Condition, kind: str | None, path: str) -> Found | None:
+    sides = [s for s in (node.left, node.right) if isinstance(s, LiteralValue)]
+    for side in sides:
+        parts = side.value.split(",") if node.operator in ("IN", "NOT_IN") else [side.value]
+        try:
+            for part in parts:
+                literal(part, kind)
+        except ValueError:
+            return path, "bad_literal", f"{side.value!r} is not a {kind} value."
+    return None
+
+
+def _condition(node: Condition, scope: Scope, path: str) -> Iterator[Found]:
+    """1.0's checks, in 1.0's order: what is incomplete, then unknown, then mistyped; the
+    first problem only."""
+    unary = node.operator in ("EXISTS", "IS_EMPTY")
+    right = node.right
     kind = static_type(node.left, scope) or (static_type(right, scope) if right else None)
-    if kind and node.operator not in operators_for(kind):
-        if is_list_type(kind) or kind == TABLE_TYPE:
-            yield path, "operator", f"{kind} fields are lists: check them with EXISTS or IS_EMPTY."
-        else:
-            yield (
-                path,
-                "operator",
-                f"{node.operator} compares numbers or dates; the left side is {kind}.",
-            )
-        return
-    for side in (node.left, right):
-        if isinstance(side, LiteralValue) and not unary:
-            parts = side.value.split(",") if node.operator in ("IN", "NOT_IN") else [side.value]
-            try:
-                for part in parts:
-                    literal(part, kind)
-            except ValueError:
-                yield path, "bad_literal", f"{side.value!r} is not a {kind} value."
-                return
+    problem = _first_problem(node, scope, path, unary) or _operator(node, kind, path)
+    if problem is None and not unary:
+        problem = _literals(node, kind, path)
+    if problem:
+        yield problem
 
 
 def _predicate(node: Predicate, scope: Scope, path: str) -> Iterator[Found]:

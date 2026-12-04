@@ -53,6 +53,19 @@ def _shift(node: DateShift) -> str:
     return " ".join([describe(node.value), *moves])
 
 
+def _aggregate(node: Aggregate) -> str:
+    args = [node.table] if node.fn == "count_rows_where" else [node.table, node.column]
+    if node.fn != "sum_rows":
+        args += [node.filter_column, f'contains "{node.filter_contains}"']
+    return f"{node.fn}({', '.join(args)})"
+
+
+def _agg(node: Agg) -> str:
+    of = node.table if node.fn == "count" else f"{node.table}.{node.column}"
+    where = f" where {describe(node.where)}" if node.where else ""
+    return f"{node.fn}({of}{where})"
+
+
 def _value(node: Value, nested: bool) -> str:
     match node:
         case FieldRef(field=name):
@@ -61,11 +74,8 @@ def _value(node: Value, nested: bool) -> str:
             return _literal(value)
         case Arithmetic(op=op, left=a, right=b):
             return f"{a.field or '?'} {op} {b.field or '?'}"
-        case Aggregate(fn=fn, table=table, column=column):
-            args = [table] if fn == "count_rows_where" else [table, column]
-            if fn != "sum_rows":
-                args += [node.filter_column, f'contains "{node.filter_contains}"']
-            return f"{fn}({', '.join(args)})"
+        case Aggregate():
+            return _aggregate(node)
         case Calc(op=op, args=args):
             text = f" {op} ".join(_value(arg, True) for arg in args)
             return f"({text})" if nested else text
@@ -73,9 +83,8 @@ def _value(node: Value, nested: bool) -> str:
             return f"abs({describe(inner)})"
         case Round(value=inner, places=places):
             return f"round({describe(inner)}, {places})"
-        case Agg(fn=fn, table=table, column=column, where=where):
-            of = table if fn == "count" else f"{table}.{column}"
-            return f"{fn}({of}{f' where {describe(where)}' if where else ''})"
+        case Agg():
+            return _agg(node)
         case Column(column=column, row=row):
             return f"previous {column}" if row == "previous" else column
         case DateDiff(unit=unit, start=start, end=end):
