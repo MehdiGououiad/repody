@@ -366,13 +366,16 @@ client's documents there.
 
 Two kinds, for two failures:
 
-| Copy                                                                         | Where                                  | When                | Protects against           |
-| ---------------------------------------------------------------------------- | -------------------------------------- | ------------------- | -------------------------- |
-| Database dump (`pg_dumpall`)                                                 | `backups/` on the server, last 10 kept | before every deploy | a bad release or migration |
-| **Off-site** (`tools/backup.sh`): every database, and the uploaded documents | Cloudflare R2, encrypted with restic   | every night         | losing the server          |
+| Copy                                                                          | Where                                  | When                | Protects against           |
+| ----------------------------------------------------------------------------- | -------------------------------------- | ------------------- | -------------------------- |
+| Database dump (`pg_dumpall`)                                                  | `backups/` on the server, last 10 kept | before every deploy | a bad release or migration |
+| **Off-site** (`tools/backup.sh`): every database, Hatchet keys, and documents | Cloudflare R2, encrypted with restic   | every night         | losing the server          |
 
-The off-site copy keeps 7 daily, 4 weekly and 12 monthly snapshots. restic encrypts everything
-before it leaves the server, and runs from its pinned image: nothing is installed.
+Each run writes one atomic `recovery-set` snapshot: the Postgres cluster dumps (including
+`module-postgres` when running), Hatchet's encryption keys (`hatchet-config`), the SeaweedFS
+documents, and `manifest.json`. The off-site copy keeps 7 daily, 4 weekly and 12 monthly recovery
+sets. restic encrypts everything before it leaves the server, and runs from its pinned image:
+nothing is installed.
 
 ### Setting it up (once per stack)
 
@@ -400,9 +403,11 @@ before it leaves the server, and runs from its pinned image: nothing is installe
    bash tools/backup.sh restore-test
    ```
 
-   The restore test loads the latest dump into a throwaway Postgres and counts Repody's workflows
-   and runs, Keycloak's users and Hatchet's tenants (it fails when either of the last two is
-   empty), then restores the documents to a temporary folder and counts them.
+   The restore test restores the latest `recovery-set` snapshot into a throwaway Postgres (and
+   `module-postgres` when present), counts Repody's workflows and runs, Keycloak's users, Hatchet's
+   tenants, and Core's cases and pipelines, verifies that `hatchet-config` is non-empty, and starts
+   an isolated SeaweedFS container to read back recent documents (checking SHA-256 and byte size for
+   Core artifacts).
 
 4. **Every night**, with `crontab -e` as `deploy`:
 
@@ -421,17 +426,20 @@ changing anything here. With `HEALTHCHECK_URL` set, a night without a good backu
 
 ### Restoring after losing the server
 
-Set up a new server ([1. Prepare the server](#1-prepare-the-server-once)), put back
-`~/.config/repody-backup.env`, then from `/opt/repody`, before the first deploy starts the app:
+Set up a new server ([1. Prepare the server](#1-prepare-the-server-once)), put back `.env` (kept
+encrypted off-site, since backups never upload secrets in clear) and `~/.config/repody-backup.env`,
+then from `/opt/repody`, before the first deploy starts the app:
 
 ```bash
 docker run --rm --env-file ~/.config/repody-backup.env -v "$PWD/restore:/restore" \
-  restic/restic:0.19.1 restore latest --host repody --target /restore
+  restic/restic:0.19.1 restore latest --host repody --tag recovery-set --target /restore
 ```
 
 Load `restore/data/dump/postgres.sql` into the new Postgres (`docker compose ... up -d postgres`,
 then `docker compose ... exec -T postgres psql -U repody -d postgres < restore/data/dump/postgres.sql`),
-copy `restore/data/documents` into the `repody_seaweedfs-data` volume, and deploy.
+copy `restore/data/dump/hatchet-config` into the `repody_hatchet-config` volume and
+`restore/data/documents` into the `repody_seaweedfs-data` volume (plus
+`restore/data/dump/module-postgres.sql` into `module-postgres` if used), and deploy.
 
 ## Resources
 
