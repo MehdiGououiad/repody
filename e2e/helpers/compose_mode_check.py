@@ -24,6 +24,7 @@ import httpx
 import pikepdf
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from PIL import Image
 
 from repody_common.entitlements import LicenseClaims, sign_license_token
 
@@ -151,42 +152,46 @@ def check_fraud(
     pdf: bytes,
     compose: Callable[..., str],
 ) -> None:
-    def submit(*, key: str, total: str = "999.00") -> httpx.Response:
+    image = io.BytesIO()
+    Image.new("RGB", (128, 128), "white").save(image, format="PNG")
+
+    def submit(*, key: str, review: bool = False) -> httpx.Response:
+        files = [("files", (INVOICE_NAME, pdf, PDF_MIME_TYPE))]
+        if review:
+            files.append(("files", ("scan.png", image.getvalue(), "image/png")))
         return client.post(
             f"{FRAUD}/scans",
             headers={"Idempotency-Key": key},
-            files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
-            data={
-                "document_type": "invoice",
-                "extracted_data": json.dumps(
-                    {
-                        "iban": "INVALID_IBAN",
-                        "subtotal": "100.00",
-                        "tax": "20.00",
-                        "total": total,
-                    }
-                ),
-            },
+            files=files,
+            data={"document_type": "invoice"},
         )
 
-    def wait_for_report(job: dict[str, Any]) -> dict[str, Any]:
+    def wait_for_report(job: dict[str, Any], expected: str) -> dict[str, Any]:
         job_url = f"{FRAUD}/scans/{job['id']}"
 
         def result() -> str | None:
             status = data(client.get(job_url), 200)
             assert status["status"] not in {"failed", "cancelled"}, status.get("error")
-            return status["analysis_id"]
+            return status["analysis_id"] if status["status"] == expected else None
 
         analysis_id = eventually(result, 180, "Core-orchestrated Fraud scan")
         return data(client.get(f"{FRAUD}/analyses/{analysis_id}"), 200)
 
-    accepted = submit(key="initial-invoice")
+    assert (
+        client.post(f"{FRAUD}/scans", data={"extracted_data": '{"total":100}'}).status_code == 422
+    )
+    accepted = submit(key="initial-invoice", review=True)
     initial = data(accepted, 202)
-    assert accepted.url.join(accepted.headers["Location"]).path == f"{FRAUD}/scans/{initial['id']}"
-    report = wait_for_report(initial)
+    assert accepted.headers["Location"] == f"/v1/fraud/scans/{initial['id']}"
+    report = wait_for_report(initial, "waiting_approval")
     codes = {finding["code"] for finding in report["findings"]}
-    assert {"INVALID_IBAN", "MATH_TOTAL_MISMATCH"} <= codes
+    assert "INCOMPLETE_PAGE_COVERAGE" in codes
     assert report["requires_four_eyes"]
+    approval_path = f"{CORE}/approvals/{initial['id']}:review:0"
+    approval = data(client.get(approval_path), 200)
+    assert approval["payload_snapshot"]["fraud_analysis_id"] == report["id"]
+    approve(client, approval_path)
+    assert wait_for_report(initial, "done")["id"] == report["id"]
 
     compose("stop", "fraud-worker")
     cancelled = data(submit(key="cancel-invoice"), 202)
@@ -197,15 +202,19 @@ def check_fraud(
         == "cancelled"
     )
 
+    case_count = data(client.get(f"{CORE}/cases"), 200)["total"]
     with ThreadPoolExecutor(max_workers=2) as pool:
         requests = [pool.submit(submit, key="restart-invoice") for _ in range(2)]
         jobs = [data(request.result(), 202) for request in requests]
     assert jobs[0]["id"] == jobs[1]["id"]
+    assert jobs[0]["case_id"] == jobs[1]["case_id"]
+    assert data(client.get(f"{CORE}/cases"), 200)["total"] == case_count + 1
 
     compose("up", "-d", "--no-deps", "--no-recreate", "fraud-worker")
 
-    recovered = wait_for_report(jobs[0])
-    assert "INVALID_IBAN" in {finding["code"] for finding in recovered["findings"]}
+    recovered = wait_for_report(jobs[0], "done")
+    assert recovered["findings"] == []
+    assert not recovered["requires_four_eyes"]
     final = data(client.get(cancelled_url), 200)
     assert final["status"] == "cancelled"
     assert final["analysis_id"] is None
@@ -215,7 +224,17 @@ def check_fraud(
     evidence = client.get(f"{FRAUD}/analyses/{recovered['id']}/artifacts/{art_id}")
     assert evidence.status_code == 200
     assert evidence.content.startswith(b"\x89PNG")
-    print("PASS Core-orchestrated Fraud scans, idempotency, cancellation, and evidence", flush=True)
+    print("PASS Fraud scans, Four-Eyes, idempotency, cancellation, and evidence", flush=True)
+
+
+def approve(client: httpx.Client, path: str) -> None:
+    maker = data(client.post(path + "/make", json={}, headers={"X-Dev-User": "maker"}), 200)
+    checker = {"decision": "approved", "expected_updated_at": maker["updated_at"]}
+    assert (
+        client.post(path + "/check", json=checker, headers={"X-Dev-User": "maker"}).status_code
+        == 403
+    )
+    data(client.post(path + "/check", json=checker, headers={"X-Dev-User": "checker"}), 200)
 
 
 def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
@@ -223,7 +242,7 @@ def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
     case = data(
         client.post(
             f"{CORE}/cases/with-files",
-            data={"case": json.dumps({"input_payload": {"document_locale": "en-GB"}})},
+            data={"case": "{}"},
             files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
         ),
         201,
@@ -234,7 +253,7 @@ def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
             json={
                 "stages": [
                     {"kind": "idp", "workflow_id": workflow_id},
-                    {"kind": "fraud_post_verify"},
+                    {"kind": "fraud_post_verify", "document_type": "invoice"},
                     {"kind": "four_eyes_gate"},
                 ]
             },
@@ -257,15 +276,7 @@ def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
             if response.status_code == 404:
                 continue
             assert "123.45" in json.dumps(data(response, 200)["payload_snapshot"])
-            maker = data(client.post(path + "/make", json={}, headers={"X-Dev-User": "maker"}), 200)
-            checker = {"decision": "approved", "expected_updated_at": maker["updated_at"]}
-            assert (
-                client.post(
-                    path + "/check", json=checker, headers={"X-Dev-User": "maker"}
-                ).status_code
-                == 403
-            )
-            data(client.post(path + "/check", json=checker, headers={"X-Dev-User": "checker"}), 200)
+            approve(client, path)
             seen.add(approval)
         return state if state["status"] == "done" else None
 
@@ -275,8 +286,7 @@ def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
     matches = [report for report in reports if report["case_id"] == case["id"]]
     assert [report["mode"] for report in matches] == ["post_verify"]
     assert matches[0]["document_type"] == "invoice"
-    doc_context = (matches[0].get("score_breakdown") or {}).get("document_context") or {}
-    assert doc_context.get("Invoice", {}).get("locale") == "en-GB"
+    assert matches[0]["findings_count"] == 0
 
 
 def build_environment(image_tag: str, model_url: str) -> dict[str, str]:

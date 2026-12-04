@@ -140,8 +140,8 @@ def _pdf_intake(data: bytes, *, max_pages: int) -> Intake:
                 file_finding(
                     FILE_ENCRYPTED,
                     "Encrypted PDF",
-                    "The PDF is encrypted (it opens without a password but restricts use), so "
-                    "its signatures can't be verified.",
+                    "The PDF opens without a password but has restrictions. A person should "
+                    "review it.",
                     evidence={"user_password": False},
                 )
             )

@@ -37,6 +37,17 @@ def _pipeline_to_scan_job(run: PipelineRunResponse) -> FraudScanJobResponse:
     )
 
 
+async def _lock_and_find_scan(
+    store: CoreStore, *, account: str | None, idempotency_key: str | None
+) -> PipelineRunResponse | None:
+    if idempotency_key is None:
+        return None
+    await store.lock_fraud_submission(account=account, idempotency_key=idempotency_key)
+    return await store.find_pipeline_by_idempotency_key(
+        account=account, idempotency_key=idempotency_key
+    )
+
+
 async def submit_fraud_scan(
     store: CoreStore,
     dispatcher: PipelineDispatcher,
@@ -56,20 +67,20 @@ async def submit_fraud_scan(
     """Submit a Fraud Shield scan as a one-stage Core pipeline (ADR 014)."""
     if not entitlements.current().has_module("fraud"):
         raise ForbiddenError("Module 'fraud' is not enabled and licensed for this installation.")
-    if not uploads and not extracted_data:
-        raise CoreError(422, "Provide at least one document file or extracted_data JSON.")
+    if not uploads and case_id is None:
+        raise CoreError(422, "Provide a document file or a case with a source document.")
 
-    clean_idem = idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
-    if clean_idem is not None:
-        existing = await store.find_pipeline_by_idempotency_key(
-            account=account_id, idempotency_key=clean_idem
-        )
-        if existing is not None:
-            return _pipeline_to_scan_job(existing)
-
+    case = None
     if case_id is not None and not uploads:
         case = await app_cases.get_case(store, case_id=case_id, account_id=account_id)
-    else:
+
+    clean_idem = (idempotency_key or "").strip() or None
+    scan_account = case.account_id if case is not None else account_id
+    existing = await _lock_and_find_scan(store, account=scan_account, idempotency_key=clean_idem)
+    if existing is not None:
+        return _pipeline_to_scan_job(existing)
+
+    if case is None:
         payload: dict[str, Any] = {}
         if extracted_data:
             payload["extracted_data"] = extracted_data
@@ -84,22 +95,28 @@ async def submit_fraud_scan(
             uploads=uploads,
             storage=storage,
             is_platform_admin=is_platform_admin,
+            commit=False,
         )
 
-    run = await app_pipelines.start_pipeline(
-        store,
-        dispatcher,
-        entitlements,
-        case_id=case.id,
-        actor_sub=actor_sub,
-        account_id=account_id,
-        request=StartPipelineRequest(
-            stages=[FraudScanStage(document_type=document_type, locale=locale)]
-        ),
-        kind="fraud_scan",
-        idempotency_key=clean_idem,
-        is_platform_admin=is_platform_admin,
-    )
+    try:
+        run, task_input = await app_pipelines.prepare_pipeline(
+            store,
+            entitlements,
+            case_id=case.id,
+            actor_sub=actor_sub,
+            account_id=account_id,
+            request=StartPipelineRequest(
+                stages=[FraudScanStage(document_type=document_type, locale=locale)]
+            ),
+            kind="fraud_scan",
+            idempotency_key=clean_idem,
+            is_platform_admin=is_platform_admin,
+        )
+    except Exception:
+        if uploads:
+            await app_cases.cleanup_source_uploads(storage, case)
+        raise
+    run = await app_pipelines.dispatch_prepared_pipeline(store, dispatcher, run, task_input)
     return _pipeline_to_scan_job(run)
 
 

@@ -10,7 +10,7 @@ DocumentType = Literal["invoice", "bank_statement", "payslip", "identity_doc", "
 DecisionBand = Literal["auto_pass", "four_eyes_review", "short_circuit_reject"]
 
 # Bumped whenever the checks or the review rule change, so a decision can be traced to them.
-POLICY_VERSION = "2026.12-intake"
+POLICY_VERSION = "2026.12-signature-review"
 
 _ALIASES: dict[str, DocumentType] = {
     "facture": "invoice",

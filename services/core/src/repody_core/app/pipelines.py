@@ -74,10 +74,10 @@ async def _validate_stages(
         and not has_source
     ):
         raise CoreError(422, "Pre-check and extraction stages require a source document.")
-    if any(isinstance(stage, FraudScanStage) for stage in request.stages) and (
-        not has_source and not case.input_payload.get("extracted_data")
+    if not has_source and any(
+        isinstance(stage, (FraudScanStage, FraudPostVerifyStage)) for stage in request.stages
     ):
-        raise CoreError(422, "Fraud scan requires a source document or extracted_data.")
+        raise CoreError(422, "Fraud inspection requires a source document.")
 
 
 async def start_pipeline(
@@ -89,11 +89,33 @@ async def start_pipeline(
     actor_sub: str,
     account_id: str | None,
     request: StartPipelineRequest,
+    is_platform_admin: bool = False,
+) -> PipelineRunResponse:
+    run, task_input = await prepare_pipeline(
+        store,
+        entitlements,
+        case_id=case_id,
+        actor_sub=actor_sub,
+        account_id=account_id,
+        request=request,
+        is_platform_admin=is_platform_admin,
+    )
+    return await dispatch_prepared_pipeline(store, dispatcher, run, task_input)
+
+
+async def prepare_pipeline(
+    store: CoreStore,
+    entitlements: EntitlementProvider,
+    *,
+    case_id: str,
+    actor_sub: str,
+    account_id: str | None,
+    request: StartPipelineRequest,
     kind: PipelineKind = "pipeline",
     idempotency_key: str | None = None,
     is_platform_admin: bool = False,
-) -> PipelineRunResponse:
-    """Validate entitlements, persist a pipeline run, and enqueue it on Hatchet."""
+) -> tuple[PipelineRunResponse, PipelineTaskInput]:
+    """Validate and commit a pipeline before publishing work that reads it."""
     case = await store.get_case(case_id, account=account_id)
     if case is None:
         raise NotFoundError(f"Case {case_id} was not found.")
@@ -150,6 +172,15 @@ async def start_pipeline(
         kind=kind,
         idempotency_key=idempotency_key,
     )
+    return run, task_input
+
+
+async def dispatch_prepared_pipeline(
+    store: CoreStore,
+    dispatcher: PipelineDispatcher,
+    run: PipelineRunResponse,
+    task_input: PipelineTaskInput,
+) -> PipelineRunResponse:
     try:
         hatchet_run_id = await dispatcher.dispatch_pipeline(task_input)
     except Exception:
@@ -403,6 +434,9 @@ async def execute_pipeline_stages(
                     generated_artifacts=scan.generated_artifacts,
                 )
             )
+            if scan.requires_four_eyes and scan.analysis_id not in reviewed_analyses:
+                gate = FourEyesGateStage(stage_name="fraud_scan")
+                fraud_analysis_id = scan.analysis_id
         elif isinstance(stage, FourEyesGateStage):
             gate = stage
 

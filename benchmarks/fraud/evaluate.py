@@ -123,11 +123,11 @@ def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout:
     deadline = time.monotonic() + timeout
     while job.status in {"queued", "running"}:
         if time.monotonic() >= deadline:
-            raise TimeoutError("Scan did not reach a terminal state before the deadline.")
+            raise TimeoutError("The initial scan report was not ready before the deadline.")
         time.sleep(0.5)
         job = ScanJob.model_validate(checked(client.get(job_url), 200))
 
-    if job.status != "done" or not job.analysis_id:
+    if job.status not in {"done", "waiting_approval"} or not job.analysis_id:
         raise ScanError(f"Scan ended with status {job.status}.")
     return Report.model_validate(checked(client.get(f"analyses/{job.analysis_id}"), 200))
 

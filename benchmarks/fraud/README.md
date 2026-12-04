@@ -1,9 +1,9 @@
 # Fraud decision benchmark
 
 The benchmark submits labeled documents through the Core Fraud API, waits for the Fraud CPU worker, and records
-the production decision bands. Run it against a fresh Compose project so results can be compared
-with the same policy, corpus, sample order, and prior fingerprint history. The benchmark creates
-reports and evidence on its target.
+the decision band of each initial report, including reports pending Four-Eyes review. Run it
+against a fresh Compose project with the same build and corpus for each comparison. The benchmark
+creates reports, review tasks for flagged documents, and evidence on its target.
 
 ## Run the smoke corpus
 
@@ -27,10 +27,10 @@ inconsistent balances, a payslip, and a fictional identity specimen. The runner 
 sample's `document_type` and `locale` to the Fraud API. The fraud labels refer to the known edits
 in the synthetic invoices and statement.
 
-The baseline run on `fraud-context-v2` with policy `2026.11-1f2` on an isolated CPU Compose stack
-scored all 14 specimens: all nine genuine specimens auto-passed (including `inv-us-digital` with
-`en-US` dates), two altered specimens went to Four-Eyes, and three were rejected. The manifest
-SHA-256 was `d8090b39fa1235f05e3e279b96ff406797a6d9571dc3990741e02ffa027057c3`.
+Use these specimens to exercise all report paths. The current file checks send uninspected images
+to review and can detect a visible edit between PDF revisions. A freshly generated PDF has no
+revision history to compare. The smoke corpus measures fixture behavior. Use the held-out corpus
+below to estimate error rates.
 
 ## Evaluate a held-out corpus
 

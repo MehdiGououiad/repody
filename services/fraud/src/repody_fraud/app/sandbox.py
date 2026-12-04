@@ -19,13 +19,15 @@ in the worker's own process, with a warning.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import multiprocessing
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
-from multiprocessing.connection import Connection
+from multiprocessing.connection import Connection, wait
+from multiprocessing.process import BaseProcess
 from typing import Any, Literal
 
 import structlog
@@ -124,7 +126,22 @@ def _warn_unsandboxed() -> None:
     )
 
 
-def run_isolated(target: Callable[[], Any], *, limits: SandboxLimits) -> Any:
+def _reap_process(process: BaseProcess, *, wait_for_exit: bool) -> int | None:
+    try:
+        if process.pid is None:
+            return None
+        process.join(_JOIN_SECONDS if wait_for_exit else 0)
+        if process.is_alive():
+            process.kill()
+            process.join()
+        return process.exitcode
+    finally:
+        process.close()
+
+
+def run_isolated(
+    target: Callable[[], Any], *, limits: SandboxLimits, cancelled: Connection | None = None
+) -> Any:
     """``target()`` in a limited child process, or a ``SandboxFailure``. Blocks: run in a thread.
 
     ``target`` and its result must pickle (a module-level function, or a ``functools.partial``
@@ -135,25 +152,30 @@ def run_isolated(target: Callable[[], Any], *, limits: SandboxLimits) -> Any:
     ctx = _context()
     receiver, sender = ctx.Pipe(duplex=False)
     process = ctx.Process(target=_child, args=(sender, limits, target), daemon=True)
-    process.start()
-    sender.close()  # the child holds the only writer: its death ends the pipe
     message: tuple[str, Any] | None = None
     failure: SandboxFailure | None = None
+    wait_for_exit = False
     try:
+        if cancelled is not None and cancelled.poll():
+            return None
+        process.start()
+        sender.close()  # the child holds the only writer: its death ends the pipe
+
         # Read before joining: a result larger than the pipe buffer blocks the child until read.
-        if receiver.poll(limits.wall_seconds):
+        connections = [receiver, cancelled] if cancelled is not None else [receiver]
+        ready = wait(connections, timeout=limits.wall_seconds)
+        if cancelled is not None and cancelled in ready:
+            return None
+        if receiver in ready:
             with contextlib.suppress(EOFError):  # EOF: the child died before answering
                 message = receiver.recv()
+            wait_for_exit = True
         else:
             failure = SandboxFailure("limit", "wall clock")
     finally:
+        sender.close()
         receiver.close()
-        process.join(0 if failure is not None else _JOIN_SECONDS)  # a dead child exits soon
-        if process.is_alive():
-            process.kill()
-            process.join()
-        exitcode = process.exitcode
-        process.close()
+        exitcode = _reap_process(process, wait_for_exit=wait_for_exit)
     if failure is not None:
         log.warning("fraud_sandbox_timeout", wall_seconds=limits.wall_seconds)
         return failure
@@ -166,3 +188,25 @@ def run_isolated(target: Callable[[], Any], *, limits: SandboxLimits) -> Any:
         return value
     log.warning("fraud_sandbox_child_failed", status=status, detail=value)
     return SandboxFailure("limit" if status == "limit" else "crash", str(value))
+
+
+async def inspect_isolated(target: Callable[[], Any], *, limits: SandboxLimits) -> Any:
+    """Release the Linux sandbox when the calling Hatchet task is cancelled."""
+    if sys.platform != "linux":
+        return await asyncio.to_thread(run_isolated, target, limits=limits)
+
+    receiver, sender = _context().Pipe(duplex=False)
+
+    def run() -> Any:
+        with receiver:
+            return run_isolated(target, limits=limits, cancelled=receiver)
+
+    with sender:
+        task = asyncio.create_task(asyncio.to_thread(run))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            sender.close()  # EOF wakes the thread, which owns and reaps the parser child.
+            with contextlib.suppress(Exception):
+                await asyncio.shield(task)
+            raise

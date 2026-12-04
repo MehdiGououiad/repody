@@ -283,7 +283,7 @@ export interface paths {
         put?: never;
         /**
          * Submit Fraud Scan
-         * @description Accept documents and/or extracted fields and run a single-stage Fraud Shield pipeline.
+         * @description Scan uploaded documents or reuse source documents already attached to a case.
          */
         post: operations["submit_fraud_scan_v1_fraud_scans_post"];
         delete?: never;
@@ -1968,7 +1968,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Neither files nor valid extracted_data JSON were supplied. */
+            /** @description A source document is required, or the scan input is invalid. */
             422: {
                 headers: {
                     [name: string]: unknown;

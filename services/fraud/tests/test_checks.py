@@ -7,7 +7,8 @@ import pikepdf
 import pytest
 from conftest import append_text, sign, signing_cert, tampered_pdf, text_pdf
 
-from repody_fraud.app.scoring import REVIEW_CODES
+from repody_fraud.app.scoring import REVIEW_CODES, score_findings
+from repody_fraud.detectors import pdf_signatures
 from repody_fraud.detectors.document import extract_pdf_revision_ends
 from repody_fraud.detectors.pdf_metadata import analyze_pdf_metadata
 from repody_fraud.detectors.pdf_revisions import analyze_pdf_revisions
@@ -17,7 +18,7 @@ from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
 def _all_checks(data: bytes) -> list[str]:
     ends = extract_pdf_revision_ends(data)
     findings = [
-        *analyze_pdf_signatures(data, revision_ends=ends),
+        *analyze_pdf_signatures(data),
         *analyze_pdf_revisions(data, ends, max_pages=10),
         *analyze_pdf_metadata(data),
     ]
@@ -95,6 +96,21 @@ def test_signatures_trusted_untrusted_and_broken(tmp_path: Path) -> None:
     assert analyze_pdf_signatures(signed, trust_store_pem_path=str(cert)) == []
     broken = signed.replace(b"120.00", b"920.00", 1)
     assert "PDF_SIG_INVALID" in {f.code for f in analyze_pdf_signatures(broken)}
+
+
+def test_unavailable_signature_verification_requires_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cert, key = signing_cert(tmp_path)
+    signed = sign(text_pdf(), cert, key)
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise ValueError("Verification unavailable")
+
+    monkeypatch.setattr(pdf_signatures, "validate_pdf_signature", unavailable)
+    findings = analyze_pdf_signatures(signed)
+    assert [f.code for f in findings] == ["PDF_SIG_UNVERIFIED"]
+    assert score_findings(findings, document_type="generic")[2] is True
 
 
 def test_an_edit_after_signing_needs_review(tmp_path: Path) -> None:
