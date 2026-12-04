@@ -202,11 +202,16 @@ def _operator(node: Condition, kind: str | None, path: str) -> Found | None:
     return path, "operator", _operator_message(node.operator, kind)
 
 
+# Why an operator does not fit a type, by whether the type is a list or a table (those take
+# presence checks only).
+_OPERATOR_MESSAGES = {
+    True: "{kind} fields are lists: check them with EXISTS or IS_EMPTY.",
+    False: "{operator} compares numbers or dates; the left side is {kind}.",
+}
+
+
 def _operator_message(operator: str, kind: str) -> str:
-    """Why an operator does not fit a type: lists and tables take presence checks only."""
-    if is_collection(kind):
-        return f"{kind} fields are lists: check them with EXISTS or IS_EMPTY."
-    return f"{operator} compares numbers or dates; the left side is {kind}."
+    return _OPERATOR_MESSAGES[is_collection(kind)].format(operator=operator, kind=kind)
 
 
 def _literals(node: Condition, kind: str | None, path: str) -> Found | None:
