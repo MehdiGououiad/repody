@@ -4,13 +4,13 @@ import hashlib
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from repody_common.contracts import CONTRACT_VERSION, ArtifactRef, CaseRef, IdpStageInput
 
 from repody.app import stage
 from repody.app.errors import AppError
 from repody.app.stage import _normalize_locale, build_stage_output
 from repody.infra.models import ExtractedField, Run, RunDocument
 from repody.infra.storage import ObjectTooLargeError, S3Store
-from repody.schemas.stage import CONTRACT_VERSION, ArtifactRef, CaseRef, IdpStageInput
 from repody.settings import get_settings
 
 
