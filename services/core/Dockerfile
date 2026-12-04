@@ -31,16 +31,18 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e
 
 WORKDIR /src
 
-# Layer 1: resolve and install third-party wheels from the root uv workspace lockfile.
-COPY pyproject.toml uv.lock ./
-COPY packages/repody-common/pyproject.toml ./packages/repody-common/pyproject.toml
-COPY services/core/pyproject.toml ./services/core/pyproject.toml
-COPY services/fraud/pyproject.toml ./services/fraud/pyproject.toml
+# Layer 1: third-party wheels from the workspace lockfile. As uv's Docker guide does for a
+# workspace (docs.astral.sh/uv/guides/integration/docker), --frozen: the lockfile can't be
+# checked without every member's pyproject.toml here; CI checks it with --locked.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-install-workspace --no-build --package repody-core
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    uv sync --frozen --no-dev --no-install-workspace --no-build --package repody-core
 
 # Layer 2: install repody-common and repody-core as non-editable wheels into /opt/venv.
+COPY packages/repody-common/pyproject.toml ./packages/repody-common/pyproject.toml
 COPY packages/repody-common/src/ ./packages/repody-common/src/
+COPY services/core/pyproject.toml ./services/core/pyproject.toml
 COPY services/core/src/ ./services/core/src/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv build --wheel --out-dir /tmp/wheels packages/repody-common \

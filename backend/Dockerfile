@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # One backend image for api + workers (role chosen by the container command).
-#   docker buildx bake -f docker-bake.hcl backend --load      (see docker-bake.hcl)
+#   docker buildx bake -f docker-bake.hcl backend --load      (context: the repository root)
 
 FROM python:3.14.10-slim@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b AS runtime-base
 
@@ -29,22 +29,26 @@ FROM runtime-base AS build
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 /uv /uvx /bin/
 
-WORKDIR /app
+WORKDIR /src
 
-# The optional dependencies to install (otel: the OpenTelemetry agent; empty for none).
-# As uv's Docker guide does: dependencies first (a cached layer), then the project; never the
-# dev group. Dependencies are installed from wheels only (--no-build): no package's build
-# script runs here. The project itself is then built from its own source.
+# The optional dependencies to install (otel: the OpenTelemetry agent; empty for none). Never the
+# dev group; dependencies come from wheels only (--no-build): no package's build script runs.
 ARG BACKEND_EXTRAS=otel
+# Layer 1: third-party wheels from the workspace lockfile. As uv's Docker guide does for a
+# workspace (docs.astral.sh/uv/guides/integration/docker), --frozen: the lockfile can't be
+# checked without every member's pyproject.toml here; CI checks it with --locked.
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --locked --no-dev --no-install-project --no-build ${BACKEND_EXTRAS:+--extra $BACKEND_EXTRAS}
+    uv sync --frozen --no-dev --no-install-workspace --no-build --package repody ${BACKEND_EXTRAS:+--extra $BACKEND_EXTRAS}
 
-COPY pyproject.toml uv.lock ./
-COPY src/ ./src/
+# Layer 2: the IDP package itself, as a non-editable wheel.
+COPY backend/pyproject.toml ./backend/pyproject.toml
+COPY backend/src/ ./backend/src/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable ${BACKEND_EXTRAS:+--extra $BACKEND_EXTRAS}
+    uv build --wheel --out-dir /tmp/wheels backend \
+    && uv pip install --python /opt/venv/bin/python --no-deps --no-build /tmp/wheels/*.whl \
+    && rm -rf /tmp/wheels
 
 FROM runtime-base AS app-runtime
 
@@ -52,9 +56,9 @@ WORKDIR /app
 
 # Root owns the code (read-only to the app); the app user only runs it.
 COPY --from=build /opt/venv /opt/venv
-COPY alembic.ini ./
-COPY alembic/ ./alembic/
-COPY --chmod=755 scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
+COPY backend/alembic.ini ./
+COPY backend/alembic/ ./alembic/
+COPY --chmod=755 backend/scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
 
 # Numeric, so Kubernetes `runAsNonRoot` can verify the user is not root (a name cannot be).
 USER 10001:10001

@@ -1,7 +1,7 @@
 name: Security
 
-# Trivy only: the repository scan covers the lockfiles (bun.lock, site/bun.lock, uv.lock,
-# backend/uv.lock), secrets, and IaC (Dockerfiles, Compose, Helm); the image scan covers the five
+# Trivy only: the repository scan covers the lockfiles (bun.lock, site/bun.lock, uv.lock, the
+# whole Python workspace's), secrets, and IaC (Dockerfiles, Compose, Helm); the image scan covers the five
 # images' OS and language packages.
 # CRITICAL/HIGH fixable findings fail the job. The SARIF results are uploaded to GitHub code
 # scanning when the repository has it (public repositories, or GitHub Code Security on private
@@ -66,7 +66,8 @@ jobs:
             backend:
               - 'backend/Dockerfile'
               - 'backend/pyproject.toml'
-              - 'backend/uv.lock'
+              - 'pyproject.toml'
+              - 'uv.lock'
             fraud:
               - 'services/fraud/Dockerfile'
               - 'services/fraud/pyproject.toml'

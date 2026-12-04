@@ -10,7 +10,6 @@
 !services/core/alembic/**
 !services/core/src/**
 !services/core/scripts/**
-!services/fraud/pyproject.toml
 **/__pycache__
 **/*.pyc
 **/.pytest_cache

@@ -4,7 +4,7 @@
 
 | Scan                    | Covers                                                                                          | CI gate                |
 | ----------------------- | ----------------------------------------------------------------------------------------------- | ---------------------- |
-| Repository (`trivy fs`) | `bun.lock`, `site/bun.lock`, `backend/uv.lock`, secrets, Dockerfiles / Compose / Helm misconfig | CRITICAL or HIGH fails |
+| Repository (`trivy fs`) | `bun.lock`, `site/bun.lock`, `uv.lock`, secrets, Dockerfiles / Compose / Helm misconfig | CRITICAL or HIGH fails |
 | Images (`trivy image`)  | OS and language packages in `repody-backend`, `repody-web` and `repody-keycloak`                | CRITICAL or HIGH fails |
 
 Both run on every pull request and master push, and weekly on master, so a vulnerability

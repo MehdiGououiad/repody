@@ -27,7 +27,7 @@ dependencies = [
   "boto3>=1.43.127",
   "pyjwt[crypto]>=2.15.1",
   "structlog>=26.1.0",
-  "sentry-sdk[fastapi]>=2.74.0",
+  "sentry-sdk[fastapi]>=2.74.0,<3", # 3.x is a breaking major: its own upgrade
   "json-repair>=0.64.9",
   "httpx>=0.28.1",
 ]
@@ -150,7 +150,7 @@ include = ["src", "tests", "scripts", "alembic/env.py"]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
 reportMissingTypeStubs = false
-venvPath = "."
+venvPath = ".." # the uv workspace's environment, at the repository root
 venv = ".venv"
 
 [[tool.pyright.executionEnvironments]]
