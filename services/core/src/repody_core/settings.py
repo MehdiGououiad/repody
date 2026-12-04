@@ -26,9 +26,8 @@ class CoreSettings(BaseSettings):
     )
 
     deployment_environment: str = "development"
-    database_url: SecretStr = SecretStr(
-        "postgresql+asyncpg://repody:repody@localhost:5432/repody_core"
-    )
+    # No credentials in the default: every deployment sets REPODY_CORE_DATABASE_URL.
+    database_url: SecretStr = SecretStr("postgresql+asyncpg://localhost:5432/repody_core")
     db_pool_size: PositiveInt = 10
     db_max_overflow: NonNegativeInt = 4
     health_timeout_seconds: PositiveFloat = 2.0

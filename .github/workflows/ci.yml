@@ -129,16 +129,22 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+      # Third-party packages from wheels only, so no package's setup script runs; the IDP
+      # package itself is built as a wheel, as services-checks does.
       - name: Install backend
-        run: uv sync --locked
+        run: |
+          uv sync --locked --no-install-workspace --no-build --package repody
+          wheels="$(mktemp -d)"
+          uv build --wheel --out-dir "$wheels" .
+          uv pip install --no-deps --no-build "$wheels"/*.whl
       - name: Lint and format check (ruff)
-        run: uv run --locked ruff format --check src tests scripts alembic && uv run --locked ruff check src tests scripts alembic
+        run: uv run --no-sync ruff format --check src tests scripts alembic && uv run --no-sync ruff check src tests scripts alembic
       - name: Typecheck (pyright)
-        run: uv run --locked pyright
+        run: uv run --no-sync pyright
       - name: Layer contracts (import-linter)
-        run: uv run --locked lint-imports
+        run: uv run --no-sync lint-imports
       - name: Export OpenAPI
-        run: uv run --locked python scripts/export_openapi.py
+        run: uv run --no-sync python scripts/export_openapi.py
       - name: OpenAPI drift check
         working-directory: ${{ github.workspace }}
         run: git diff --exit-code lib/api/openapi.json lib/api/catalog.json
@@ -177,10 +183,16 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+      # Third-party packages from wheels only, so no package's setup script runs; the IDP
+      # package itself is built as a wheel, as services-checks does.
       - name: Install backend
-        run: uv sync --locked
+        run: |
+          uv sync --locked --no-install-workspace --no-build --package repody
+          wheels="$(mktemp -d)"
+          uv build --wheel --out-dir "$wheels" .
+          uv pip install --no-deps --no-build "$wheels"/*.whl
       - name: Pytest (unit + integration, Postgres + Alembic)
-        run: uv run --locked pytest -q --tb=short
+        run: uv run --no-sync pytest -q --tb=short
         env:
           REPODY_TEST_POSTGRES_URL: postgresql+asyncpg://audit:audit@localhost:5432/postgres
           AUDIT_SEED_ON_STARTUP: "false"
