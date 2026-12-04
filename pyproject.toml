@@ -1,6 +1,5 @@
 [tool.uv.workspace]
-members = ["packages/*", "services/*"]
-exclude = ["backend"]
+members = ["packages/*", "services/*", "backend"]
 
 [dependency-groups]
 dev = [

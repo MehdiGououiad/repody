@@ -1,0 +1,13 @@
+# Build context filter for backend/Dockerfile (repo-root context `.`): only what the IDP image
+# needs. The root .dockerignore serves the web image.
+*
+!pyproject.toml
+!uv.lock
+!backend/pyproject.toml
+!backend/alembic.ini
+!backend/alembic/**
+!backend/src/**
+!backend/scripts/docker-entrypoint.sh
+**/__pycache__
+**/*.pyc
+**/.pytest_cache

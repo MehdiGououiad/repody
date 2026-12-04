@@ -5,10 +5,7 @@
 !uv.lock
 !packages/repody-common/pyproject.toml
 !packages/repody-common/src/**
-!services/core/pyproject.toml
 !services/fraud/pyproject.toml
-!services/fraud/alembic.ini
-!services/fraud/alembic/**
 !services/fraud/src/**
 !services/fraud/scripts/**
 **/__pycache__

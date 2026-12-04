@@ -108,9 +108,10 @@ target "core" {
 
 # One image for IDP api + workers; the role is chosen by the container command.
 target "backend" {
-  inherits = ["_common"]
-  context  = "backend"
-  target   = "backend"
+  inherits   = ["_common"]
+  context    = "."
+  dockerfile = "backend/Dockerfile"
+  target     = "backend"
   args = {
     BACKEND_EXTRAS = REPODY_BACKEND_EXTRAS
   }

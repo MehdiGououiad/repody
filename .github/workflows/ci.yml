@@ -55,6 +55,8 @@ jobs:
             # A change to this workflow runs the jobs it changes.
             backend:
               - 'backend/**'
+              - 'pyproject.toml' # the uv workspace and its lockfile
+              - 'uv.lock'
               - 'lib/api/openapi.json'
               - 'lib/api/catalog.json'
               - '.github/workflows/ci.yml'
