@@ -218,7 +218,7 @@ services:
   # Uploaded documents (S3 API). https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API
   seaweedfs:
     <<: *hardening
-    image: chrislusf/seaweedfs:4.53@sha256:ccad23e18639c8b98cee17e7100b95830a06077b56d8e5b006d6dcf8ec5e94a0
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     configs:
       - source: seaweedfs-s3
@@ -385,7 +385,7 @@ services:
   # https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/
   cloudflared:
     <<: [*hardening, *no-capabilities]
-    image: cloudflare/cloudflared:2026.11.0@sha256:b94b96edf2c9c4360f8879c8580cfaa99077f19c849ec595ca2f711b27d4f344
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?}
@@ -481,7 +481,7 @@ services:
   bugsink:
     <<: [*hardening, *no-capabilities]
     profiles: [errors]
-    image: bugsink/bugsink:2.6.3@sha256:d19378dc3ad8fac46b2d554019540e84d607c176b3e0774a10c55458f1288fa0
+    image: bugsink/bugsink:2.7.1@sha256:542410db0bbc728a1243ce7c9669397bc64603882de7a97372bf8cf3ac4953ca
     depends_on:
       bugsink-init:
         condition: service_completed_successfully
@@ -527,7 +527,7 @@ services:
   loki:
     <<: [*hardening, *no-capabilities]
     profiles: [logs]
-    image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     command: ["-config.file=/etc/loki/config.yaml"]
     configs:
       - source: loki
@@ -579,7 +579,7 @@ services:
   grafana:
     <<: [*hardening, *no-capabilities]
     profiles: [logs]
-    image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     depends_on:
       loki:
         condition: service_healthy
