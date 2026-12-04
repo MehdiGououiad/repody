@@ -41,9 +41,40 @@ from repody_core.schemas.pipelines import (
     PipelineTaskInput,
     StageResultResponse,
 )
+from repody_core.schemas.workflows import (
+    UpdateWorkflowDraft,
+    WorkflowDraft,
+    WorkflowResponse,
+    WorkflowSummary,
+    WorkflowVersionResponse,
+)
 
 
-class CoreStore(Protocol):
+class WorkflowStore(Protocol):
+    async def create_workflow(
+        self, draft: WorkflowDraft, *, account: str | None, actor_sub: str
+    ) -> WorkflowResponse: ...
+
+    async def get_workflow(self, workflow_id: str, *, account: str | None) -> WorkflowResponse: ...
+
+    async def list_workflows(
+        self, *, account: str | None, limit: int, offset: int
+    ) -> list[WorkflowSummary]: ...
+
+    async def update_workflow(
+        self, workflow_id: str, draft: UpdateWorkflowDraft, *, account: str | None, actor_sub: str
+    ) -> WorkflowResponse: ...
+
+    async def publish_workflow(
+        self, workflow_id: str, *, expected_revision: int, account: str | None, actor_sub: str
+    ) -> WorkflowVersionResponse: ...
+
+    async def get_workflow_version(
+        self, workflow_id: str, *, version: int | None, account: str | None
+    ) -> WorkflowVersionResponse: ...
+
+
+class CoreStore(WorkflowStore, Protocol):
     """Persistence port for ``repody_core`` cases, pipelines, approvals, and audit chain."""
 
     async def create_case(

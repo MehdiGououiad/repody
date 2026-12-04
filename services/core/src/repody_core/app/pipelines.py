@@ -21,6 +21,7 @@ from repody_common.ids import new_id
 from repody_common.ports import EntitlementProvider
 from repody_core.app.document_rules import evaluate_document_rules, validate_documents_stage
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher, StageInvoker
+from repody_core.app.workflows import resolve_workflow_stage
 from repody_core.schemas.cases import CaseResponse
 from repody_core.schemas.errors import ConflictError, CoreError, ForbiddenError, NotFoundError
 from repody_core.schemas.pipelines import (
@@ -29,19 +30,24 @@ from repody_core.schemas.pipelines import (
     FraudPreCheckStage,
     FraudScanStage,
     IdpDocumentsStage,
+    IdpExtractionStage,
     IdpPipelineStage,
+    IdpWorkflowStageRequest,
     PipelineApprovalRequest,
     PipelineApprovalState,
     PipelineKind,
     PipelineRunResponse,
+    PipelineStage,
     PipelineStageRecord,
     PipelineTaskInput,
+    PublishedWorkflowStage,
     StartPipelineRequest,
 )
 
 STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
     "idp": "idp",
     "idp_documents": "idp",
+    "published_idp_workflow": "idp",
     "fraud_pre_check": "fraud",
     "fraud_post_verify": "fraud",
     "fraud_scan": "fraud",
@@ -52,18 +58,18 @@ log = structlog.get_logger(__name__)
 async def _validate_stages(
     store: CoreStore,
     case: CaseResponse,
-    request: StartPipelineRequest,
+    stages: list[PipelineStage],
     state: EntitlementState,
 ) -> None:
     source_ids = {artifact.id for artifact in case.artifacts if artifact.kind == "source_document"}
     approval_ids: set[str] = set()
-    for stage in request.stages:
+    for stage in stages:
         required = STAGE_REQUIRED_MODULE.get(stage.kind)
         if required is not None and not state.has_module(required):
             raise ForbiddenError(
                 f"Module '{required}' is not enabled and licensed for this installation."
             )
-        if isinstance(stage, IdpDocumentsStage):
+        if isinstance(stage, IdpExtractionStage):
             if any(entry.artifact_id not in source_ids for entry in stage.documents):
                 raise CoreError(
                     422, "Each extraction must reference a source document on this case."
@@ -81,12 +87,12 @@ async def _validate_stages(
                 raise ConflictError("Each pipeline gate needs its own approval.")
             approval_ids.add(stage.approval_id)
     if (
-        any(isinstance(stage, (IdpPipelineStage, FraudPreCheckStage)) for stage in request.stages)
+        any(isinstance(stage, (IdpPipelineStage, FraudPreCheckStage)) for stage in stages)
         and not source_ids
     ):
         raise CoreError(422, "Pre-check and extraction stages require a source document.")
     if not source_ids and any(
-        isinstance(stage, (FraudScanStage, FraudPostVerifyStage)) for stage in request.stages
+        isinstance(stage, (FraudScanStage, FraudPostVerifyStage)) for stage in stages
     ):
         raise CoreError(422, "Fraud inspection requires a source document.")
 
@@ -131,10 +137,21 @@ async def prepare_pipeline(
     if case is None:
         raise NotFoundError(f"Case {case_id} was not found.")
 
-    await _validate_stages(store, case, request, entitlements.current())
+    state = entitlements.current()
+    stages: list[PipelineStage] = []
+    for requested in request.stages:
+        if isinstance(requested, IdpWorkflowStageRequest):
+            if not state.has_module("idp"):
+                raise ForbiddenError(
+                    "Module 'idp' is not enabled and licensed for this installation."
+                )
+            stages.append(await resolve_workflow_stage(store, requested, account=case.account_id))
+        else:
+            stages.append(requested)
+    await _validate_stages(store, case, stages, state)
     if (
         not is_platform_admin
-        and any(stage.kind in STAGE_REQUIRED_MODULE for stage in request.stages)
+        and any(stage.kind in STAGE_REQUIRED_MODULE for stage in stages)
         and any(
             artifact.kind == "source_document"
             and (
@@ -165,20 +182,21 @@ async def prepare_pipeline(
                 page=a.page,
             )
             for a in case.artifacts
+            if a.kind == "source_document"
         ],
     )
     pipeline_id = new_id("pipe")
     task_input = PipelineTaskInput(
         pipeline_run_id=pipeline_id,
         case=case_ref,
-        stages=request.stages,
+        stages=stages,
     )
     if len(task_input.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
         raise CoreError(422, "The complete pipeline input exceeds the 256 KiB task payload limit.")
     run = await store.create_pipeline_run(
         pipeline_id=pipeline_id,
         case_id=case.id,
-        stages=[stage.model_dump(mode="json") for stage in request.stages],
+        stages=[stage.model_dump(mode="json") for stage in stages],
         actor_sub=actor_sub,
         account_id=case.account_id,
         dispatch_input=task_input,
@@ -399,7 +417,7 @@ async def execute_pipeline_stages(
             later_gate = any(isinstance(s, FourEyesGateStage) for s in stages[position + 1 :])
             if idp_out.outcome == "warning" and not later_gate:
                 gate = FourEyesGateStage(stage_name="idp_review")
-        elif isinstance(stage, IdpDocumentsStage):
+        elif isinstance(stage, (IdpDocumentsStage, PublishedWorkflowStage)):
             result = await _extract_documents(
                 task_input,
                 stage,
@@ -504,7 +522,7 @@ async def execute_pipeline_stages(
 
 async def _extract_documents(
     task_input: PipelineTaskInput,
-    stage: IdpDocumentsStage,
+    stage: IdpDocumentsStage | PublishedWorkflowStage,
     artifacts: list[ArtifactRef],
     invoker: StageInvoker,
     *,
