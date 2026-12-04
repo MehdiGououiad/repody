@@ -55,6 +55,11 @@ def is_list_type(template_type: str) -> bool:
     )
 
 
+def is_collection(template_type: str) -> bool:
+    """A list (``<type>-list``, ``multi-enum``) or a table (``object-array``)."""
+    return template_type == TABLE_TYPE or is_list_type(template_type)
+
+
 def operators_for(template_type: str) -> list[Operator]:
     """Every type takes presence checks; lists and tables only those; numbers and dates are
     also ordered."""

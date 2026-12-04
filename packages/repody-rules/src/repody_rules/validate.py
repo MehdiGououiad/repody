@@ -37,7 +37,7 @@ from repody_rules.schema import (
     Scope,
     UnresolvedError,
     field_key,
-    is_list_type,
+    is_collection,
     operators_for,
     static_type,
 )
@@ -199,10 +199,14 @@ def _first_problem(node: Condition, scope: Scope, path: str, unary: bool) -> Fou
 def _operator(node: Condition, kind: str | None, path: str) -> Found | None:
     if not kind or node.operator in operators_for(kind):
         return None
-    if is_list_type(kind) or kind == TABLE_TYPE:
-        return path, "operator", f"{kind} fields are lists: check them with EXISTS or IS_EMPTY."
-    message = f"{node.operator} compares numbers or dates; the left side is {kind}."
-    return path, "operator", message
+    return path, "operator", _operator_message(node.operator, kind)
+
+
+def _operator_message(operator: str, kind: str) -> str:
+    """Why an operator does not fit a type: lists and tables take presence checks only."""
+    if is_collection(kind):
+        return f"{kind} fields are lists: check them with EXISTS or IS_EMPTY."
+    return f"{operator} compares numbers or dates; the left side is {kind}."
 
 
 def _literals(node: Condition, kind: str | None, path: str) -> Found | None:
