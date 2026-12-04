@@ -1,7 +1,7 @@
 """Hatchet durable orchestrator worker for ``repody_core`` (``pool=core``)."""
 
 from collections.abc import AsyncGenerator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import structlog
@@ -21,6 +21,16 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone, Workflow
 from hatchet_sdk.types.idempotency import TTLBasedIdempotencyConfig
 from sqlalchemy.exc import IntegrityError
 
+from repody_common.contracts import (
+    FraudPostVerifyInput,
+    FraudPostVerifyOutput,
+    FraudPreCheckInput,
+    FraudPreCheckOutput,
+    FraudScanInput,
+    FraudScanOutput,
+    IdpStageInput,
+    IdpStageOutput,
+)
 from repody_core.app.pipelines import execute_pipeline_stages
 from repody_core.infra import db
 from repody_core.infra.queue import (
@@ -44,6 +54,41 @@ from repody_core.schemas.pipelines import (
 from repody_core.settings import get_settings
 
 log = structlog.get_logger(__name__)
+
+
+class PipelineDeadlineExceededError(RuntimeError):
+    """The run passed its single deadline (``execution_timeout`` alone restarts on reassignment)."""
+
+
+class DeadlineInvoker:
+    """Refuses to start an agent stage once the run's deadline has passed."""
+
+    def __init__(
+        self, invoker: HatchetStageInvoker, ctx: DurableContext, deadline: datetime
+    ) -> None:
+        self._invoker = invoker
+        self._ctx = ctx
+        self._deadline = deadline
+
+    async def _check(self) -> None:
+        if await self._ctx.aio_now() >= self._deadline:
+            raise PipelineDeadlineExceededError("The pipeline passed its deadline.")
+
+    async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput:
+        await self._check()
+        return await self._invoker.run_idp(payload)
+
+    async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
+        await self._check()
+        return await self._invoker.run_fraud_pre_check(payload)
+
+    async def run_fraud_post_verify(self, payload: FraudPostVerifyInput) -> FraudPostVerifyOutput:
+        await self._check()
+        return await self._invoker.run_fraud_post_verify(payload)
+
+    async def run_fraud_scan(self, payload: FraudScanInput) -> FraudScanOutput:
+        await self._check()
+        return await self._invoker.run_fraud_scan(payload)
 
 
 async def lifespan() -> AsyncGenerator[None]:
@@ -249,14 +294,20 @@ def build_pipeline_workflows(
         ),
     )
 
+    approval_sla = timedelta(hours=settings.approval_sla_hours)
+    run_budget = approval_sla + timedelta(hours=1)
+
     @pipeline.durable_task(
         name="execute",
-        execution_timeout=timedelta(hours=settings.approval_sla_hours + 1),
+        execution_timeout=run_budget,
         schedule_timeout=timedelta(hours=1),
         desired_worker_labels=core_pool,
     )
     async def execute_pipeline(input: PipelineTaskInput, ctx: DurableContext) -> dict[str, Any]:
         status_step = 0
+        # One deadline for the whole run, recorded in the durable log: execution_timeout restarts
+        # when Hatchet reassigns the task, and each gate would otherwise get a full SLA.
+        deadline = await ctx.aio_now() + run_budget
 
         async def set_status(
             status: PipelineStatus,
@@ -292,8 +343,9 @@ def build_pipeline_workflows(
             if initial_state.status == "invalid":
                 return initial_state
             await set_status("waiting_approval", latest_approval_id=request.approval_id)
+            remaining = deadline - await ctx.aio_now()
             state = await wait_for_pipeline_approval(
-                request, ctx, read_approval, timedelta(hours=settings.approval_sla_hours)
+                request, ctx, read_approval, min(approval_sla, remaining)
             )
             if state.status == "approved":
                 await set_status("running")
@@ -303,7 +355,7 @@ def build_pipeline_workflows(
         try:
             result = await execute_pipeline_stages(
                 input,
-                invoker=invoker,
+                invoker=DeadlineInvoker(invoker, ctx, deadline),
                 wait_for_approval=wait_for_approval,
                 on_stage_result=on_stage_result,
             )
