@@ -12,6 +12,7 @@ from hatchet_sdk import (
     DesiredWorkerLabel,
     DurableContext,
     EmptyModel,
+    EvictionPolicy,
     Hatchet,
     SleepCondition,
     UserEventCondition,
@@ -321,6 +322,10 @@ def build_pipeline_workflows(
     @pipeline.durable_task(
         name="execute",
         execution_timeout=run_budget,
+        # Evicted after a minute of waiting (for an agent, or a Checker for days), so a waiting
+        # run frees its durable slot; it replays from its durable log when woken
+        # (https://docs.hatchet.run/v1/task-eviction).
+        eviction_policy=EvictionPolicy(ttl=timedelta(minutes=1)),
         schedule_timeout=timedelta(hours=1),
         desired_worker_labels=core_pool,
     )

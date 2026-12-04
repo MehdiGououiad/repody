@@ -156,7 +156,7 @@ services:
     <<: *modular-app
     image: ${REPODY_FRAUD_IMAGE:?}
     command: [python, -m, repody_fraud.worker]
-    stop_grace_period: 180s
+    stop_grace_period: 630s # above the Fraud tasks' 10-minute timeout
     depends_on:
       hatchet-token: { condition: service_completed_successfully }
       seaweedfs: { condition: service_healthy }

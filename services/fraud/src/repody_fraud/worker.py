@@ -32,6 +32,10 @@ from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.settings import get_settings
 
+# A case's files are checked one after another, each in a sandbox bounded at about two minutes.
+# Shutdown grace (compose stop_grace_period, Helm terminationGracePeriodSeconds) stays above this,
+# so a deploy lets a running scan finish; a normal scan takes seconds, so draining is quick.
+_TASK_TIMEOUT = timedelta(minutes=10)
 _FRAUD_POOL = [DesiredWorkerLabel(key="pool", value="fraud", required=True)]
 _FRAUD_ACCOUNT_LIMIT = [
     ConcurrencyExpression(
@@ -59,7 +63,7 @@ def build_pre_check_workflow(
     @client.task(
         name=FRAUD_PRE_CHECK_TASK,
         input_validator=FraudPreCheckInput,
-        execution_timeout=timedelta(minutes=5),
+        execution_timeout=_TASK_TIMEOUT,
         retries=2,
         backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
         backoff_max_seconds=30,
@@ -83,7 +87,7 @@ def build_post_verify_workflow(
     @client.task(
         name=FRAUD_POST_VERIFY_TASK,
         input_validator=FraudPostVerifyInput,
-        execution_timeout=timedelta(minutes=10),
+        execution_timeout=_TASK_TIMEOUT,
         retries=2,
         backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
         backoff_max_seconds=30,
@@ -107,7 +111,7 @@ def build_case_scan_workflow(
     @client.task(
         name=FRAUD_SCAN_TASK,
         input_validator=FraudScanInput,
-        execution_timeout=timedelta(minutes=10),
+        execution_timeout=_TASK_TIMEOUT,
         retries=2,
         backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
         backoff_max_seconds=30,

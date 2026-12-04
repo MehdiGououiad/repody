@@ -354,7 +354,7 @@ services:
     image: ${REPODY_BACKEND_IMAGE:-repody-backend:dev}
     pull_policy: ${REPODY_PULL_POLICY:-missing}
     command: ["python", "-m", "repody.worker"]
-    stop_grace_period: 240s
+    stop_grace_period: 13m # above AUDIT_RUN_TIMEOUT_MINUTES (12): a deploy lets a run finish
     depends_on:
       idp-migrate:
         condition: service_completed_successfully
@@ -392,7 +392,7 @@ services:
     image: ${REPODY_FRAUD_IMAGE:-repody-fraud:dev}
     pull_policy: ${REPODY_PULL_POLICY:-missing}
     command: ["python", "-m", "repody_fraud.worker"]
-    stop_grace_period: 180s
+    stop_grace_period: 630s # above the Fraud tasks' 10-minute timeout
     depends_on:
       hatchet-token:
         condition: service_completed_successfully

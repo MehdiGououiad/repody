@@ -134,7 +134,8 @@ api:
 worker:
   replicas: 2
   concurrency: 1
-  terminationGracePeriodSeconds: 240
+  # Above config.AUDIT_RUN_TIMEOUT_MINUTES (5 minutes by default): a rollout lets a run finish.
+  terminationGracePeriodSeconds: 330
   resources:
     requests: { cpu: 250m, memory: 768Mi, ephemeral-storage: 128Mi }
     limits: { memory: 2Gi, ephemeral-storage: 1Gi }
@@ -192,7 +193,7 @@ fraud:
     enabled: true
     replicas: 2
     concurrency: 4
-    terminationGracePeriodSeconds: 180
+    terminationGracePeriodSeconds: 630 # above the Fraud tasks' 10-minute timeout
     resources:
       requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 256Mi }
       limits: { memory: 2Gi, ephemeral-storage: 2Gi }
