@@ -936,6 +936,18 @@
             }
           },
           {
+            "name": "for_new_case",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only workflows for the account a new case would use.",
+              "default": false,
+              "title": "For New Case"
+            },
+            "description": "Only workflows for the account a new case would use."
+          },
+          {
             "name": "x-dev-user",
             "in": "header",
             "required": false,

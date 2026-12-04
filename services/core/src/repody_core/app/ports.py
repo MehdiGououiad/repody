@@ -58,7 +58,13 @@ class WorkflowStore(Protocol):
     async def get_workflow(self, workflow_id: str, *, account: str | None) -> WorkflowResponse: ...
 
     async def list_workflows(
-        self, *, account: str | None, limit: int, offset: int, published_only: bool = False
+        self,
+        *,
+        account: str | None,
+        limit: int,
+        offset: int,
+        published_only: bool = False,
+        for_new_case: bool = False,
     ) -> list[WorkflowSummary]: ...
 
     async def archive_workflow(

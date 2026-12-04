@@ -1,4 +1,5 @@
 import { coreFetch, coreFetchJson } from "@/lib/api/core-fetch";
+import type { components } from "@/lib/api/generated/core-schema";
 import type {
   ApprovalTask,
   AuditChainVerification,
@@ -45,6 +46,27 @@ export function fetchCaseAuditEvents(
   });
 }
 
+export async function fetchPublishedWorkflows(signal?: AbortSignal) {
+  const limit = 100;
+  const workflows: components["schemas"]["WorkflowSummary"][] = [];
+  for (let offset = 0; ; offset += limit) {
+    const batch = await coreFetchJson<components["schemas"]["WorkflowSummary"][]>(
+      `/api/core/v1/workflows?published_only=true&for_new_case=true&limit=${limit}&offset=${offset}`,
+      { signal },
+    );
+    workflows.push(...batch);
+    if (batch.length < limit) return workflows;
+  }
+}
+
+export function fetchWorkflowVersion(id: string, version: number, signal?: AbortSignal) {
+  return coreFetchJson<components["schemas"]["WorkflowVersionResponse"]>(
+    `/api/core/v1/workflows/${encodeURIComponent(id)}/versions/${version}`,
+    { signal },
+  );
+}
+
+// Remove this lookup when the browser builder publishes to Core.
 export async function fetchIdpWorkflows(signal?: AbortSignal): Promise<IdpWorkflowOption[]> {
   const data = await coreFetchJson<{ workflows?: IdpWorkflowOption[] }>("/api/v1/workflows", {
     signal,

@@ -3064,6 +3064,8 @@ export interface operations {
                 limit?: number;
                 offset?: number;
                 published_only?: boolean;
+                /** @description Only workflows for the account a new case would use. */
+                for_new_case?: boolean;
             };
             header?: {
                 "x-dev-user"?: string | null;

@@ -1,0 +1,85 @@
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+
+const base = process.env.E2E_CORE_WORKFLOW_WEB_URL;
+test.skip(!base, "Run against the isolated Core + IDP Compose fixture.");
+
+test("launches a published Core workflow with a template for each uploaded file", async ({
+  page,
+  request,
+}) => {
+  const api = (relative: string) => `${base}/api/core/v1${relative}`;
+  const workflow = await request.post(api("/workflows"), {
+    data: {
+      name: "Document assignment test",
+      definition: {
+        documents: [
+          { id: "invoice", documentType: "Invoice", markdownExtraction: true },
+          { id: "statement", documentType: "Bank statement", markdownExtraction: true },
+        ],
+      },
+    },
+  });
+  expect(await workflow.status()).toBe(201);
+  const { id: workflowId } = await workflow.json();
+  const published = await request.post(api(`/workflows/${workflowId}/publish`), {
+    data: { expected_revision: 1 },
+  });
+  expect(published.status()).toBe(200);
+
+  const legacyRequests: string[] = [];
+  page.on("request", (event) => {
+    if (new URL(event.url()).pathname === "/api/v1/workflows") legacyRequests.push(event.url());
+  });
+  await page.goto(`${base}/cases?new=1`);
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("heading", { name: "New governance pipeline" })).toBeVisible();
+  await drawer.getByLabel("External reference").fill("Core workflow browser smoke");
+  for (const stage of ["Fraud Pre-Check", "Fraud Post-Verify", "Four-Eyes Approval Gate"]) {
+    const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
+    if (await toggle.isChecked()) await toggle.press("Space");
+  }
+  const fixtures = path.join(process.cwd(), "e2e", "fixtures", "documents");
+  await drawer
+    .locator('input[type="file"]')
+    .setInputFiles([path.join(fixtures, "bank-statement.pdf"), path.join(fixtures, "Facture.pdf")]);
+  const chooseStatement = drawer.getByLabel(/Template for file 1.*bank-statement.pdf/);
+  const chooseInvoice = drawer.getByLabel(/Template for file 2.*Facture.pdf/);
+  await expect(chooseStatement).toBeVisible();
+  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await expect(drawer.getByRole("alert")).toHaveText(/Assign a template to each file/);
+  await chooseStatement.press("Space");
+  await page.getByRole("option", { name: "Bank statement" }).click();
+  await chooseInvoice.press("Space");
+  await page.getByRole("option", { name: "Invoice" }).click();
+  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-/);
+
+  const url = new URL(page.url());
+  const caseId = url.pathname.split("/").at(-1);
+  const pipelineId = url.searchParams.get("pipelineId");
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(api(`/pipelines/${pipelineId}`));
+        return (await response.json()).status;
+      },
+      { timeout: 120_000 },
+    )
+    .toBe("done");
+  const run = await (await request.get(api(`/pipelines/${pipelineId}`))).json();
+  const dossier = await (await request.get(api(`/cases/${caseId}`))).json();
+  const uploaded = dossier.artifacts.filter(
+    (artifact: { kind: string }) => artifact.kind === "source_document",
+  );
+  expect(run.stages[0]).toMatchObject({
+    kind: "published_idp_workflow",
+    workflow_id: workflowId,
+    workflow_version: 1,
+    documents: [
+      { artifact_id: uploaded[0].id, template: { id: "statement" } },
+      { artifact_id: uploaded[1].id, template: { id: "invoice" } },
+    ],
+  });
+  expect(legacyRequests).toEqual([]);
+});

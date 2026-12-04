@@ -94,6 +94,13 @@ They then stop the legacy API and replace the worker with
 run the published workflow, retrieve the document reports and evaluate its rules.
 The combined mode also sends the case to Fraud.
 
+The case drawer can launch a published Core workflow and assign each uploaded file to a
+template from that version. When no Core workflow is published for the case's account,
+the drawer shows the legacy catalog so workflows created by the existing browser
+builder remain available. To exercise the published workflow path in Chromium, run
+`bunx playwright install chromium` once and then
+`bun run test:compose:modular --mode both --browser` after building the images.
+
 `AUDIT_INFERENCE_CONCURRENCY` sets how many documents each IDP worker can load and
 process at a time, as well as that worker's model request concurrency. It defaults to
 one in modular Compose. Tune the combined concurrency across worker replicas to fit

@@ -10,6 +10,7 @@ import io
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import tempfile
 import time
@@ -465,7 +466,9 @@ def build_environment(image_tag: str, model_url: str | None) -> dict[str, str]:
     }
 
 
-def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, str]) -> None:
+def run_edition(
+    active: tuple[str, ...], pdf: bytes, configuration: dict[str, str], *, browser: bool = False
+) -> None:
     project = "repody-mode-test-" + uuid4().hex[:10]
     with tempfile.TemporaryDirectory(prefix=project) as temp:
         ports = Path(temp) / "ports.yaml"
@@ -555,6 +558,30 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
                     base.extend(("-f", "e2e/helpers/compose-idp-extraction-worker.yaml"))
                     compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "90", "idp-worker")
                     check_idp_documents(client, pdf, with_fraud="fraud" in active)
+                    if browser:
+                        node = shutil.which("node")
+                        playwright = ROOT / "node_modules" / "@playwright" / "test" / "cli.js"
+                        if node is None or not playwright.is_file():
+                            raise RuntimeError(
+                                "Install Node.js and the workspace packages for the browser test."
+                            )
+                        subprocess.run(
+                            [
+                                node,
+                                str(playwright),
+                                "test",
+                                "--config",
+                                "e2e/helpers/modular.playwright.config.mjs",
+                                "--reporter",
+                                "list",
+                                "--output",
+                                str(Path(temp) / "browser"),
+                                "e2e/tests/10-case-workflow.spec.ts",
+                            ],
+                            cwd=ROOT,
+                            env={**os.environ, "E2E_CORE_WORKFLOW_WEB_URL": str(endpoint)},
+                            check=True,
+                        )
                 print("PASS", "+".join(active), flush=True)
         finally:
             subprocess.run(
@@ -565,13 +592,16 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image-tag", default="dev")
+    parser.add_argument("--browser", action="store_true", help="Check the case drawer in Chromium")
     parser.add_argument("--model-url", help="Inference endpoint reachable from Docker")
     parser.add_argument("--mode", choices=("idp", "fraud", "both"), action="append")
     args = parser.parse_args()
     configuration = build_environment(args.image_tag, args.model_url)
     pdf = invoice()
     for mode in args.mode or ("fraud", "idp", "both"):
-        run_edition(PROFILES if mode == "both" else (mode,), pdf, configuration)
+        run_edition(
+            PROFILES if mode == "both" else (mode,), pdf, configuration, browser=args.browser
+        )
 
 
 if __name__ == "__main__":
