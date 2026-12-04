@@ -7,7 +7,12 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from hatchet_sdk import DesiredWorkerLabel
 from hatchet_sdk.exceptions import NonRetryableException
-from repody_common.contracts import IDP_STAGE_TASK, CaseRef, IdpStageInput
+from repody_common.contracts import (
+    IDP_EXTRACT_DOCUMENT_TASK,
+    IDP_STAGE_TASK,
+    CaseRef,
+    IdpStageInput,
+)
 
 from repody import worker
 from repody.app.errors import AppError
@@ -58,7 +63,7 @@ def test_build_workflows_shares_account_concurrency_and_rate_limits() -> None:
     )
 
     workflows = worker.build_workflows(client, cfg)
-    assert len(workflows) == 3
+    assert len(workflows) == 4
     wf_names = [call.kwargs["name"] for call in client.workflow.call_args_list]
     assert wf_names == [RUN_WORKFLOW, MAINTENANCE_WORKFLOW]
 
@@ -66,6 +71,8 @@ def test_build_workflows_shares_account_concurrency_and_rate_limits() -> None:
     stage_opts = task_options[IDP_STAGE_TASK]
     assert direct_opts["concurrency"] == stage_opts["concurrency"]
     assert direct_opts["rate_limits"] == stage_opts["rate_limits"]
+    assert direct_opts["concurrency"] == task_options[IDP_EXTRACT_DOCUMENT_TASK]["concurrency"]
+    assert direct_opts["rate_limits"] == task_options[IDP_EXTRACT_DOCUMENT_TASK]["rate_limits"]
     assert direct_opts["concurrency"][0].name == "repody-idp-per-client"
     assert direct_opts["concurrency"][0].is_tenant_scoped is True
     assert "!= ''" in direct_opts["concurrency"][0].expression

@@ -1,6 +1,5 @@
 """Hatchet stage bridge: run IDP extraction and validation for a ``repody-core`` case."""
 
-import hashlib
 import io
 import re
 from collections import Counter
@@ -14,9 +13,10 @@ from sqlalchemy.orm import selectinload
 from repody.app import execute, runs, workflows
 from repody.app.errors import AppError
 from repody.app.scope import own_workflow
+from repody.app.source_documents import read_verified_source
 from repody.infra import db
 from repody.infra.models import Run, RunDocument
-from repody.infra.storage import ObjectBucketNotAllowedError, ObjectTooLargeError, get_store
+from repody.infra.storage import get_store
 from repody.schemas.run import ExtractionMeta
 from repody.settings import get_settings
 
@@ -127,19 +127,10 @@ async def _load_verified_uploads(artifacts: list[ArtifactRef]) -> list[runs.Uplo
     uploads: list[runs.Upload] = []
     remaining = settings.max_request_bytes
     for artifact in artifacts:
-        limit = min(settings.max_upload_bytes, remaining)
-        if artifact.byte_size > limit:
-            raise AppError(413, "IDP stage documents exceed the upload size limit.")
-        try:
-            raw = await store.get(artifact.storage_key, bucket=artifact.bucket, max_bytes=limit)
-        except ObjectTooLargeError as exc:
-            raise AppError(413, "IDP stage documents exceed the upload size limit.") from exc
-        except ObjectBucketNotAllowedError as exc:
-            raise AppError(422, str(exc)) from exc
+        raw = await read_verified_source(
+            store, artifact, max_bytes=min(settings.max_upload_bytes, remaining)
+        )
         remaining -= len(raw)
-        digest = hashlib.sha256(raw).hexdigest().lower()
-        if digest != artifact.sha256.lower():
-            raise AppError(422, f"Artifact {artifact.artifact_id} SHA-256 mismatch.")
         file_name = artifact.storage_key.rsplit("/", 1)[-1] or artifact.artifact_id
         uploads.append(runs.Upload(file_name=file_name, file=io.BytesIO(raw), size=len(raw)))
     return uploads

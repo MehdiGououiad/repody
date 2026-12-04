@@ -892,6 +892,56 @@ export interface components {
             /** Artifacts */
             artifacts?: components["schemas"]["ArtifactCreate"][];
         };
+        /** DocumentDef */
+        "DocumentDef-Input": {
+            /** Id */
+            id: string;
+            /**
+             * Documenttype
+             * @default
+             */
+            documentType: string;
+            /** Schema */
+            schema?: components["schemas"]["SchemaField-Input"][];
+            /**
+             * Extractioninstructions
+             * @default
+             */
+            extractionInstructions: string;
+            /**
+             * Markdownextraction
+             * @description Transcribe the document to Markdown when it has no fields.
+             * @default false
+             */
+            markdownExtraction: boolean;
+            /** Extractioniclexamples */
+            extractionIclExamples?: components["schemas"]["IclExample"][];
+        };
+        /** DocumentDef */
+        "DocumentDef-Output": {
+            /** Id */
+            id: string;
+            /**
+             * Documenttype
+             * @default
+             */
+            documentType: string;
+            /** Schema */
+            schema: components["schemas"]["SchemaField-Output"][];
+            /**
+             * Extractioninstructions
+             * @default
+             */
+            extractionInstructions: string;
+            /**
+             * Markdownextraction
+             * @description Transcribe the document to Markdown when it has no fields.
+             * @default false
+             */
+            markdownExtraction: boolean;
+            /** Extractioniclexamples */
+            extractionIclExamples: components["schemas"]["IclExample"][];
+        };
         /**
          * EntitlementState
          * @description Verified runtime entitlement state exposed by ``repody-core``.
@@ -1264,6 +1314,60 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * IclExample
+         * @description An in-context example for Repody VLM: input text and the JSON it should produce.
+         */
+        IclExample: {
+            /** Input */
+            input: string;
+            /** Output */
+            output: string;
+        };
+        /**
+         * IdpDocumentAssignment
+         * @description Explicitly assign a source on this case to an extraction template.
+         */
+        "IdpDocumentAssignment-Input": {
+            /** Artifact Id */
+            artifact_id: string;
+            template: components["schemas"]["DocumentDef-Input"];
+        };
+        /**
+         * IdpDocumentAssignment
+         * @description Explicitly assign a source on this case to an extraction template.
+         */
+        "IdpDocumentAssignment-Output": {
+            /** Artifact Id */
+            artifact_id: string;
+            template: components["schemas"]["DocumentDef-Output"];
+        };
+        /**
+         * IdpDocumentsStage
+         * @description Extract each assigned source through IDP without creating a second run.
+         */
+        "IdpDocumentsStage-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "idp_documents";
+            /** Documents */
+            documents: components["schemas"]["IdpDocumentAssignment-Input"][];
+        };
+        /**
+         * IdpDocumentsStage
+         * @description Extract each assigned source through IDP without creating a second run.
+         */
+        "IdpDocumentsStage-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "idp_documents";
+            /** Documents */
+            documents: components["schemas"]["IdpDocumentAssignment-Output"][];
+        };
+        /**
          * IdpPipelineStage
          * @description Run an IDP extraction and validation workflow.
          */
@@ -1305,7 +1409,7 @@ export interface components {
              */
             kind: "pipeline" | "fraud_scan";
             /** Stages */
-            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
             /**
              * Status
              * @enum {string}
@@ -1387,6 +1491,68 @@ export interface components {
             license_status: "active" | "grace" | "expired" | "invalid" | "unconfigured";
         };
         /**
+         * SchemaField
+         * @description One field of the Repody VLM template.
+         *
+         *     ``template_type`` is a leaf type (``verbatim-string``, ``number``, …),
+         *     ``<leaf>-list``, ``enum`` / ``multi-enum`` (with ``enum_values``) or ``object`` /
+         *     ``object-array`` (with ``children``).
+         */
+        "SchemaField-Input": {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Templatetype
+             * @default verbatim-string
+             */
+            templateType: string;
+            /** Enumvalues */
+            enumValues?: string[];
+            /** Children */
+            children?: components["schemas"]["SchemaField-Input"][];
+        };
+        /**
+         * SchemaField
+         * @description One field of the Repody VLM template.
+         *
+         *     ``template_type`` is a leaf type (``verbatim-string``, ``number``, …),
+         *     ``<leaf>-list``, ``enum`` / ``multi-enum`` (with ``enum_values``) or ``object`` /
+         *     ``object-array`` (with ``children``).
+         */
+        "SchemaField-Output": {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Templatetype
+             * @default verbatim-string
+             */
+            templateType: string;
+            /** Enumvalues */
+            enumValues: string[];
+            /** Children */
+            children: components["schemas"]["SchemaField-Output"][];
+        };
+        /**
          * StageResultResponse
          * @description Persisted output of one completed pipeline stage.
          */
@@ -1431,7 +1597,7 @@ export interface components {
          */
         StartPipelineRequest: {
             /** Stages */
-            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
         };
         /** ValidationError */
         ValidationError: {

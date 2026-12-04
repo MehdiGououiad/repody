@@ -13,6 +13,8 @@ from repody_common.contracts import (
     FraudScanInput,
     FraudScanOutput,
     FraudSeverity,
+    IdpExtractDocumentInput,
+    IdpExtractDocumentOutput,
     IdpStageInput,
     IdpStageOutput,
 )
@@ -261,6 +263,10 @@ class StageInvoker(Protocol):
     """Port for invoking module tasks (IDP, Fraud Shield) from Core's orchestrator."""
 
     async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput: ...
+
+    async def extract_documents(
+        self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
+    ) -> list[IdpExtractDocumentOutput]: ...
 
     async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput: ...
 

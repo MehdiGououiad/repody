@@ -10,9 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import json_repair
-
-from repody.schemas.catalog import is_empty
-from repody.schemas.workflow import SchemaField
+from repody_common.document_templates import SchemaField, is_empty
 
 
 @dataclass(frozen=True, slots=True)

@@ -16,12 +16,7 @@ from repody_common.contracts import (
     FRAUD_SCAN_TASK as FRAUD_SCAN_TASK,
 )
 from repody_common.contracts import (
-    IDP_STAGE_TASK as IDP_STAGE_TASK,
-)
-from repody_common.contracts import (
-    PIPELINE_WORKFLOW as PIPELINE_WORKFLOW,
-)
-from repody_common.contracts import (
+    IDP_EXTRACT_DOCUMENT_TASK,
     FourEyesApprovalEvent,
     FraudPostVerifyInput,
     FraudPostVerifyOutput,
@@ -29,8 +24,16 @@ from repody_common.contracts import (
     FraudPreCheckOutput,
     FraudScanInput,
     FraudScanOutput,
+    IdpExtractDocumentInput,
+    IdpExtractDocumentOutput,
     IdpStageInput,
     IdpStageOutput,
+)
+from repody_common.contracts import (
+    IDP_STAGE_TASK as IDP_STAGE_TASK,
+)
+from repody_common.contracts import (
+    PIPELINE_WORKFLOW as PIPELINE_WORKFLOW,
 )
 from repody_core.schemas.pipelines import PipelineTaskInput
 from repody_core.settings import get_settings
@@ -100,6 +103,11 @@ class HatchetStageInvoker:
             input_validator=IdpStageInput,
             output_validator=IdpStageOutput,
         )
+        self._extract_stub = client.stubs.task(
+            name=IDP_EXTRACT_DOCUMENT_TASK,
+            input_validator=IdpExtractDocumentInput,
+            output_validator=IdpExtractDocumentOutput,
+        )
         self._fraud_pre_stub = client.stubs.task(
             name=FRAUD_PRE_CHECK_TASK,
             input_validator=FraudPreCheckInput,
@@ -122,6 +130,22 @@ class HatchetStageInvoker:
             wait_for_result=True,
             child_key=payload.stage_id,
             desired_worker_labels=[DesiredWorkerLabel(key="pool", value="idp", required=True)],
+        )
+
+    async def extract_documents(
+        self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
+    ) -> list[IdpExtractDocumentOutput]:
+        return await self._extract_stub.aio_run_many(
+            [
+                self._extract_stub.create_bulk_run_item(
+                    input=document,
+                    child_key=f"{stage_id}:{document.source.artifact_id}" if stage_id else None,
+                    desired_worker_labels=[
+                        DesiredWorkerLabel(key="pool", value="idp", required=True),
+                    ],
+                )
+                for document in documents
+            ]
         )
 
     async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:

@@ -88,11 +88,11 @@ It exercises both standalone modules and IDP-first orchestration through the act
 service containers, then removes the fixture projects and volumes.
 
 Standalone Fraud scans are orchestrated by Core Spine and executed on the CPU Fraud worker pool
-(`pool=fraud`) via Hatchet ([ADR 014](./adr/014-core-orchestrates-agents.md)). Submit documents or
-structured fields to `POST /api/core/v1/fraud/scans` and expect `202 Accepted` with a scan/pipeline
-ID. Keep the same `Idempotency-Key` when retrying a submission with the same inputs. Poll
-`GET /api/core/v1/fraud/scans/{id}` until the scan is terminal (`done`, `failed`, or `cancelled`).
-Completed scans return an `analysis_id` for `GET /api/core/v1/fraud/analyses/{id}`. Use
+(`pool=fraud`) via Hatchet ([ADR 014](./adr/014-core-orchestrates-agents.md)). Upload documents or
+provide the ID of a case with source documents to `POST /api/core/v1/fraud/scans`. The response is
+`202 Accepted` with a scan ID. Keep the same `Idempotency-Key` when retrying the same submission.
+Poll `GET /api/core/v1/fraud/scans/{id}` for the `analysis_id` and use it to read the report at
+`GET /api/core/v1/fraud/analyses/{id}`. The report is available during Four-Eyes review. Use
 `POST /api/core/v1/pipelines/{id}/cancel` to cancel a queued or running scan. Run the end-to-end
 mode checks with `uv run --locked python e2e/helpers/compose_mode_check.py --mode fraud`. They cover
 acceptance with the worker stopped, idempotent replay, cancellation, recovery, and evidence download.

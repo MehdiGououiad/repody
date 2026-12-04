@@ -147,10 +147,75 @@ def check_idp(client: httpx.Client, pdf: bytes) -> None:
     assert "123.45" in json.dumps(final["result"])
 
 
+def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = False) -> None:
+    case = data(
+        client.post(
+            f"{CORE}/cases/with-files",
+            data={"case": "{}"},
+            files=[
+                ("files", (name, pdf, PDF_MIME_TYPE)) for name in ("invoice.pdf", "receipt.pdf")
+            ],
+        ),
+        201,
+    )
+    sources = case["artifacts"]
+    entries = [
+        {
+            "artifact_id": artifact["id"],
+            "template": {
+                "id": name,
+                "documentType": name.title(),
+                "schema": [{"id": "total", "name": field, "templateType": "number"}],
+            },
+        }
+        for artifact, name, field in zip(
+            reversed(sources),
+            ("receipt", "invoice"),
+            ("Receipt Total", "Invoice Total"),
+            strict=True,
+        )
+    ]
+    url = f"{CORE}/cases/{case['id']}/pipelines"
+    rejected = client.post(
+        url,
+        json={
+            "stages": [
+                {"kind": "idp_documents", "documents": [entries[0] | {"artifact_id": "missing"}]}
+            ]
+        },
+    )
+    assert rejected.status_code == 422
+    stages: list[dict[str, Any]] = [{"kind": "idp_documents", "documents": entries}]
+    if with_fraud:
+        stages.append({"kind": "fraud_post_verify"})
+    started = data(client.post(url, json={"stages": stages}), 202)
+
+    def finished() -> dict[str, Any] | None:
+        run = data(client.get(f"{CORE}/pipelines/{started['id']}"), 200)
+        assert run["status"] not in {"failed", "rejected", "waiting_approval"}, run.get("error")
+        return run if run["status"] == "done" else None
+
+    run = eventually(finished, 180, "per-document IDP extraction through Core")
+    [stage, *remaining] = run["stage_results"]
+    assert [row["stage_kind"] for row in remaining] == (["fraud_post_verify"] if with_fraud else [])
+    documents = stage["output"]["documents"]
+    assert stage["output"]["pages_processed"] == 2
+    assert [document["template_id"] for document in documents] == ["receipt", "invoice"]
+    for entry, document in zip(entries, documents, strict=True):
+        report = document["report"]
+        assert report["source_artifact_id"] == entry["artifact_id"]
+        contents = data(
+            client.get(f"{CORE}/cases/{case['id']}/artifacts/{report['artifact_id']}"), 200
+        )
+        field_name = entry["template"]["schema"][0]["name"]
+        assert contents["fields"] == {field_name: 123.45}
+    print("PASS Core per-document IDP extraction and report artifacts", flush=True)
+
+
 def check_fraud(
     client: httpx.Client,
     pdf: bytes,
-    compose: Callable[..., str],
+    compose: Callable[..., None],
 ) -> None:
     image = io.BytesIO()
     Image.new("RGB", (128, 128), "white").save(image, format="PNG")
@@ -409,26 +474,21 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
 
                 eventually(ready, 120, "Core through the web proxy")
                 check_entitlements(client, active)
+
+                def compose(*args: str) -> None:
+                    subprocess.run([*base, *args], cwd=ROOT, env=env, check=True)
+
                 if active == ("idp",):
                     check_disabled_stage(client, {"kind": "fraud_post_verify"})
                     check_idp(client, pdf)
+                    compose("stop", "idp-api")
+                    check_idp_documents(client, pdf)
                 elif active == ("fraud",):
                     check_disabled_stage(client, {"kind": "idp", "workflow_id": "disabled"})
-
-                    def compose(*args: str, input_text: str | None = None) -> str:
-                        return subprocess.run(
-                            [*base, *args],
-                            cwd=ROOT,
-                            env=env,
-                            text=True,
-                            input=input_text,
-                            stdout=subprocess.PIPE,
-                            check=True,
-                        ).stdout
-
                     check_fraud(client, pdf, compose)
                 else:
                     check_pipeline(client, pdf)
+                    check_idp_documents(client, pdf, with_fraud=True)
                 print("PASS", "+".join(active), flush=True)
         finally:
             subprocess.run(

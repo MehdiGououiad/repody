@@ -9,8 +9,44 @@ with a GGUF locally. Workers call it over HTTP, and the backend image ships no m
 | With fields    | Structured JSON | `extraction/nuextract.py`, `render.py` | [numind/NuExtract3](https://huggingface.co/numind/NuExtract3) (vLLM); [GGUF](https://huggingface.co/numind/NuExtract3-GGUF) for llama-server |
 | Without fields | Markdown        | `extraction/nuextract.py`              | same                                                                                                                                         |
 
-NuExtract's structured JSON is stored as `extraction.rawText`; the leaf rows in `extracted_fields`
-are derived for the UI and the rules. Markdown is stored as `extraction.markdownText`.
+The standalone IDP workflow stores the model answer as `extraction.rawText` or
+`extraction.markdownText`, and stores the leaf values in `extracted_fields`.
+
+## Extract documents from a Core case
+
+Upload sources to `POST /api/core/v1/cases/with-files`. Send `POST /api/core/v1/cases/{case_id}/pipelines`
+with an `idp_documents` stage and an explicit source and template for each document.
+
+```json
+{
+  "stages": [
+    {
+      "kind": "idp_documents",
+      "documents": [
+        {
+          "artifact_id": "art-example",
+          "template": {
+            "id": "invoice",
+            "documentType": "Invoice",
+            "schema": [{ "id": "total", "name": "Total Amount", "templateType": "number" }]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Core saves the supplied templates with the pipeline and starts one `idp.extract_document.v1`
+Hatchet child per assigned source. IDP reads the source from object storage and writes a JSON
+report to the same storage service. Core registers the reports on the case and records each
+source ID, template ID, and page count on the stage result. Read the report through
+`GET /api/core/v1/cases/{case_id}/artifacts/{artifact_id}` using the report artifact ID.
+
+An incomplete extraction opens a Four-Eyes task unless a later stage already supplies a gate.
+The full pipeline task input has a 256 KiB limit. The `idp` stage with a `workflow_id` still
+serves saved IDP workflows while their definitions and rules move to Core. See
+[ADR 015](./adr/015-agents-keep-no-tables.md) and [Hatchet child spawning](https://docs.hatchet.run/v1/child-spawning).
 
 ### What you configure
 

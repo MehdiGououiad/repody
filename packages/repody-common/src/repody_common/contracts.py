@@ -3,12 +3,17 @@
 from datetime import datetime
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, JsonValue, model_validator
+
+from repody_common.document_templates import DocumentDef
+from repody_common.models import CamelModel
 
 CONTRACT_VERSION = "1.0"
 
 PIPELINE_WORKFLOW = "pipeline-execute"
 IDP_STAGE_TASK = "idp.extract_and_validate"
+IDP_EXTRACT_DOCUMENT_TASK = "idp.extract_document.v1"
+MAX_TASK_PAYLOAD_BYTES = 256 * 1024
 FRAUD_PRE_CHECK_TASK = "fraud.pre_check"
 FRAUD_POST_VERIFY_TASK = "fraud.post_verify"
 FRAUD_SCAN_TASK = "fraud.scan_case"
@@ -108,6 +113,65 @@ class FraudPreCheckOutput(BaseModel):
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
 
 
+SecondRead = Literal["agreed", "disagreed", "failed"]
+
+
+class ExtractionMeta(CamelModel):
+    extraction_ms: int = 0
+    fields_extracted: int = 0
+    pages_rendered: int = 0
+    pages_sent: int = 0
+    raw_text: str | None = Field(default=None, description="The model's JSON answer.")
+    markdown_text: str | None = None
+    error: str | None = Field(
+        default=None, description="Why extraction failed or its answer was unusable."
+    )
+    second_read: SecondRead | None = Field(
+        default=None,
+        description="The check read of the document at another size (AUDIT_SECOND_READ): its "
+        "fields all agreed with the first read, some did not (``unconfirmed``), or it could not "
+        "be read. None: no second read.",
+    )
+    unconfirmed: dict[str, Any] = Field(
+        default_factory=dict,
+        description="The fields the two reads disagree on, with the second read's value (the "
+        "report shows the first). They are flagged, and the run needs review.",
+    )
+
+
+class IdpExtractDocumentInput(BaseModel):
+    """The exact template and source of a single, database-independent extraction."""
+
+    account_id: str | None = None
+    source: ArtifactRef
+    template: DocumentDef
+
+    @model_validator(mode="after")
+    def validate_task_input(self) -> Self:
+        if self.source.kind != "source_document":
+            raise ValueError("Extraction requires a source document.")
+        if not self.template.wants_extraction:
+            raise ValueError("The document template must request fields or Markdown.")
+        if len(self.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
+            raise ValueError("The document task exceeds the 256 KiB payload limit.")
+        return self
+
+
+class IdpDocumentExtraction(BaseModel):
+    """The persisted JSON report referenced by the extraction task's result."""
+
+    fields: dict[str, JsonValue]
+    meta: ExtractionMeta
+
+
+class IdpExtractDocumentOutput(BaseModel):
+    """Extraction results are stored as an artifact, keeping the Hatchet payload small."""
+
+    report: ArtifactRef
+    pages_processed: int = Field(ge=0)
+    requires_review: bool
+
+
 class IdpStageInput(BaseModel):
     """Input to ``idp.extract_and_validate``."""
 
@@ -123,7 +187,7 @@ class IdpDocumentContext(BaseModel):
 
     document_type: str | None = None
     locale: str | None = None
-    second_read: Literal["agreed", "disagreed", "failed"] | None = None
+    second_read: SecondRead | None = None
     unconfirmed_fields: list[str] = Field(default_factory=list)
 
 

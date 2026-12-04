@@ -1,11 +1,12 @@
 """Typed multi-module pipeline schemas and Hatchet orchestration inputs."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from repody_common.contracts import ArtifactRef, CaseRef, FraudSeverity
+from repody_common.document_templates import DocumentDef
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import PipelineStatus
 
@@ -17,6 +18,35 @@ class IdpPipelineStage(BaseModel):
 
     kind: Literal["idp"] = "idp"
     workflow_id: str = Field(min_length=1)
+
+
+class IdpDocumentAssignment(BaseModel):
+    """Explicitly assign a source on this case to an extraction template."""
+
+    artifact_id: str = Field(min_length=1, max_length=128)
+    template: DocumentDef
+
+    @model_validator(mode="after")
+    def extraction_requested(self) -> Self:
+        if not self.template.wants_extraction:
+            raise ValueError("The template must request fields or Markdown.")
+        return self
+
+
+class IdpDocumentsStage(BaseModel):
+    """Extract each assigned source through IDP without creating a second run."""
+
+    # A worker still on this stage version must reject policy fields it cannot apply.
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["idp_documents"] = "idp_documents"
+    documents: list[IdpDocumentAssignment] = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def unique_sources(self) -> Self:
+        if len({entry.artifact_id for entry in self.documents}) != len(self.documents):
+            raise ValueError("Assign each source document only once per stage.")
+        return self
 
 
 class FraudPreCheckStage(BaseModel):
@@ -52,6 +82,7 @@ class FourEyesGateStage(BaseModel):
 
 PipelineStage = Annotated[
     IdpPipelineStage
+    | IdpDocumentsStage
     | FraudPreCheckStage
     | FraudPostVerifyStage
     | FraudScanStage

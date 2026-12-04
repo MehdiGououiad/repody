@@ -30,6 +30,8 @@ from repody_common.contracts import (
     FraudPreCheckOutput,
     FraudScanInput,
     FraudScanOutput,
+    IdpExtractDocumentInput,
+    IdpExtractDocumentOutput,
     IdpStageInput,
     IdpStageOutput,
 )
@@ -79,6 +81,12 @@ class DeadlineInvoker:
     async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput:
         await self._check()
         return await self._invoker.run_idp(payload)
+
+    async def extract_documents(
+        self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
+    ) -> list[IdpExtractDocumentOutput]:
+        await self._check()
+        return await self._invoker.extract_documents(documents, stage_id=stage_id)
 
     async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
         await self._check()
