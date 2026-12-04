@@ -3827,6 +3827,7 @@
             "title": "Documents"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "documents"
@@ -3852,6 +3853,7 @@
             "title": "Documents"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "documents"

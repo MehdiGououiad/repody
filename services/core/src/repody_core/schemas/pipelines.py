@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from repody_common.contracts import ArtifactRef, CaseRef, FraudSeverity
 from repody_common.document_templates import DocumentDef
@@ -35,6 +35,9 @@ class IdpDocumentAssignment(BaseModel):
 
 class IdpDocumentsStage(BaseModel):
     """Extract each assigned source through IDP without creating a second run."""
+
+    # A worker still on this stage version must reject policy fields it cannot apply.
+    model_config = ConfigDict(extra="forbid")
 
     kind: Literal["idp_documents"] = "idp_documents"
     documents: list[IdpDocumentAssignment] = Field(min_length=1, max_length=20)
