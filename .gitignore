@@ -41,6 +41,8 @@ next-env.d.ts
 
 # python
 .pytest_cache/
+.coverage
+.hypothesis/
 .ruff_cache/
 /backend/.agents/
 deploy/llamacpp/paths.local.env

@@ -8,11 +8,18 @@ dev = [
   "pytest>=9.2.0",
   "pytest-asyncio>=1.4.1.post1",
   "import-linter>=2.16",
+  "hypothesis>=6.150",
+  "pytest-cov>=7.0",
 ]
 
 [tool.ruff]
 line-length = 100
-src = ["packages/repody-common/src", "services/core/src", "services/fraud/src"]
+src = [
+  "packages/repody-common/src",
+  "packages/repody-rules/src",
+  "services/core/src",
+  "services/fraud/src",
+]
 extend-exclude = ["services/core/alembic/versions", "services/fraud/alembic/versions"]
 
 [tool.ruff.format]
