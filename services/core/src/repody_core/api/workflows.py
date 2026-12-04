@@ -39,9 +39,16 @@ async def list_workflows(
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
     published_only: bool = False,
+    for_new_case: Annotated[
+        bool, Query(description="Only workflows for the account a new case would use.")
+    ] = False,
 ) -> list[WorkflowSummary]:
     return await store.list_workflows(
-        account=user.account, limit=limit, offset=offset, published_only=published_only
+        account=user.account,
+        limit=limit,
+        offset=offset,
+        published_only=published_only,
+        for_new_case=for_new_case,
     )
 
 

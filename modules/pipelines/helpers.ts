@@ -1,11 +1,30 @@
 import type {
   ApprovalStatus,
   ApprovalTask,
+  CaseArtifact,
   CaseRecord,
   CaseStatus,
   CaseSummaryItem,
   WorklistFilter,
 } from "./types";
+
+export function workflowSourceAssignments(
+  artifacts: readonly Pick<CaseArtifact, "id" | "kind" | "position">[],
+  templateIds: readonly (string | null)[],
+) {
+  const sources = new Map(
+    artifacts
+      .filter(({ kind }) => kind === "source_document")
+      .map(({ position, id }) => [position, id]),
+  );
+  const documents = [];
+  for (const [position, template_id] of templateIds.entries()) {
+    const artifact_id = sources.get(position);
+    if (!template_id || !artifact_id) return null;
+    documents.push({ artifact_id, template_id });
+  }
+  return documents;
+}
 
 export type FourEyesGuard = {
   canMake: boolean;

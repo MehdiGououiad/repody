@@ -125,7 +125,27 @@ async def test_workflow_lifecycle_preserves_published_history_and_tenant_scope(
         assert (await client.delete(workflow_url)).status_code == 404
         assert (await client.get(f"{workflow_url}/versions/1")).status_code == 404
 
+        current_user = CoreUser(subject="platform", roles=frozenset({"platform_admin"}))
+        assert [item["id"] for item in (await client.get(f"{url}?published_only=true")).json()] == [
+            workflow["id"]
+        ]
+        new_case_workflows = await client.get(f"{url}?published_only=true&for_new_case=true")
+        assert new_case_workflows.json() == []
+
         current_user = CoreUser(subject="admin", roles=frozenset({"admin"}), client="tenant-a")
+        new_case_workflows = await client.get(f"{url}?published_only=true&for_new_case=true")
+        assert [item["id"] for item in new_case_workflows.json()] == [workflow["id"]]
+        edited = await client.put(
+            f"{workflow_url}/draft",
+            json={
+                "name": "Future version",
+                "expected_revision": 1,
+                "definition": workflow["definition"],
+            },
+        )
+        assert edited.status_code == 200
+        available = (await client.get(f"{url}?published_only=true&for_new_case=true")).json()
+        assert [item["name"] for item in available] == ["Invoices"]
         archived = await client.delete(workflow_url)
         assert archived.status_code == 204
         assert archived.content == b""

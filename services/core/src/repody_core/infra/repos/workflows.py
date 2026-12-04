@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 
 from repody_common.ids import new_id
 from repody_core.infra.models import Workflow, WorkflowVersion
@@ -18,10 +18,10 @@ from repody_core.schemas.workflows import (
 )
 
 
-def _summary(row: Workflow) -> WorkflowSummary:
+def _summary(row: Workflow, *, name: str | None = None) -> WorkflowSummary:
     return WorkflowSummary(
         id=row.id,
-        name=row.name,
+        name=name if name is not None else row.name,
         revision=row.revision,
         published_version=row.published_version,
         updated_at=row.updated_at,
@@ -100,20 +100,32 @@ class WorkflowsRepoMixin(AuditRepoMixin):
         return _draft(await self._find_workflow(workflow_id, account=account))
 
     async def list_workflows(
-        self, *, account: str | None, limit: int, offset: int, published_only: bool = False
+        self,
+        *,
+        account: str | None,
+        limit: int,
+        offset: int,
+        published_only: bool = False,
+        for_new_case: bool = False,
     ) -> list[WorkflowSummary]:
-        query = (
-            select(Workflow)
-            .where(Workflow.archived_at.is_(None))
-            .order_by(Workflow.updated_at.desc(), Workflow.id)
-            .limit(limit)
-            .offset(offset)
-        )
-        if account is not None:
+        query = select(Workflow).where(Workflow.archived_at.is_(None)).limit(limit).offset(offset)
+        if account is not None or for_new_case:
             query = query.where(Workflow.account_id == account)
         if published_only:
-            query = query.where(Workflow.published_version.is_not(None))
-        return [_summary(row) for row in await self._session.scalars(query)]
+            latest = (
+                query.join(
+                    WorkflowVersion,
+                    and_(
+                        WorkflowVersion.workflow_id == Workflow.id,
+                        WorkflowVersion.version == Workflow.published_version,
+                    ),
+                )
+                .add_columns(WorkflowVersion.name)
+                .order_by(WorkflowVersion.published_at.desc(), Workflow.id)
+            )
+            return [_summary(row, name=name) for row, name in await self._session.execute(latest)]
+        drafts = query.order_by(Workflow.updated_at.desc(), Workflow.id)
+        return [_summary(row) for row in await self._session.scalars(drafts)]
 
     async def archive_workflow(
         self, workflow_id: str, *, account: str | None, actor_sub: str

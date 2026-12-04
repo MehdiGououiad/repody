@@ -1,3 +1,5 @@
+import type { components } from "@/lib/api/generated/core-schema";
+
 export type CaseStatus =
   | "open"
   | "in_progress"
@@ -18,17 +20,7 @@ export type FourEyesDecision = "approved" | "rejected" | "returned_to_maker";
 
 export type WorklistFilter = "all" | "waiting_maker" | "waiting_checker" | "resolved";
 
-export type CaseArtifact = {
-  id: string;
-  case_id: string;
-  module: "core" | "idp" | "fraud" | "operator";
-  kind: string;
-  storage_key: string;
-  sha256: string;
-  mime_type: string;
-  byte_size: number;
-  created_at: string;
-};
+export type CaseArtifact = components["schemas"]["ArtifactResponse"];
 
 export type CaseRecord = {
   id: string;
@@ -118,6 +110,7 @@ export type ApprovalTask = {
 export type PipelineStageInput =
   | { kind: "fraud_pre_check"; short_circuit_on_critical?: boolean }
   | { kind: "idp"; workflow_id: string }
+  | components["schemas"]["IdpWorkflowStageRequest"]
   | { kind: "fraud_post_verify" }
   | { kind: "four_eyes_gate"; approval_id?: string | null; stage_name?: string };
 
