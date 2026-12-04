@@ -27,17 +27,12 @@ from hatchet_sdk import (
     DesiredWorkerLabel,
     EmptyModel,
     Hatchet,
-    RateLimit,
-    RateLimitDuration,
 )
 from hatchet_sdk.exceptions import NonRetryableException
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 from pydantic import BaseModel
 from repody_common.contracts import (
-    IDP_EXTRACT_DOCUMENT_TASK,
     IDP_STAGE_TASK,
-    IdpExtractDocumentInput,
-    IdpExtractDocumentOutput,
     IdpStageInput,
     IdpStageOutput,
 )
@@ -45,25 +40,17 @@ from repody_common.contracts import (
 from repody.app import maintenance
 from repody.app.errors import AppError
 from repody.app.execute import fail_unfinished, process_run
-from repody.app.extract_document import extract_source_document
-from repody.app.lifecycle import QUEUE_TIMEOUT
 from repody.app.stage import StageRunFailedError, execute_idp_stage
 from repody.extraction import client
-from repody.infra import db, observability
-from repody.infra.queue import MAINTENANCE_WORKFLOW, RUN_WORKFLOW, hatchet
-from repody.settings import Settings, get_settings
-
-# All payload shapes must yield the same key for the same account. Inputs already queued by an
-# older API lack account_id and use the existing caller grouping.
-_IDP_GROUP = (
-    "has(input.case) && input.case != null ? "
-    "(has(input.case.account_id) && input.case.account_id != null && input.case.account_id != '' "
-    "? 'repody-idp:account:' + input.case.account_id : 'repody-idp:core') : "
-    "(has(input.account_id) && input.account_id != null && input.account_id != '' "
-    "? 'repody-idp:account:' + input.account_id : "
-    "(has(input.client_key) ? 'repody-idp:caller:' + input.client_key : 'repody-idp:core'))"
+from repody.idp_tasks import (
+    NON_RETRYABLE_STATUSES,
+    build_extract_document_task,
+    idp_concurrency,
+    idp_rate_limits,
 )
-_NON_RETRYABLE_STATUSES = frozenset({402, 403, 404, 409, 413, 422})
+from repody.infra import db, observability
+from repody.infra.queue import MAINTENANCE_WORKFLOW, QUEUE_TIMEOUT, RUN_WORKFLOW, hatchet
+from repody.settings import Settings, get_settings
 
 
 class RunInput(BaseModel):
@@ -72,39 +59,14 @@ class RunInput(BaseModel):
     account_id: str | None = None
 
 
-def _idp_concurrency(settings: Settings) -> list[ConcurrencyExpression]:
-    return [
-        ConcurrencyExpression(
-            expression=_IDP_GROUP,
-            max_runs=settings.runs_in_progress_per_client,
-            limit_strategy=ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
-            name="repody-idp-per-client",
-            is_tenant_scoped=True,
-        )
-    ]
-
-
-def _idp_rate_limits(settings: Settings) -> list[RateLimit] | None:
-    if not settings.runs_per_minute_per_client:
-        return None
-    return [
-        RateLimit(
-            dynamic_key=_IDP_GROUP,
-            units=1,
-            limit=settings.runs_per_minute_per_client,
-            duration=RateLimitDuration.MINUTE,
-        )
-    ]
-
-
 def build_workflows(
     hatchet_client: Hatchet,
     settings: Settings | None = None,
 ) -> list[BaseWorkflow[Any]]:
     """Register IDP run, upkeep, and Core stage workflows on ``hatchet_client``."""
     cfg = settings or get_settings()
-    concurrency = _idp_concurrency(cfg)
-    rate_limits = _idp_rate_limits(cfg)
+    concurrency = idp_concurrency(cfg)
+    rate_limits = idp_rate_limits(cfg)
     timeout = timedelta(minutes=cfg.run_timeout_minutes)
 
     runs = hatchet_client.workflow(name=RUN_WORKFLOW, input_validator=RunInput)
@@ -158,33 +120,11 @@ def build_workflows(
         except StageRunFailedError as exc:
             raise NonRetryableException(exc.detail) from exc
         except AppError as exc:
-            if exc.status_code in _NON_RETRYABLE_STATUSES:
+            if exc.status_code in NON_RETRYABLE_STATUSES:
                 raise NonRetryableException(exc.detail) from exc
             raise
 
-    @hatchet_client.task(
-        name=IDP_EXTRACT_DOCUMENT_TASK,
-        input_validator=IdpExtractDocumentInput,
-        execution_timeout=timeout,
-        schedule_timeout=QUEUE_TIMEOUT,
-        retries=3,
-        backoff_factor=3.0,
-        backoff_max_seconds=60,
-        desired_worker_labels=[DesiredWorkerLabel(key="pool", value="idp", required=True)],
-        concurrency=concurrency,
-        rate_limits=rate_limits,
-    )
-    async def extract_document(
-        input: IdpExtractDocumentInput, _ctx: Context
-    ) -> IdpExtractDocumentOutput:
-        try:
-            return await extract_source_document(input)
-        except AppError as exc:
-            if exc.status_code in _NON_RETRYABLE_STATUSES:
-                raise NonRetryableException(exc.detail) from exc
-            raise
-
-    return [runs, upkeep, extract_and_validate, extract_document]
+    return [runs, upkeep, extract_and_validate, build_extract_document_task(hatchet_client, cfg)]
 
 
 async def lifespan() -> AsyncGenerator[None]:

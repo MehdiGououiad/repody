@@ -144,6 +144,12 @@ Next.js 16 App Router at repo root:
 
 ## Deploy modules
 
+Core can run published workflows with `repody.extraction_worker`. This IDP entry point
+registers the per-document Hatchet task and uses object storage and the model endpoint.
+The existing browser builder and direct-run API still use `repody-worker` and the
+IDP application database. Both worker entry points share the extraction code and Hatchet
+policy.
+
 | Module     | Kubernetes shape                     | Purpose                                                              |
 | ---------- | ------------------------------------ | -------------------------------------------------------------------- |
 | control    | `repody-core` / `repody-core-worker` | Core Spine API + durable Hatchet pipeline orchestrator (`pool=core`) |

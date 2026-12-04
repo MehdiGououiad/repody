@@ -58,12 +58,14 @@ All changes to `repody_common.contracts` are **additive for one release**: a new
 optional, the old one stays until every installation runs the new workers. Queued tasks carry old
 payloads, and Core and the agents restart at different moments.
 
-- `IdpStageInput` gains `workflow` (the full definition, inline) and `documents`, one entry per
-  file: `{artifact_id, document_type}`. IDP uses the inline definition when present and stops
-  reading its own tables once every caller sends it. The new per-document task takes one
-  document's definition and files.
-- `IdpStageOutput` gains `rule_results` (rule id, status, detail, affected fields) and keeps
-  `pages_processed`, from which Core meters credits.
+- Core calls `idp.extract_document.v1` once per source. It sends the artifact reference
+  and its assigned template. The worker stores the fields and extraction metadata as JSON
+  and returns the report reference, page count and review flag. Core verifies the report
+  before rule evaluation and stores the versioned rule report separately.
+- The legacy `idp.extract_and_validate` task remains for callers still using IDP workflows.
+  The current browser workflow builder and case pipeline drawer use that compatibility path.
+  Core's `idp_workflow` stage resolves a published version with explicit source assignments
+  and works with the standalone extraction worker.
 - Fraud's outputs are unchanged. Core keeps them; Fraud's `fraud_analyses`, `fraud_findings`,
   `document_fingerprints` and `fraud_policies` tables go. Fraud's database is left in place for
   the owner to drop.
@@ -102,8 +104,8 @@ post-verify stage can later be dropped.
 2. Core fixes found by the audit (overrides, constraints, payload cap, cancel, deadline, approvals),
    and the pre-check gate.
 3. Fraud without a database.
-4. Contracts: `workflow`, `documents`, `rule_results` (additive), the contract snapshot test and
-   the payload cap.
+4. Add the per-document extraction contract, validate source assignments and cap task payloads.
+   Keep a contract schema snapshot to check changes across releases.
 5. Hatchet hardening (re-push a decision until its run consumes it, eviction policy, cancel,
    dispatch attempts, shutdown grace) and orchestration tests on embedded Hatchet.
 6. `repody-rules`; per-document extraction with the model adapter and the cache; Fraud's intake

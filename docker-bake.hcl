@@ -51,6 +51,10 @@ variable "REPODY_IMAGE_PLATFORMS" {
   default = ""
 }
 
+variable "REPODY_REFRESH_OS_PACKAGES" {
+  default = false
+}
+
 # Python extras baked into the backend image (backend/pyproject.toml optional-dependencies).
 variable "REPODY_BACKEND_EXTRAS" {
   default = "otel"
@@ -97,9 +101,16 @@ target "_common" {
   platforms = REPODY_IMAGE_PLATFORMS != "" ? split(",", REPODY_IMAGE_PLATFORMS) : []
 }
 
+# Refresh Debian packages for scanned and published Python images without invalidating
+# caches for local development or for images that use a different base stage.
+target "_python" {
+  inherits        = ["_common"]
+  no-cache-filter = REPODY_REFRESH_OS_PACKAGES ? ["runtime-base"] : []
+}
+
 # Core Spine (cases, artifacts, durable pipelines, Four-Eyes approvals, SHA-256 audit chain).
 target "core" {
-  inherits   = ["_common"]
+  inherits   = ["_python"]
   context    = "."
   dockerfile = "services/core/Dockerfile"
   target     = "core"
@@ -108,7 +119,7 @@ target "core" {
 
 # One image for IDP api + workers; the role is chosen by the container command.
 target "backend" {
-  inherits   = ["_common"]
+  inherits   = ["_python"]
   context    = "."
   dockerfile = "backend/Dockerfile"
   target     = "backend"
@@ -120,7 +131,7 @@ target "backend" {
 
 # Fraud Shield CPU image (API + Hatchet worker).
 target "fraud" {
-  inherits   = ["_common"]
+  inherits   = ["_python"]
   context    = "."
   dockerfile = "services/fraud/Dockerfile"
   target     = "fraud"

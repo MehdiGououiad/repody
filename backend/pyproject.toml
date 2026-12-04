@@ -122,7 +122,8 @@ include_external_packages = true
 name = "Layers: entry points -> HTTP routes -> use cases -> domain -> infrastructure -> models, settings"
 type = "layers"
 layers = [
-  "repody.main | repody.worker",
+  "repody.main | repody.worker | repody.extraction_worker",
+  "repody.idp_tasks",
   "repody.api",
   "repody.app",
   "repody.extraction | repody.rules",
@@ -148,6 +149,17 @@ name = "Rules are pure"
 type = "forbidden"
 source_modules = ["repody.rules"]
 forbidden_modules = ["sqlalchemy", "hatchet_sdk", "repody.infra", "repody.settings"]
+
+[[tool.importlinter.contracts]]
+name = "The standalone IDP worker has no application database or legacy workflow dependency"
+type = "forbidden"
+source_modules = ["repody.extraction_worker"]
+forbidden_modules = [
+  "repody.infra.db",
+  "repody.infra.models",
+  "repody.app.stage",
+  "repody.app.maintenance",
+]
 
 [tool.pyright]
 include = ["src", "tests", "scripts", "alembic/env.py"]
