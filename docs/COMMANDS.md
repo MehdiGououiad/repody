@@ -60,18 +60,19 @@ points that its file walker skips.
 
 Details: [DEVELOPMENT.md](./DEVELOPMENT.md#tests).
 
-| Command                    | What it runs                                                |
-| -------------------------- | ----------------------------------------------------------- |
-| `bun test`                 | Frontend unit tests                                         |
-| `bun run test:api`         | Backend unit and integration tests (needs Postgres)         |
-| `bun run test:services`    | `repody-common`, Core Spine, Fraud Shield & benchmark tests |
-| `bun run test:unit`        | Backend unit tests only                                     |
-| `bun run test:integration` | Backend integration tests only                              |
-| `bun run test:live`        | Backend tests against a running stack                       |
-| `bun run test:e2e`         | Every Playwright spec against `bun run platform`            |
-| `bun run test:e2e:modular` | Playwright modular platform E2E (in-memory Core + Fraud)    |
-| `bun run test:e2e:smoke`   | Playwright: sign-in and navigation                          |
-| `bun run test:platform`    | Playwright against a Compose stack (CI's `platform` job)    |
+| Command                        | What it runs                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------- |
+| `bun test`                     | Frontend unit tests                                                              |
+| `bun run test:api`             | Backend unit and integration tests (needs Postgres)                              |
+| `bun run test:services`        | `repody-common`, Core Spine, Fraud Shield & benchmark tests                      |
+| `bun run test:unit`            | Backend unit tests only                                                          |
+| `bun run test:integration`     | Backend integration tests only                                                   |
+| `bun run test:live`            | Backend tests against a running stack                                            |
+| `bun run test:e2e`             | Every Playwright spec against `bun run platform`                                 |
+| `bun run test:e2e:modular`     | Playwright modular platform E2E (in-memory Core + Fraud)                         |
+| `bun run test:e2e:smoke`       | Playwright: sign-in and navigation                                               |
+| `bun run test:compose:modular` | IDP-only, Fraud-only, and combined Compose smoke tests with an inference fixture |
+| `bun run test:platform`        | Playwright against the local Compose stack                                       |
 
 ## Images, deploy and security
 
