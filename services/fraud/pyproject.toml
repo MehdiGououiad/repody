@@ -53,12 +53,7 @@ forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "asyncpg", "alembic"]
 name = "Fraud detectors stay pure"
 type = "forbidden"
 source_modules = ["repody_fraud.detectors"]
-forbidden_modules = [
-  "hatchet_sdk",
-  "boto3",
-  "repody_fraud.infra",
-  "repody_fraud.settings",
-]
+forbidden_modules = ["hatchet_sdk", "boto3", "repody_fraud.infra", "repody_fraud.settings"]
 
 [tool.pyright]
 include = ["src", "tests", "alembic/env.py"]
