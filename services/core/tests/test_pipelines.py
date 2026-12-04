@@ -1,7 +1,7 @@
 """Tests for durable pipeline API gating, orchestration, and Hatchet child stubs."""
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from hatchet_sdk import DesiredWorkerLabel
@@ -131,12 +131,14 @@ class _FakeStageInvoker:
         critical_pre_check: bool = False,
         pre_check_needs_review: bool = False,
         post_verify_reuses_pre_check: bool = False,
+        idp_outcome: Literal["passed", "warning", "failed"] = "passed",
     ) -> None:
         self.calls: list[str] = []
         self.post_verify_inputs: list[FraudPostVerifyInput] = []
         self._critical = critical_pre_check
         self._pre_review = pre_check_needs_review
         self._reuse = post_verify_reuses_pre_check
+        self._idp_outcome: Literal["passed", "warning", "failed"] = idp_outcome
 
     async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
         self.calls.append("fraud_pre_check")
@@ -152,7 +154,7 @@ class _FakeStageInvoker:
         self.calls.append("idp")
         return IdpStageOutput(
             idp_run_id="run-idp-1",
-            outcome="passed",
+            outcome=self._idp_outcome,
             extracted_data={"Invoice": {"total": 100}},
             document_context={
                 "Invoice": IdpDocumentContext(
@@ -483,3 +485,63 @@ async def test_one_review_when_post_verify_returns_the_pre_check_analysis() -> N
         wait_for_approval=wait_for_approval,
     )
     assert waits == ["pipe-once:review:0"]
+
+
+async def test_an_idp_warning_is_reviewed_before_the_run_can_finish() -> None:
+    invoker = _FakeStageInvoker(idp_outcome="warning")
+    waits: list[str] = []
+
+    async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        waits.append(request.approval_id)
+        return PipelineApprovalState(status="approved")
+
+    result = await execute_pipeline_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-warn",
+            case=CaseRef(case_id="case-warn"),
+            stages=[IdpPipelineStage(workflow_id="wf-1")],
+        ),
+        invoker=invoker,
+        wait_for_approval=wait_for_approval,
+    )
+    assert waits == ["pipe-warn:review:0"]
+    assert result["status"] == "completed"
+
+
+async def test_an_idp_warning_is_reviewed_once_at_a_later_explicit_gate() -> None:
+    invoker = _FakeStageInvoker(idp_outcome="warning")
+    waits: list[str] = []
+
+    async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        waits.append(request.approval_id)
+        return PipelineApprovalState(status="approved")
+
+    await execute_pipeline_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-warn2",
+            case=CaseRef(case_id="case-warn2"),
+            stages=[IdpPipelineStage(workflow_id="wf-1"), FourEyesGateStage(approval_id="apr-9")],
+        ),
+        invoker=invoker,
+        wait_for_approval=wait_for_approval,
+    )
+    assert waits == ["apr-9"]
+
+
+async def test_a_rejected_idp_warning_ends_the_run_rejected() -> None:
+    invoker = _FakeStageInvoker(idp_outcome="warning")
+
+    async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        return PipelineApprovalState(status="rejected")
+
+    result = await execute_pipeline_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-warn3",
+            case=CaseRef(case_id="case-warn3"),
+            stages=[IdpPipelineStage(workflow_id="wf-1"), FraudPostVerifyStage()],
+        ),
+        invoker=invoker,
+        wait_for_approval=wait_for_approval,
+    )
+    assert result["status"] == "rejected"
+    assert invoker.calls == ["idp"]

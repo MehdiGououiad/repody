@@ -331,6 +331,12 @@ async def execute_pipeline_stages(
             )
             if idp_out.outcome == "failed":
                 return finish("failed")
+            # A warning means a person must look (a flag rule failed, a value a reject rule needs
+            # was not read, or a second read did not confirm it): it never ends a run unreviewed.
+            # A later explicit Four-Eyes gate reviews it there instead.
+            later_gate = any(isinstance(s, FourEyesGateStage) for s in stages[position + 1 :])
+            if idp_out.outcome == "warning" and not later_gate:
+                gate = FourEyesGateStage(stage_name="idp_review")
         elif isinstance(stage, FraudPostVerifyStage):
             post = await invoker.run_fraud_post_verify(
                 FraudPostVerifyInput(
