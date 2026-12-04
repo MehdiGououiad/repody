@@ -58,8 +58,12 @@ class WorkflowStore(Protocol):
     async def get_workflow(self, workflow_id: str, *, account: str | None) -> WorkflowResponse: ...
 
     async def list_workflows(
-        self, *, account: str | None, limit: int, offset: int
+        self, *, account: str | None, limit: int, offset: int, published_only: bool = False
     ) -> list[WorkflowSummary]: ...
+
+    async def archive_workflow(
+        self, workflow_id: str, *, account: str | None, actor_sub: str
+    ) -> None: ...
 
     async def update_workflow(
         self, workflow_id: str, draft: UpdateWorkflowDraft, *, account: str | None, actor_sub: str
@@ -70,7 +74,12 @@ class WorkflowStore(Protocol):
     ) -> WorkflowVersionResponse: ...
 
     async def get_workflow_version(
-        self, workflow_id: str, *, version: int | None, account: str | None
+        self,
+        workflow_id: str,
+        *,
+        version: int | None,
+        account: str | None,
+        include_archived: bool = False,
     ) -> WorkflowVersionResponse: ...
 
 

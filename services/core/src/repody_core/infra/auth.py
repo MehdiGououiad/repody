@@ -29,6 +29,7 @@ CORE_PERMISSIONS: dict[str, frozenset[str]] = {
         {
             "case:read",
             "case:write",
+            "workflow:delete",
             "approval:read",
             "approval:make",
             "approval:check",
@@ -39,6 +40,7 @@ CORE_PERMISSIONS: dict[str, frozenset[str]] = {
         {
             "case:read",
             "case:write",
+            "workflow:delete",
             "approval:read",
             "approval:make",
             "approval:check",

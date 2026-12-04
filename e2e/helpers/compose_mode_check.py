@@ -219,6 +219,11 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
         200,
     )
     assert data(client.get(workflow + "/versions/1"), 200)["name"] == draft["name"]
+    copied = data(client.post(workflow + "/duplicate", json={"name": "Copy of Next draft"}), 201)
+    assert copied["published_version"] is None
+    assert copied["definition"]["documents"] == []
+    prepared = data(client.get(f"{CORE}/workflows", params={"published_only": "true"}), 200)
+    assert [candidate["id"] for candidate in prepared] == [draft["id"]]
     stages: list[dict[str, Any]] = [
         {
             "kind": "idp_workflow",
@@ -261,7 +266,11 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
     assert [(r["ruleId"], r["status"]) for r in rule_report["results"]] == [
         ("invoice-total", "passed")
     ]
-    print("PASS published Core workflows, IDP extraction, rules, and report artifacts", flush=True)
+    assert client.delete(workflow).status_code == 204
+    assert client.post(url, json={"stages": stages}).status_code == 404
+    assert data(client.get(workflow + "/versions/1"), 200) == published
+    assert data(client.get(f"{CORE}/pipelines/{started['id']}"), 200)["status"] == "done"
+    print("PASS Core workflow lifecycle, IDP extraction, and rule artifacts", flush=True)
 
 
 def check_fraud(
