@@ -161,6 +161,12 @@ class _PageBudget:
 
 
 @cache
+def document_slots() -> asyncio.Semaphore:
+    """Bound documents held in memory by all IDP tasks on the worker's event loop."""
+    return asyncio.Semaphore(get_settings().inference_concurrency)
+
+
+@cache
 def _page_budget() -> _PageBudget:
     """The process's page budget (one event loop: the API's or the worker's)."""
     return _PageBudget(PAGES_IN_FLIGHT)

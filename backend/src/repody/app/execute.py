@@ -9,7 +9,6 @@ skipped); any other error fails the run, and so does running past AUDIT_RUN_TIME
 import asyncio
 import time
 from datetime import UTC, datetime, timedelta
-from functools import cache
 
 import structlog
 from sqlalchemy import select
@@ -20,7 +19,7 @@ from repody.app import credits
 from repody.app.lifecycle import fail_run, move_run
 from repody.app.progress import FINALIZE_STEP, MODEL_STEP, RULES_STEP, Tracker, extract_step
 from repody.extraction import client
-from repody.extraction.pipeline import ModelRequestError, extract
+from repody.extraction.pipeline import ModelRequestError, document_slots, extract
 from repody.infra import db
 from repody.infra.models import ExtractedField, RuleResult, Run, RunDocument, new_id
 from repody.infra.storage import get_store
@@ -202,17 +201,9 @@ def _pages_sent(documents: list[RunDocument]) -> int:
     )
 
 
-# Documents read and rendered at once in this process, all runs together: a document's file and
-# its page images are in memory from its download to the model's answer, so this bounds a
-# worker's memory, not only the model's requests (AUDIT_INFERENCE_CONCURRENCY).
-@cache
-def _document_slots() -> asyncio.Semaphore:
-    return asyncio.Semaphore(get_settings().inference_concurrency)
-
-
 async def _extract_document(run_doc: RunDocument, doc: DocumentDef, tracker: Tracker) -> int:
     """Extract one uploaded document into its fields (one per schema leaf); its duration in ms."""
-    async with _document_slots():
+    async with document_slots():
         return await _extract_one(run_doc, doc, tracker)
 
 
