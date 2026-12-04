@@ -88,7 +88,11 @@ The test creates a temporary dual-module license and an isolated Compose project
 It exercises both standalone modules and IDP-first orchestration through the actual web and
 service containers, then removes the fixture projects and volumes. It starts a deterministic
 inference fixture inside Docker for the IDP modes. Pass `--model-url` to exercise a specific
-inference endpoint instead.
+inference endpoint instead. The IDP modes first exercise the existing run API.
+They then stop the legacy API and replace the worker with
+`python -m repody.extraction_worker`, with an unusable IDP database URL. Core must still
+run the published workflow, retrieve the document reports and evaluate its rules.
+The combined mode also sends the case to Fraud.
 
 Standalone Fraud scans are orchestrated by Core Spine and executed on the CPU Fraud worker pool
 (`pool=fraud`) via Hatchet ([ADR 014](./adr/014-core-orchestrates-agents.md)). Upload documents or

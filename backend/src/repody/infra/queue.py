@@ -7,6 +7,7 @@ failure (a timeout, a lost worker, an error) to the workflow's failure task, whi
 in our database. The client reads its settings from the ``HATCHET_CLIENT_*`` environment.
 """
 
+from datetime import timedelta
 from functools import cache
 
 import structlog
@@ -16,6 +17,7 @@ log = structlog.get_logger(__name__)
 
 RUN_WORKFLOW = "process-run"
 MAINTENANCE_WORKFLOW = "maintenance"
+QUEUE_TIMEOUT = timedelta(hours=1)
 
 
 @cache

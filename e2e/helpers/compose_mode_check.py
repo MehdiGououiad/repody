@@ -533,17 +533,19 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
                 def compose(*args: str) -> None:
                     subprocess.run([*base, *args], cwd=ROOT, env=env, check=True)
 
-                if active == ("idp",):
-                    check_disabled_stage(client, {"kind": "fraud_post_verify"})
-                    check_idp(client, pdf)
-                    compose("stop", "idp-api")
-                    check_idp_documents(client, pdf)
-                elif active == ("fraud",):
+                if active == ("fraud",):
                     check_disabled_stage(client, {"kind": "idp", "workflow_id": "disabled"})
                     check_fraud(client, pdf, compose)
                 else:
-                    check_pipeline(client, pdf)
-                    check_idp_documents(client, pdf, with_fraud=True)
+                    if active == ("idp",):
+                        check_disabled_stage(client, {"kind": "fraud_post_verify"})
+                        check_idp(client, pdf)
+                    else:
+                        check_pipeline(client, pdf)
+                    compose("stop", "idp-api", "idp-worker")
+                    base.extend(("-f", "e2e/helpers/compose-idp-extraction-worker.yaml"))
+                    compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "90", "idp-worker")
+                    check_idp_documents(client, pdf, with_fraud="fraud" in active)
                 print("PASS", "+".join(active), flush=True)
         finally:
             subprocess.run(

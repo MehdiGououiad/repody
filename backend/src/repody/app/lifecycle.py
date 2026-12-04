@@ -36,12 +36,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from repody.app import credits
 from repody.infra import db
 from repody.infra.models import Run
+from repody.infra.queue import QUEUE_TIMEOUT
 from repody.schemas.run import RunStatus
 from repody.settings import get_settings
 
 log = structlog.get_logger(__name__)
 
-QUEUE_TIMEOUT = timedelta(hours=1)  # a run that waits longer for a worker fails (Hatchet)
 # How long past Hatchet's own limits the maintenance sweep waits before failing a run Hatchet
 # never reported (fail_stuck): a worker that is restarting gets its tasks back well within it.
 STUCK_MARGIN = timedelta(minutes=10)
