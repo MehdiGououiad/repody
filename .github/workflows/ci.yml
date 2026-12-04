@@ -64,6 +64,7 @@ jobs:
             services:
               - 'benchmarks/**'
               - 'packages/repody-common/**'
+              - 'packages/repody-rules/**'
               - 'services/core/**'
               - 'services/fraud/**'
               - 'pyproject.toml'
@@ -202,7 +203,7 @@ jobs:
           REPODY_TEST_POSTGRES_URL: postgresql+asyncpg://audit:audit@localhost:5432/postgres
           AUDIT_SEED_ON_STARTUP: "false"
 
-  # ── Modular services (packages/repody-common, services/core, services/fraud) ──────────────
+  # ── Modular services (packages/repody-common, packages/repody-rules, services/core, services/fraud)
 
   services-checks:
     runs-on: ubuntu-latest
@@ -239,32 +240,36 @@ jobs:
           uv sync --locked --all-packages --no-install-workspace --no-build
           wheels="$(mktemp -d)"
           uv build --wheel --out-dir "$wheels" packages/repody-common
+          uv build --wheel --out-dir "$wheels" packages/repody-rules
           uv build --wheel --out-dir "$wheels" services/core
           uv build --wheel --out-dir "$wheels" services/fraud
           uv pip install --no-deps --no-build "$wheels"/*.whl
           rm -rf "$wheels"
       - name: Lint and format check (ruff)
         run: |
-          uv run --no-sync --no-build ruff format --check benchmarks/fraud packages/repody-common services/core services/fraud
-          uv run --no-sync --no-build ruff check benchmarks/fraud packages/repody-common services/core services/fraud
+          uv run --no-sync --no-build ruff format --check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud
+          uv run --no-sync --no-build ruff check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud
       - name: Typecheck (pyright)
         run: |
           uv run --no-sync --no-build pyright benchmarks/fraud
           uv run --no-sync --no-build pyright -p packages/repody-common
+          uv run --no-sync --no-build pyright -p packages/repody-rules
           uv run --no-sync --no-build pyright -p services/core
           uv run --no-sync --no-build pyright -p services/fraud
       - name: Layer contracts (import-linter)
         run: |
+          uv run --no-sync --no-build --directory packages/repody-rules lint-imports
           uv run --no-sync --no-build --directory services/core lint-imports
           uv run --no-sync --no-build --directory services/fraud lint-imports
       - name: Core OpenAPI drift check
         run: |
           uv run --no-sync --no-build --directory services/core python scripts/export_openapi.py
           git diff --exit-code lib/api/core-openapi.json
-      - name: Pytest (repody-common, repody-core, repody-fraud)
+      - name: Pytest (repody-common, repody-rules, repody-core, repody-fraud)
         run: |
           uv run --no-sync --no-build pytest -q --tb=short benchmarks/fraud
           uv run --no-sync --no-build --directory packages/repody-common pytest -q --tb=short
+          uv run --no-sync --no-build --directory packages/repody-rules pytest -q --tb=short
           REPODY_TEST_POSTGRES_URL=postgresql+asyncpg://repody@localhost:5432/postgres \
             uv run --no-sync --no-build --directory services/core pytest -q --tb=short
           uv run --no-sync --no-build --directory services/fraud pytest -q --tb=short

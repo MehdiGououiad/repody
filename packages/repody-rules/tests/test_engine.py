@@ -1,0 +1,359 @@
+from typing import Any
+
+import pytest
+from helpers import calc, col, cond, definition, field, lit, rule, run, schema
+
+from repody_rules import RULES_ENGINE_VERSION
+from repody_rules.model import RuleResult
+
+INVOICE = schema(
+    net="number",
+    vat="number",
+    total="number",
+    zero="number",
+    issued="date",
+    due="date",
+    at="date-time",
+    seen="date-time",
+    opens="time",
+    iban="iban",
+    name="string",
+    city="string",
+    lines={"label": "string", "amount": "number"},
+)
+DATA: dict[str, Any] = {
+    "net": 100,
+    "vat": 20,
+    "total": 120.01,
+    "zero": 0,
+    "issued": "2024-01-31",
+    "due": "2024-03-30",
+    "at": "2024-01-02T10:00:00",
+    "seen": "2024-01-02T11:00:00+01:00",
+    "opens": "09:00:00",
+    "iban": "fr14 2004 1010 0505 0001 3m02 606",
+    "name": "Dr. José García",
+    "city": "Paris",
+    "lines": [
+        {"label": "Card", "amount": 10.5},
+        {"label": "Transfer", "amount": -4},
+        {"label": "Card fee", "amount": None},
+    ],
+}
+
+
+def check(
+    *conditions: dict[str, Any], data: dict[str, Any] | None = None, **extra: Any
+) -> RuleResult:
+    defn = definition([rule(*conditions)], {"Invoice": INVOICE}, **extra)
+    return run(defn, ("Invoice", {**DATA, **(data or {})}))[0]
+
+
+def status(*conditions: dict[str, Any], **kwargs: Any) -> str:
+    return check(*conditions, **kwargs).status
+
+
+def test_version_is_exposed():
+    assert RULES_ENGINE_VERSION.count(".") == 2
+
+
+def test_tolerance_is_explicit():
+    sums = calc("+", field("net"), field("vat"))
+    assert status(cond(sums, "==", field("total"))) == "failed"
+    assert status(cond(sums, "==", field("total"), tolerance={"abs": "0.01"})) == "passed"
+    assert status(cond(sums, "==", field("total"), tolerance={"rel": "0.0001"})) == "passed"
+    assert status(cond(sums, "<", field("total"), tolerance={"abs": "0.01"})) == "failed"
+    assert status(cond(sums, ">=", field("total"), tolerance={"abs": "0.01"})) == "passed"
+    assert status(cond(sums, "!=", field("total"))) == "passed"
+    result = check(cond(sums, "==", field("total"), tolerance={"abs": "0.001"}))
+    assert result.evaluated.model_dump() == {
+        "left": "120",
+        "right": "120.01",
+        "tolerance": "± 0.001",
+    }
+    defn = definition(
+        [rule(cond(sums, "==", field("total")), tolerance={"abs": "0.05"})], {"Invoice": INVOICE}
+    )
+    assert run(defn, ("Invoice", DATA))[0].status == "passed"
+
+
+def test_ordering_is_exact_unless_a_tolerance_is_set():
+    big = {"net": 10000000.01, "vat": 10000000}
+    assert status(cond(field("net"), ">", field("vat")), data=big) == "passed"
+    # == keeps 1.0's relative 1e-9: at ten million that is 0.01.
+    assert status(cond(field("net"), "==", field("vat")), data=big) == "passed"
+    tolerant = cond(field("net"), ">", field("vat"), tolerance={"abs": "0.05"})
+    assert status(tolerant, data=big) == "failed"
+    shown = check(cond(field("net"), "==", field("vat"))).evaluated.tolerance
+    assert shown == "± 0.000000001 or ± 0.0000001%"
+
+
+def test_decimal_arithmetic():
+    assert status(cond(calc("+", lit("0.1"), lit("0.2")), ">", lit("0.3"))) == "failed"
+    assert status(cond(calc("/", lit("10"), lit("3")), "==", lit("3.333333333"))) == "passed"
+    assert status(cond(calc("*", field("net"), lit("0.20")), "==", field("vat"))) == "passed"
+    rounded = {"kind": "round", "value": lit("2.345"), "places": 2}
+    assert status(cond(rounded, "==", lit("2.34"))) == "passed"
+    assert status(cond({**rounded, "mode": "ROUND_HALF_UP"}, "==", lit("2.35"))) == "passed"
+    assert status(cond({"kind": "abs", "value": lit("-4")}, "==", lit("4"))) == "passed"
+    divided = check(cond(calc("/", field("net"), field("zero")), ">", lit("1")))
+    assert (divided.status, divided.message_key) == ("error", "rules.division_by_zero")
+    huge = check(cond(calc("*", lit("1e999999"), lit("1e999999")), ">", lit("1")))
+    assert huge.message_key == "rules.overflow"
+    assert check(cond(calc("+", field("net"), field("city")), ">", lit("1"))).status == "error"
+    assert check(cond(field("net"), "==", lit("x"))).message_key == "rules.bad_literal"
+    long = {"kind": "round", "value": lit("1e40"), "places": 2}
+    assert check(cond(long, ">", lit("0"))).message_key == "rules.overflow"
+
+
+def test_table_aggregates():
+    def agg(fn: str, **extra: Any) -> dict[str, Any]:
+        return {"kind": "agg", "fn": fn, "table": "lines", "column": "amount", **extra}
+
+    assert status(cond(agg("sum"), "==", lit("6.5"))) == "passed"
+    assert status(cond(agg("min"), "==", lit("-4"))) == "passed"
+    assert status(cond(agg("max"), "==", lit("10.5"))) == "passed"
+    assert status(cond(agg("count"), "==", lit("3"))) == "passed"
+    cards = cond(col("label"), "IN", lit("card, card fee"))
+    assert status(cond(agg("count", where=cards), "==", lit("2"))) == "passed"
+    assert status(cond(agg("sum", where=cards), "==", lit("10.5"))) == "passed"
+    none = cond(col("label"), "==", lit("nothing"))
+    assert status(cond(agg("max", where=none), "==", lit("0"))) == "skipped"
+    broken = cond(col("amount"), ">", lit("x"))
+    assert status(cond(agg("count", where=broken), "==", lit("0"))) == "error"
+    text = {"lines": [{"label": "a", "amount": "n/a"}]}
+    assert status(cond(agg("sum"), "==", lit("0")), data=text) == "passed"
+    assert status(cond(agg("sum"), "==", lit("0")), data={"lines": "none"}) == "skipped"
+    assert status(cond(col("amount"), "EXISTS")) == "error"
+
+
+def test_dates():
+    def diff(unit: str, start: str = "issued", end: str = "due") -> dict[str, Any]:
+        return {"kind": "date_diff", "unit": unit, "start": field(start), "end": field(end)}
+
+    assert status(cond(diff("days"), "==", lit("59"))) == "passed"
+    assert status(cond(diff("days", "due", "issued"), "==", lit("-59"))) == "passed"
+    assert status(cond(diff("months"), "==", lit("1"))) == "passed"  # 31 Jan to 30 Mar
+    assert status(cond(diff("years"), "==", lit("0"))) == "passed"
+    shifted = {"kind": "date_shift", "value": field("issued"), "months": 1}
+    assert status(cond(shifted, "==", lit("2024-02-29"))) == "passed"  # the month's last day
+    years = {"kind": "date_shift", "value": field("issued"), "years": -1, "days": 1}
+    assert status(cond(years, "==", lit("2023-02-01"))) == "passed"
+    far = {"kind": "date_shift", "value": field("issued"), "years": 9000}
+    assert status(cond(far, ">", field("due"))) == "error"
+    assert status(cond({**far, "value": field("net")}, ">", field("due"))) == "error"
+    within = {
+        "kind": "within",
+        "left": field("due"),
+        "right": field("issued"),
+        "amount": 2,
+        "unit": "months",
+    }
+    assert status(within) == "passed"
+    assert status({**within, "amount": 59, "unit": "days"}) == "passed"
+    assert status({**within, "amount": 58, "unit": "days"}) == "failed"
+
+
+def test_naive_and_aware_date_times_compare_safely():
+    # 10:00 written without an offset is 10:00 UTC; 11:00+01:00 is the same instant.
+    assert status(cond(field("at"), "==", field("seen"))) == "passed"
+    # In Paris, 10:00 is 09:00 UTC: an hour before.
+    assert status(cond(field("at"), "==", field("seen")), timezone="Europe/Paris") == "failed"
+    assert status(cond(field("at"), "<", field("seen")), timezone="Europe/Paris") == "passed"
+    # A date-time compared with a date is its day.
+    assert (
+        status(cond(field("at"), "==", field("issued")), data={"issued": "2024-01-02"}) == "passed"
+    )
+    assert status(cond(field("opens"), "<", lit("10:00:00+02:00"))) == "passed"
+    assert status(cond(field("opens"), "<", field("issued"))) == "error"
+    stamps = {"opens": "09:00:00+00:00"}
+    assert status(cond(field("opens"), "<", lit("10:00:00+02:00")), data=stamps) == "failed"
+
+
+@pytest.mark.parametrize(
+    ("normaliser", "left", "right", "expected"),
+    [
+        ("iban", "FR1420041010050500013M02606", "fr14 2004 1010 0505 0001 3m02 606", "passed"),
+        ("iban", "FR1420041010050500013M02607", "x", "error"),
+        ("bic", "deutdeff", "DEUTDEFF", "passed"),
+        ("vat", "FR 40 303 265 045", "fr40303265045", "passed"),
+        ("name", "Dr. José  GARCÍA", "garcia jose", "passed"),
+        ("name", "Jose Garcia", "Joseph Garcia", "failed"),
+        ("text", "ACME  sarl", "Acme SARL", "passed"),
+        ("amount", "1.250,00 €", "1250", "passed"),
+        ("amount", "abc", "1", "error"),
+        ("date", "03/04/2024", "2024-04-03", "passed"),
+        ("date", "31/02/2024", "2024-02-28", "error"),
+    ],
+)
+def test_text_equals(normaliser: str, left: str, right: str, expected: str):
+    node = {"kind": "text_equals", "left": lit(left), "right": lit(right), "normaliser": normaliser}
+    assert status(node, locale="de-DE" if normaliser == "amount" else "fr") == expected
+
+
+def test_text_equals_reads_raw_fields_and_ids():
+    same = {
+        "kind": "text_equals",
+        "left": field("iban"),
+        "right": lit("FR14 2004 1010 0505 0001 3M02 606"),
+        "normaliser": "iban",
+    }
+    assert status(same) == "passed"
+    siren = {
+        "kind": "text_equals",
+        "left": lit("732 829 320"),
+        "right": lit("732829320"),
+        "normaliser": "id",
+        "scheme": "fr.siren",
+    }
+    assert status(siren) == "passed"
+    amounts = {
+        "kind": "text_equals",
+        "left": field("net"),
+        "right": lit("100.00"),
+        "normaliser": "amount",
+    }
+    assert status(amounts) == "passed"
+    dates = {
+        "kind": "text_equals",
+        "left": field("at"),
+        "right": lit("02/01/2024"),
+        "normaliser": "date",
+    }
+    assert status(dates) == "passed"
+    assert status({**dates, "left": field("lines")}) == "error"
+    rows = {
+        "kind": "for_each_row",
+        "table": "lines",
+        "predicate": {**amounts, "left": col("amount")},
+    }
+    assert check(rows).rows == [0, 1]
+    assert status({**amounts, "left": field("vat")}, data={"vat": None}) == "skipped"
+
+
+def test_a_locale_parses_numbers_and_dates_written_as_text():
+    text = {"net": "1.250,00", "issued": "15.01.2024"}
+    assert status(cond(field("net"), "==", lit("1250")), data=text) == "skipped"  # 1.0: missing
+    assert status(cond(field("net"), "==", lit("1250")), data=text, locale="de-DE") == "passed"
+    assert (
+        status(cond(field("issued"), "==", lit("2024-01-15")), data=text, locale="de-DE")
+        == "passed"
+    )
+    wrong = check(cond(field("net"), ">", lit("0")), data={"net": "1.250,00"}, locale="en")
+    assert (wrong.status, wrong.message_key, wrong.params) == (
+        "error",
+        "rules.unparseable",
+        {"field": "net", "value": "1.250,00"},
+    )
+    assert (
+        status(cond(field("net"), ">", lit("0")), data={"net": "1 250,5"}, locale="fr") == "passed"
+    )
+
+
+def test_all_and_any():
+    yes, no = cond(field("net"), "==", lit("100")), cond(field("net"), "==", lit("1"))
+    missing = cond(field("net"), "==", lit("1"))
+    assert status({"kind": "any", "predicates": [no, yes]}) == "passed"
+    assert status({"kind": "any", "predicates": [no, no]}) == "failed"
+    assert status({"kind": "any", "predicates": [no, missing]}, data={"net": None}) == "skipped"
+    assert status({"kind": "all", "predicates": [yes, no]}) == "failed"
+
+
+def test_running_balance_reports_each_failing_row():
+    statement = schema(lines={"credit": "number", "debit": "number", "balance": "number"})
+    balance = cond(
+        calc("-", calc("+", col("balance", "previous"), col("credit")), col("debit")),
+        "==",
+        col("balance"),
+        tolerance={"abs": "0.01"},
+    )
+    defn = definition(
+        [rule({"kind": "for_each_row", "table": "lines", "predicate": balance})],
+        {"Statement": statement},
+    )
+    lines = [
+        {"credit": 0, "debit": 0, "balance": 100},
+        {"credit": 50, "debit": 0, "balance": 150},
+        {"credit": 0, "debit": 30, "balance": 125},  # should be 120
+        {"credit": 0, "debit": 5, "balance": 120.005},
+        {"credit": 10, "debit": 0, "balance": 999},
+    ]
+    [result] = run(defn, ("Statement", {"lines": lines}))
+    assert (result.status, result.rows, result.message_key) == (
+        "failed",
+        [2, 4],
+        "rules.rows_failed",
+    )
+    assert result.params == {"table": "lines", "count": 2}
+    [ok] = run(defn, ("Statement", {"lines": lines[:2]}))
+    assert (ok.status, ok.rows) == ("passed", None)
+
+
+PAYSLIP = schema(net="number", employer="string")
+BANK = schema(salary="number")
+
+
+def test_each_document_of_a_type_is_checked():
+    each = rule(cond(field("payslip.net"), ">", lit("1000")), scope="cross", each="Payslip")
+    defn = definition([each], {"Payslip": PAYSLIP, "Bank": BANK})
+    slips = [("Payslip", {"net": 2000}), ("Payslip", {"net": 900})]
+    [result] = run(defn, *slips)
+    assert (result.status, result.params["documents"]) == ("failed", ["d1"])
+    [result] = run(defn, ("Bank", {"salary": 1}))
+    assert (result.status, result.message_key) == ("skipped", "rules.missing_document")
+    # An intra-document rule is checked on each document of its type, without `each`.
+    intra = definition([rule(cond(field("net"), ">", lit("1000")))], {"Payslip": PAYSLIP})
+    assert run(intra, *slips)[0].status == "failed"
+    assert run(intra, slips[0], ("Payslip", {"net": 3000}))[0].status == "passed"
+
+
+def test_two_documents_of_one_type_are_never_read_as_one():
+    cross = rule(cond(field("payslip.net"), "==", field("bank.salary")), scope="cross")
+    defn = definition([cross], {"Payslip": PAYSLIP, "Bank": BANK})
+    [result] = run(defn, ("Payslip", {"net": 1}), ("Payslip", {"net": 2}), ("Bank", {"salary": 2}))
+    assert (result.status, result.message_key) == ("error", "rules.ambiguous_document")
+    assert result.params == {"document_type": "payslip", "count": 2}
+    [missing] = run(defn, ("Bank", {"salary": 2}))
+    assert (missing.status, missing.message_key) == ("skipped", "rules.missing_document")
+
+
+def test_result_shape():
+    defn = definition(
+        [rule(cond(field("net"), ">", lit("500")), severity="flag", version=3)],
+        {"Invoice": INVOICE},
+    )
+    [result] = run(defn, ("Invoice", {"net": 100, "city": {"nested": True}}))
+    assert result.model_dump() == {
+        "ruleId": "r",
+        "ruleVersion": 3,
+        "status": "failed",
+        "action": "flag",
+        "expression": "net > 500",
+        "evaluated": {"left": "100", "right": "500", "tolerance": None},  # ordering is exact
+        "fields": ["net"],
+        "rows": None,
+        "messageKey": "rules.failed",
+        "params": {"condition": "c"},
+    }
+    broken = definition([rule(cond(field("net"), "EXISTS"))], {"Invoice": INVOICE}, locale="xx")
+    assert run(broken, ("Invoice", {}))[0].message_key == "rules.bad_definition"
+
+
+def test_values_of_other_shapes():
+    nested = schema(address="object")
+    nested[0]["children"] = schema(city="string")
+    defn = definition([rule(cond(field("address.city"), "==", lit("paris")))], {"Invoice": nested})
+    assert run(defn, ("Invoice", {"address": {"City": "Paris"}}))[0].status == "passed"
+    assert status(cond(field("city"), "==", field("net"))) == "failed"  # 1.0: not equal
+    assert status(cond(field("net"), ">", field("city"))) == "error"
+    assert status(cond(field("net"), "IN", field("vat"))) == "error"
+    assert status(cond(field("net"), "IN", lit("1, 100"))) == "passed"
+    assert status(cond(field("net"), "IN", lit("x"))) == "error"
+    assert status(cond(field("city"), ">", lit("A"))) == "passed"  # 1.0 compared text so
+    assert status(cond(field("net"), "IS_EMPTY"), data={"net": True}) == "passed"
+    assert status(cond(field("nope"), "EXISTS")) == "skipped"
+    assert status(cond(field("net"), "==")) == "skipped"
+    assert status(cond(lit("true"), "==", lit("true"))) == "passed"
+    payslip = definition([rule(cond(field("payslip.net"), "EXISTS"))], {"Payslip": PAYSLIP})
+    two = run(payslip, ("Payslip", {"net": 1}), ("Payslip", {"net": None}))
+    assert two[0].status == "failed"

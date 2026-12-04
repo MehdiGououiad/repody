@@ -1,0 +1,2990 @@
+{
+  "definition": {
+    "documents": [
+      {
+        "id": "inv",
+        "documentType": "Invoice",
+        "schema": [
+          {
+            "name": "subtotal",
+            "templateType": "number",
+            "children": []
+          },
+          {
+            "name": "tax",
+            "templateType": "number",
+            "children": []
+          },
+          {
+            "name": "total",
+            "templateType": "number",
+            "children": []
+          },
+          {
+            "name": "quantity",
+            "templateType": "integer",
+            "children": []
+          },
+          {
+            "name": "unit_price",
+            "templateType": "number",
+            "children": []
+          },
+          {
+            "name": "parts",
+            "templateType": "number",
+            "children": []
+          },
+          {
+            "name": "currency",
+            "templateType": "currency",
+            "children": []
+          },
+          {
+            "name": "vendor",
+            "templateType": "verbatim-string",
+            "children": []
+          },
+          {
+            "name": "legal_name",
+            "templateType": "string",
+            "children": []
+          },
+          {
+            "name": "po_number",
+            "templateType": "verbatim-string",
+            "children": []
+          },
+          {
+            "name": "notes",
+            "templateType": "string",
+            "children": []
+          },
+          {
+            "name": "paid",
+            "templateType": "boolean",
+            "children": []
+          },
+          {
+            "name": "issue_date",
+            "templateType": "date",
+            "children": []
+          },
+          {
+            "name": "due_date",
+            "templateType": "date",
+            "children": []
+          },
+          {
+            "name": "issued_at",
+            "templateType": "date-time",
+            "children": []
+          },
+          {
+            "name": "tags",
+            "templateType": "verbatim-string-list",
+            "children": []
+          },
+          {
+            "name": "address",
+            "templateType": "object",
+            "children": [
+              {
+                "name": "city",
+                "templateType": "string",
+                "children": []
+              },
+              {
+                "name": "zip",
+                "templateType": "string",
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "po",
+        "documentType": "Purchase Order",
+        "schema": [
+          {
+            "name": "approved_total",
+            "templateType": "number",
+            "children": []
+          },
+          {
+            "name": "vendor_name",
+            "templateType": "verbatim-string",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "bs",
+        "documentType": "Bank Statement",
+        "schema": [
+          {
+            "name": "lines",
+            "templateType": "object-array",
+            "children": [
+              {
+                "name": "Label",
+                "templateType": "verbatim-string",
+                "children": []
+              },
+              {
+                "name": "Unit Price",
+                "templateType": "number",
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "closing",
+            "templateType": "number",
+            "children": []
+          }
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "id": "math",
+        "name": "math",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "arithmetic",
+              "op": "+",
+              "left": {
+                "kind": "field",
+                "field": "subtotal"
+              },
+              "right": {
+                "kind": "field",
+                "field": "tax"
+              }
+            },
+            "operator": "==",
+            "right": {
+              "kind": "field",
+              "field": "total"
+            }
+          }
+        ]
+      },
+      {
+        "id": "mul",
+        "name": "mul",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "arithmetic",
+              "op": "*",
+              "left": {
+                "kind": "field",
+                "field": "quantity"
+              },
+              "right": {
+                "kind": "field",
+                "field": "unit_price"
+              }
+            },
+            "operator": "==",
+            "right": {
+              "kind": "field",
+              "field": "subtotal"
+            }
+          }
+        ]
+      },
+      {
+        "id": "div",
+        "name": "div",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "arithmetic",
+              "op": "/",
+              "left": {
+                "kind": "field",
+                "field": "total"
+              },
+              "right": {
+                "kind": "field",
+                "field": "quantity"
+              }
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "33.3333333333"
+            }
+          }
+        ]
+      },
+      {
+        "id": "div-third",
+        "name": "div-third",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "arithmetic",
+              "op": "/",
+              "left": {
+                "kind": "field",
+                "field": "subtotal"
+              },
+              "right": {
+                "kind": "field",
+                "field": "parts"
+              }
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "33.3333333333"
+            }
+          }
+        ]
+      },
+      {
+        "id": "order-exact",
+        "name": "order-exact",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "arithmetic",
+              "op": "+",
+              "left": {
+                "kind": "field",
+                "field": "subtotal"
+              },
+              "right": {
+                "kind": "field",
+                "field": "tax"
+              }
+            },
+            "operator": ">",
+            "right": {
+              "kind": "literal",
+              "value": "119.99999999"
+            }
+          }
+        ]
+      },
+      {
+        "id": "text-vs-number",
+        "name": "text-vs-number",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "vendor"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "field",
+              "field": "total"
+            }
+          }
+        ]
+      },
+      {
+        "id": "text-ne-number",
+        "name": "text-ne-number",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "vendor"
+            },
+            "operator": "!=",
+            "right": {
+              "kind": "field",
+              "field": "total"
+            }
+          }
+        ]
+      },
+      {
+        "id": "other-doc",
+        "name": "other-doc",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "purchase order.approved_total"
+            },
+            "operator": ">",
+            "right": {
+              "kind": "literal",
+              "value": "0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "minus",
+        "name": "minus",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "arithmetic",
+              "op": "-",
+              "left": {
+                "kind": "field",
+                "field": "total"
+              },
+              "right": {
+                "kind": "field",
+                "field": "tax"
+              }
+            },
+            "operator": ">=",
+            "right": {
+              "kind": "literal",
+              "value": "100"
+            }
+          }
+        ]
+      },
+      {
+        "id": "range",
+        "name": "range",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "a",
+            "left": {
+              "kind": "field",
+              "field": "total"
+            },
+            "operator": ">",
+            "right": {
+              "kind": "literal",
+              "value": "0"
+            }
+          },
+          {
+            "id": "b",
+            "left": {
+              "kind": "field",
+              "field": "total"
+            },
+            "operator": "<=",
+            "right": {
+              "kind": "literal",
+              "value": "10000"
+            }
+          }
+        ]
+      },
+      {
+        "id": "in",
+        "name": "in",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "currency"
+            },
+            "operator": "IN",
+            "right": {
+              "kind": "literal",
+              "value": "EUR, MAD"
+            }
+          }
+        ]
+      },
+      {
+        "id": "not-in",
+        "name": "not-in",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "currency"
+            },
+            "operator": "NOT_IN",
+            "right": {
+              "kind": "literal",
+              "value": "USD"
+            }
+          }
+        ]
+      },
+      {
+        "id": "in-one",
+        "name": "in-one",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "total"
+            },
+            "operator": "IN",
+            "right": {
+              "kind": "literal",
+              "value": "120"
+            }
+          }
+        ]
+      },
+      {
+        "id": "text",
+        "name": "text",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "vendor"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "acme  sarl"
+            }
+          }
+        ]
+      },
+      {
+        "id": "text-ne",
+        "name": "text-ne",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "vendor"
+            },
+            "operator": "!=",
+            "right": {
+              "kind": "field",
+              "field": "legal_name"
+            }
+          }
+        ]
+      },
+      {
+        "id": "in-field",
+        "name": "in-field",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "vendor"
+            },
+            "operator": "IN",
+            "right": {
+              "kind": "field",
+              "field": "legal_name"
+            }
+          }
+        ]
+      },
+      {
+        "id": "exists",
+        "name": "exists",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "po_number"
+            },
+            "operator": "EXISTS",
+            "right": null
+          }
+        ]
+      },
+      {
+        "id": "empty",
+        "name": "empty",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "notes"
+            },
+            "operator": "IS_EMPTY",
+            "right": null
+          }
+        ]
+      },
+      {
+        "id": "list-exists",
+        "name": "list-exists",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "tags"
+            },
+            "operator": "EXISTS",
+            "right": null
+          }
+        ]
+      },
+      {
+        "id": "bool",
+        "name": "bool",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "paid"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "true"
+            }
+          }
+        ]
+      },
+      {
+        "id": "dates",
+        "name": "dates",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "due_date"
+            },
+            "operator": ">",
+            "right": {
+              "kind": "field",
+              "field": "issue_date"
+            }
+          }
+        ]
+      },
+      {
+        "id": "date-lit",
+        "name": "date-lit",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "issue_date"
+            },
+            "operator": ">=",
+            "right": {
+              "kind": "literal",
+              "value": "2024-01-01"
+            }
+          }
+        ]
+      },
+      {
+        "id": "datetime",
+        "name": "datetime",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "issued_at"
+            },
+            "operator": "<",
+            "right": {
+              "kind": "literal",
+              "value": "2024-01-02T06:00:00Z"
+            }
+          }
+        ]
+      },
+      {
+        "id": "nested",
+        "name": "nested",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "address.city"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "Paris"
+            }
+          }
+        ]
+      },
+      {
+        "id": "prefixed",
+        "name": "prefixed",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "Invoice.total"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "120"
+            }
+          }
+        ]
+      },
+      {
+        "id": "cross",
+        "name": "cross",
+        "scope": "cross",
+        "appliesTo": ["inv", "po"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "invoice.total"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "field",
+              "field": "purchase order.approved_total"
+            }
+          }
+        ]
+      },
+      {
+        "id": "cross-text",
+        "name": "cross-text",
+        "scope": "cross",
+        "appliesTo": ["inv", "po"],
+        "severity": "flag",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "invoice.vendor"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "field",
+              "field": "purchase order.vendor_name"
+            }
+          }
+        ]
+      },
+      {
+        "id": "cross-bank",
+        "name": "cross-bank",
+        "scope": "cross",
+        "appliesTo": ["inv", "bs"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "closing"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "field",
+              "field": "total"
+            }
+          }
+        ]
+      },
+      {
+        "id": "sum",
+        "name": "sum",
+        "scope": "intra",
+        "appliesTo": ["bs"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "aggregate",
+              "fn": "sum_rows",
+              "table": "lines",
+              "column": "Unit Price",
+              "filterColumn": "",
+              "filterContains": ""
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "94"
+            }
+          }
+        ]
+      },
+      {
+        "id": "sum-where",
+        "name": "sum-where",
+        "scope": "intra",
+        "appliesTo": ["bs"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "aggregate",
+              "fn": "sum_rows_where",
+              "table": "lines",
+              "column": "Unit Price",
+              "filterColumn": "Label",
+              "filterContains": "CARD"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "-6"
+            }
+          }
+        ]
+      },
+      {
+        "id": "count-where",
+        "name": "count-where",
+        "scope": "intra",
+        "appliesTo": ["bs"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "aggregate",
+              "fn": "count_rows_where",
+              "table": "lines",
+              "column": "",
+              "filterColumn": "Label",
+              "filterContains": "card"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "3"
+            }
+          }
+        ]
+      },
+      {
+        "id": "sum-vs-field",
+        "name": "sum-vs-field",
+        "scope": "intra",
+        "appliesTo": ["bs"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "aggregate",
+              "fn": "sum_rows",
+              "table": "lines",
+              "column": "Unit Price",
+              "filterColumn": "",
+              "filterContains": ""
+            },
+            "operator": "<=",
+            "right": {
+              "kind": "field",
+              "field": "closing"
+            }
+          }
+        ]
+      },
+      {
+        "id": "table-exists",
+        "name": "table-exists",
+        "scope": "intra",
+        "appliesTo": ["bs"],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "aggregate",
+              "fn": "count_rows_where",
+              "table": "lines",
+              "column": "",
+              "filterColumn": "",
+              "filterContains": ""
+            },
+            "operator": "EXISTS",
+            "right": null
+          }
+        ]
+      },
+      {
+        "id": "two",
+        "name": "two",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "flag",
+        "conditions": [
+          {
+            "id": "a",
+            "left": {
+              "kind": "field",
+              "field": "total"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "literal",
+              "value": "120"
+            }
+          },
+          {
+            "id": "b",
+            "left": {
+              "kind": "field",
+              "field": "tax"
+            },
+            "operator": "<",
+            "right": {
+              "kind": "literal",
+              "value": "10"
+            }
+          }
+        ]
+      },
+      {
+        "id": "all-docs",
+        "name": "all-docs",
+        "scope": "intra",
+        "appliesTo": [],
+        "severity": "reject",
+        "conditions": [
+          {
+            "id": "c",
+            "left": {
+              "kind": "field",
+              "field": "approved_total"
+            },
+            "operator": ">",
+            "right": {
+              "kind": "literal",
+              "value": "0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "empty-rule",
+        "name": "empty-rule",
+        "scope": "intra",
+        "appliesTo": ["inv"],
+        "severity": "reject",
+        "conditions": []
+      }
+    ]
+  },
+  "issues": {
+    "math": [],
+    "mul": [],
+    "div": [],
+    "div-third": [],
+    "order-exact": [],
+    "text-vs-number": [],
+    "text-ne-number": [],
+    "other-doc": [],
+    "minus": [],
+    "range": [],
+    "in": [],
+    "not-in": [],
+    "in-one": [],
+    "text": [],
+    "text-ne": [],
+    "in-field": [],
+    "exists": [],
+    "empty": [],
+    "list-exists": [],
+    "bool": [],
+    "dates": [],
+    "date-lit": [],
+    "datetime": [],
+    "nested": [],
+    "prefixed": [],
+    "cross": [],
+    "cross-text": [],
+    "cross-bank": [],
+    "sum": [],
+    "sum-where": [],
+    "count-where": [],
+    "sum-vs-field": [],
+    "table-exists": [],
+    "two": [],
+    "all-docs": [],
+    "empty-rule": ["empty-rule: Add at least one condition."]
+  },
+  "dumped": [
+    {
+      "id": "math",
+      "name": "math",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "arithmetic",
+            "op": "+",
+            "left": {
+              "kind": "field",
+              "field": "subtotal"
+            },
+            "right": {
+              "kind": "field",
+              "field": "tax"
+            }
+          },
+          "operator": "==",
+          "right": {
+            "kind": "field",
+            "field": "total"
+          }
+        }
+      ]
+    },
+    {
+      "id": "mul",
+      "name": "mul",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "arithmetic",
+            "op": "*",
+            "left": {
+              "kind": "field",
+              "field": "quantity"
+            },
+            "right": {
+              "kind": "field",
+              "field": "unit_price"
+            }
+          },
+          "operator": "==",
+          "right": {
+            "kind": "field",
+            "field": "subtotal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "div",
+      "name": "div",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "arithmetic",
+            "op": "/",
+            "left": {
+              "kind": "field",
+              "field": "total"
+            },
+            "right": {
+              "kind": "field",
+              "field": "quantity"
+            }
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "33.3333333333"
+          }
+        }
+      ]
+    },
+    {
+      "id": "div-third",
+      "name": "div-third",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "arithmetic",
+            "op": "/",
+            "left": {
+              "kind": "field",
+              "field": "subtotal"
+            },
+            "right": {
+              "kind": "field",
+              "field": "parts"
+            }
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "33.3333333333"
+          }
+        }
+      ]
+    },
+    {
+      "id": "order-exact",
+      "name": "order-exact",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "arithmetic",
+            "op": "+",
+            "left": {
+              "kind": "field",
+              "field": "subtotal"
+            },
+            "right": {
+              "kind": "field",
+              "field": "tax"
+            }
+          },
+          "operator": ">",
+          "right": {
+            "kind": "literal",
+            "value": "119.99999999"
+          }
+        }
+      ]
+    },
+    {
+      "id": "text-vs-number",
+      "name": "text-vs-number",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "vendor"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "field",
+            "field": "total"
+          }
+        }
+      ]
+    },
+    {
+      "id": "text-ne-number",
+      "name": "text-ne-number",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "vendor"
+          },
+          "operator": "!=",
+          "right": {
+            "kind": "field",
+            "field": "total"
+          }
+        }
+      ]
+    },
+    {
+      "id": "other-doc",
+      "name": "other-doc",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "purchase order.approved_total"
+          },
+          "operator": ">",
+          "right": {
+            "kind": "literal",
+            "value": "0"
+          }
+        }
+      ]
+    },
+    {
+      "id": "minus",
+      "name": "minus",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "arithmetic",
+            "op": "-",
+            "left": {
+              "kind": "field",
+              "field": "total"
+            },
+            "right": {
+              "kind": "field",
+              "field": "tax"
+            }
+          },
+          "operator": ">=",
+          "right": {
+            "kind": "literal",
+            "value": "100"
+          }
+        }
+      ]
+    },
+    {
+      "id": "range",
+      "name": "range",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "a",
+          "left": {
+            "kind": "field",
+            "field": "total"
+          },
+          "operator": ">",
+          "right": {
+            "kind": "literal",
+            "value": "0"
+          }
+        },
+        {
+          "id": "b",
+          "left": {
+            "kind": "field",
+            "field": "total"
+          },
+          "operator": "<=",
+          "right": {
+            "kind": "literal",
+            "value": "10000"
+          }
+        }
+      ]
+    },
+    {
+      "id": "in",
+      "name": "in",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "currency"
+          },
+          "operator": "IN",
+          "right": {
+            "kind": "literal",
+            "value": "EUR, MAD"
+          }
+        }
+      ]
+    },
+    {
+      "id": "not-in",
+      "name": "not-in",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "currency"
+          },
+          "operator": "NOT_IN",
+          "right": {
+            "kind": "literal",
+            "value": "USD"
+          }
+        }
+      ]
+    },
+    {
+      "id": "in-one",
+      "name": "in-one",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "total"
+          },
+          "operator": "IN",
+          "right": {
+            "kind": "literal",
+            "value": "120"
+          }
+        }
+      ]
+    },
+    {
+      "id": "text",
+      "name": "text",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "vendor"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "acme  sarl"
+          }
+        }
+      ]
+    },
+    {
+      "id": "text-ne",
+      "name": "text-ne",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "vendor"
+          },
+          "operator": "!=",
+          "right": {
+            "kind": "field",
+            "field": "legal_name"
+          }
+        }
+      ]
+    },
+    {
+      "id": "in-field",
+      "name": "in-field",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "vendor"
+          },
+          "operator": "IN",
+          "right": {
+            "kind": "field",
+            "field": "legal_name"
+          }
+        }
+      ]
+    },
+    {
+      "id": "exists",
+      "name": "exists",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "po_number"
+          },
+          "operator": "EXISTS",
+          "right": null
+        }
+      ]
+    },
+    {
+      "id": "empty",
+      "name": "empty",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "notes"
+          },
+          "operator": "IS_EMPTY",
+          "right": null
+        }
+      ]
+    },
+    {
+      "id": "list-exists",
+      "name": "list-exists",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "tags"
+          },
+          "operator": "EXISTS",
+          "right": null
+        }
+      ]
+    },
+    {
+      "id": "bool",
+      "name": "bool",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "paid"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "true"
+          }
+        }
+      ]
+    },
+    {
+      "id": "dates",
+      "name": "dates",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "due_date"
+          },
+          "operator": ">",
+          "right": {
+            "kind": "field",
+            "field": "issue_date"
+          }
+        }
+      ]
+    },
+    {
+      "id": "date-lit",
+      "name": "date-lit",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "issue_date"
+          },
+          "operator": ">=",
+          "right": {
+            "kind": "literal",
+            "value": "2024-01-01"
+          }
+        }
+      ]
+    },
+    {
+      "id": "datetime",
+      "name": "datetime",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "issued_at"
+          },
+          "operator": "<",
+          "right": {
+            "kind": "literal",
+            "value": "2024-01-02T06:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "id": "nested",
+      "name": "nested",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "address.city"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "Paris"
+          }
+        }
+      ]
+    },
+    {
+      "id": "prefixed",
+      "name": "prefixed",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "Invoice.total"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "120"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross",
+      "name": "cross",
+      "scope": "cross",
+      "appliesTo": ["inv", "po"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "invoice.total"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "field",
+            "field": "purchase order.approved_total"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross-text",
+      "name": "cross-text",
+      "scope": "cross",
+      "appliesTo": ["inv", "po"],
+      "severity": "flag",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "invoice.vendor"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "field",
+            "field": "purchase order.vendor_name"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross-bank",
+      "name": "cross-bank",
+      "scope": "cross",
+      "appliesTo": ["inv", "bs"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "closing"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "field",
+            "field": "total"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sum",
+      "name": "sum",
+      "scope": "intra",
+      "appliesTo": ["bs"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "aggregate",
+            "fn": "sum_rows",
+            "table": "lines",
+            "column": "Unit Price",
+            "filterColumn": "",
+            "filterContains": ""
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "94"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sum-where",
+      "name": "sum-where",
+      "scope": "intra",
+      "appliesTo": ["bs"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "aggregate",
+            "fn": "sum_rows_where",
+            "table": "lines",
+            "column": "Unit Price",
+            "filterColumn": "Label",
+            "filterContains": "CARD"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "-6"
+          }
+        }
+      ]
+    },
+    {
+      "id": "count-where",
+      "name": "count-where",
+      "scope": "intra",
+      "appliesTo": ["bs"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "aggregate",
+            "fn": "count_rows_where",
+            "table": "lines",
+            "column": "",
+            "filterColumn": "Label",
+            "filterContains": "card"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "3"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sum-vs-field",
+      "name": "sum-vs-field",
+      "scope": "intra",
+      "appliesTo": ["bs"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "aggregate",
+            "fn": "sum_rows",
+            "table": "lines",
+            "column": "Unit Price",
+            "filterColumn": "",
+            "filterContains": ""
+          },
+          "operator": "<=",
+          "right": {
+            "kind": "field",
+            "field": "closing"
+          }
+        }
+      ]
+    },
+    {
+      "id": "table-exists",
+      "name": "table-exists",
+      "scope": "intra",
+      "appliesTo": ["bs"],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "aggregate",
+            "fn": "count_rows_where",
+            "table": "lines",
+            "column": "",
+            "filterColumn": "",
+            "filterContains": ""
+          },
+          "operator": "EXISTS",
+          "right": null
+        }
+      ]
+    },
+    {
+      "id": "two",
+      "name": "two",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "flag",
+      "conditions": [
+        {
+          "id": "a",
+          "left": {
+            "kind": "field",
+            "field": "total"
+          },
+          "operator": "==",
+          "right": {
+            "kind": "literal",
+            "value": "120"
+          }
+        },
+        {
+          "id": "b",
+          "left": {
+            "kind": "field",
+            "field": "tax"
+          },
+          "operator": "<",
+          "right": {
+            "kind": "literal",
+            "value": "10"
+          }
+        }
+      ]
+    },
+    {
+      "id": "all-docs",
+      "name": "all-docs",
+      "scope": "intra",
+      "appliesTo": [],
+      "severity": "reject",
+      "conditions": [
+        {
+          "id": "c",
+          "left": {
+            "kind": "field",
+            "field": "approved_total"
+          },
+          "operator": ">",
+          "right": {
+            "kind": "literal",
+            "value": "0"
+          }
+        }
+      ]
+    },
+    {
+      "id": "empty-rule",
+      "name": "empty-rule",
+      "scope": "intra",
+      "appliesTo": ["inv"],
+      "severity": "reject",
+      "conditions": []
+    }
+  ],
+  "cases": [
+    {
+      "name": "good",
+      "documents": [
+        {
+          "documentType": "Invoice",
+          "data": {
+            "subtotal": 100,
+            "tax": 20.0,
+            "total": 120.0,
+            "quantity": 4,
+            "unit_price": 25,
+            "parts": 3,
+            "currency": "EUR",
+            "vendor": "ACME SARL",
+            "legal_name": "Acme Sarl Holding",
+            "po_number": "PO-1",
+            "notes": null,
+            "paid": true,
+            "issue_date": "2024-01-15",
+            "due_date": "2024-02-15",
+            "issued_at": "2024-01-02T10:00:00+05:00",
+            "tags": ["a"],
+            "address.city": "paris",
+            "address.zip": "75001"
+          }
+        },
+        {
+          "documentType": "Purchase Order",
+          "data": {
+            "approved_total": 120,
+            "vendor_name": "Acme  sarl"
+          }
+        },
+        {
+          "documentType": "Bank Statement",
+          "data": {
+            "lines": [
+              {
+                "Label": "Card payment",
+                "Unit Price": -10.5
+              },
+              {
+                "Label": "Card refund",
+                "unit_price": 4.5
+              },
+              {
+                "Label": "Transfer",
+                "Unit Price": 100
+              },
+              {
+                "Label": "Card fee",
+                "Unit Price": "n/a"
+              }
+            ],
+            "closing": 120
+          }
+        }
+      ],
+      "results": {
+        "math": {
+          "status": "passed",
+          "fields": ["subtotal", "tax", "total"],
+          "expression": "subtotal + tax == total"
+        },
+        "mul": {
+          "status": "passed",
+          "fields": ["quantity", "unit_price", "subtotal"],
+          "expression": "quantity * unit_price == subtotal"
+        },
+        "div": {
+          "status": "failed",
+          "fields": ["total", "quantity"],
+          "expression": "total / quantity == 33.3333333333"
+        },
+        "div-third": {
+          "status": "passed",
+          "fields": ["subtotal", "parts"],
+          "expression": "subtotal / parts == 33.3333333333"
+        },
+        "order-exact": {
+          "status": "passed",
+          "fields": ["subtotal", "tax"],
+          "expression": "subtotal + tax > 119.99999999"
+        },
+        "text-vs-number": {
+          "status": "failed",
+          "fields": ["vendor", "total"],
+          "expression": "vendor == total"
+        },
+        "text-ne-number": {
+          "status": "passed",
+          "fields": ["vendor", "total"],
+          "expression": "vendor != total"
+        },
+        "other-doc": {
+          "status": "skipped",
+          "fields": ["purchase order.approved_total"],
+          "expression": "purchase order.approved_total > 0"
+        },
+        "minus": {
+          "status": "passed",
+          "fields": ["total", "tax"],
+          "expression": "total - tax >= 100"
+        },
+        "range": {
+          "status": "passed",
+          "fields": ["total"],
+          "expression": "total > 0 and total <= 10000"
+        },
+        "in": {
+          "status": "passed",
+          "fields": ["currency"],
+          "expression": "currency IN \"EUR, MAD\""
+        },
+        "not-in": {
+          "status": "passed",
+          "fields": ["currency"],
+          "expression": "currency NOT_IN \"USD\""
+        },
+        "in-one": {
+          "status": "passed",
+          "fields": ["total"],
+          "expression": "total IN 120"
+        },
+        "text": {
+          "status": "passed",
+          "fields": ["vendor"],
+          "expression": "vendor == \"acme  sarl\""
+        },
+        "text-ne": {
+          "status": "passed",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor != legal_name"
+        },
+        "in-field": {
+          "status": "passed",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor IN legal_name"
+        },
+        "exists": {
+          "status": "passed",
+          "fields": ["po_number"],
+          "expression": "po_number EXISTS"
+        },
+        "empty": {
+          "status": "passed",
+          "fields": ["notes"],
+          "expression": "notes IS_EMPTY"
+        },
+        "list-exists": {
+          "status": "passed",
+          "fields": ["tags"],
+          "expression": "tags EXISTS"
+        },
+        "bool": {
+          "status": "passed",
+          "fields": ["paid"],
+          "expression": "paid == \"true\""
+        },
+        "dates": {
+          "status": "passed",
+          "fields": ["due_date", "issue_date"],
+          "expression": "due_date > issue_date"
+        },
+        "date-lit": {
+          "status": "passed",
+          "fields": ["issue_date"],
+          "expression": "issue_date >= \"2024-01-01\""
+        },
+        "datetime": {
+          "status": "passed",
+          "fields": ["issued_at"],
+          "expression": "issued_at < \"2024-01-02T06:00:00Z\""
+        },
+        "nested": {
+          "status": "passed",
+          "fields": ["address.city"],
+          "expression": "address.city == \"Paris\""
+        },
+        "prefixed": {
+          "status": "passed",
+          "fields": ["Invoice.total"],
+          "expression": "Invoice.total == 120"
+        },
+        "cross": {
+          "status": "passed",
+          "fields": ["invoice.total", "purchase order.approved_total"],
+          "expression": "invoice.total == purchase order.approved_total"
+        },
+        "cross-text": {
+          "status": "passed",
+          "fields": ["invoice.vendor", "purchase order.vendor_name"],
+          "expression": "invoice.vendor == purchase order.vendor_name"
+        },
+        "cross-bank": {
+          "status": "passed",
+          "fields": ["closing", "total"],
+          "expression": "closing == total"
+        },
+        "sum": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "sum_rows(lines, Unit Price) == 94"
+        },
+        "sum-where": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "sum_rows_where(lines, Unit Price, Label, contains \"CARD\") == -6"
+        },
+        "count-where": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, Label, contains \"card\") == 3"
+        },
+        "sum-vs-field": {
+          "status": "passed",
+          "fields": ["lines", "closing"],
+          "expression": "sum_rows(lines, Unit Price) <= closing"
+        },
+        "table-exists": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, , contains \"\") EXISTS"
+        },
+        "two": {
+          "status": "failed",
+          "fields": ["tax"],
+          "expression": "total == 120 and tax < 10"
+        },
+        "all-docs": {
+          "status": "passed",
+          "fields": ["approved_total"],
+          "expression": "approved_total > 0"
+        },
+        "empty-rule": {
+          "status": "skipped",
+          "fields": [],
+          "expression": ""
+        }
+      }
+    },
+    {
+      "name": "bad",
+      "documents": [
+        {
+          "documentType": "Invoice",
+          "data": {
+            "subtotal": 100,
+            "tax": 21,
+            "total": 120.01,
+            "quantity": 3,
+            "unit_price": 25,
+            "parts": 7,
+            "currency": "USD",
+            "vendor": "Other Ltd",
+            "legal_name": "Acme Sarl Holding",
+            "po_number": "",
+            "notes": "late",
+            "paid": false,
+            "issue_date": "2023-12-31",
+            "due_date": "2024-01-01",
+            "issued_at": "2024-01-02T07:00:00+00:00",
+            "tags": [],
+            "address.city": "Lyon",
+            "address.zip": "75001"
+          }
+        },
+        {
+          "documentType": "Purchase Order",
+          "data": {
+            "approved_total": 100,
+            "vendor_name": "Acme"
+          }
+        },
+        {
+          "documentType": "Bank Statement",
+          "data": {
+            "lines": [
+              {
+                "Label": "Card payment",
+                "Unit Price": -10.5
+              },
+              {
+                "Label": "Card refund",
+                "unit_price": 4.5
+              }
+            ],
+            "closing": -100
+          }
+        }
+      ],
+      "results": {
+        "math": {
+          "status": "failed",
+          "fields": ["subtotal", "tax", "total"],
+          "expression": "subtotal + tax == total"
+        },
+        "mul": {
+          "status": "failed",
+          "fields": ["quantity", "unit_price", "subtotal"],
+          "expression": "quantity * unit_price == subtotal"
+        },
+        "div": {
+          "status": "failed",
+          "fields": ["total", "quantity"],
+          "expression": "total / quantity == 33.3333333333"
+        },
+        "div-third": {
+          "status": "failed",
+          "fields": ["subtotal", "parts"],
+          "expression": "subtotal / parts == 33.3333333333"
+        },
+        "order-exact": {
+          "status": "passed",
+          "fields": ["subtotal", "tax"],
+          "expression": "subtotal + tax > 119.99999999"
+        },
+        "text-vs-number": {
+          "status": "failed",
+          "fields": ["vendor", "total"],
+          "expression": "vendor == total"
+        },
+        "text-ne-number": {
+          "status": "passed",
+          "fields": ["vendor", "total"],
+          "expression": "vendor != total"
+        },
+        "other-doc": {
+          "status": "skipped",
+          "fields": ["purchase order.approved_total"],
+          "expression": "purchase order.approved_total > 0"
+        },
+        "minus": {
+          "status": "failed",
+          "fields": ["total", "tax"],
+          "expression": "total - tax >= 100"
+        },
+        "range": {
+          "status": "passed",
+          "fields": ["total"],
+          "expression": "total > 0 and total <= 10000"
+        },
+        "in": {
+          "status": "failed",
+          "fields": ["currency"],
+          "expression": "currency IN \"EUR, MAD\""
+        },
+        "not-in": {
+          "status": "failed",
+          "fields": ["currency"],
+          "expression": "currency NOT_IN \"USD\""
+        },
+        "in-one": {
+          "status": "failed",
+          "fields": ["total"],
+          "expression": "total IN 120"
+        },
+        "text": {
+          "status": "failed",
+          "fields": ["vendor"],
+          "expression": "vendor == \"acme  sarl\""
+        },
+        "text-ne": {
+          "status": "passed",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor != legal_name"
+        },
+        "in-field": {
+          "status": "failed",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor IN legal_name"
+        },
+        "exists": {
+          "status": "failed",
+          "fields": ["po_number"],
+          "expression": "po_number EXISTS"
+        },
+        "empty": {
+          "status": "failed",
+          "fields": ["notes"],
+          "expression": "notes IS_EMPTY"
+        },
+        "list-exists": {
+          "status": "failed",
+          "fields": ["tags"],
+          "expression": "tags EXISTS"
+        },
+        "bool": {
+          "status": "failed",
+          "fields": ["paid"],
+          "expression": "paid == \"true\""
+        },
+        "dates": {
+          "status": "passed",
+          "fields": ["due_date", "issue_date"],
+          "expression": "due_date > issue_date"
+        },
+        "date-lit": {
+          "status": "failed",
+          "fields": ["issue_date"],
+          "expression": "issue_date >= \"2024-01-01\""
+        },
+        "datetime": {
+          "status": "failed",
+          "fields": ["issued_at"],
+          "expression": "issued_at < \"2024-01-02T06:00:00Z\""
+        },
+        "nested": {
+          "status": "failed",
+          "fields": ["address.city"],
+          "expression": "address.city == \"Paris\""
+        },
+        "prefixed": {
+          "status": "failed",
+          "fields": ["Invoice.total"],
+          "expression": "Invoice.total == 120"
+        },
+        "cross": {
+          "status": "failed",
+          "fields": ["invoice.total", "purchase order.approved_total"],
+          "expression": "invoice.total == purchase order.approved_total"
+        },
+        "cross-text": {
+          "status": "failed",
+          "fields": ["invoice.vendor", "purchase order.vendor_name"],
+          "expression": "invoice.vendor == purchase order.vendor_name"
+        },
+        "cross-bank": {
+          "status": "failed",
+          "fields": ["closing", "total"],
+          "expression": "closing == total"
+        },
+        "sum": {
+          "status": "failed",
+          "fields": ["lines"],
+          "expression": "sum_rows(lines, Unit Price) == 94"
+        },
+        "sum-where": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "sum_rows_where(lines, Unit Price, Label, contains \"CARD\") == -6"
+        },
+        "count-where": {
+          "status": "failed",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, Label, contains \"card\") == 3"
+        },
+        "sum-vs-field": {
+          "status": "failed",
+          "fields": ["lines", "closing"],
+          "expression": "sum_rows(lines, Unit Price) <= closing"
+        },
+        "table-exists": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, , contains \"\") EXISTS"
+        },
+        "two": {
+          "status": "failed",
+          "fields": ["total", "tax"],
+          "expression": "total == 120 and tax < 10"
+        },
+        "all-docs": {
+          "status": "passed",
+          "fields": ["approved_total"],
+          "expression": "approved_total > 0"
+        },
+        "empty-rule": {
+          "status": "skipped",
+          "fields": [],
+          "expression": ""
+        }
+      }
+    },
+    {
+      "name": "missing",
+      "documents": [
+        {
+          "documentType": "Invoice",
+          "data": {
+            "subtotal": null,
+            "tax": null,
+            "total": null,
+            "quantity": null,
+            "unit_price": null,
+            "parts": null,
+            "currency": null,
+            "vendor": null,
+            "legal_name": null,
+            "po_number": null,
+            "notes": null,
+            "paid": null,
+            "issue_date": null,
+            "due_date": null,
+            "issued_at": null,
+            "tags": null,
+            "address.city": null,
+            "address.zip": null
+          }
+        },
+        {
+          "documentType": "Bank Statement",
+          "data": {
+            "lines": null,
+            "closing": null
+          }
+        }
+      ],
+      "results": {
+        "math": {
+          "status": "skipped",
+          "fields": ["subtotal", "tax", "total"],
+          "expression": "subtotal + tax == total"
+        },
+        "mul": {
+          "status": "skipped",
+          "fields": ["quantity", "unit_price", "subtotal"],
+          "expression": "quantity * unit_price == subtotal"
+        },
+        "div": {
+          "status": "skipped",
+          "fields": ["total", "quantity"],
+          "expression": "total / quantity == 33.3333333333"
+        },
+        "div-third": {
+          "status": "skipped",
+          "fields": ["subtotal", "parts"],
+          "expression": "subtotal / parts == 33.3333333333"
+        },
+        "order-exact": {
+          "status": "skipped",
+          "fields": ["subtotal", "tax"],
+          "expression": "subtotal + tax > 119.99999999"
+        },
+        "text-vs-number": {
+          "status": "skipped",
+          "fields": ["vendor", "total"],
+          "expression": "vendor == total"
+        },
+        "text-ne-number": {
+          "status": "skipped",
+          "fields": ["vendor", "total"],
+          "expression": "vendor != total"
+        },
+        "other-doc": {
+          "status": "skipped",
+          "fields": ["purchase order.approved_total"],
+          "expression": "purchase order.approved_total > 0"
+        },
+        "minus": {
+          "status": "skipped",
+          "fields": ["total", "tax"],
+          "expression": "total - tax >= 100"
+        },
+        "range": {
+          "status": "skipped",
+          "fields": ["total"],
+          "expression": "total > 0 and total <= 10000"
+        },
+        "in": {
+          "status": "skipped",
+          "fields": ["currency"],
+          "expression": "currency IN \"EUR, MAD\""
+        },
+        "not-in": {
+          "status": "skipped",
+          "fields": ["currency"],
+          "expression": "currency NOT_IN \"USD\""
+        },
+        "in-one": {
+          "status": "skipped",
+          "fields": ["total"],
+          "expression": "total IN 120"
+        },
+        "text": {
+          "status": "skipped",
+          "fields": ["vendor"],
+          "expression": "vendor == \"acme  sarl\""
+        },
+        "text-ne": {
+          "status": "skipped",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor != legal_name"
+        },
+        "in-field": {
+          "status": "skipped",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor IN legal_name"
+        },
+        "exists": {
+          "status": "failed",
+          "fields": ["po_number"],
+          "expression": "po_number EXISTS"
+        },
+        "empty": {
+          "status": "passed",
+          "fields": ["notes"],
+          "expression": "notes IS_EMPTY"
+        },
+        "list-exists": {
+          "status": "failed",
+          "fields": ["tags"],
+          "expression": "tags EXISTS"
+        },
+        "bool": {
+          "status": "skipped",
+          "fields": ["paid"],
+          "expression": "paid == \"true\""
+        },
+        "dates": {
+          "status": "skipped",
+          "fields": ["due_date", "issue_date"],
+          "expression": "due_date > issue_date"
+        },
+        "date-lit": {
+          "status": "skipped",
+          "fields": ["issue_date"],
+          "expression": "issue_date >= \"2024-01-01\""
+        },
+        "datetime": {
+          "status": "skipped",
+          "fields": ["issued_at"],
+          "expression": "issued_at < \"2024-01-02T06:00:00Z\""
+        },
+        "nested": {
+          "status": "skipped",
+          "fields": ["address.city"],
+          "expression": "address.city == \"Paris\""
+        },
+        "prefixed": {
+          "status": "skipped",
+          "fields": ["Invoice.total"],
+          "expression": "Invoice.total == 120"
+        },
+        "cross": {
+          "status": "skipped",
+          "fields": ["invoice.total", "purchase order.approved_total"],
+          "expression": "invoice.total == purchase order.approved_total"
+        },
+        "cross-text": {
+          "status": "skipped",
+          "fields": ["invoice.vendor", "purchase order.vendor_name"],
+          "expression": "invoice.vendor == purchase order.vendor_name"
+        },
+        "cross-bank": {
+          "status": "skipped",
+          "fields": ["closing", "total"],
+          "expression": "closing == total"
+        },
+        "sum": {
+          "status": "skipped",
+          "fields": ["lines"],
+          "expression": "sum_rows(lines, Unit Price) == 94"
+        },
+        "sum-where": {
+          "status": "skipped",
+          "fields": ["lines"],
+          "expression": "sum_rows_where(lines, Unit Price, Label, contains \"CARD\") == -6"
+        },
+        "count-where": {
+          "status": "skipped",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, Label, contains \"card\") == 3"
+        },
+        "sum-vs-field": {
+          "status": "skipped",
+          "fields": ["lines", "closing"],
+          "expression": "sum_rows(lines, Unit Price) <= closing"
+        },
+        "table-exists": {
+          "status": "failed",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, , contains \"\") EXISTS"
+        },
+        "two": {
+          "status": "skipped",
+          "fields": ["total", "tax"],
+          "expression": "total == 120 and tax < 10"
+        },
+        "all-docs": {
+          "status": "skipped",
+          "fields": ["approved_total"],
+          "expression": "approved_total > 0"
+        },
+        "empty-rule": {
+          "status": "skipped",
+          "fields": [],
+          "expression": ""
+        }
+      }
+    },
+    {
+      "name": "mistyped",
+      "documents": [
+        {
+          "documentType": "Invoice",
+          "data": {
+            "subtotal": 100,
+            "tax": 20.0,
+            "total": "120,00",
+            "quantity": 4,
+            "unit_price": 25,
+            "parts": 3,
+            "currency": "EUR",
+            "vendor": "ACME SARL",
+            "legal_name": "Acme Sarl Holding",
+            "po_number": "PO-1",
+            "notes": null,
+            "paid": "yes",
+            "issue_date": "15/01/2024",
+            "due_date": "2024-02-15",
+            "issued_at": "2024-01-02T10:00:00+05:00",
+            "tags": ["a"],
+            "address.city": "paris",
+            "address.zip": "75001"
+          }
+        },
+        {
+          "documentType": "Purchase Order",
+          "data": {
+            "approved_total": 120,
+            "vendor_name": "Acme  sarl"
+          }
+        },
+        {
+          "documentType": "Bank Statement",
+          "data": {
+            "lines": "none",
+            "closing": "1 000"
+          }
+        }
+      ],
+      "results": {
+        "math": {
+          "status": "skipped",
+          "fields": ["subtotal", "tax", "total"],
+          "expression": "subtotal + tax == total"
+        },
+        "mul": {
+          "status": "passed",
+          "fields": ["quantity", "unit_price", "subtotal"],
+          "expression": "quantity * unit_price == subtotal"
+        },
+        "div": {
+          "status": "skipped",
+          "fields": ["total", "quantity"],
+          "expression": "total / quantity == 33.3333333333"
+        },
+        "div-third": {
+          "status": "passed",
+          "fields": ["subtotal", "parts"],
+          "expression": "subtotal / parts == 33.3333333333"
+        },
+        "order-exact": {
+          "status": "passed",
+          "fields": ["subtotal", "tax"],
+          "expression": "subtotal + tax > 119.99999999"
+        },
+        "text-vs-number": {
+          "status": "skipped",
+          "fields": ["vendor", "total"],
+          "expression": "vendor == total"
+        },
+        "text-ne-number": {
+          "status": "skipped",
+          "fields": ["vendor", "total"],
+          "expression": "vendor != total"
+        },
+        "other-doc": {
+          "status": "skipped",
+          "fields": ["purchase order.approved_total"],
+          "expression": "purchase order.approved_total > 0"
+        },
+        "minus": {
+          "status": "skipped",
+          "fields": ["total", "tax"],
+          "expression": "total - tax >= 100"
+        },
+        "range": {
+          "status": "skipped",
+          "fields": ["total"],
+          "expression": "total > 0 and total <= 10000"
+        },
+        "in": {
+          "status": "passed",
+          "fields": ["currency"],
+          "expression": "currency IN \"EUR, MAD\""
+        },
+        "not-in": {
+          "status": "passed",
+          "fields": ["currency"],
+          "expression": "currency NOT_IN \"USD\""
+        },
+        "in-one": {
+          "status": "skipped",
+          "fields": ["total"],
+          "expression": "total IN 120"
+        },
+        "text": {
+          "status": "passed",
+          "fields": ["vendor"],
+          "expression": "vendor == \"acme  sarl\""
+        },
+        "text-ne": {
+          "status": "passed",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor != legal_name"
+        },
+        "in-field": {
+          "status": "passed",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor IN legal_name"
+        },
+        "exists": {
+          "status": "passed",
+          "fields": ["po_number"],
+          "expression": "po_number EXISTS"
+        },
+        "empty": {
+          "status": "passed",
+          "fields": ["notes"],
+          "expression": "notes IS_EMPTY"
+        },
+        "list-exists": {
+          "status": "passed",
+          "fields": ["tags"],
+          "expression": "tags EXISTS"
+        },
+        "bool": {
+          "status": "skipped",
+          "fields": ["paid"],
+          "expression": "paid == \"true\""
+        },
+        "dates": {
+          "status": "skipped",
+          "fields": ["due_date", "issue_date"],
+          "expression": "due_date > issue_date"
+        },
+        "date-lit": {
+          "status": "skipped",
+          "fields": ["issue_date"],
+          "expression": "issue_date >= \"2024-01-01\""
+        },
+        "datetime": {
+          "status": "passed",
+          "fields": ["issued_at"],
+          "expression": "issued_at < \"2024-01-02T06:00:00Z\""
+        },
+        "nested": {
+          "status": "passed",
+          "fields": ["address.city"],
+          "expression": "address.city == \"Paris\""
+        },
+        "prefixed": {
+          "status": "skipped",
+          "fields": ["Invoice.total"],
+          "expression": "Invoice.total == 120"
+        },
+        "cross": {
+          "status": "skipped",
+          "fields": ["invoice.total", "purchase order.approved_total"],
+          "expression": "invoice.total == purchase order.approved_total"
+        },
+        "cross-text": {
+          "status": "passed",
+          "fields": ["invoice.vendor", "purchase order.vendor_name"],
+          "expression": "invoice.vendor == purchase order.vendor_name"
+        },
+        "cross-bank": {
+          "status": "skipped",
+          "fields": ["closing", "total"],
+          "expression": "closing == total"
+        },
+        "sum": {
+          "status": "skipped",
+          "fields": ["lines"],
+          "expression": "sum_rows(lines, Unit Price) == 94"
+        },
+        "sum-where": {
+          "status": "skipped",
+          "fields": ["lines"],
+          "expression": "sum_rows_where(lines, Unit Price, Label, contains \"CARD\") == -6"
+        },
+        "count-where": {
+          "status": "skipped",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, Label, contains \"card\") == 3"
+        },
+        "sum-vs-field": {
+          "status": "skipped",
+          "fields": ["lines", "closing"],
+          "expression": "sum_rows(lines, Unit Price) <= closing"
+        },
+        "table-exists": {
+          "status": "failed",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, , contains \"\") EXISTS"
+        },
+        "two": {
+          "status": "failed",
+          "fields": ["tax"],
+          "expression": "total == 120 and tax < 10"
+        },
+        "all-docs": {
+          "status": "passed",
+          "fields": ["approved_total"],
+          "expression": "approved_total > 0"
+        },
+        "empty-rule": {
+          "status": "skipped",
+          "fields": [],
+          "expression": ""
+        }
+      }
+    },
+    {
+      "name": "no_po",
+      "documents": [
+        {
+          "documentType": "Invoice",
+          "data": {
+            "subtotal": 100,
+            "tax": 20.0,
+            "total": 120.0,
+            "quantity": 4,
+            "unit_price": 25,
+            "parts": 3,
+            "currency": "EUR",
+            "vendor": "ACME SARL",
+            "legal_name": "Acme Sarl Holding",
+            "po_number": "PO-1",
+            "notes": null,
+            "paid": true,
+            "issue_date": "2024-01-15",
+            "due_date": "2024-02-15",
+            "issued_at": "2024-01-02T10:00:00+05:00",
+            "tags": ["a"],
+            "address.city": "paris",
+            "address.zip": "75001"
+          }
+        },
+        {
+          "documentType": "Bank Statement",
+          "data": {
+            "lines": [
+              {
+                "Label": "Card payment",
+                "Unit Price": -10.5
+              },
+              {
+                "Label": "Card refund",
+                "unit_price": 4.5
+              },
+              {
+                "Label": "Transfer",
+                "Unit Price": 100
+              },
+              {
+                "Label": "Card fee",
+                "Unit Price": "n/a"
+              }
+            ],
+            "closing": 120
+          }
+        }
+      ],
+      "results": {
+        "math": {
+          "status": "passed",
+          "fields": ["subtotal", "tax", "total"],
+          "expression": "subtotal + tax == total"
+        },
+        "mul": {
+          "status": "passed",
+          "fields": ["quantity", "unit_price", "subtotal"],
+          "expression": "quantity * unit_price == subtotal"
+        },
+        "div": {
+          "status": "failed",
+          "fields": ["total", "quantity"],
+          "expression": "total / quantity == 33.3333333333"
+        },
+        "div-third": {
+          "status": "passed",
+          "fields": ["subtotal", "parts"],
+          "expression": "subtotal / parts == 33.3333333333"
+        },
+        "order-exact": {
+          "status": "passed",
+          "fields": ["subtotal", "tax"],
+          "expression": "subtotal + tax > 119.99999999"
+        },
+        "text-vs-number": {
+          "status": "failed",
+          "fields": ["vendor", "total"],
+          "expression": "vendor == total"
+        },
+        "text-ne-number": {
+          "status": "passed",
+          "fields": ["vendor", "total"],
+          "expression": "vendor != total"
+        },
+        "other-doc": {
+          "status": "skipped",
+          "fields": ["purchase order.approved_total"],
+          "expression": "purchase order.approved_total > 0"
+        },
+        "minus": {
+          "status": "passed",
+          "fields": ["total", "tax"],
+          "expression": "total - tax >= 100"
+        },
+        "range": {
+          "status": "passed",
+          "fields": ["total"],
+          "expression": "total > 0 and total <= 10000"
+        },
+        "in": {
+          "status": "passed",
+          "fields": ["currency"],
+          "expression": "currency IN \"EUR, MAD\""
+        },
+        "not-in": {
+          "status": "passed",
+          "fields": ["currency"],
+          "expression": "currency NOT_IN \"USD\""
+        },
+        "in-one": {
+          "status": "passed",
+          "fields": ["total"],
+          "expression": "total IN 120"
+        },
+        "text": {
+          "status": "passed",
+          "fields": ["vendor"],
+          "expression": "vendor == \"acme  sarl\""
+        },
+        "text-ne": {
+          "status": "passed",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor != legal_name"
+        },
+        "in-field": {
+          "status": "passed",
+          "fields": ["vendor", "legal_name"],
+          "expression": "vendor IN legal_name"
+        },
+        "exists": {
+          "status": "passed",
+          "fields": ["po_number"],
+          "expression": "po_number EXISTS"
+        },
+        "empty": {
+          "status": "passed",
+          "fields": ["notes"],
+          "expression": "notes IS_EMPTY"
+        },
+        "list-exists": {
+          "status": "passed",
+          "fields": ["tags"],
+          "expression": "tags EXISTS"
+        },
+        "bool": {
+          "status": "passed",
+          "fields": ["paid"],
+          "expression": "paid == \"true\""
+        },
+        "dates": {
+          "status": "passed",
+          "fields": ["due_date", "issue_date"],
+          "expression": "due_date > issue_date"
+        },
+        "date-lit": {
+          "status": "passed",
+          "fields": ["issue_date"],
+          "expression": "issue_date >= \"2024-01-01\""
+        },
+        "datetime": {
+          "status": "passed",
+          "fields": ["issued_at"],
+          "expression": "issued_at < \"2024-01-02T06:00:00Z\""
+        },
+        "nested": {
+          "status": "passed",
+          "fields": ["address.city"],
+          "expression": "address.city == \"Paris\""
+        },
+        "prefixed": {
+          "status": "passed",
+          "fields": ["Invoice.total"],
+          "expression": "Invoice.total == 120"
+        },
+        "cross": {
+          "status": "skipped",
+          "fields": ["invoice.total", "purchase order.approved_total"],
+          "expression": "invoice.total == purchase order.approved_total"
+        },
+        "cross-text": {
+          "status": "skipped",
+          "fields": ["invoice.vendor", "purchase order.vendor_name"],
+          "expression": "invoice.vendor == purchase order.vendor_name"
+        },
+        "cross-bank": {
+          "status": "passed",
+          "fields": ["closing", "total"],
+          "expression": "closing == total"
+        },
+        "sum": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "sum_rows(lines, Unit Price) == 94"
+        },
+        "sum-where": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "sum_rows_where(lines, Unit Price, Label, contains \"CARD\") == -6"
+        },
+        "count-where": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, Label, contains \"card\") == 3"
+        },
+        "sum-vs-field": {
+          "status": "passed",
+          "fields": ["lines", "closing"],
+          "expression": "sum_rows(lines, Unit Price) <= closing"
+        },
+        "table-exists": {
+          "status": "passed",
+          "fields": ["lines"],
+          "expression": "count_rows_where(lines, , contains \"\") EXISTS"
+        },
+        "two": {
+          "status": "failed",
+          "fields": ["tax"],
+          "expression": "total == 120 and tax < 10"
+        },
+        "all-docs": {
+          "status": "skipped",
+          "fields": ["approved_total"],
+          "expression": "approved_total > 0"
+        },
+        "empty-rule": {
+          "status": "skipped",
+          "fields": [],
+          "expression": ""
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+[project]
+name = "repody-rules"
+version = "0.1.0"
+description = "Repody's rules engine: typed, deterministic checks on extracted document fields"
+requires-python = ">=3.14"
+dependencies = ["pydantic>=2.14.3", "babel>=2.17.0", "python-stdnum>=2.1", "tzdata>=2025.2"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/repody_rules"]
+
+[tool.importlinter]
+root_package = "repody_rules"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Rules are a pure package: no I/O, database, web framework or queue (ADR 015)"
+type = "forbidden"
+source_modules = ["repody_rules"]
+forbidden_modules = [
+  "fastapi",
+  "starlette",
+  "sqlalchemy",
+  "asyncpg",
+  "alembic",
+  "hatchet_sdk",
+  "boto3",
+  "httpx",
+  "repody_common",
+]
+
+[tool.pyright]
+include = ["src", "tests"]
+strict = ["src"]
+pythonVersion = "3.14"
+typeCheckingMode = "standard"
+venvPath = "../.."
+venv = ".venv"
+
+[tool.pytest]
+strict = true
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
+addopts = [
+  "--cov=repody_rules",
+  "--cov-branch",
+  "--cov-report=term-missing:skip-covered",
+  "--cov-fail-under=90",
+]

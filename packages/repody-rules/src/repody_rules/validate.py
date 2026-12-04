@@ -1,0 +1,277 @@
+"""What keeps a definition from being saved: rules left incomplete, names no schema has, and
+operators or literals that do not fit the types they read.
+
+1.0's conditions get 1.0's messages, the first problem of each condition only.
+"""
+
+from collections.abc import Iterator
+
+from repody_rules.describe import describe
+from repody_rules.model import (
+    Abs,
+    Agg,
+    Aggregate,
+    All,
+    AnyOf,
+    Arithmetic,
+    Calc,
+    Column,
+    Condition,
+    DateDiff,
+    DateShift,
+    Definition,
+    FieldRef,
+    ForEachRow,
+    Issue,
+    LiteralValue,
+    Predicate,
+    Round,
+    TextEquals,
+    Value,
+    Within,
+)
+from repody_rules.schema import (
+    NUMBER_TYPES,
+    TABLE_TYPE,
+    Schema,
+    Scope,
+    UnresolvedError,
+    field_key,
+    is_list_type,
+    operators_for,
+    static_type,
+)
+from repody_rules.values import id_validator, literal, locale_name, zone
+
+Found = tuple[str, str, str]  # (path, code, message)
+DATE_TYPES = frozenset({"date", "date-time"})
+
+
+def _field(name: str, scope: Scope, path: str) -> Iterator[Found]:
+    try:
+        scope.schema.resolve(name, scope.allowed)
+    except UnresolvedError as exc:
+        if exc.ambiguous:
+            yield path, "ambiguous_field", f"{name} is in several documents: name the document."
+        else:
+            yield path, "unknown_field", f"Unknown field {name}: it is not in the document schemas."
+
+
+def _typed(
+    node: Value, wanted: frozenset[str], what: str, scope: Scope, path: str
+) -> Iterator[Found]:
+    """``node`` is valid and of a ``wanted`` type (a literal must read as the first one)."""
+    issues = list(_value(node, scope, path))
+    yield from issues
+    if issues:
+        return
+    if isinstance(node, LiteralValue):
+        try:
+            literal(node.value, min(wanted))
+        except ValueError:
+            yield path, "bad_literal", f"{node.value!r} is not a {what}."
+    elif (found := static_type(node, scope)) not in wanted:
+        yield path, "type_mismatch", f"{describe(node)} is not a {what}; it is {found}."
+
+
+def _table(name: str, scope: Scope, path: str) -> Iterator[Found]:
+    issues = list(_field(name, scope, path))
+    yield from issues
+    if not issues and scope.schema.resolve(name, scope.allowed).template_type != TABLE_TYPE:
+        yield path, "type_mismatch", f"{name} is not an object-array field."
+
+
+def _value(node: Value, scope: Scope, path: str) -> Iterator[Found]:
+    numbers = NUMBER_TYPES
+    match node:
+        case FieldRef(field=name):
+            if not name.strip():
+                yield path, "incomplete", "Choose a field."
+            else:
+                yield from _field(name, scope, path)
+        case LiteralValue():
+            pass
+        case Arithmetic(left=a, right=b):
+            if not (a.field.strip() and b.field.strip()):
+                yield path, "incomplete", "Choose both fields of the arithmetic."
+                return
+            for ref in (a, b):
+                yield from _field(ref.field, scope, path)
+            for ref in (a, b):
+                if static_type(ref, scope) not in numbers | {None}:
+                    yield (
+                        path,
+                        "type_mismatch",
+                        f"Arithmetic needs number fields; {ref.field} is not a number.",
+                    )
+        case Aggregate(fn=fn, table=table, column=column):
+            if not table.strip():
+                yield path, "incomplete", "Choose the table field to aggregate."
+            elif fn != "count_rows_where" and not column.strip():
+                yield path, "incomplete", "Choose the column to sum."
+            else:
+                yield from _legacy_aggregate(node, scope, path)
+        case Calc(args=args):
+            for i, arg in enumerate(args):
+                yield from _typed(arg, numbers, "number", scope, f"{path}.args[{i}]")
+        case Abs(value=inner) | Round(value=inner):
+            yield from _typed(inner, numbers, "number", scope, f"{path}.value")
+        case Agg(fn=fn, table=table, column=column, where=where):
+            issues = list(_table(table, scope, path))
+            yield from issues
+            if issues:
+                return
+            rows = Scope(scope.schema, scope.allowed, scope.schema.resolve(table, scope.allowed))
+            if fn != "count" and not column.strip():
+                yield path, "incomplete", "Choose the column."
+            elif fn != "count":
+                yield from _typed(
+                    Column(kind="column", column=column), numbers, "number", rows, path
+                )
+            if where:
+                yield from _predicate(where, rows, f"{path}.where")
+        case Column(column=column):
+            if scope.table is None:
+                yield path, "no_row", "A column is read only inside a row check."
+            elif scope.column(column) is None:
+                yield path, "unknown_column", f"Unknown column {column}."
+        case DateDiff(start=start, end=end):
+            yield from _typed(start, DATE_TYPES, "date", scope, f"{path}.start")
+            yield from _typed(end, DATE_TYPES, "date", scope, f"{path}.end")
+        case DateShift(value=inner):
+            yield from _typed(inner, DATE_TYPES, "date", scope, f"{path}.value")
+
+
+def _legacy_aggregate(node: Aggregate, scope: Scope, path: str) -> Iterator[Found]:
+    issues = list(_field(node.table, scope, path))
+    if issues:
+        yield from issues
+        return
+    leaf = scope.schema.resolve(node.table, scope.allowed)
+    for column in (node.column, node.filter_column):
+        if column.strip() and field_key(column) not in leaf.columns:
+            yield path, "unknown_column", f"Unknown column {column} in {node.table}."
+            return
+    if leaf.template_type != TABLE_TYPE:
+        yield path, "type_mismatch", f"{node.table} is not an object-array field."
+    elif node.fn != "count_rows_where":
+        found = leaf.columns[field_key(node.column)][1]
+        if found not in NUMBER_TYPES:
+            yield path, "type_mismatch", f"Sums need a number column; {node.column} is {found}."
+
+
+def _condition(node: Condition, scope: Scope, path: str) -> Iterator[Found]:
+    """1.0's checks, in 1.0's order: what is incomplete, then unknown, then mistyped."""
+    right = node.right
+    unary = node.operator in ("EXISTS", "IS_EMPTY")
+    if isinstance(node.left, FieldRef) and not node.left.field.strip():
+        yield path, "incomplete", "Choose a field on the left."
+        return
+    issues = list(_value(node.left, scope, f"{path}.left"))
+    if incomplete := [issue for issue in issues if issue[1] == "incomplete"]:
+        yield incomplete[0]
+        return
+    match right:
+        case None:
+            filled = False
+        case FieldRef(field=text) | LiteralValue(value=text):
+            filled = bool(text.strip())
+        case _:
+            filled = True
+    if not unary and not filled:
+        yield path, "incomplete", "Enter a value or field on the right."
+        return
+    if right is not None and not unary:
+        issues += _value(right, scope, f"{path}.right")
+    if issues:
+        yield issues[0]
+        return
+    kind = static_type(node.left, scope) or (static_type(right, scope) if right else None)
+    if kind and node.operator not in operators_for(kind):
+        if is_list_type(kind) or kind == TABLE_TYPE:
+            yield path, "operator", f"{kind} fields are lists: check them with EXISTS or IS_EMPTY."
+        else:
+            yield (
+                path,
+                "operator",
+                f"{node.operator} compares numbers or dates; the left side is {kind}.",
+            )
+        return
+    for side in (node.left, right):
+        if isinstance(side, LiteralValue) and not unary:
+            parts = side.value.split(",") if node.operator in ("IN", "NOT_IN") else [side.value]
+            try:
+                for part in parts:
+                    literal(part, kind)
+            except ValueError:
+                yield path, "bad_literal", f"{side.value!r} is not a {kind} value."
+                return
+
+
+def _predicate(node: Predicate, scope: Scope, path: str) -> Iterator[Found]:
+    match node:
+        case Condition():
+            yield from _condition(node, scope, path)
+        case All(predicates=items) | AnyOf(predicates=items):
+            for i, item in enumerate(items):
+                yield from _predicate(item, scope, f"{path}.predicates[{i}]")
+        case ForEachRow(table=table, predicate=inner):
+            issues = list(_table(table, scope, path))
+            yield from issues
+            if not issues:
+                rows = Scope(
+                    scope.schema, scope.allowed, scope.schema.resolve(table, scope.allowed)
+                )
+                yield from _predicate(inner, rows, f"{path}.predicate")
+        case TextEquals(left=a, right=b, normaliser=normaliser, scheme=scheme):
+            yield from _value(a, scope, f"{path}.left")
+            yield from _value(b, scope, f"{path}.right")
+            if normaliser == "id":
+                try:
+                    id_validator(scheme)
+                except ValueError as exc:
+                    yield path, "bad_scheme", str(exc)
+        case Within(left=a, right=b):
+            yield from _typed(a, DATE_TYPES, "date", scope, f"{path}.left")
+            yield from _typed(b, DATE_TYPES, "date", scope, f"{path}.right")
+
+
+def validate_definition(definition: Definition) -> list[Issue]:
+    """Every problem that keeps the definition from being saved; empty when it can be."""
+    issues: list[Issue] = []
+    if definition.locale:
+        try:
+            locale_name(definition.locale)
+        except ValueError:
+            issues.append(
+                Issue(
+                    rule_id="",
+                    path="locale",
+                    code="bad_locale",
+                    message=f"Unknown locale {definition.locale}.",
+                )
+            )
+    try:
+        zone(definition.timezone)
+    except (ValueError, KeyError):
+        issues.append(
+            Issue(
+                rule_id="",
+                path="timezone",
+                code="bad_timezone",
+                message=f"Unknown time zone {definition.timezone}.",
+            )
+        )
+    schema = Schema.of(definition)
+    for rule in definition.rules:
+        # Names resolve against every document, as in 1.0 (evaluation reads only appliesTo's).
+        scope = Scope(schema, list(schema.documents))
+        found: list[Found] = []
+        if not rule.conditions:
+            found.append(("conditions", "no_conditions", "Add at least one condition."))
+        if rule.each and field_key(rule.each) not in schema.documents:
+            found.append(("each", "unknown_document", f"No document is a {rule.each}."))
+        for i, condition in enumerate(rule.conditions):
+            found += _predicate(condition, scope, f"conditions[{i}]")
+        issues += (Issue(rule_id=rule.id, path=p, code=c, message=m) for p, c, m in found)
+    return issues
