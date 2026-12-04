@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from unittest.mock import AsyncMock
 
 import pytest
 from hatchet_sdk import DesiredWorkerLabel
@@ -9,6 +10,8 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
 from repody_common.contracts import (
+    IDP_EXTRACT_DOCUMENT_TASK,
+    ArtifactRef,
     CaseRef,
     FraudPostVerifyInput,
     FraudPostVerifyOutput,
@@ -17,9 +20,12 @@ from repody_common.contracts import (
     FraudScanInput,
     FraudScanOutput,
     IdpDocumentContext,
+    IdpExtractDocumentInput,
+    IdpExtractDocumentOutput,
     IdpStageInput,
     IdpStageOutput,
 )
+from repody_common.document_templates import DocumentDef
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
 from repody_core.app.pipelines import execute_pipeline_stages
 from repody_core.infra.entitlements import EnvEntitlementProvider
@@ -36,9 +42,12 @@ from repody_core.schemas.pipelines import (
     FourEyesGateStage,
     FraudPostVerifyStage,
     FraudPreCheckStage,
+    IdpDocumentAssignment,
+    IdpDocumentsStage,
     IdpPipelineStage,
     PipelineApprovalRequest,
     PipelineApprovalState,
+    PipelineStageRecord,
     PipelineTaskInput,
 )
 from repody_core.settings import get_settings
@@ -164,6 +173,11 @@ class _FakeStageInvoker:
             pages_processed=1,
         )
 
+    async def extract_documents(
+        self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
+    ) -> list[IdpExtractDocumentOutput]:
+        pytest.fail("Legacy IDP workflows should not invoke the per-document task.")
+
     async def run_fraud_post_verify(self, payload: FraudPostVerifyInput) -> FraudPostVerifyOutput:
         self.calls.append("fraud_post_verify")
         self.post_verify_inputs.append(payload)
@@ -182,6 +196,70 @@ class _FakeStageInvoker:
             severity="low",
             document_type=payload.document_type,
         )
+
+
+async def test_per_document_extraction_persists_report_before_review(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = ArtifactRef(
+        artifact_id="source",
+        module="core",
+        kind="source_document",
+        storage_key="cases/case-1/0/example.pdf",
+        sha256="a" * 64,
+        mime_type="application/pdf",
+        byte_size=128,
+    )
+    report = ArtifactRef(
+        artifact_id="report",
+        module="idp",
+        kind="json_report",
+        storage_key="idp-reports/source/report.json",
+        sha256="b" * 64,
+        mime_type="application/json",
+        byte_size=128,
+        source_artifact_id=source.artifact_id,
+    )
+    template = DocumentDef(id="letter", markdown_extraction=True)
+    invoker = _FakeStageInvoker()
+    extract = AsyncMock(
+        return_value=[
+            IdpExtractDocumentOutput(report=report, pages_processed=1, requires_review=True)
+        ]
+    )
+    monkeypatch.setattr(invoker, "extract_documents", extract)
+    records: list[PipelineStageRecord] = []
+
+    async def persist(result: PipelineStageRecord) -> None:
+        records.append(result)
+
+    async def approve(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        assert records[0].generated_artifacts == [report]
+        assert request.stage_name == "idp_review"
+        assert request.initial_payload == {"idp_report_ids": ["report"]}
+        return PipelineApprovalState(status="approved")
+
+    result = await execute_pipeline_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-1",
+            case=CaseRef(case_id="case-1", account_id="account-1", artifacts=[source]),
+            stages=[
+                IdpDocumentsStage(
+                    documents=[IdpDocumentAssignment(artifact_id="source", template=template)]
+                )
+            ],
+        ),
+        invoker=invoker,
+        wait_for_approval=approve,
+        on_stage_result=persist,
+    )
+
+    assert result["status"] == "completed"
+    assert records[0].status == "warning"
+    extract.assert_awaited_once_with(
+        [IdpExtractDocumentInput(account_id="account-1", source=source, template=template)],
+        stage_id="pipe-1:0",
+    )
 
 
 async def test_execute_pipeline_short_circuits_on_critical_fraud() -> None:
@@ -324,6 +402,7 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     await invoker.run_fraud_scan(FraudScanInput(case=case, artifacts=[], stage_id="pipe:3"))
 
     assert set(fake.stubs.registered) == {
+        IDP_EXTRACT_DOCUMENT_TASK,
         IDP_STAGE_TASK,
         FRAUD_PRE_CHECK_TASK,
         FRAUD_POST_VERIFY_TASK,

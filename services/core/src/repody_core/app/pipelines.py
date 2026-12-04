@@ -6,12 +6,14 @@ from typing import Any
 import structlog
 
 from repody_common.contracts import (
+    MAX_TASK_PAYLOAD_BYTES,
     ArtifactRef,
     CaseRef,
     FraudPostVerifyInput,
     FraudPreCheckInput,
     FraudScanInput,
     IdpDocumentContext,
+    IdpExtractDocumentInput,
     IdpStageInput,
 )
 from repody_common.entitlements import EntitlementState, ModuleId
@@ -25,6 +27,7 @@ from repody_core.schemas.pipelines import (
     FraudPostVerifyStage,
     FraudPreCheckStage,
     FraudScanStage,
+    IdpDocumentsStage,
     IdpPipelineStage,
     PipelineApprovalRequest,
     PipelineApprovalState,
@@ -37,6 +40,7 @@ from repody_core.schemas.pipelines import (
 
 STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
     "idp": "idp",
+    "idp_documents": "idp",
     "fraud_pre_check": "fraud",
     "fraud_post_verify": "fraud",
     "fraud_scan": "fraud",
@@ -50,6 +54,7 @@ async def _validate_stages(
     request: StartPipelineRequest,
     state: EntitlementState,
 ) -> None:
+    source_ids = {artifact.id for artifact in case.artifacts if artifact.kind == "source_document"}
     approval_ids: set[str] = set()
     for stage in request.stages:
         required = STAGE_REQUIRED_MODULE.get(stage.kind)
@@ -57,6 +62,10 @@ async def _validate_stages(
             raise ForbiddenError(
                 f"Module '{required}' is not enabled and licensed for this installation."
             )
+        if isinstance(stage, IdpDocumentsStage) and any(
+            entry.artifact_id not in source_ids for entry in stage.documents
+        ):
+            raise CoreError(422, "Each extraction must reference a source document on this case.")
         if isinstance(stage, FourEyesGateStage) and stage.approval_id:
             approval = await store.get_approval(stage.approval_id)
             if (
@@ -68,13 +77,12 @@ async def _validate_stages(
             if stage.approval_id in approval_ids:
                 raise ConflictError("Each pipeline gate needs its own approval.")
             approval_ids.add(stage.approval_id)
-    has_source = any(artifact.kind == "source_document" for artifact in case.artifacts)
     if (
         any(isinstance(stage, (IdpPipelineStage, FraudPreCheckStage)) for stage in request.stages)
-        and not has_source
+        and not source_ids
     ):
         raise CoreError(422, "Pre-check and extraction stages require a source document.")
-    if not has_source and any(
+    if not source_ids and any(
         isinstance(stage, (FraudScanStage, FraudPostVerifyStage)) for stage in request.stages
     ):
         raise CoreError(422, "Fraud inspection requires a source document.")
@@ -162,6 +170,8 @@ async def prepare_pipeline(
         case=case_ref,
         stages=request.stages,
     )
+    if len(task_input.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
+        raise CoreError(422, "The complete pipeline input exceeds the 256 KiB task payload limit.")
     run = await store.create_pipeline_run(
         pipeline_id=pipeline_id,
         case_id=case.id,
@@ -255,6 +265,7 @@ async def execute_pipeline_stages(
     initial_fields = case.input_payload.get("extracted_data")
     extracted_data: dict[str, Any] = initial_fields if isinstance(initial_fields, dict) else {}
     artifacts = [artifact for artifact in case.artifacts if artifact.kind == "source_document"]
+    idp_report_ids: list[str] = []
 
     async def persist_stage(record: PipelineStageRecord) -> None:
         if on_stage_result is not None and task_input.pipeline_run_id is not None:
@@ -281,6 +292,8 @@ async def execute_pipeline_stages(
                 initial_payload["extracted_data"] = extracted_data
             if fraud_analysis_id is not None:
                 initial_payload["fraud_analysis_id"] = fraud_analysis_id
+            if idp_report_ids:
+                initial_payload["idp_report_ids"] = list(idp_report_ids)
         return await wait_for_approval(
             PipelineApprovalRequest(
                 approval_id=approval_id,
@@ -369,6 +382,15 @@ async def execute_pipeline_stages(
             later_gate = any(isinstance(s, FourEyesGateStage) for s in stages[position + 1 :])
             if idp_out.outcome == "warning" and not later_gate:
                 gate = FourEyesGateStage(stage_name="idp_review")
+        elif isinstance(stage, IdpDocumentsStage):
+            result = await _extract_documents(
+                task_input, stage, artifacts, invoker, stage_index=position, stage_id=stage_id
+            )
+            await persist_stage(result)
+            idp_report_ids.extend(ref.artifact_id for ref in result.generated_artifacts)
+            later_gate = any(isinstance(s, FourEyesGateStage) for s in stages[position + 1 :])
+            if result.requires_four_eyes and not later_gate:
+                gate = FourEyesGateStage(stage_name="idp_review")
         elif isinstance(stage, FraudPostVerifyStage):
             post = await invoker.run_fraud_post_verify(
                 FraudPostVerifyInput(
@@ -453,3 +475,44 @@ async def execute_pipeline_stages(
                     extracted_data = reviewed_fields
 
     return finish("completed")
+
+
+async def _extract_documents(
+    task_input: PipelineTaskInput,
+    stage: IdpDocumentsStage,
+    artifacts: list[ArtifactRef],
+    invoker: StageInvoker,
+    *,
+    stage_index: int,
+    stage_id: str | None,
+) -> PipelineStageRecord:
+    case = task_input.case
+    by_id = {artifact.artifact_id: artifact for artifact in artifacts}
+    inputs = [
+        IdpExtractDocumentInput(
+            account_id=case.account_id, source=by_id[entry.artifact_id], template=entry.template
+        )
+        for entry in stage.documents
+    ]
+    results = await invoker.extract_documents(inputs, stage_id=stage_id)
+    review = any(item.requires_review for item in results)
+    documents = []
+    for entry, result in zip(stage.documents, results, strict=True):
+        if (
+            result.report.source_artifact_id != entry.artifact_id
+            or result.report.module != "idp"
+            or result.report.kind != "json_report"
+        ):
+            raise ValueError("IDP returned a report for a different source.")
+        documents.append({"template_id": entry.template.id, **result.model_dump(mode="json")})
+    return PipelineStageRecord(
+        pipeline_id=task_input.pipeline_run_id or "",
+        case_id=case.case_id,
+        account_id=case.account_id,
+        stage_index=stage_index,
+        stage_kind=stage.kind,
+        status="warning" if review else "passed",
+        requires_four_eyes=review,
+        output={"documents": documents, "pages_processed": sum(r.pages_processed for r in results)},
+        generated_artifacts=[result.report for result in results],
+    )

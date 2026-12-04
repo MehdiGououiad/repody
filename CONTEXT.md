@@ -123,8 +123,15 @@ modules (**IDP Agent** and **Fraud Shield**), and a shared contract/infrastructu
 
 Core is the single public entry point for Fraud scans and reports (`/v1/fraud/scans`,
 `/v1/fraud/analyses`, `/v1/fraud/analyses/{id}/artifacts/{artifact_id}`): `repody-fraud` exposes no
-HTTP API and shares DB/S3/contract primitives through `packages/repody-common`
+HTTP API and shares S3 and task contracts through `packages/repody-common`
 ([ADR 014](./docs/adr/014-core-orchestrates-agents.md)).
+
+Core's `idp_documents` pipeline stage pairs each case source with a supplied document template.
+The `idp.extract_document.v1` worker task reads the source and returns a reference to its JSON
+report. Core stores the run and registers the report on the case. The saved IDP workflow API and
+`idp` pipeline stage continue to serve the existing builder during the move to Core.
+[Extraction guide](./docs/EXTRACTION.md#extract-documents-from-a-core-case) ·
+[ADR 015](./docs/adr/015-agents-keep-no-tables.md)
 
 ## Frontend layout
 

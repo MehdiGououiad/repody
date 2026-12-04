@@ -1,7 +1,7 @@
 """The Hatchet worker: runs the runs and the maintenance cron (`python -m repody.worker`).
 
-- ``process-run`` and ``idp.extract_and_validate`` share the Hatchet limits for an account.
-  Both wait at most QUEUE_TIMEOUT for a worker and run at most AUDIT_RUN_TIMEOUT_MINUTES.
+- Direct runs, legacy Core stages, and per-document extraction share the Hatchet limits for
+  an account. Tasks wait at most QUEUE_TIMEOUT and run at most AUDIT_RUN_TIMEOUT_MINUTES.
   An account starts at most AUDIT_RUNS_PER_MINUTE_PER_CLIENT a minute and has at most
   AUDIT_RUNS_IN_PROGRESS_PER_CLIENT in progress. Hatchet takes turns among the groups.
   Direct runs without an account keep their API key or user group. Core runs without an
@@ -33,11 +33,19 @@ from hatchet_sdk import (
 from hatchet_sdk.exceptions import NonRetryableException
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 from pydantic import BaseModel
-from repody_common.contracts import IDP_STAGE_TASK, IdpStageInput, IdpStageOutput
+from repody_common.contracts import (
+    IDP_EXTRACT_DOCUMENT_TASK,
+    IDP_STAGE_TASK,
+    IdpExtractDocumentInput,
+    IdpExtractDocumentOutput,
+    IdpStageInput,
+    IdpStageOutput,
+)
 
 from repody.app import maintenance
 from repody.app.errors import AppError
 from repody.app.execute import fail_unfinished, process_run
+from repody.app.extract_document import extract_source_document
 from repody.app.lifecycle import QUEUE_TIMEOUT
 from repody.app.stage import StageRunFailedError, execute_idp_stage
 from repody.extraction import client
@@ -45,14 +53,15 @@ from repody.infra import db, observability
 from repody.infra.queue import MAINTENANCE_WORKFLOW, RUN_WORKFLOW, hatchet
 from repody.settings import Settings, get_settings
 
-# Both payload shapes must yield the same key for the same account. Inputs already queued by an
+# All payload shapes must yield the same key for the same account. Inputs already queued by an
 # older API lack account_id and use the existing caller grouping.
 _IDP_GROUP = (
     "has(input.case) && input.case != null ? "
     "(has(input.case.account_id) && input.case.account_id != null && input.case.account_id != '' "
     "? 'repody-idp:account:' + input.case.account_id : 'repody-idp:core') : "
     "(has(input.account_id) && input.account_id != null && input.account_id != '' "
-    "? 'repody-idp:account:' + input.account_id : 'repody-idp:caller:' + input.client_key)"
+    "? 'repody-idp:account:' + input.account_id : "
+    "(has(input.client_key) ? 'repody-idp:caller:' + input.client_key : 'repody-idp:core'))"
 )
 _NON_RETRYABLE_STATUSES = frozenset({402, 403, 404, 409, 413, 422})
 
@@ -153,7 +162,29 @@ def build_workflows(
                 raise NonRetryableException(exc.detail) from exc
             raise
 
-    return [runs, upkeep, extract_and_validate]
+    @hatchet_client.task(
+        name=IDP_EXTRACT_DOCUMENT_TASK,
+        input_validator=IdpExtractDocumentInput,
+        execution_timeout=timeout,
+        schedule_timeout=QUEUE_TIMEOUT,
+        retries=3,
+        backoff_factor=3.0,
+        backoff_max_seconds=60,
+        desired_worker_labels=[DesiredWorkerLabel(key="pool", value="idp", required=True)],
+        concurrency=concurrency,
+        rate_limits=rate_limits,
+    )
+    async def extract_document(
+        input: IdpExtractDocumentInput, _ctx: Context
+    ) -> IdpExtractDocumentOutput:
+        try:
+            return await extract_source_document(input)
+        except AppError as exc:
+            if exc.status_code in _NON_RETRYABLE_STATUSES:
+                raise NonRetryableException(exc.detail) from exc
+            raise
+
+    return [runs, upkeep, extract_and_validate, extract_document]
 
 
 async def lifespan() -> AsyncGenerator[None]:

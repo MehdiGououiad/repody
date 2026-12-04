@@ -9,9 +9,9 @@ import json
 from collections.abc import Iterator
 from typing import Any
 
+from repody_common.document_templates import DocumentDef, SchemaField, scalar_type
+
 from repody.extraction import render
-from repody.schemas.catalog import scalar_type
-from repody.schemas.workflow import DocumentDef, SchemaField
 
 # The card's non-thinking mode, "for fast and deterministic extraction or Markdown conversion"
 # ("temperature = 0.2"). Its document-to-Markdown code example uses 1, which measured worse on

@@ -2828,6 +2828,107 @@
         "title": "CreateCaseRequest",
         "description": "Create a domain-agnostic case (artifacts, JSON input_payload, or both)."
       },
+      "DocumentDef-Input": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id"
+          },
+          "documentType": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Documenttype",
+            "default": ""
+          },
+          "schema": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaField-Input"
+            },
+            "type": "array",
+            "maxItems": 300,
+            "title": "Schema"
+          },
+          "extractionInstructions": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Extractioninstructions",
+            "default": ""
+          },
+          "markdownExtraction": {
+            "type": "boolean",
+            "title": "Markdownextraction",
+            "description": "Transcribe the document to Markdown when it has no fields.",
+            "default": false
+          },
+          "extractionIclExamples": {
+            "items": {
+              "$ref": "#/components/schemas/IclExample"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extractioniclexamples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "DocumentDef"
+      },
+      "DocumentDef-Output": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id"
+          },
+          "documentType": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Documenttype",
+            "default": ""
+          },
+          "schema": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaField-Output"
+            },
+            "type": "array",
+            "maxItems": 300,
+            "title": "Schema"
+          },
+          "extractionInstructions": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Extractioninstructions",
+            "default": ""
+          },
+          "markdownExtraction": {
+            "type": "boolean",
+            "title": "Markdownextraction",
+            "description": "Transcribe the document to Markdown when it has no fields.",
+            "default": false
+          },
+          "extractionIclExamples": {
+            "items": {
+              "$ref": "#/components/schemas/IclExample"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extractioniclexamples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "documentType",
+          "schema",
+          "extractionInstructions",
+          "markdownExtraction",
+          "extractionIclExamples"
+        ],
+        "title": "DocumentDef"
+      },
       "EntitlementState": {
         "properties": {
           "status": {
@@ -3647,6 +3748,117 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "IclExample": {
+        "properties": {
+          "input": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Input"
+          },
+          "output": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "input",
+          "output"
+        ],
+        "title": "IclExample",
+        "description": "An in-context example for Repody VLM: input text and the JSON it should produce."
+      },
+      "IdpDocumentAssignment-Input": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artifact Id"
+          },
+          "template": {
+            "$ref": "#/components/schemas/DocumentDef-Input"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "template"
+        ],
+        "title": "IdpDocumentAssignment",
+        "description": "Explicitly assign a source on this case to an extraction template."
+      },
+      "IdpDocumentAssignment-Output": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artifact Id"
+          },
+          "template": {
+            "$ref": "#/components/schemas/DocumentDef-Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "template"
+        ],
+        "title": "IdpDocumentAssignment",
+        "description": "Explicitly assign a source on this case to an extraction template."
+      },
+      "IdpDocumentsStage-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "idp_documents",
+            "title": "Kind",
+            "default": "idp_documents"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/IdpDocumentAssignment-Input"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents"
+        ],
+        "title": "IdpDocumentsStage",
+        "description": "Extract each assigned source through IDP without creating a second run."
+      },
+      "IdpDocumentsStage-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "idp_documents",
+            "title": "Kind",
+            "default": "idp_documents"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/IdpDocumentAssignment-Output"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents"
+        ],
+        "title": "IdpDocumentsStage",
+        "description": "Extract each assigned source through IDP without creating a second run."
+      },
       "IdpPipelineStage": {
         "properties": {
           "kind": {
@@ -3713,6 +3925,9 @@
                   "$ref": "#/components/schemas/IdpPipelineStage"
                 },
                 {
+                  "$ref": "#/components/schemas/IdpDocumentsStage-Output"
+                },
+                {
                   "$ref": "#/components/schemas/FraudPreCheckStage"
                 },
                 {
@@ -3732,7 +3947,8 @@
                   "fraud_post_verify": "#/components/schemas/FraudPostVerifyStage",
                   "fraud_pre_check": "#/components/schemas/FraudPreCheckStage",
                   "fraud_scan": "#/components/schemas/FraudScanStage",
-                  "idp": "#/components/schemas/IdpPipelineStage"
+                  "idp": "#/components/schemas/IdpPipelineStage",
+                  "idp_documents": "#/components/schemas/IdpDocumentsStage-Output"
                 }
               }
             },
@@ -3913,6 +4129,109 @@
         "title": "PlatformSummaryResponse",
         "description": "Operational summary counts and verified offline license status."
       },
+      "SchemaField-Input": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Description",
+            "default": ""
+          },
+          "templateType": {
+            "type": "string",
+            "title": "Templatetype",
+            "default": "verbatim-string"
+          },
+          "enumValues": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Enumvalues"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaField-Input"
+            },
+            "type": "array",
+            "maxItems": 300,
+            "title": "Children"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "SchemaField",
+        "description": "One field of the Repody VLM template.\n\n``template_type`` is a leaf type (``verbatim-string``, ``number``, \u2026),\n``<leaf>-list``, ``enum`` / ``multi-enum`` (with ``enum_values``) or ``object`` /\n``object-array`` (with ``children``)."
+      },
+      "SchemaField-Output": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Description",
+            "default": ""
+          },
+          "templateType": {
+            "type": "string",
+            "title": "Templatetype",
+            "default": "verbatim-string"
+          },
+          "enumValues": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Enumvalues"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaField-Output"
+            },
+            "type": "array",
+            "maxItems": 300,
+            "title": "Children"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "templateType",
+          "enumValues",
+          "children"
+        ],
+        "title": "SchemaField",
+        "description": "One field of the Repody VLM template.\n\n``template_type`` is a leaf type (``verbatim-string``, ``number``, \u2026),\n``<leaf>-list``, ``enum`` / ``multi-enum`` (with ``enum_values``) or ``object`` /\n``object-array`` (with ``children``)."
+      },
       "StageResultResponse": {
         "properties": {
           "id": {
@@ -4012,6 +4331,9 @@
                   "$ref": "#/components/schemas/IdpPipelineStage"
                 },
                 {
+                  "$ref": "#/components/schemas/IdpDocumentsStage-Input"
+                },
+                {
                   "$ref": "#/components/schemas/FraudPreCheckStage"
                 },
                 {
@@ -4031,7 +4353,8 @@
                   "fraud_post_verify": "#/components/schemas/FraudPostVerifyStage",
                   "fraud_pre_check": "#/components/schemas/FraudPreCheckStage",
                   "fraud_scan": "#/components/schemas/FraudScanStage",
-                  "idp": "#/components/schemas/IdpPipelineStage"
+                  "idp": "#/components/schemas/IdpPipelineStage",
+                  "idp_documents": "#/components/schemas/IdpDocumentsStage-Input"
                 }
               }
             },

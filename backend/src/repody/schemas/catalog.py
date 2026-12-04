@@ -6,59 +6,16 @@ document (``lib/api/catalog.json``, ``bun run codegen:api``); API clients read `
 https://huggingface.co/numind/NuExtract3/blob/main/TYPES.md
 """
 
-import re
-from typing import Annotated, Literal
-
-from pydantic import AfterValidator, Field
+from pydantic import Field
+from repody_common.document_templates import DEFAULT_TYPE as DEFAULT_TYPE
+from repody_common.document_templates import LEAF_TYPES, LIST_SUFFIX, STRUCTURE_TYPES, TypeGroup
+from repody_common.document_templates import TemplateType as TemplateType
+from repody_common.document_templates import field_key as field_key
+from repody_common.document_templates import is_empty as is_empty
+from repody_common.document_templates import scalar_type as scalar_type
 
 from repody.schemas.common import CamelModel
 from repody.schemas.rule import PRESENCE_OPERATORS, Operator
-
-TypeGroup = Literal["common", "structure", "advanced"]
-
-LEAF_TYPES: dict[str, TypeGroup] = {
-    "verbatim-string": "common",
-    "string": "common",
-    "integer": "common",
-    "number": "common",
-    "date": "common",
-    "time": "common",
-    "date-time": "common",
-    "boolean": "common",
-    "currency": "common",
-    "email-address": "common",
-    "phone-number": "common",
-    "duration": "advanced",
-    "country": "advanced",
-    "language": "advanced",
-    "language-tag": "advanced",
-    "script": "advanced",
-    "url": "advanced",
-    "iban": "advanced",
-    "bic": "advanced",
-    "unit-code": "advanced",
-}
-STRUCTURE_TYPES = ("object", "object-array", "enum", "multi-enum")
-DEFAULT_TYPE = "verbatim-string"
-LIST_SUFFIX = "-list"  # platform spelling of a NuExtract list: `number-list` is `["number"]`
-# Parameterised NuExtract types such as `region:FR`.
-_PARAMETERISED = re.compile(r"^[a-z][a-z-]*:[A-Za-z0-9_-]+$")
-
-_SPACES = re.compile(r"\s+")
-
-
-def field_key(name: str) -> str:
-    """Canonical name of a field: ``Total  Amount`` -> ``total_amount``, ``a.b`` -> ``a__b``.
-
-    Rules address fields by it, and two fields of one schema level may not share it. The
-    builder matches field names with the same rule (``lib/rules/field-key.ts``).
-    """
-    return _SPACES.sub("_", name.strip().lower()).replace(".", "__")
-
-
-def is_empty(value: object) -> bool:
-    """Whether an extracted value counts as not extracted: null, empty text, list or object."""
-    return value is None or value in ("", [], {})
 
 
 def is_list_type(template_type: str) -> bool:
@@ -73,24 +30,6 @@ TABLE_TYPE = "object-array"
 
 EQUALITY_OPERATORS: tuple[Operator, ...] = ("==", "!=", "IN", "NOT_IN")
 ORDERING_OPERATORS: tuple[Operator, ...] = (">", ">=", "<", "<=")
-
-
-def scalar_type(template_type: str) -> str:
-    """The type without its ``-list`` suffix."""
-    if template_type.endswith(LIST_SUFFIX) and template_type != LIST_SUFFIX:
-        return template_type.removesuffix(LIST_SUFFIX)
-    return template_type
-
-
-def _check_template_type(value: str) -> str:
-    value = value.strip() or DEFAULT_TYPE
-    scalar = scalar_type(value)
-    if value in STRUCTURE_TYPES or scalar in LEAF_TYPES or _PARAMETERISED.match(scalar):
-        return value
-    raise ValueError(f"Unknown template type {value!r}.")
-
-
-TemplateType = Annotated[str, AfterValidator(_check_template_type)]
 
 
 def operators_for(template_type: str) -> list[Operator]:

@@ -4,6 +4,8 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import Field, computed_field
+from repody_common.contracts import ExtractionMeta as ExtractionMeta
+from repody_common.contracts import SecondRead as SecondRead
 
 from repody.schemas.common import CamelModel
 from repody.schemas.rule import Scope, Severity
@@ -15,7 +17,6 @@ Outcome = Literal["passed", "warning", "failed"]  # a done run's result
 OutcomeFilter = Literal["passed", "warning", "failed", "review"]
 REVIEW_OUTCOMES: tuple[Outcome, ...] = ("warning", "failed")
 RuleStatus = Literal["passed", "failed", "skipped"]
-SecondRead = Literal["agreed", "disagreed", "failed"]  # ExtractionMeta.second_read
 
 
 StepKind = Literal["queue", "model", "extract", "rules", "finalize"]
@@ -41,29 +42,6 @@ class ProgressStep(CamelModel):
 
 class RunProgress(CamelModel):
     steps: list[ProgressStep] = Field(default_factory=list)
-
-
-class ExtractionMeta(CamelModel):
-    extraction_ms: int = 0
-    fields_extracted: int = 0
-    pages_rendered: int = 0
-    pages_sent: int = 0
-    raw_text: str | None = Field(default=None, description="The model's JSON answer.")
-    markdown_text: str | None = None
-    error: str | None = Field(
-        default=None, description="Why extraction failed or its answer was unusable."
-    )
-    second_read: SecondRead | None = Field(
-        default=None,
-        description="The check read of the document at another size (AUDIT_SECOND_READ): its "
-        "fields all agreed with the first read, some did not (``unconfirmed``), or it could not "
-        "be read. None: no second read.",
-    )
-    unconfirmed: dict[str, Any] = Field(
-        default_factory=dict,
-        description="The fields the two reads disagree on, with the second read's value (the "
-        "report shows the first). They are flagged, and the run needs review.",
-    )
 
 
 class AuditField(CamelModel):

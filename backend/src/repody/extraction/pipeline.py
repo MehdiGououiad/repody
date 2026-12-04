@@ -24,11 +24,11 @@ from typing import Any
 import openai
 import structlog
 from pydantic import BaseModel
+from repody_common.contracts import ExtractionMeta, SecondRead
+from repody_common.document_templates import DocumentDef
 
 from repody.extraction import client, nuextract, render
 from repody.extraction.fields import FieldValue, disagreements, leaf_values, parse_answer
-from repody.schemas.run import ExtractionMeta, SecondRead
-from repody.schemas.workflow import DocumentDef
 from repody.settings import get_settings
 
 log = structlog.get_logger(__name__)

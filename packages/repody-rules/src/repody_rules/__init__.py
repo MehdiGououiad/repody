@@ -1,7 +1,7 @@
 """Repody's rules engine: typed, deterministic checks on extracted document fields.
 
-Pure: no I/O, no database, no web framework. The IDP worker evaluates rules in a pipeline;
-Core validates a definition on save and re-checks a maker's correction with the same version.
+The package has no I/O. It validates workflow definitions and evaluates the same rules against
+extracted or corrected fields.
 """
 
 from repody_rules.describe import describe
