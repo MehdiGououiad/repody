@@ -6,15 +6,35 @@ Fraud Shield is a Hatchet worker pool (`pool=fraud`, no HTTP API) orchestrated b
 
 Fraud keeps no state ([ADR 015](./adr/015-agents-keep-no-tables.md)): Core stores every result. A scan's analysis id comes from the files it read and the check version, so scanning the same files again (a retry, or the post-verify after a pre-check) gives the same id and Core reviews it once.
 
-Fraud answers one question: **is this file genuine and unmodified?** It runs three file checks on each PDF. It never rejects a document. It decides only whether a person should look, and Core routes those cases to Four-Eyes review.
+Fraud answers one question: **is this file genuine and unmodified?** Each file first passes intake, then three file checks run on each PDF. It never rejects a document. It decides only whether a person should look, and Core routes those cases to Four-Eyes review.
 
-| Check        | What it finds                                                                                                                                    | Sends to review                                                 |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| Signatures   | A broken signature, changes after signing that the signature doesn't permit, shadow attacks, an invalid timestamp (pyHanko, no online fetching). | Yes                                                             |
-| Edit history | The versions saved after creation, and the text each one changed (before and after, with its position on the page).                              | When text changed; a save that only adds a signature is context |
-| Metadata     | The editing tool (online PDF editors, Photoshop), a modification date before the creation date, an XMP edit history.                             | No, context for the reviewer                                    |
+| Check        | What it finds                                                                                                                                    | Sends to review                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| Intake       | The file's type from its first bytes, encryption, JavaScript and attached files, page and pixel limits (below).                                  | For a file the checks can't read; JavaScript and attached files are context |
+| Signatures   | A broken signature, changes after signing that the signature doesn't permit, shadow attacks, an invalid timestamp (pyHanko, no online fetching). | Yes                                                                         |
+| Edit history | The versions saved after creation, and the text each one changed (before and after, with its position on the page).                              | When text changed; a save that only adds a signature is context             |
+| Metadata     | The editing tool (online PDF editors, Photoshop), a modification date before the creation date, an XMP edit history.                             | No, context for the reviewer                                                |
 
 A linearized ("Fast Web View") PDF counts as one version. An image (a photo or a scan) gets a page preview but no checks yet: it is marked "not fully inspected" and goes to review. A PDF longer than `FRAUD_MAX_PAGES` has its first pages compared and is marked the same way.
+
+### Untrusted files
+
+Every file is untrusted. Intake ([`detectors/intake.py`](../services/fraud/src/repody_fraud/detectors/intake.py)) runs first and sets these codes:
+
+| Code                    | When                                                                                                                                                           | Sends to review     |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `FILE_TYPE_NOT_ALLOWED` | The first bytes are not a PDF, PNG, JPEG, TIFF or WebP (the declared MIME type is ignored). A PDF must start with its header. The file is not read.            | Yes                 |
+| `FILE_ENCRYPTED`        | The PDF is encrypted. With a password to open, nothing else runs. Without one (permission restrictions only), the checks run but signatures can't be verified. | Yes                 |
+| `FILE_LIMIT_EXCEEDED`   | Over 200 pages, an image over 40 MP, or reading the file went over the memory, CPU or wall-clock limit. The file is not inspected.                             | Yes                 |
+| `FILE_UNREADABLE`       | The page renderer can't open the file, or the file crashed the child process that reads it.                                                                    | Yes                 |
+| `PDF_JAVASCRIPT`        | The PDF has JavaScript actions. Genuine fillable forms have them; they are never run.                                                                          | No, context (`low`) |
+| `PDF_EMBEDDED_FILES`    | The PDF carries attached files (a Factur-X invoice's XML, for example). They are not inspected.                                                                | No, context (`low`) |
+
+A document with any of the first four codes is also marked `incomplete_page_coverage`. Bank statements restricted with a permissions password go to review too: an encrypted signed PDF hides its signature from the check, so it can't pass on its own. Once genuine documents are measured, this rule may narrow.
+
+All the parsing of one file (intake, previews, checks) runs in its own child process ([`app/sandbox.py`](../services/fraud/src/repody_fraud/app/sandbox.py)) with an address-space limit (`FRAUD_SANDBOX_MEMORY_MB`, 1.5 GB), a CPU-time limit (`FRAUD_SANDBOX_CPU_SECONDS`, 60 s) and a wall-clock kill (twice the CPU limit plus 5 s). A hostile file kills its child, not the worker: the file goes to review and the task carries on. A fresh child per file, forked from a fork server that has imported the parsers once, so a crash can't affect another file and memory stays under `FRAUD_WORKER_CONCURRENCY` × the limit. The limits are enforced on Linux only. On a Windows or macOS development machine, files are parsed in the worker process with a warning.
+
+The files of a case are read one after another, so a case of many costly files can reach the task's own timeout (5 minutes for `fraud.pre_check`, 10 for the others).
 
 Business checks on the extracted data (totals, VAT, dates, the same name or IBAN across documents) are IDP workflow rules (`backend/src/repody/rules`), not Fraud.
 

@@ -217,14 +217,16 @@ Fraud Shield runs as a stateless Hatchet worker (`pool=fraud`: no HTTP API, OIDC
 [ADR 014](../docs/adr/014-core-orchestrates-agents.md), [ADR 015](../docs/adr/015-agents-keep-no-tables.md)) and reads `FRAUD_*` through
 [`services/fraud/src/repody_fraud/settings.py`](../services/fraud/src/repody_fraud/settings.py).
 
-| Variable                                        | Default           | Purpose                                                                     |
-| ----------------------------------------------- | ----------------- | --------------------------------------------------------------------------- |
-| `FRAUD_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET` | `fraud-artifacts` | Bucket where Fraud writes the page previews reviewers see                   |
-| `FRAUD_S3_SOURCE_BUCKETS`                       | empty             | Additional buckets Fraud may read source documents from (`audit-documents`) |
-| `FRAUD_S3_ACCESS_KEY` / `_SECRET_KEY`           | dev keys          | S3 credentials (secret)                                                     |
-| `FRAUD_WORKER_CONCURRENCY`                      | `4`               | Concurrent Hatchet task slots per worker replica                            |
-| `FRAUD_MAX_UPLOAD_BYTES` / `FRAUD_MAX_PAGES`    | 25 MiB / 10       | A case's source files in total; pages previewed and compared                |
-| `FRAUD_TRUST_STORE_PEM_PATH`                    | unset             | Optional PEM/DER trust store for local pyHanko PDF signature CA validation  |
+| Variable                                        | Default           | Purpose                                                                                                                                 |
+| ----------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `FRAUD_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET` | `fraud-artifacts` | Bucket where Fraud writes the page previews reviewers see                                                                               |
+| `FRAUD_S3_SOURCE_BUCKETS`                       | empty             | Additional buckets Fraud may read source documents from (`audit-documents`)                                                             |
+| `FRAUD_S3_ACCESS_KEY` / `_SECRET_KEY`           | dev keys          | S3 credentials (secret)                                                                                                                 |
+| `FRAUD_WORKER_CONCURRENCY`                      | `4`               | Concurrent Hatchet task slots per worker replica                                                                                        |
+| `FRAUD_MAX_UPLOAD_BYTES` / `FRAUD_MAX_PAGES`    | 25 MiB / 10       | A case's source files in total; pages previewed and compared                                                                            |
+| `FRAUD_TRUST_STORE_PEM_PATH`                    | unset             | Optional PEM/DER trust store for local pyHanko PDF signature CA validation                                                              |
+| `FRAUD_SANDBOX_MEMORY_MB`                       | 1536              | Address-space limit of the child process that parses one file (Linux). Memory per replica stays under `FRAUD_WORKER_CONCURRENCY` × this |
+| `FRAUD_SANDBOX_CPU_SECONDS`                     | 60                | CPU-time limit of that child; it is killed after twice this in wall-clock time (plus 5 s). Over either limit, the file goes to review   |
 
 ## Observability
 
