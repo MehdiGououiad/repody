@@ -9,6 +9,7 @@ from repody_common.contracts import ArtifactRef, CaseRef, FraudSeverity
 from repody_common.document_templates import DocumentDef
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import PipelineStatus
+from repody_rules import Rule
 
 PipelineKind = Literal["pipeline", "fraud_scan"]
 
@@ -41,6 +42,9 @@ class IdpDocumentsStage(BaseModel):
 
     kind: Literal["idp_documents"] = "idp_documents"
     documents: list[IdpDocumentAssignment] = Field(min_length=1, max_length=20)
+    rules: list[Rule] = Field(default_factory=list, max_length=200)
+    locale: str | None = Field(default=None, max_length=35)
+    timezone: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def unique_sources(self) -> Self:

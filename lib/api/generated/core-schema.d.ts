@@ -500,6 +500,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Abs */
+        "Abs-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "abs";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+        };
+        /** Abs */
+        "Abs-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "abs";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+        };
         /**
          * ActorResponse
          * @description Authenticated caller subject recorded by Core approval and audit APIs.
@@ -507,6 +527,153 @@ export interface components {
         ActorResponse: {
             /** Subject */
             subject: string;
+        };
+        /**
+         * Agg
+         * @description sum, min or max of a column, or count of rows, over the rows ``where`` holds.
+         */
+        "Agg-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "agg";
+            /**
+             * Fn
+             * @enum {string}
+             */
+            fn: "sum" | "min" | "max" | "count";
+            /** Table */
+            table: string;
+            /**
+             * Column
+             * @default
+             */
+            column: string;
+            /** Where */
+            where?: (components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"]) | null;
+        };
+        /**
+         * Agg
+         * @description sum, min or max of a column, or count of rows, over the rows ``where`` holds.
+         */
+        "Agg-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "agg";
+            /**
+             * Fn
+             * @enum {string}
+             */
+            fn: "sum" | "min" | "max" | "count";
+            /** Table */
+            table: string;
+            /**
+             * Column
+             * @default
+             */
+            column: string;
+            /** Where */
+            where?: (components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"]) | null;
+        };
+        /**
+         * Aggregate
+         * @description Sum or count an object-array field's rows, filtered by text a column contains (1.0).
+         */
+        Aggregate: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "aggregate";
+            /**
+             * Fn
+             * @default sum_rows
+             * @enum {string}
+             */
+            fn: "sum_rows" | "sum_rows_where" | "count_rows_where";
+            /**
+             * Table
+             * @default
+             */
+            table: string;
+            /**
+             * Column
+             * @default
+             */
+            column: string;
+            /**
+             * Filtercolumn
+             * @default
+             */
+            filterColumn: string;
+            /**
+             * Filtercontains
+             * @default
+             */
+            filterContains: string;
+        };
+        /** All */
+        "All-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "all";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Predicates */
+            predicates: (components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"])[];
+        };
+        /** All */
+        "All-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "all";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Predicates */
+            predicates: (components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"])[];
+        };
+        /** AnyOf */
+        "AnyOf-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "any";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Predicates */
+            predicates: (components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"])[];
+        };
+        /** AnyOf */
+        "AnyOf-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "any";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Predicates */
+            predicates: (components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"])[];
         };
         /**
          * ApprovalListResponse
@@ -564,6 +731,25 @@ export interface components {
             updated_at: string;
             /** Overrides */
             overrides?: components["schemas"]["FieldOverrideResponse"][];
+        };
+        /**
+         * Arithmetic
+         * @description ``left op right`` on two number fields (the 1.0 form; ``calc`` is the general one).
+         */
+        Arithmetic: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "arithmetic";
+            /**
+             * Op
+             * @default +
+             * @enum {string}
+             */
+            op: "+" | "-" | "*" | "/";
+            left?: components["schemas"]["FieldRef"];
+            right?: components["schemas"]["FieldRef"];
         };
         /**
          * ArtifactCreate
@@ -744,6 +930,42 @@ export interface components {
             files: string[];
         };
         /**
+         * Calc
+         * @description ``args[0] op args[1] op …`` from left to right.
+         */
+        "Calc-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "calc";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "+" | "-" | "*" | "/";
+            /** Args */
+            args: (components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"])[];
+        };
+        /**
+         * Calc
+         * @description ``args[0] op args[1] op …`` from left to right.
+         */
+        "Calc-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "calc";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "+" | "-" | "*" | "/";
+            /** Args */
+            args: (components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"])[];
+        };
+        /**
          * CaseListResponse
          * @description Paginated list of cases ordered newest first.
          */
@@ -845,6 +1067,69 @@ export interface components {
             expected_updated_at?: string | null;
         };
         /**
+         * Column
+         * @description A cell of the row being checked (``for_each_row``, ``agg.where``), or of the row before.
+         */
+        Column: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "column";
+            /** Column */
+            column: string;
+            /**
+             * Row
+             * @default current
+             * @enum {string}
+             */
+            row: "current" | "previous";
+        };
+        /**
+         * Condition
+         * @description ``left operator right``. ``tolerance`` applies when both sides are numbers.
+         */
+        "Condition-Input": {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left?: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /**
+             * Operator
+             * @default ==
+             * @enum {string}
+             */
+            operator: "==" | "!=" | ">" | ">=" | "<" | "<=" | "IN" | "NOT_IN" | "EXISTS" | "IS_EMPTY";
+            /** Right */
+            right?: (components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"]) | null;
+            tolerance?: components["schemas"]["Tolerance-Input"] | null;
+        };
+        /**
+         * Condition
+         * @description ``left operator right``. ``tolerance`` applies when both sides are numbers.
+         */
+        "Condition-Output": {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left?: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /**
+             * Operator
+             * @default ==
+             * @enum {string}
+             */
+            operator: "==" | "!=" | ">" | ">=" | "<" | "<=" | "IN" | "NOT_IN" | "EXISTS" | "IS_EMPTY";
+            /** Right */
+            right?: (components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"]) | null;
+            tolerance?: components["schemas"]["Tolerance-Output"] | null;
+        };
+        /**
          * CoreHealthResponse
          * @description Service liveness/readiness report.
          */
@@ -891,6 +1176,98 @@ export interface components {
             };
             /** Artifacts */
             artifacts?: components["schemas"]["ArtifactCreate"][];
+        };
+        /**
+         * DateDiff
+         * @description Whole ``unit``s from ``start`` to ``end`` (negative when ``end`` is earlier).
+         */
+        "DateDiff-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "date_diff";
+            /**
+             * Unit
+             * @default days
+             * @enum {string}
+             */
+            unit: "days" | "months" | "years";
+            /** Start */
+            start: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /** End */
+            end: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+        };
+        /**
+         * DateDiff
+         * @description Whole ``unit``s from ``start`` to ``end`` (negative when ``end`` is earlier).
+         */
+        "DateDiff-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "date_diff";
+            /**
+             * Unit
+             * @default days
+             * @enum {string}
+             */
+            unit: "days" | "months" | "years";
+            /** Start */
+            start: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /** End */
+            end: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+        };
+        /** DateShift */
+        "DateShift-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "date_shift";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /**
+             * Days
+             * @default 0
+             */
+            days: number;
+            /**
+             * Months
+             * @default 0
+             */
+            months: number;
+            /**
+             * Years
+             * @default 0
+             */
+            years: number;
+        };
+        /** DateShift */
+        "DateShift-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "date_shift";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /**
+             * Days
+             * @default 0
+             */
+            days: number;
+            /**
+             * Months
+             * @default 0
+             */
+            months: number;
+            /**
+             * Years
+             * @default 0
+             */
+            years: number;
         };
         /** DocumentDef */
         "DocumentDef-Input": {
@@ -1004,6 +1381,62 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * FieldRef
+         * @description A schema field: ``total``, ``invoice.total`` or, nested, ``invoice.address.city``.
+         */
+        FieldRef: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "field";
+            /**
+             * Field
+             * @default
+             */
+            field: string;
+        };
+        /**
+         * ForEachRow
+         * @description ``predicate`` holds on every row of ``table``; each failing row is reported.
+         */
+        "ForEachRow-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "for_each_row";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Table */
+            table: string;
+            /** Predicate */
+            predicate: components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"];
+        };
+        /**
+         * ForEachRow
+         * @description ``predicate`` holds on every row of ``table``; each failing row is reported.
+         */
+        "ForEachRow-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "for_each_row";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Table */
+            table: string;
+            /** Predicate */
+            predicate: components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"];
         };
         /**
          * FourEyesGateStage
@@ -1353,6 +1786,12 @@ export interface components {
             kind: "idp_documents";
             /** Documents */
             documents: components["schemas"]["IdpDocumentAssignment-Input"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Input"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
         };
         /**
          * IdpDocumentsStage
@@ -1366,6 +1805,12 @@ export interface components {
             kind: "idp_documents";
             /** Documents */
             documents: components["schemas"]["IdpDocumentAssignment-Output"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Output"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
         };
         /**
          * IdpPipelineStage
@@ -1379,6 +1824,23 @@ export interface components {
             kind: "idp";
             /** Workflow Id */
             workflow_id: string;
+        };
+        /**
+         * LiteralValue
+         * @description Text typed by the user, read as the type of what it is compared with (a number in
+         *     ``calc``).
+         */
+        LiteralValue: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "literal";
+            /**
+             * Value
+             * @default
+             */
+            value: string;
         };
         /**
          * MakerSubmitRequest
@@ -1490,6 +1952,122 @@ export interface components {
              */
             license_status: "active" | "grace" | "expired" | "invalid" | "unconfigured";
         };
+        /** Round */
+        "Round-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "round";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /**
+             * Places
+             * @default 2
+             */
+            places: number;
+            /**
+             * Mode
+             * @default ROUND_HALF_EVEN
+             * @enum {string}
+             */
+            mode: "ROUND_HALF_EVEN" | "ROUND_HALF_UP" | "ROUND_HALF_DOWN" | "ROUND_UP" | "ROUND_DOWN" | "ROUND_CEILING" | "ROUND_FLOOR";
+        };
+        /** Round */
+        "Round-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "round";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /**
+             * Places
+             * @default 2
+             */
+            places: number;
+            /**
+             * Mode
+             * @default ROUND_HALF_EVEN
+             * @enum {string}
+             */
+            mode: "ROUND_HALF_EVEN" | "ROUND_HALF_UP" | "ROUND_HALF_DOWN" | "ROUND_UP" | "ROUND_DOWN" | "ROUND_CEILING" | "ROUND_FLOOR";
+        };
+        /**
+         * Rule
+         * @description A rule passes when every predicate holds on the documents it applies to.
+         *
+         *     ``each`` names a document type the rule checks once per uploaded document of that type
+         *     (``each payslip``); an intra-document rule is checked per document without it.
+         */
+        "Rule-Input": {
+            /** Id */
+            id: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Scope
+             * @default intra
+             * @enum {string}
+             */
+            scope: "intra" | "cross";
+            /** Appliesto */
+            appliesTo?: string[];
+            /**
+             * Severity
+             * @default reject
+             * @enum {string}
+             */
+            severity: "reject" | "flag";
+            /** Conditions */
+            conditions?: (components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"])[];
+            /** Version */
+            version?: number | null;
+            tolerance?: components["schemas"]["Tolerance-Input"] | null;
+            /** Each */
+            each?: string | null;
+        };
+        /**
+         * Rule
+         * @description A rule passes when every predicate holds on the documents it applies to.
+         *
+         *     ``each`` names a document type the rule checks once per uploaded document of that type
+         *     (``each payslip``); an intra-document rule is checked per document without it.
+         */
+        "Rule-Output": {
+            /** Id */
+            id: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Scope
+             * @default intra
+             * @enum {string}
+             */
+            scope: "intra" | "cross";
+            /** Appliesto */
+            appliesTo?: string[];
+            /**
+             * Severity
+             * @default reject
+             * @enum {string}
+             */
+            severity: "reject" | "flag";
+            /** Conditions */
+            conditions?: (components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"])[];
+            /** Version */
+            version?: number | null;
+            tolerance?: components["schemas"]["Tolerance-Output"] | null;
+            /** Each */
+            each?: string | null;
+        };
         /**
          * SchemaField
          * @description One field of the Repody VLM template.
@@ -1599,6 +2177,92 @@ export interface components {
             /** Stages */
             stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
         };
+        /**
+         * TextEquals
+         * @description Both sides are the same once normalised (``scheme`` names the python-stdnum module of
+         *     the ``id`` normaliser, e.g. ``fr.siren``).
+         */
+        "TextEquals-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "text_equals";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /** Right */
+            right: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /**
+             * Normaliser
+             * @default text
+             * @enum {string}
+             */
+            normaliser: "text" | "amount" | "iban" | "bic" | "vat" | "id" | "name" | "date";
+            /**
+             * Scheme
+             * @default
+             */
+            scheme: string;
+        };
+        /**
+         * TextEquals
+         * @description Both sides are the same once normalised (``scheme`` names the python-stdnum module of
+         *     the ``id`` normaliser, e.g. ``fr.siren``).
+         */
+        "TextEquals-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "text_equals";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /** Right */
+            right: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /**
+             * Normaliser
+             * @default text
+             * @enum {string}
+             */
+            normaliser: "text" | "amount" | "iban" | "bic" | "vat" | "id" | "name" | "date";
+            /**
+             * Scheme
+             * @default
+             */
+            scheme: string;
+        };
+        /**
+         * Tolerance
+         * @description How far apart two numbers may be and still be equal: ``abs``, ``rel`` (of the larger
+         *     magnitude), or both (the wider wins).
+         */
+        "Tolerance-Input": {
+            /** Abs */
+            abs?: number | string | null;
+            /** Rel */
+            rel?: number | string | null;
+        };
+        /**
+         * Tolerance
+         * @description How far apart two numbers may be and still be equal: ``abs``, ``rel`` (of the larger
+         *     magnitude), or both (the wider wins).
+         */
+        "Tolerance-Output": {
+            /** Abs */
+            abs?: string | null;
+            /** Rel */
+            rel?: string | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1611,6 +2275,62 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * Within
+         * @description Two dates at most ``amount`` ``unit``s apart, in either order.
+         */
+        "Within-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "within";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /** Right */
+            right: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /** Amount */
+            amount: number;
+            /**
+             * Unit
+             * @default days
+             * @enum {string}
+             */
+            unit: "days" | "months" | "years";
+        };
+        /**
+         * Within
+         * @description Two dates at most ``amount`` ``unit``s apart, in either order.
+         */
+        "Within-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "within";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /** Right */
+            right: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /** Amount */
+            amount: number;
+            /**
+             * Unit
+             * @default days
+             * @enum {string}
+             */
+            unit: "days" | "months" | "years";
         };
     };
     responses: never;

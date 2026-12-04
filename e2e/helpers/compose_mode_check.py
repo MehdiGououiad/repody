@@ -185,7 +185,22 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
         },
     )
     assert rejected.status_code == 422
-    stages: list[dict[str, Any]] = [{"kind": "idp_documents", "documents": entries}]
+    rules = [
+        {
+            "id": "invoice-total",
+            "name": "Invoice total meets minimum",
+            "appliesTo": ["invoice"],
+            "severity": "reject",
+            "conditions": [
+                {
+                    "left": {"kind": "field", "field": "Invoice Total"},
+                    "operator": ">=",
+                    "right": {"kind": "literal", "value": "100"},
+                }
+            ],
+        }
+    ]
+    stages: list[dict[str, Any]] = [{"kind": "idp_documents", "documents": entries, "rules": rules}]
     if with_fraud:
         stages.append({"kind": "fraud_post_verify"})
     started = data(client.post(url, json={"stages": stages}), 202)
@@ -200,6 +215,7 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
     assert [row["stage_kind"] for row in remaining] == (["fraud_post_verify"] if with_fraud else [])
     documents = stage["output"]["documents"]
     assert stage["output"]["pages_processed"] == 2
+    assert stage["output"]["rule_counts"] == {"passed": 1}
     assert [document["template_id"] for document in documents] == ["receipt", "invoice"]
     for entry, document in zip(entries, documents, strict=True):
         report = document["report"]
@@ -209,7 +225,13 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
         )
         field_name = entry["template"]["schema"][0]["name"]
         assert contents["fields"] == {field_name: 123.45}
-    print("PASS Core per-document IDP extraction and report artifacts", flush=True)
+    rules_id = stage["output"]["rule_report"]["artifact_id"]
+    rule_report = data(client.get(f"{CORE}/cases/{case['id']}/artifacts/{rules_id}"), 200)
+    assert rule_report["engine_version"]
+    assert [(r["ruleId"], r["status"]) for r in rule_report["results"]] == [
+        ("invoice-total", "passed")
+    ]
+    print("PASS Core per-document IDP extraction, rules, and report artifacts", flush=True)
 
 
 def check_fraud(

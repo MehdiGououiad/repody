@@ -5,6 +5,7 @@ description = "Repody Core Spine — cases, artifacts, durable pipelines, Four-E
 requires-python = ">=3.14"
 dependencies = [
   "repody-common",
+  "repody-rules",
   "fastapi>=0.162.3",
   "python-multipart>=0.0.33",
   "uvicorn[standard]>=0.55.0",
@@ -22,6 +23,7 @@ dependencies = [
 
 [tool.uv.sources]
 repody-common = { workspace = true }
+repody-rules = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

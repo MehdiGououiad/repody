@@ -1826,6 +1826,144 @@
   },
   "components": {
     "schemas": {
+      "Abs-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "abs",
+            "title": "Kind"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "Value",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "Abs"
+      },
+      "Abs-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "abs",
+            "title": "Kind"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "Value",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "Abs"
+      },
       "ActorResponse": {
         "properties": {
           "subject": {
@@ -1839,6 +1977,385 @@
         ],
         "title": "ActorResponse",
         "description": "Authenticated caller subject recorded by Core approval and audit APIs."
+      },
+      "Agg-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "agg",
+            "title": "Kind"
+          },
+          "fn": {
+            "type": "string",
+            "enum": [
+              "sum",
+              "min",
+              "max",
+              "count"
+            ],
+            "title": "Fn"
+          },
+          "table": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Table"
+          },
+          "column": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Column",
+            "default": ""
+          },
+          "where": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Condition-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/All-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AnyOf-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ForEachRow-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TextEquals-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Within-Input"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Where"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "fn",
+          "table"
+        ],
+        "title": "Agg",
+        "description": "sum, min or max of a column, or count of rows, over the rows ``where`` holds."
+      },
+      "Agg-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "agg",
+            "title": "Kind"
+          },
+          "fn": {
+            "type": "string",
+            "enum": [
+              "sum",
+              "min",
+              "max",
+              "count"
+            ],
+            "title": "Fn"
+          },
+          "table": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Table"
+          },
+          "column": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Column",
+            "default": ""
+          },
+          "where": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Condition-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/All-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AnyOf-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ForEachRow-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TextEquals-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Within-Output"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Where"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "fn",
+          "table"
+        ],
+        "title": "Agg",
+        "description": "sum, min or max of a column, or count of rows, over the rows ``where`` holds."
+      },
+      "Aggregate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "aggregate",
+            "title": "Kind",
+            "default": "aggregate"
+          },
+          "fn": {
+            "type": "string",
+            "enum": [
+              "sum_rows",
+              "sum_rows_where",
+              "count_rows_where"
+            ],
+            "title": "Fn",
+            "default": "sum_rows"
+          },
+          "table": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Table",
+            "default": ""
+          },
+          "column": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Column",
+            "default": ""
+          },
+          "filterColumn": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Filtercolumn",
+            "default": ""
+          },
+          "filterContains": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Filtercontains",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "Aggregate",
+        "description": "Sum or count an object-array field's rows, filtered by text a column contains (1.0)."
+      },
+      "All-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "all",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "predicates": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Condition-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/All-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/AnyOf-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/ForEachRow-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/TextEquals-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/Within-Input"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Predicates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "predicates"
+        ],
+        "title": "All"
+      },
+      "All-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "all",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "predicates": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Condition-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/All-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/AnyOf-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/ForEachRow-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/TextEquals-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/Within-Output"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Predicates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "predicates"
+        ],
+        "title": "All"
+      },
+      "AnyOf-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "any",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "predicates": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Condition-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/All-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/AnyOf-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/ForEachRow-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/TextEquals-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/Within-Input"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Predicates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "predicates"
+        ],
+        "title": "AnyOf"
+      },
+      "AnyOf-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "any",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "predicates": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Condition-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/All-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/AnyOf-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/ForEachRow-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/TextEquals-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/Within-Output"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Predicates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "predicates"
+        ],
+        "title": "AnyOf"
       },
       "ApprovalListResponse": {
         "properties": {
@@ -1987,6 +2504,36 @@
         ],
         "title": "ApprovalTaskResponse",
         "description": "Persisted Four-Eyes approval task state."
+      },
+      "Arithmetic": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "arithmetic",
+            "title": "Kind",
+            "default": "arithmetic"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "+",
+              "-",
+              "*",
+              "/"
+            ],
+            "title": "Op",
+            "default": "+"
+          },
+          "left": {
+            "$ref": "#/components/schemas/FieldRef"
+          },
+          "right": {
+            "$ref": "#/components/schemas/FieldRef"
+          }
+        },
+        "type": "object",
+        "title": "Arithmetic",
+        "description": "``left op right`` on two number fields (the 1.0 form; ``calc`` is the general one)."
       },
       "ArtifactCreate": {
         "properties": {
@@ -2482,6 +3029,178 @@
         ],
         "title": "Body_upload_case_v1_cases_with_files_post"
       },
+      "Calc-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "calc",
+            "title": "Kind"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "+",
+              "-",
+              "*",
+              "/"
+            ],
+            "title": "Op"
+          },
+          "args": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/FieldRef"
+                },
+                {
+                  "$ref": "#/components/schemas/LiteralValue"
+                },
+                {
+                  "$ref": "#/components/schemas/Arithmetic"
+                },
+                {
+                  "$ref": "#/components/schemas/Aggregate"
+                },
+                {
+                  "$ref": "#/components/schemas/Calc-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/Abs-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/Round-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/Agg-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/Column"
+                },
+                {
+                  "$ref": "#/components/schemas/DateDiff-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/DateShift-Input"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "abs": "#/components/schemas/Abs-Input",
+                  "agg": "#/components/schemas/Agg-Input",
+                  "aggregate": "#/components/schemas/Aggregate",
+                  "arithmetic": "#/components/schemas/Arithmetic",
+                  "calc": "#/components/schemas/Calc-Input",
+                  "column": "#/components/schemas/Column",
+                  "date_diff": "#/components/schemas/DateDiff-Input",
+                  "date_shift": "#/components/schemas/DateShift-Input",
+                  "field": "#/components/schemas/FieldRef",
+                  "literal": "#/components/schemas/LiteralValue",
+                  "round": "#/components/schemas/Round-Input"
+                }
+              }
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 2,
+            "title": "Args"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "op",
+          "args"
+        ],
+        "title": "Calc",
+        "description": "``args[0] op args[1] op \u2026`` from left to right."
+      },
+      "Calc-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "calc",
+            "title": "Kind"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "+",
+              "-",
+              "*",
+              "/"
+            ],
+            "title": "Op"
+          },
+          "args": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/FieldRef"
+                },
+                {
+                  "$ref": "#/components/schemas/LiteralValue"
+                },
+                {
+                  "$ref": "#/components/schemas/Arithmetic"
+                },
+                {
+                  "$ref": "#/components/schemas/Aggregate"
+                },
+                {
+                  "$ref": "#/components/schemas/Calc-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/Abs-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/Round-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/Agg-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/Column"
+                },
+                {
+                  "$ref": "#/components/schemas/DateDiff-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/DateShift-Output"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "abs": "#/components/schemas/Abs-Output",
+                  "agg": "#/components/schemas/Agg-Output",
+                  "aggregate": "#/components/schemas/Aggregate",
+                  "arithmetic": "#/components/schemas/Arithmetic",
+                  "calc": "#/components/schemas/Calc-Output",
+                  "column": "#/components/schemas/Column",
+                  "date_diff": "#/components/schemas/DateDiff-Output",
+                  "date_shift": "#/components/schemas/DateShift-Output",
+                  "field": "#/components/schemas/FieldRef",
+                  "literal": "#/components/schemas/LiteralValue",
+                  "round": "#/components/schemas/Round-Output"
+                }
+              }
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 2,
+            "title": "Args"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "op",
+          "args"
+        ],
+        "title": "Calc",
+        "description": "``args[0] op args[1] op \u2026`` from left to right."
+      },
       "CaseListResponse": {
         "properties": {
           "items": {
@@ -2725,6 +3444,346 @@
         "title": "CheckerDecisionRequest",
         "description": "Independent Checker decision (must be a distinct actor from Maker)."
       },
+      "Column": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "column",
+            "title": "Kind"
+          },
+          "column": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Column"
+          },
+          "row": {
+            "type": "string",
+            "enum": [
+              "current",
+              "previous"
+            ],
+            "title": "Row",
+            "default": "current"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "column"
+        ],
+        "title": "Column",
+        "description": "A cell of the row being checked (``for_each_row``, ``agg.where``), or of the row before."
+      },
+      "Condition-Input": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "left": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "Left",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "==",
+              "!=",
+              ">",
+              ">=",
+              "<",
+              "<=",
+              "IN",
+              "NOT_IN",
+              "EXISTS",
+              "IS_EMPTY"
+            ],
+            "title": "Operator",
+            "default": "=="
+          },
+          "right": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FieldRef"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LiteralValue"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Arithmetic"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Aggregate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Calc-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Abs-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Round-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Agg-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Column"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DateDiff-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DateShift-Input"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "abs": "#/components/schemas/Abs-Input",
+                    "agg": "#/components/schemas/Agg-Input",
+                    "aggregate": "#/components/schemas/Aggregate",
+                    "arithmetic": "#/components/schemas/Arithmetic",
+                    "calc": "#/components/schemas/Calc-Input",
+                    "column": "#/components/schemas/Column",
+                    "date_diff": "#/components/schemas/DateDiff-Input",
+                    "date_shift": "#/components/schemas/DateShift-Input",
+                    "field": "#/components/schemas/FieldRef",
+                    "literal": "#/components/schemas/LiteralValue",
+                    "round": "#/components/schemas/Round-Input"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tolerance-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "Condition",
+        "description": "``left operator right``. ``tolerance`` applies when both sides are numbers."
+      },
+      "Condition-Output": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "left": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "Left",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "==",
+              "!=",
+              ">",
+              ">=",
+              "<",
+              "<=",
+              "IN",
+              "NOT_IN",
+              "EXISTS",
+              "IS_EMPTY"
+            ],
+            "title": "Operator",
+            "default": "=="
+          },
+          "right": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FieldRef"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LiteralValue"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Arithmetic"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Aggregate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Calc-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Abs-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Round-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Agg-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Column"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DateDiff-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DateShift-Output"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "abs": "#/components/schemas/Abs-Output",
+                    "agg": "#/components/schemas/Agg-Output",
+                    "aggregate": "#/components/schemas/Aggregate",
+                    "arithmetic": "#/components/schemas/Arithmetic",
+                    "calc": "#/components/schemas/Calc-Output",
+                    "column": "#/components/schemas/Column",
+                    "date_diff": "#/components/schemas/DateDiff-Output",
+                    "date_shift": "#/components/schemas/DateShift-Output",
+                    "field": "#/components/schemas/FieldRef",
+                    "literal": "#/components/schemas/LiteralValue",
+                    "round": "#/components/schemas/Round-Output"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tolerance-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "Condition",
+        "description": "``left operator right``. ``tolerance`` applies when both sides are numbers."
+      },
       "CoreHealthResponse": {
         "properties": {
           "status": {
@@ -2827,6 +3886,444 @@
         "type": "object",
         "title": "CreateCaseRequest",
         "description": "Create a domain-agnostic case (artifacts, JSON input_payload, or both)."
+      },
+      "DateDiff-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "date_diff",
+            "title": "Kind"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "days",
+              "months",
+              "years"
+            ],
+            "title": "Unit",
+            "default": "days"
+          },
+          "start": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "Start",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          },
+          "end": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "End",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "start",
+          "end"
+        ],
+        "title": "DateDiff",
+        "description": "Whole ``unit``s from ``start`` to ``end`` (negative when ``end`` is earlier)."
+      },
+      "DateDiff-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "date_diff",
+            "title": "Kind"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "days",
+              "months",
+              "years"
+            ],
+            "title": "Unit",
+            "default": "days"
+          },
+          "start": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "Start",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          },
+          "end": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "End",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "start",
+          "end"
+        ],
+        "title": "DateDiff",
+        "description": "Whole ``unit``s from ``start`` to ``end`` (negative when ``end`` is earlier)."
+      },
+      "DateShift-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "date_shift",
+            "title": "Kind"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "Value",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days",
+            "default": 0
+          },
+          "months": {
+            "type": "integer",
+            "title": "Months",
+            "default": 0
+          },
+          "years": {
+            "type": "integer",
+            "title": "Years",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "DateShift"
+      },
+      "DateShift-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "date_shift",
+            "title": "Kind"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "Value",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days",
+            "default": 0
+          },
+          "months": {
+            "type": "integer",
+            "title": "Months",
+            "default": 0
+          },
+          "years": {
+            "type": "integer",
+            "title": "Years",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "DateShift"
       },
       "DocumentDef-Input": {
         "properties": {
@@ -3086,6 +4583,127 @@
         ],
         "title": "FieldOverrideResponse",
         "description": "Immutable record of a human field edit."
+      },
+      "FieldRef": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "field",
+            "title": "Kind",
+            "default": "field"
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Field",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "FieldRef",
+        "description": "A schema field: ``total``, ``invoice.total`` or, nested, ``invoice.address.city``."
+      },
+      "ForEachRow-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "for_each_row",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "table": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Table"
+          },
+          "predicate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Condition-Input"
+              },
+              {
+                "$ref": "#/components/schemas/All-Input"
+              },
+              {
+                "$ref": "#/components/schemas/AnyOf-Input"
+              },
+              {
+                "$ref": "#/components/schemas/ForEachRow-Input"
+              },
+              {
+                "$ref": "#/components/schemas/TextEquals-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Within-Input"
+              }
+            ],
+            "title": "Predicate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "table",
+          "predicate"
+        ],
+        "title": "ForEachRow",
+        "description": "``predicate`` holds on every row of ``table``; each failing row is reported."
+      },
+      "ForEachRow-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "for_each_row",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "table": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Table"
+          },
+          "predicate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Condition-Output"
+              },
+              {
+                "$ref": "#/components/schemas/All-Output"
+              },
+              {
+                "$ref": "#/components/schemas/AnyOf-Output"
+              },
+              {
+                "$ref": "#/components/schemas/ForEachRow-Output"
+              },
+              {
+                "$ref": "#/components/schemas/TextEquals-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Within-Output"
+              }
+            ],
+            "title": "Predicate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "table",
+          "predicate"
+        ],
+        "title": "ForEachRow",
+        "description": "``predicate`` holds on every row of ``table``; each failing row is reported."
       },
       "FourEyesGateStage": {
         "properties": {
@@ -3825,6 +5443,38 @@
             "maxItems": 20,
             "minItems": 1,
             "title": "Documents"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule-Input"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Rules"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 35
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
         "additionalProperties": false,
@@ -3851,6 +5501,38 @@
             "maxItems": 20,
             "minItems": 1,
             "title": "Documents"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule-Output"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Rules"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 35
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
         "additionalProperties": false,
@@ -3881,6 +5563,25 @@
         ],
         "title": "IdpPipelineStage",
         "description": "Run an IDP extraction and validation workflow."
+      },
+      "LiteralValue": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "literal",
+            "title": "Kind",
+            "default": "literal"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Value",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "LiteralValue",
+        "description": "Text typed by the user, read as the type of what it is compared with (a number in\n``calc``)."
       },
       "MakerSubmitRequest": {
         "properties": {
@@ -4131,6 +5832,402 @@
         "title": "PlatformSummaryResponse",
         "description": "Operational summary counts and verified offline license status."
       },
+      "Round-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "round",
+            "title": "Kind"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "Value",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          },
+          "places": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Places",
+            "default": 2
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ROUND_HALF_EVEN",
+              "ROUND_HALF_UP",
+              "ROUND_HALF_DOWN",
+              "ROUND_UP",
+              "ROUND_DOWN",
+              "ROUND_CEILING",
+              "ROUND_FLOOR"
+            ],
+            "title": "Mode",
+            "default": "ROUND_HALF_EVEN"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "Round"
+      },
+      "Round-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "round",
+            "title": "Kind"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "Value",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          },
+          "places": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Places",
+            "default": 2
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ROUND_HALF_EVEN",
+              "ROUND_HALF_UP",
+              "ROUND_HALF_DOWN",
+              "ROUND_UP",
+              "ROUND_DOWN",
+              "ROUND_CEILING",
+              "ROUND_FLOOR"
+            ],
+            "title": "Mode",
+            "default": "ROUND_HALF_EVEN"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "Round"
+      },
+      "Rule-Input": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name",
+            "default": ""
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "intra",
+              "cross"
+            ],
+            "title": "Scope",
+            "default": "intra"
+          },
+          "appliesTo": {
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Appliesto"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "flag"
+            ],
+            "title": "Severity",
+            "default": "reject"
+          },
+          "conditions": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Condition-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/All-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/AnyOf-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/ForEachRow-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/TextEquals-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/Within-Input"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Conditions"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tolerance-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "each": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Each"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "Rule",
+        "description": "A rule passes when every predicate holds on the documents it applies to.\n\n``each`` names a document type the rule checks once per uploaded document of that type\n(``each payslip``); an intra-document rule is checked per document without it."
+      },
+      "Rule-Output": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name",
+            "default": ""
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "intra",
+              "cross"
+            ],
+            "title": "Scope",
+            "default": "intra"
+          },
+          "appliesTo": {
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Appliesto"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "flag"
+            ],
+            "title": "Severity",
+            "default": "reject"
+          },
+          "conditions": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Condition-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/All-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/AnyOf-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/ForEachRow-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/TextEquals-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/Within-Output"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Conditions"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tolerance-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "each": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Each"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "Rule",
+        "description": "A rule passes when every predicate holds on the documents it applies to.\n\n``each`` names a document type the rule checks once per uploaded document of that type\n(``each payslip``); an intra-document rule is checked per document without it."
+      },
       "SchemaField-Input": {
         "properties": {
           "id": {
@@ -4373,6 +6470,376 @@
         "title": "StartPipelineRequest",
         "description": "Start a durable multi-module pipeline for an existing case."
       },
+      "TextEquals-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "text_equals",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "left": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "Left",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          },
+          "right": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "Right",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          },
+          "normaliser": {
+            "type": "string",
+            "enum": [
+              "text",
+              "amount",
+              "iban",
+              "bic",
+              "vat",
+              "id",
+              "name",
+              "date"
+            ],
+            "title": "Normaliser",
+            "default": "text"
+          },
+          "scheme": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Scheme",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "left",
+          "right"
+        ],
+        "title": "TextEquals",
+        "description": "Both sides are the same once normalised (``scheme`` names the python-stdnum module of\nthe ``id`` normaliser, e.g. ``fr.siren``)."
+      },
+      "TextEquals-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "text_equals",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "left": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "Left",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          },
+          "right": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "Right",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          },
+          "normaliser": {
+            "type": "string",
+            "enum": [
+              "text",
+              "amount",
+              "iban",
+              "bic",
+              "vat",
+              "id",
+              "name",
+              "date"
+            ],
+            "title": "Normaliser",
+            "default": "text"
+          },
+          "scheme": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Scheme",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "left",
+          "right"
+        ],
+        "title": "TextEquals",
+        "description": "Both sides are the same once normalised (``scheme`` names the python-stdnum module of\nthe ``id`` normaliser, e.g. ``fr.siren``)."
+      },
+      "Tolerance-Input": {
+        "properties": {
+          "abs": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abs"
+          },
+          "rel": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rel"
+          }
+        },
+        "type": "object",
+        "title": "Tolerance",
+        "description": "How far apart two numbers may be and still be equal: ``abs``, ``rel`` (of the larger\nmagnitude), or both (the wider wins)."
+      },
+      "Tolerance-Output": {
+        "properties": {
+          "abs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abs"
+          },
+          "rel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rel"
+          }
+        },
+        "type": "object",
+        "title": "Tolerance",
+        "description": "How far apart two numbers may be and still be equal: ``abs``, ``rel`` (of the larger\nmagnitude), or both (the wider wins)."
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -4412,6 +6879,300 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "Within-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "within",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "left": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "Left",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          },
+          "right": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Input"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Input"
+              }
+            ],
+            "title": "Right",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Input",
+                "agg": "#/components/schemas/Agg-Input",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Input",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Input",
+                "date_shift": "#/components/schemas/DateShift-Input",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Input"
+              }
+            }
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Amount"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "days",
+              "months",
+              "years"
+            ],
+            "title": "Unit",
+            "default": "days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "left",
+          "right",
+          "amount"
+        ],
+        "title": "Within",
+        "description": "Two dates at most ``amount`` ``unit``s apart, in either order."
+      },
+      "Within-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "within",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "left": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "Left",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          },
+          "right": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRef"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralValue"
+              },
+              {
+                "$ref": "#/components/schemas/Arithmetic"
+              },
+              {
+                "$ref": "#/components/schemas/Aggregate"
+              },
+              {
+                "$ref": "#/components/schemas/Calc-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Abs-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Round-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Agg-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Column"
+              },
+              {
+                "$ref": "#/components/schemas/DateDiff-Output"
+              },
+              {
+                "$ref": "#/components/schemas/DateShift-Output"
+              }
+            ],
+            "title": "Right",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "abs": "#/components/schemas/Abs-Output",
+                "agg": "#/components/schemas/Agg-Output",
+                "aggregate": "#/components/schemas/Aggregate",
+                "arithmetic": "#/components/schemas/Arithmetic",
+                "calc": "#/components/schemas/Calc-Output",
+                "column": "#/components/schemas/Column",
+                "date_diff": "#/components/schemas/DateDiff-Output",
+                "date_shift": "#/components/schemas/DateShift-Output",
+                "field": "#/components/schemas/FieldRef",
+                "literal": "#/components/schemas/LiteralValue",
+                "round": "#/components/schemas/Round-Output"
+              }
+            }
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Amount"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "days",
+              "months",
+              "years"
+            ],
+            "title": "Unit",
+            "default": "days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "left",
+          "right",
+          "amount"
+        ],
+        "title": "Within",
+        "description": "Two dates at most ``amount`` ``unit``s apart, in either order."
       }
     },
     "securitySchemes": {

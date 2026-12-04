@@ -43,9 +43,14 @@ report to the same storage service. Core registers the reports on the case and r
 source ID, template ID, and page count on the stage result. Read the report through
 `GET /api/core/v1/cases/{case_id}/artifacts/{artifact_id}` using the report artifact ID.
 
-An incomplete extraction opens a Four-Eyes task unless a later stage already supplies a gate.
+An `idp_documents` stage can also carry `rules`, `locale`, and `timezone`. Core validates the
+rules before dispatch and runs them against the stored reports after extraction. Core records
+the rule counts with the stage and attaches a versioned JSON rule report to the case. A failed
+reject rule ends the pipeline. An incomplete extraction or a rule that needs review opens a
+Four-Eyes task unless a later stage already supplies a gate.
+
 The full pipeline task input has a 256 KiB limit. The `idp` stage with a `workflow_id` still
-serves saved IDP workflows while their definitions and rules move to Core. See
+serves saved IDP workflows while their definitions move to Core. See
 [ADR 015](./adr/015-agents-keep-no-tables.md) and [Hatchet child spawning](https://docs.hatchet.run/v1/child-spawning).
 
 ### What you configure
