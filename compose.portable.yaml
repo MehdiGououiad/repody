@@ -57,6 +57,8 @@ services:
       <<: *backend-env
       # Browser tokens carry the localhost issuer; the API fetches the JWKS over Docker DNS.
       AUDIT_OIDC_ENABLED: "true"
+      # The dev realm's users belong to no client-* group; single lets them access the dev client.
+      AUDIT_TENANCY: single
       AUDIT_OIDC_ISSUER: http://localhost:8080/realms/repody
       AUDIT_OIDC_ISSUER_ALIASES: http://127.0.0.1:8080/realms/repody
       AUDIT_OIDC_JWKS_URL: http://keycloak:8080/realms/repody/protocol/openid-connect/certs

@@ -38,23 +38,28 @@ def signed_token(private_key: RSAPrivateKey, **overrides: object) -> str:
     return jwt.encode(claims, private_key, algorithm="RS256")
 
 
-def identity(token: str, *, require_client_group: bool = True) -> keycloak.KeycloakIdentity:
+def identity(token: str, *, tenancy: keycloak.Tenancy = "shared") -> keycloak.KeycloakIdentity:
     return keycloak.verify_keycloak_identity(
         token,
         issuer=ISSUER,
         audience=AUDIENCE,
         jwks_url=None,
         allowed_roles=ALLOWED_ROLES,
-        require_client_group=require_client_group,
+        tenancy=tenancy,
     )
 
 
 @pytest.mark.parametrize(
     ("role", "groups", "expected_roles", "client"),
     [
+        # Shared: exactly one client group, or no role at all (fail closed).
         ("operator", [], frozenset(), None),
-        ("operator", ["/root/client-B", "client-A"], frozenset({"operator"}), "client-a"),
+        ("operator", ["/root/client-B"], frozenset({"operator"}), "client-b"),
+        ("operator", ["/root/client-B", "client-A"], frozenset(), None),
+        ("operator", ["client-a", "/x/client-A"], frozenset({"operator"}), "client-a"),
+        # A platform admin's scope is the platform, with or without a group.
         ("platform_admin", [], frozenset({"platform_admin"}), None),
+        ("platform_admin", ["client-a"], frozenset({"platform_admin"}), None),
         ("unmapped", ["client-a"], frozenset(), "client-a"),
     ],
 )
@@ -73,7 +78,46 @@ def test_verified_roles_are_scoped(
 
 def test_a_client_group_is_optional_in_single_tenant_mode(private_key: RSAPrivateKey) -> None:
     token = signed_token(private_key, realm_access={"roles": ["operator"]})
-    assert identity(token, require_client_group=False).roles == frozenset({"operator"})
+    assert identity(token, tenancy="single").roles == frozenset({"operator"})
+
+
+def test_multiple_client_groups_fail_closed_in_single_tenant_mode(
+    private_key: RSAPrivateKey,
+) -> None:
+    token = signed_token(
+        private_key, realm_access={"roles": ["operator"]}, groups=["/client-a", "/client-b"]
+    )
+    assert identity(token, tenancy="single") == keycloak.KeycloakIdentity(
+        subject="fixture-user", roles=frozenset(), client=None
+    )
+
+
+def test_malformed_claims_fail_safely_without_crashing(private_key: RSAPrivateKey) -> None:
+    token = signed_token(private_key, realm_access="not-a-dict", groups="not-a-list")
+    assert identity(token, tenancy="single") == keycloak.KeycloakIdentity(
+        subject="fixture-user", roles=frozenset(), client=None
+    )
+
+
+def test_rejects_deprecated_require_client_group_without_tenancy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("AUDIT_REQUIRE_CLIENT_GROUP=false\n", encoding="utf-8")
+    with pytest.raises(
+        ValueError, match="AUDIT_REQUIRE_CLIENT_GROUP was replaced by AUDIT_TENANCY"
+    ):
+        keycloak.reject_deprecated_tenancy_env("AUDIT_", {}, env_file=env_file)
+
+    monkeypatch.setenv("AUDIT_REQUIRE_CLIENT_GROUP", "false")
+    with pytest.raises(
+        ValueError, match="AUDIT_REQUIRE_CLIENT_GROUP was replaced by AUDIT_TENANCY"
+    ):
+        keycloak.reject_deprecated_tenancy_env("AUDIT_", {}, env_file=None)
+
+    # Allowed when the replacement AUDIT_TENANCY is explicitly configured.
+    monkeypatch.setenv("AUDIT_TENANCY", "single")
+    keycloak.reject_deprecated_tenancy_env("AUDIT_", {}, env_file=env_file)
 
 
 @pytest.mark.parametrize(
@@ -96,7 +140,7 @@ def test_accepts_configured_issuer_aliases(private_key: RSAPrivateKey) -> None:
         audience=AUDIENCE,
         jwks_url=None,
         allowed_roles=ALLOWED_ROLES,
-        require_client_group=False,
+        tenancy="single",
     )
     assert user.subject == "fixture-user"
     assert user.roles == frozenset({"operator"})

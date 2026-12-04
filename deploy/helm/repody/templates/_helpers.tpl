@@ -171,8 +171,8 @@ envFrom:
   value: {{ include "repody.enabledModules" . | quote }}
 - name: REPODY_CORE_OIDC_ENABLED
   value: {{ index .Values.config "AUDIT_OIDC_ENABLED" | default "true" | toString | quote }}
-- name: REPODY_CORE_REQUIRE_CLIENT_GROUP
-  value: {{ index .Values.config "AUDIT_REQUIRE_CLIENT_GROUP" | default "false" | toString | quote }}
+- name: REPODY_CORE_TENANCY
+  value: {{ index .Values.config "AUDIT_TENANCY" | default "shared" | toString | quote }}
 {{- with (index .Values.config "AUDIT_OIDC_ISSUER") }}
 - name: REPODY_CORE_OIDC_ISSUER
   value: {{ . | toString | quote }}

@@ -1,12 +1,12 @@
-"""Who is calling: Keycloak users (JWT, verified with PyJWT against the realm JWKS) and
+"""Who is calling: Keycloak users (JWT, verified via repody_common.keycloak) and
 workflow API keys (stored as SHA-256 hashes)."""
 
 import hashlib
 import secrets
 from dataclasses import dataclass
-from functools import lru_cache
 
-import jwt
+from repody_common.keycloak import InvalidTokenError as InvalidTokenError
+from repody_common.keycloak import verify_keycloak_identity
 
 from repody.schemas.platform import PERMISSIONS, Access, Permission
 from repody.settings import get_settings
@@ -52,58 +52,20 @@ DEV_USER = User(subject="dev-local", roles=frozenset({"platform_admin"}))
 CLIENT_GROUP_PREFIX = "client-"
 
 
-class InvalidTokenError(Exception):
-    pass
-
-
-# A Keycloak outage fails a request in seconds, not after PyJWT's default 30 s.
-JWKS_TIMEOUT_SECONDS = 5
-
-
-@lru_cache
-def _jwks(url: str) -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(url, cache_keys=True, timeout=JWKS_TIMEOUT_SECONDS)
-
-
 def user_from_token(token: str) -> User:
     """Verify a Keycloak access token (not an ID or refresh token: ``typ`` is Bearer) for the
-    configured audience. Roles are the realm roles only (Keycloak adds the roles a group grants
-    to ``realm_access``); a group is only ever a client company, never a role.
-
-    With AUDIT_REQUIRE_CLIENT_GROUP, a user who is neither a platform admin nor in a client
-    company gets no role at all: a user left outside every company (a failed removal, an
-    account made in the Keycloak console) sees nothing instead of everything."""
+    configured audience and apply AUDIT_TENANCY scoping."""
     settings = get_settings()
-    issuer = (settings.oidc_issuer or "").rstrip("/")
-    jwks_url = settings.oidc_jwks_url or f"{issuer}/protocol/openid-connect/certs"
-    try:
-        key = _jwks(jwks_url).get_signing_key_from_jwt(token).key
-        claims = jwt.decode(
-            token,
-            key,
-            algorithms=["RS256"],
-            issuer=[issuer, *(alias.rstrip("/") for alias in settings.oidc_issuer_aliases)],
-            audience=settings.oidc_audience,
-            options={"verify_aud": bool(settings.oidc_audience), "require": ["sub", "exp"]},
-        )
-    except jwt.PyJWTError as exc:
-        raise InvalidTokenError(str(exc)) from exc
-    if claims.get("typ") != "Bearer":
-        raise InvalidTokenError("Not an access token.")
-    roles = (
-        frozenset((claims.get("realm_access") or {}).get("roles") or ()) & ROLE_PERMISSIONS.keys()
+    identity = verify_keycloak_identity(
+        token,
+        issuer=settings.oidc_issuer,
+        jwks_url=settings.oidc_jwks_url,
+        audience=settings.oidc_audience,
+        allowed_roles=ROLE_PERMISSIONS.keys(),
+        tenancy=settings.tenancy,
+        issuer_aliases=settings.oidc_issuer_aliases,
     )
-    groups = {str(group).strip("/").rsplit("/", 1)[-1] for group in claims.get("groups") or []}
-    # One client per user; a user put in several by mistake gets the first by name.
-    clients = sorted(
-        name
-        for name in (g.lower() for g in groups)
-        if name.startswith(CLIENT_GROUP_PREFIX) and len(name) > len(CLIENT_GROUP_PREFIX)
-    )
-    client = clients[0] if clients else None
-    if settings.require_client_group and client is None and "platform_admin" not in roles:
-        roles = frozenset()
-    return User(subject=str(claims["sub"]), roles=roles, client=client)
+    return User(subject=identity.subject, roles=identity.roles, client=identity.client)
 
 
 def hash_api_key(key: str) -> str:

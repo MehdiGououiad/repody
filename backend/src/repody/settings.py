@@ -5,7 +5,7 @@ serialises local variables); code reads them with ``get_secret_value()`` where i
 """
 
 from functools import lru_cache
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     BeforeValidator,
@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from repody_common.keycloak import Tenancy, reject_deprecated_tenancy_env
 
 # A comma-separated env value (pydantic-settings' NoDecode recipe).
 CommaList = Annotated[
@@ -63,10 +64,16 @@ class Settings(BaseSettings):
     # the ``repody-admin`` service account; off without its secret. The internal issuer is the
     # realm as the API reaches it (Compose: http://keycloak:8080/realms/repody).
     keycloak_internal_issuer: str | None = None
-    # A multi-client installation (the hosted demo): a user outside every client company and not
-    # a platform admin gets no permission (repody.infra.auth.user_from_token). Off: a
-    # single-client installation, where users need no company.
-    require_client_group: bool = False
+    # "shared" (the default, fails closed): several client companies; anyone but a platform
+    # admin needs exactly one client-* group or gets no permission (repody.infra.auth).
+    # "single": one client per installation, so a user without a company is not a missing tenant.
+    tenancy: Tenancy = "shared"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_deprecated_tenancy_setting(cls, data: Any) -> Any:
+        return reject_deprecated_tenancy_env("AUDIT_", data)
+
     keycloak_admin_client_id: str = "repody-admin"
     keycloak_admin_client_secret: SecretStr | None = None
 

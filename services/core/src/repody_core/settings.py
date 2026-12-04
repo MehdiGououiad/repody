@@ -1,7 +1,7 @@
 """Environment settings for ``repody-core`` (``REPODY_CORE_*``)."""
 
 from functools import lru_cache
-from typing import Annotated, Self, get_args
+from typing import Annotated, Any, Self, get_args
 
 from pydantic import (
     NonNegativeInt,
@@ -14,6 +14,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from repody_common.entitlements import ModuleId
+from repody_common.keycloak import Tenancy, reject_deprecated_tenancy_env
 
 
 class CoreSettings(BaseSettings):
@@ -40,7 +41,16 @@ class CoreSettings(BaseSettings):
 
     # Auth (Keycloak OIDC)
     oidc_enabled: bool = False
-    require_client_group: bool = False
+    # "shared" (the default, fails closed): several client companies; anyone but a platform
+    # admin needs exactly one client-* group or gets no permission. "single": one client per
+    # installation, so a user without a group is not a missing tenant.
+    tenancy: Tenancy = "shared"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_deprecated_tenancy_setting(cls, data: Any) -> Any:
+        return reject_deprecated_tenancy_env("REPODY_CORE_", data)
+
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None

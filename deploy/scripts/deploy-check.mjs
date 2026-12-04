@@ -81,22 +81,14 @@ function helmKubeconform(helmArgs, { mustInclude = [], mustExclude = [] } = {}) 
   return checked;
 }
 
-/** Validate that Helm refuses a release with zero product modules enabled. */
-function helmRefusesNoModules() {
-  const result = run("helm", [
-    "template",
-    "repody",
-    CHART,
-    "--set",
-    "modules.idp.enabled=false",
-    "--set",
-    "modules.fraud.enabled=false",
-  ]);
-  return result.status !== 0 && result.stderr.includes("at least one product module")
+/** Validate that Helm refuses an invalid or disallowed configuration. */
+function helmRefuses(args, expectedError, failureLabel) {
+  const result = run("helm", ["template", "repody", CHART, ...args]);
+  return result.status !== 0 && result.stderr.includes(expectedError)
     ? { status: 0 }
     : {
         status: 1,
-        stderr: `helm template unexpectedly allowed zero enabled product modules:\n${result.stderr}`,
+        stderr: `${failureLabel}:\n${result.stderr}`,
       };
 }
 
@@ -261,7 +253,33 @@ const steps = [
         },
       ),
   ],
-  ["helm template rejects zero enabled product modules", helmRefusesNoModules],
+  [
+    "helm template rejects zero enabled product modules",
+    () =>
+      helmRefuses(
+        ["--set", "modules.idp.enabled=false", "--set", "modules.fraud.enabled=false"],
+        "at least one product module",
+        "helm template unexpectedly allowed zero enabled product modules",
+      ),
+  ],
+  [
+    "helm template rejects deprecated AUDIT_REQUIRE_CLIENT_GROUP",
+    () =>
+      helmRefuses(
+        ["--set", "config.AUDIT_REQUIRE_CLIENT_GROUP=false"],
+        "AUDIT_REQUIRE_CLIENT_GROUP was replaced by config.AUDIT_TENANCY",
+        "helm template unexpectedly allowed deprecated AUDIT_REQUIRE_CLIENT_GROUP",
+      ),
+  ],
+  [
+    "helm template rejects invalid AUDIT_TENANCY",
+    () =>
+      helmRefuses(
+        ["--set", "config.AUDIT_TENANCY=both"],
+        "config.AUDIT_TENANCY must be shared or single",
+        "helm template unexpectedly allowed invalid AUDIT_TENANCY",
+      ),
+  ],
   ["kustomize CloudNativePG", () => run("kubectl", ["kustomize", "deploy/managed/cloudnativepg"])],
   ["bake --print", () => run("docker", ["buildx", "bake", "-f", "docker-bake.hcl", "--print"])],
   [

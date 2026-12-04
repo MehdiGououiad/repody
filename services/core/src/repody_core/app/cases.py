@@ -80,9 +80,10 @@ async def create_case(
     request: CreateCaseRequest,
     uploads: tuple[SourceUpload, ...] = (),
     storage: CaseArtifactStorage | None = None,
+    is_platform_admin: bool = False,
 ) -> CaseResponse:
     """Create a case with optional artifacts, JSON payload, or both."""
-    if account_id is not None and request.artifacts:
+    if not is_platform_admin and request.artifacts:
         raise ForbiddenError("Upload case documents to attach them to a client case.")
     case_id = new_id("case")
     artifacts = list(request.artifacts)
@@ -94,7 +95,7 @@ async def create_case(
         artifacts.extend(uploaded_artifacts)
     scoped_request = request.model_copy(
         update={
-            "account_id": account_id if account_id is not None else request.account_id,
+            "account_id": request.account_id if is_platform_admin else account_id,
             "artifacts": artifacts,
         }
     )

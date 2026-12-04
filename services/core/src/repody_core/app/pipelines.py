@@ -91,6 +91,7 @@ async def start_pipeline(
     request: StartPipelineRequest,
     kind: PipelineKind = "pipeline",
     idempotency_key: str | None = None,
+    is_platform_admin: bool = False,
 ) -> PipelineRunResponse:
     """Validate entitlements, persist a pipeline run, and enqueue it on Hatchet."""
     case = await store.get_case(case_id, account=account_id)
@@ -99,7 +100,7 @@ async def start_pipeline(
 
     await _validate_stages(store, case, request, entitlements.current())
     if (
-        account_id is not None
+        not is_platform_admin
         and any(stage.kind in STAGE_REQUIRED_MODULE for stage in request.stages)
         and any(
             artifact.kind == "source_document"

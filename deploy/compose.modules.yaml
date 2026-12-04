@@ -47,7 +47,7 @@ x-core-env: &core-env
   REPODY_CORE_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
   REPODY_CORE_S3_SOURCE_BUCKETS: ${REPODY_CORE_S3_SOURCE_BUCKETS:-${FRAUD_S3_BUCKET:-fraud-artifacts}}
   REPODY_CORE_OIDC_ENABLED: ${OIDC_ENABLED:-false}
-  REPODY_CORE_REQUIRE_CLIENT_GROUP: ${REQUIRE_CLIENT_GROUP:-false}
+  REPODY_CORE_TENANCY: ${TENANCY:-shared} # single: one client company per installation
   REPODY_CORE_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
   REPODY_CORE_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
   REPODY_CORE_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
@@ -69,7 +69,7 @@ x-idp-env: &idp-env
   AUDIT_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
   AUDIT_S3_SOURCE_BUCKETS: ${AUDIT_S3_SOURCE_BUCKETS:-fraud-artifacts}
   AUDIT_OIDC_ENABLED: ${OIDC_ENABLED:-false}
-  AUDIT_REQUIRE_CLIENT_GROUP: ${REQUIRE_CLIENT_GROUP:-false}
+  AUDIT_TENANCY: ${TENANCY:-shared}
   AUDIT_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
   AUDIT_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
   AUDIT_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
