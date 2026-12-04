@@ -94,6 +94,11 @@ They then stop the legacy API and replace the worker with
 run the published workflow, retrieve the document reports and evaluate its rules.
 The combined mode also sends the case to Fraud.
 
+`AUDIT_INFERENCE_CONCURRENCY` sets how many documents each IDP worker can load and
+process at a time, as well as that worker's model request concurrency. It defaults to
+one in modular Compose. Tune the combined concurrency across worker replicas to fit
+the inference endpoint's capacity.
+
 Standalone Fraud scans are orchestrated by Core Spine and executed on the CPU Fraud worker pool
 (`pool=fraud`) via Hatchet ([ADR 014](./adr/014-core-orchestrates-agents.md)). Upload documents or
 provide the ID of a case with source documents to `POST /api/core/v1/fraud/scans`. The response is
