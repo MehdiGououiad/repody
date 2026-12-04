@@ -468,11 +468,13 @@ jobs:
             fraud.cache-from=type=gha,scope=fraud
             web.cache-from=type=gha,scope=web
             keycloak.cache-from=type=gha,scope=keycloak
+            ${{ env.SAVE_CACHE == 'true' && 'backend.cache-to=type=gha,scope=backend,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'web.cache-to=type=gha,scope=web,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'keycloak.cache-to=type=gha,scope=keycloak,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'core.cache-to=type=gha,scope=core,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'fraud.cache-to=type=gha,scope=fraud,mode=max' || '' }}
       - name: Exercise the modular Compose profiles
-        run: bun run test:compose:modular
-          ${{ env.SAVE_CACHE == 'true' && 'backend.cache-to=type=gha,scope=backend,mode=max' || '' }}
-          ${{ env.SAVE_CACHE == 'true' && 'web.cache-to=type=gha,scope=web,mode=max' || '' }}
-          ${{ env.SAVE_CACHE == 'true' && 'keycloak.cache-to=type=gha,scope=keycloak,mode=max' || '' }}
+        run: bun run test:compose:modular --image-tag "$REPODY_IMAGE_TAG"
       # Waits for every container's healthcheck (compose up --wait); fails on an unhealthy one.
       # No tear-down: the runner and its containers are discarded with the job.
       - name: Start platform (containers only)

@@ -119,7 +119,7 @@ bun run review:check
 
 That runs `bun run verify` for lint, formatting, types, and dead code, then runs the
 backend and service test suites and the deployment checks. The CI platform job also runs
-`bun run test:compose:modular` against built images. See the [local guide](./LOCAL.md#module-profiles).
+`bun run test:compose:modular` against built images. See the [local guide](./LOCAL.md#modular-compose-profiles-core--idp--fraud-shield).
 
 Reformat everything in place with `bun run format`; apply the safe lint fixes with
 `bun run lint:fix` and `bun run lint:py:fix`.
