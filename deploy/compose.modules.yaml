@@ -392,7 +392,7 @@ services:
     image: ${REPODY_FRAUD_IMAGE:-repody-fraud:dev}
     pull_policy: ${REPODY_PULL_POLICY:-missing}
     command: ["python", "-m", "repody_fraud.worker"]
-    stop_grace_period: 210s # above the Fraud tasks' 3-minute timeout
+    stop_grace_period: 630s # above the Fraud tasks' 10-minute timeout
     depends_on:
       hatchet-token:
         condition: service_completed_successfully

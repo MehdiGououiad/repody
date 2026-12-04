@@ -193,7 +193,7 @@ fraud:
     enabled: true
     replicas: 2
     concurrency: 4
-    terminationGracePeriodSeconds: 210 # above the Fraud tasks' 3-minute timeout
+    terminationGracePeriodSeconds: 630 # above the Fraud tasks' 10-minute timeout
     resources:
       requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 256Mi }
       limits: { memory: 2Gi, ephemeral-storage: 2Gi }

@@ -32,9 +32,10 @@ from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.settings import get_settings
 
-# The three file checks take seconds. Shutdown grace (compose stop_grace_period, Helm
-# terminationGracePeriodSeconds) stays above this, so a deploy lets a running scan finish.
-_TASK_TIMEOUT = timedelta(minutes=3)
+# A case's files are checked one after another, each in a sandbox bounded at about two minutes.
+# Shutdown grace (compose stop_grace_period, Helm terminationGracePeriodSeconds) stays above this,
+# so a deploy lets a running scan finish; a normal scan takes seconds, so draining is quick.
+_TASK_TIMEOUT = timedelta(minutes=10)
 _FRAUD_POOL = [DesiredWorkerLabel(key="pool", value="fraud", required=True)]
 _FRAUD_ACCOUNT_LIMIT = [
     ConcurrencyExpression(
