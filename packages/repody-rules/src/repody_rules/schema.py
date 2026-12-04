@@ -9,6 +9,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from repody_rules.model import (
+    MAX_AST_DEPTH,
+    MAX_SCHEMA_DEPTH,
     Abs,
     Agg,
     Aggregate,
@@ -95,15 +97,26 @@ class UnresolvedError(LookupError):
 
 
 def _leaves(
-    fields: list[SchemaField], path: tuple[str, ...] = ()
+    fields: list[SchemaField], path: tuple[str, ...] = (), depth: int = 1
 ) -> Iterator[tuple[tuple[str, ...], SchemaField]]:
     for f in fields:
         if not f.name:
             continue
         if f.template_type == "object" and f.children:
-            yield from _leaves(f.children, (*path, f.name))
+            if depth < MAX_SCHEMA_DEPTH:
+                yield from _leaves(f.children, (*path, f.name), depth + 1)
         else:
             yield (*path, f.name), f
+
+
+def schema_exceeds_depth(fields: list[SchemaField], depth: int = 1) -> bool:
+    """Whether any nested object schema exceeds ``MAX_SCHEMA_DEPTH``."""
+    for f in fields:
+        if f.children and (
+            depth >= MAX_SCHEMA_DEPTH or schema_exceeds_depth(f.children, depth + 1)
+        ):
+            return True
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,9 +171,11 @@ class Scope:
         return self.table.columns.get(field_key(name)) if self.table else None
 
 
-def static_type(node: Value, scope: Scope) -> str | None:
+def static_type(node: Value, scope: Scope, depth: int = 0) -> str | None:
     """The type a value has before it is read; None for a literal (it takes the other side's)
     or a name that does not resolve. Raises nothing."""
+    if depth > MAX_AST_DEPTH:
+        return None
     match node:
         case FieldRef(field=name):
             try:
@@ -171,27 +186,30 @@ def static_type(node: Value, scope: Scope) -> str | None:
             found = scope.column(name)
             return found[1] if found else None
         case DateShift(value=inner):
-            return static_type(inner, scope)
+            return static_type(inner, scope, depth + 1) or "date"
         case LiteralValue():
             return None
         case Arithmetic() | Aggregate() | Calc() | Abs() | Round() | Agg() | DateDiff():
             return NUMBER
 
 
-def field_names(node: Value | Predicate | None) -> Iterator[str]:
+def field_names(node: Value | Predicate | None, depth: int = 0) -> Iterator[str]:
     """Every field name a value or predicate reads, in order (a table counts as one)."""
+    if depth > MAX_AST_DEPTH:
+        return
     match node:
         case FieldRef(field=name) | Aggregate(table=name):
             if name.strip():
                 yield name
         case Agg(table=name, where=inner) | ForEachRow(table=name, predicate=inner):
-            yield name
-            yield from field_names(inner)
+            if name.strip():
+                yield name
+            yield from field_names(inner, depth + 1)
         case Calc(args=items) | All(predicates=items) | AnyOf(predicates=items):
             for item in items:
-                yield from field_names(item)
+                yield from field_names(item, depth + 1)
         case Abs(value=inner) | Round(value=inner) | DateShift(value=inner):
-            yield from field_names(inner)
+            yield from field_names(inner, depth + 1)
         case (
             Arithmetic(left=a, right=b)
             | DateDiff(start=a, end=b)
@@ -199,7 +217,7 @@ def field_names(node: Value | Predicate | None) -> Iterator[str]:
             | TextEquals(left=a, right=b)
             | Within(left=a, right=b)
         ):
-            yield from field_names(a)
-            yield from field_names(b)
+            yield from field_names(a, depth + 1)
+            yield from field_names(b, depth + 1)
         case _:  # a literal, a column or nothing: no field
             return

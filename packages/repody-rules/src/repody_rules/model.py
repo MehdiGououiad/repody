@@ -8,8 +8,13 @@ so a stored rule keeps its JSON and its meaning.
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, JsonValue, Tag
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, JsonValue, Tag, field_validator
 from pydantic.alias_generators import to_camel
+
+MAX_AST_DEPTH = 12
+MAX_SCHEMA_DEPTH = 8
+MAX_DISPLAY_EXP = 30
+MAX_TOLERANCE_EXP = 30
 
 Operator = Literal["==", "!=", ">", ">=", "<", "<=", "IN", "NOT_IN", "EXISTS", "IS_EMPTY"]
 ArithmeticOp = Literal["+", "-", "*", "/"]
@@ -58,8 +63,17 @@ class Tolerance(Model):
     """How far apart two numbers may be and still be equal: ``abs``, ``rel`` (of the larger
     magnitude), or both (the wider wins)."""
 
-    abs: Decimal | None = Field(default=None, ge=0)
-    rel: Decimal | None = Field(default=None, ge=0)
+    abs: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+    rel: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @field_validator("abs", "rel")
+    @classmethod
+    def _finite_and_bounded(cls, value: Decimal | None) -> Decimal | None:
+        if value is not None and (
+            not value.is_finite() or abs(value.adjusted()) > MAX_TOLERANCE_EXP
+        ):
+            raise ValueError("Tolerance exponent is out of range.")
+        return value
 
 
 # --- Values ---
@@ -263,7 +277,7 @@ class Rule(Model):
 class SchemaField(Model):
     name: Name = ""
     template_type: Name = "verbatim-string"
-    children: list["SchemaField"] = Field(default_factory=list["SchemaField"])
+    children: list["SchemaField"] = Field(default_factory=list["SchemaField"], max_length=300)
 
 
 class DocumentDef(Model):
@@ -277,8 +291,8 @@ class Definition(Model):
     ``de-DE``) lets numbers and dates extracted as text be parsed; ``timezone`` places
     date-times written without an offset (UTC by default)."""
 
-    documents: list[DocumentDef] = Field(default_factory=list[DocumentDef])
-    rules: list[Rule] = Field(default_factory=list[Rule])
+    documents: list[DocumentDef] = Field(default_factory=list[DocumentDef], max_length=50)
+    rules: list[Rule] = Field(default_factory=list[Rule], max_length=200)
     locale: Name | None = _added()
     timezone: Name | None = _added()
 

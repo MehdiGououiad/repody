@@ -8,6 +8,8 @@ import json
 from decimal import Decimal, InvalidOperation
 
 from repody_rules.model import (
+    MAX_AST_DEPTH,
+    MAX_DISPLAY_EXP,
     Abs,
     Agg,
     Aggregate,
@@ -40,17 +42,22 @@ def _literal(value: str) -> str:
     return value
 
 
+def _format_decimal(value: Decimal) -> str:
+    norm = value.normalize()
+    return f"{norm:f}" if abs(norm.adjusted()) <= MAX_DISPLAY_EXP else str(norm)
+
+
 def _tolerance(tolerance: Tolerance) -> str:
-    parts = [f"± {tolerance.abs.normalize():f}"] if tolerance.abs is not None else []
+    parts = [f"± {_format_decimal(tolerance.abs)}"] if tolerance.abs is not None else []
     if tolerance.rel is not None:
-        parts.append(f"± {(tolerance.rel * 100).normalize():f}%")
+        parts.append(f"± {_format_decimal(tolerance.rel * 100)}%")
     return " or ".join(parts) or "exact"
 
 
-def _shift(node: DateShift) -> str:
+def _shift(node: DateShift, depth: int) -> str:
     parts = [(node.years, "years"), (node.months, "months"), (node.days, "days")]
     moves = [f"{'-' if n < 0 else '+'} {abs(n)} {unit}" for n, unit in parts if n]
-    return " ".join([describe(node.value), *moves])
+    return " ".join([_node_text(node.value, depth + 1), *moves])
 
 
 def _aggregate(node: Aggregate) -> str:
@@ -60,13 +67,15 @@ def _aggregate(node: Aggregate) -> str:
     return f"{node.fn}({', '.join(args)})"
 
 
-def _agg(node: Agg) -> str:
+def _agg(node: Agg, depth: int) -> str:
     of = node.table if node.fn == "count" else f"{node.table}.{node.column}"
-    where = f" where {describe(node.where)}" if node.where else ""
+    where = f" where {_node_text(node.where, depth + 1)}" if node.where else ""
     return f"{node.fn}({of}{where})"
 
 
-def _value(node: Value, nested: bool) -> str:
+def _value(node: Value, nested: bool, depth: int = 0) -> str:
+    if depth > MAX_AST_DEPTH:
+        return "…"
     match node:
         case FieldRef(field=name):
             return name or "?"
@@ -77,51 +86,61 @@ def _value(node: Value, nested: bool) -> str:
         case Aggregate():
             return _aggregate(node)
         case Calc(op=op, args=args):
-            text = f" {op} ".join(_value(arg, True) for arg in args)
+            text = f" {op} ".join(_value(arg, True, depth + 1) for arg in args)
             return f"({text})" if nested else text
         case Abs(value=inner):
-            return f"abs({describe(inner)})"
+            return f"abs({_node_text(inner, depth + 1)})"
         case Round(value=inner, places=places):
-            return f"round({describe(inner)}, {places})"
+            return f"round({_node_text(inner, depth + 1)}, {places})"
         case Agg():
-            return _agg(node)
+            return _agg(node, depth)
         case Column(column=column, row=row):
             return f"previous {column}" if row == "previous" else column
         case DateDiff(unit=unit, start=start, end=end):
-            return f"{unit} from {describe(start)} to {describe(end)}"
+            return f"{unit} from {_node_text(start, depth + 1)} to {_node_text(end, depth + 1)}"
         case DateShift():
-            text = _shift(node)
+            text = _shift(node, depth)
             return f"({text})" if nested else text
 
 
-def _predicate(node: Predicate) -> str:
+def _predicate(node: Predicate, depth: int = 0) -> str:
+    if depth > MAX_AST_DEPTH:
+        return "…"
     match node:
         case Condition(left=left, operator=operator, right=right):
-            text = f"{describe(left)} {operator}"
+            text = f"{_node_text(left, depth + 1)} {operator}"
             if operator not in ("EXISTS", "IS_EMPTY"):
-                text += f" {describe(right) if right else '?'}"
+                text += f" {_node_text(right, depth + 1) if right else '?'}"
             return f"{text} ({_tolerance(node.tolerance)})" if node.tolerance else text
         case All(predicates=items):
-            return "(" + " and ".join(map(describe, items)) + ")"
+            return "(" + " and ".join(_node_text(item, depth + 1) for item in items) + ")"
         case AnyOf(predicates=items):
-            return "(" + " or ".join(map(describe, items)) + ")"
+            return "(" + " or ".join(_node_text(item, depth + 1) for item in items) + ")"
         case ForEachRow(table=table, predicate=inner):
-            return f"for each row of {table}: {describe(inner)}"
+            return f"for each row of {table}: {_node_text(inner, depth + 1)}"
         case TextEquals(left=a, right=b, normaliser=normaliser):
-            return f"{describe(a)} matches {describe(b)} as {normaliser}"
+            return f"{_node_text(a, depth + 1)} matches {_node_text(b, depth + 1)} as {normaliser}"
         case Within(left=a, right=b, amount=amount, unit=unit):
-            return f"{describe(a)} within {amount} {unit} of {describe(b)}"
+            return (
+                f"{_node_text(a, depth + 1)} within {amount} {unit} of {_node_text(b, depth + 1)}"
+            )
 
 
-def describe(node: Rule | Predicate | Value | Tolerance) -> str:
-    """A readable sentence for a rule, a predicate, a value or a tolerance."""
+def _node_text(node: Rule | Predicate | Value | Tolerance, depth: int) -> str:
+    if depth > MAX_AST_DEPTH:
+        return "…"
     match node:
         case Rule(conditions=conditions, each=each):
-            text = " and ".join(map(describe, conditions))
+            text = " and ".join(_node_text(c, depth) for c in conditions)
             return f"for each {each}: {text}" if each else text
         case Tolerance():
             return _tolerance(node)
         case Condition() | All() | AnyOf() | ForEachRow() | TextEquals() | Within():
-            return _predicate(node)
+            return _predicate(node, depth)
         case _:
-            return _value(node, False)
+            return _value(node, False, depth)
+
+
+def describe(node: Rule | Predicate | Value | Tolerance) -> str:
+    """A readable sentence for a rule, a predicate, a value or a tolerance."""
+    return _node_text(node, 0)

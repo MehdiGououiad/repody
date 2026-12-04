@@ -2,9 +2,10 @@ from typing import Any
 
 import pytest
 from helpers import calc, col, cond, definition, field, lit, rule, schema
+from pydantic import ValidationError
 
 from repody_rules import describe, operators_for, validate_definition
-from repody_rules.model import Rule
+from repody_rules.model import MAX_AST_DEPTH, MAX_SCHEMA_DEPTH, Rule, Tolerance
 
 DOCS = {
     "Invoice": schema(
@@ -244,4 +245,91 @@ def test_describe_every_node():
         'count(lines where x EXISTS) > 0 and max(lines.amount) < "abc" and '
         "months from a to b <= 2 and (d + 1 years - 2 days) + 1 IS_EMPTY and "
         "(iban matches iban2 as iban or a within 5 days of b) and x == ? (exact)"
+    )
+
+
+def test_rejects_non_finite_and_oversized_tolerances():
+    for bad in ("Infinity", "-Infinity", "NaN", "1e31", "1e-31"):
+        with pytest.raises(ValidationError):
+            Tolerance.model_validate({"abs": bad})
+        with pytest.raises(ValidationError):
+            Tolerance.model_validate({"rel": bad})
+
+
+def test_rejects_mixed_type_ordering_at_validation_time():
+    for op in (">", ">=", "<", "<="):
+        found = validate_definition(definition([rule(cond(field("due"), op, field("ttc")))], DOCS))
+        assert [(i.code, i.path) for i in found] == [("type_mismatch", "conditions[0]")]
+    # Same type family remains valid
+    assert issues(cond(field("due"), ">=", field("due"))) == []
+
+
+def test_rejects_nested_row_checks_and_deep_ast_or_schema():
+    inner_agg = {"kind": "agg", "fn": "count", "table": "lines"}
+    nested_for_each = {
+        "kind": "for_each_row",
+        "table": "lines",
+        "predicate": {
+            "kind": "for_each_row",
+            "table": "lines",
+            "predicate": cond(col("amount"), ">", lit("0")),
+        },
+    }
+    nested_agg_in_for_each = {
+        "kind": "for_each_row",
+        "table": "lines",
+        "predicate": cond(inner_agg, ">", lit("0")),
+    }
+    nested_agg_where = cond(
+        {"kind": "agg", "fn": "count", "table": "lines", "where": cond(inner_agg, ">", lit("0"))},
+        ">",
+        lit("0"),
+    )
+    for pred in (nested_for_each, nested_agg_in_for_each, nested_agg_where):
+        codes = [i.code for i in validate_definition(definition([rule(pred)], DOCS))]
+        assert "nested_row_check" in codes
+
+    # Deep predicate AST -> too_deep (and describe caps cleanly)
+    deep_pred: dict[str, Any] = cond(field("ttc"), ">", lit("0"))
+    for _ in range(MAX_AST_DEPTH + 2):
+        deep_pred = {"kind": "all", "predicates": [deep_pred]}
+    found = validate_definition(definition([rule(deep_pred)], DOCS))
+    assert any(i.code == "too_deep" for i in found)
+    assert "…" in describe(Rule.model_validate(rule(deep_pred)))
+
+    # Deep value AST -> too_deep
+    deep_val: dict[str, Any] = field("ttc")
+    for _ in range(MAX_AST_DEPTH + 2):
+        deep_val = {"kind": "abs", "value": deep_val}
+    found_val = validate_definition(definition([rule(cond(deep_val, ">", lit("0")))], DOCS))
+    assert any(i.code == "too_deep" for i in found_val)
+
+    # Deep schema -> too_deep
+    leaf: dict[str, Any] = {"name": "x", "templateType": "string"}
+    for _ in range(MAX_SCHEMA_DEPTH + 1):
+        leaf = {"name": "wrap", "templateType": "object", "children": [leaf]}
+    found_schema = validate_definition(definition([], {"Invoice": [leaf]}))
+    assert [(i.code, i.path) for i in found_schema] == [("too_deep", "documents[0].schema")]
+
+
+def test_accepts_datetime_literals_in_within_and_datediff():
+    within = {
+        "kind": "within",
+        "left": field("due"),
+        "right": lit("2024-01-15T10:30:00Z"),
+        "amount": 30,
+        "unit": "days",
+    }
+    diff = {
+        "kind": "date_diff",
+        "unit": "days",
+        "start": lit("2024-01-15T10:30:00Z"),
+        "end": field("due"),
+    }
+    assert issues(within, cond(diff, ">", lit("0"))) == []
+    assert any(
+        i.code == "bad_literal"
+        for i in validate_definition(
+            definition([rule({**within, "right": lit("not-a-date")})], DOCS)
+        )
     )

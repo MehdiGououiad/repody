@@ -357,3 +357,114 @@ def test_values_of_other_shapes():
     payslip = definition([rule(cond(field("payslip.net"), "EXISTS"))], {"Payslip": PAYSLIP})
     two = run(payslip, ("Payslip", {"net": 1}), ("Payslip", {"net": None}))
     assert two[0].status == "failed"
+
+
+def test_hardening_guards_and_edge_cases():
+    # Reject huge literal exponents early, while formatting representable huge decimals concisely
+    absurd = check(cond(field("net"), ">", lit("1e500000000")))
+    assert (absurd.status, absurd.message_key) == ("error", "rules.bad_literal")
+    large = check(cond(field("net"), "<", lit("1e999999")))
+    assert large.status == "passed"
+    assert large.evaluated.right == "1E+999999"
+
+    # Deep AST aborts with rules.too_deep instead of RecursionError
+    deep_val: dict[str, Any] = field("net")
+    for _ in range(15):
+        deep_val = {"kind": "abs", "value": deep_val}
+    deep_res = check(cond(deep_val, ">", lit("0")))
+    assert (deep_res.status, deep_res.message_key) == ("error", "rules.too_deep")
+
+    # Nested row checks fail cleanly at evaluation time
+    inner_agg = {"kind": "agg", "fn": "count", "table": "lines"}
+    nested = {
+        "kind": "for_each_row",
+        "table": "lines",
+        "predicate": cond(inner_agg, ">", lit("0")),
+    }
+    nested_res = check(nested)
+    assert (nested_res.status, nested_res.message_key) == ("error", "rules.nested_row_check")
+
+    # Excessive table rows abort with rules.too_many_rows
+    many_rows = {"lines": [{"label": "x", "amount": 1}] * 10_001}
+    rows_res = check(cond(inner_agg, ">", lit("0")), data=many_rows)
+    assert (rows_res.status, rows_res.message_key) == ("error", "rules.too_many_rows")
+
+
+def test_amount_date_and_id_edge_cases():
+    # Unicode minus and accounting parentheses in amount fields / normaliser
+    assert (
+        status(
+            cond(field("net"), "==", lit("-1250")), data={"net": "\u22121 250,00 €"}, locale="fr"
+        )
+        == "passed"
+    )
+    assert (
+        status(cond(field("net"), "==", lit("-1250")), data={"net": "(1,250.00)"}, locale="en")
+        == "passed"
+    )
+    assert (
+        status(cond(field("net"), "==", lit("-1250")), data={"net": "($1,250.00)"}, locale="en")
+        == "passed"
+    )
+    assert (
+        status(cond(field("net"), "==", lit("0")), data={"net": "(\u2212100)"}, locale="en")
+        == "error"
+    )
+    assert (
+        status(cond(field("net"), "==", lit("0")), data={"net": "Invoice #12345"}, locale="en")
+        == "error"
+    )
+    assert (
+        status(cond(field("net"), "==", lit("0")), data={"net": "100abc200"}, locale="en")
+        == "error"
+    )
+
+    # DateShift accepts literal date & datetime, and Within/DateDiff accept datetime literals
+    shift_date = {"kind": "date_shift", "value": lit("2024-01-31"), "months": 1}
+    shift_dt = {"kind": "date_shift", "value": lit("2024-01-31T10:00:00Z"), "days": 2}
+    assert status(cond(shift_date, "==", lit("2024-02-29"))) == "passed"
+    assert status(cond(shift_dt, "==", lit("2024-02-02"))) == "passed"
+    within_dt = {
+        "kind": "within",
+        "left": field("due"),
+        "right": lit("2024-03-01T12:00:00Z"),
+        "amount": 30,
+        "unit": "days",
+    }
+    assert status(within_dt) == "passed"
+
+    # Reader.date converts aware timestamps into definition timezone's local date
+    assert (
+        status(
+            cond(field("issued"), "==", lit("2024-01-03")),
+            data={"issued": "2024-01-02T23:30:00+00:00"},
+            locale="en",
+            timezone="Europe/Paris",
+        )
+        == "passed"
+    )
+
+    # TextEquals(amount) accepts Calc expressions, bool is rejected by normalise, and global ID schemes cache cleanly
+    calc_eq = {
+        "kind": "text_equals",
+        "left": calc("+", field("net"), field("vat")),
+        "right": lit("120.00"),
+        "normaliser": "amount",
+    }
+    assert status(calc_eq) == "passed"
+    bool_eq = {
+        "kind": "text_equals",
+        "left": field("name"),
+        "right": lit("true"),
+        "normaliser": "text",
+    }
+    assert status(bool_eq, data={"name": True}) == "error"
+    lei_eq = {
+        "kind": "text_equals",
+        "left": lit("7LTWFZYICNSX8D621K86"),
+        "right": lit("7ltwfzyicnsx8d621k86"),
+        "normaliser": "id",
+        "scheme": "lei",
+    }
+    assert status(lei_eq) == "passed"
+    assert status(lei_eq) == "passed"

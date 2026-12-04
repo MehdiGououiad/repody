@@ -8,6 +8,8 @@ from collections.abc import Iterator
 
 from repody_rules.describe import describe
 from repody_rules.model import (
+    MAX_AST_DEPTH,
+    MAX_SCHEMA_DEPTH,
     Abs,
     Agg,
     Aggregate,
@@ -39,12 +41,24 @@ from repody_rules.schema import (
     field_key,
     is_collection,
     operators_for,
+    schema_exceeds_depth,
     static_type,
 )
-from repody_rules.values import id_validator, literal, locale_name, zone
+from repody_rules.values import id_validator, literal, locale_name, temporal_literal, zone
 
 Found = tuple[str, str, str]  # (path, code, message)
 DATE_TYPES = frozenset({"date", "date-time"})
+_ORDERING_OPERATORS = frozenset({">", ">=", "<", "<="})
+
+
+def _type_family(kind: str | None) -> str | None:
+    if kind is None:
+        return None
+    if kind in NUMBER_TYPES:
+        return "number"
+    if kind in DATE_TYPES:
+        return "date"
+    return kind
 
 
 def _field(name: str, scope: Scope, path: str) -> Iterator[Found]:
@@ -58,16 +72,19 @@ def _field(name: str, scope: Scope, path: str) -> Iterator[Found]:
 
 
 def _typed(
-    node: Value, wanted: frozenset[str], what: str, scope: Scope, path: str
+    node: Value, wanted: frozenset[str], what: str, scope: Scope, path: str, depth: int = 0
 ) -> Iterator[Found]:
     """``node`` is valid and of a ``wanted`` type (a literal must read as the first one)."""
-    issues = list(_value(node, scope, path))
+    issues = list(_value(node, scope, path, depth))
     yield from issues
     if issues:
         return
     if isinstance(node, LiteralValue):
         try:
-            literal(node.value, min(wanted))
+            if wanted == DATE_TYPES:
+                temporal_literal(node.value)
+            else:
+                literal(node.value, min(wanted))
         except ValueError:
             yield path, "bad_literal", f"{node.value!r} is not a {what}."
     elif (found := static_type(node, scope)) not in wanted:
@@ -95,6 +112,9 @@ def _arithmetic(node: Arithmetic, scope: Scope, path: str) -> Iterator[Found]:
 
 
 def _aggregate(node: Aggregate, scope: Scope, path: str) -> Iterator[Found]:
+    if scope.table is not None:
+        yield path, "nested_row_check", "Row aggregates cannot be nested inside another row check."
+        return
     if not node.table.strip():
         yield path, "incomplete", "Choose the table field to aggregate."
     elif node.fn != "count_rows_where" and not node.column.strip():
@@ -103,7 +123,10 @@ def _aggregate(node: Aggregate, scope: Scope, path: str) -> Iterator[Found]:
         yield from _legacy_aggregate(node, scope, path)
 
 
-def _agg(node: Agg, scope: Scope, path: str) -> Iterator[Found]:
+def _agg(node: Agg, scope: Scope, path: str, depth: int = 0) -> Iterator[Found]:
+    if scope.table is not None:
+        yield path, "nested_row_check", "Row aggregates cannot be nested inside another row check."
+        return
     issues = list(_table(node.table, scope, path))
     yield from issues
     if issues:
@@ -113,9 +136,9 @@ def _agg(node: Agg, scope: Scope, path: str) -> Iterator[Found]:
         yield path, "incomplete", "Choose the column."
     elif node.fn != "count":
         column = Column(kind="column", column=node.column)
-        yield from _typed(column, NUMBER_TYPES, "number", rows, path)
+        yield from _typed(column, NUMBER_TYPES, "number", rows, path, depth + 1)
     if node.where:
-        yield from _predicate(node.where, rows, f"{path}.where")
+        yield from _predicate(node.where, rows, f"{path}.where", depth + 1)
 
 
 def _column(node: Column, scope: Scope, path: str) -> Iterator[Found]:
@@ -125,8 +148,11 @@ def _column(node: Column, scope: Scope, path: str) -> Iterator[Found]:
         yield path, "unknown_column", f"Unknown column {node.column}."
 
 
-def _value(node: Value, scope: Scope, path: str) -> Iterator[Found]:
+def _value(node: Value, scope: Scope, path: str, depth: int = 0) -> Iterator[Found]:
     """A literal is checked by what it is compared with."""
+    if depth > MAX_AST_DEPTH:
+        yield path, "too_deep", f"Rules may be nested at most {MAX_AST_DEPTH} levels deep."
+        return
     match node:
         case FieldRef(field=name) if not name.strip():
             yield path, "incomplete", "Choose a field."
@@ -138,18 +164,20 @@ def _value(node: Value, scope: Scope, path: str) -> Iterator[Found]:
             yield from _aggregate(node, scope, path)
         case Calc(args=args):
             for i, arg in enumerate(args):
-                yield from _typed(arg, NUMBER_TYPES, "number", scope, f"{path}.args[{i}]")
+                yield from _typed(
+                    arg, NUMBER_TYPES, "number", scope, f"{path}.args[{i}]", depth + 1
+                )
         case Abs(value=inner) | Round(value=inner):
-            yield from _typed(inner, NUMBER_TYPES, "number", scope, f"{path}.value")
+            yield from _typed(inner, NUMBER_TYPES, "number", scope, f"{path}.value", depth + 1)
         case Agg():
-            yield from _agg(node, scope, path)
+            yield from _agg(node, scope, path, depth)
         case Column():
             yield from _column(node, scope, path)
         case DateDiff(start=start, end=end):
-            yield from _typed(start, DATE_TYPES, "date", scope, f"{path}.start")
-            yield from _typed(end, DATE_TYPES, "date", scope, f"{path}.end")
+            yield from _typed(start, DATE_TYPES, "date", scope, f"{path}.start", depth + 1)
+            yield from _typed(end, DATE_TYPES, "date", scope, f"{path}.end", depth + 1)
         case DateShift(value=inner):
-            yield from _typed(inner, DATE_TYPES, "date", scope, f"{path}.value")
+            yield from _typed(inner, DATE_TYPES, "date", scope, f"{path}.value", depth + 1)
         case _:  # a literal
             return
 
@@ -182,17 +210,19 @@ def _filled(right: Value | None) -> bool:
             return True
 
 
-def _first_problem(node: Condition, scope: Scope, path: str, unary: bool) -> Found | None:
+def _first_problem(
+    node: Condition, scope: Scope, path: str, unary: bool, depth: int = 0
+) -> Found | None:
     """What is incomplete (the left side first), then what is unknown."""
     if isinstance(node.left, FieldRef) and not node.left.field.strip():
         return path, "incomplete", "Choose a field on the left."
-    issues = list(_value(node.left, scope, f"{path}.left"))
+    issues = list(_value(node.left, scope, f"{path}.left", depth + 1))
     if incomplete := [issue for issue in issues if issue[1] == "incomplete"]:
         return incomplete[0]
     if not unary and not _filled(node.right):
         return path, "incomplete", "Enter a value or field on the right."
     if node.right is not None and not unary:
-        issues += _value(node.right, scope, f"{path}.right")
+        issues += _value(node.right, scope, f"{path}.right", depth + 1)
     return issues[0] if issues else None
 
 
@@ -226,45 +256,73 @@ def _literals(node: Condition, kind: str | None, path: str) -> Found | None:
     return None
 
 
-def _condition(node: Condition, scope: Scope, path: str) -> Iterator[Found]:
+def _condition(node: Condition, scope: Scope, path: str, depth: int = 0) -> Iterator[Found]:
     """1.0's checks, in 1.0's order: what is incomplete, then unknown, then mistyped; the
     first problem only."""
+    if depth > MAX_AST_DEPTH:
+        yield path, "too_deep", f"Rules may be nested at most {MAX_AST_DEPTH} levels deep."
+        return
     unary = node.operator in ("EXISTS", "IS_EMPTY")
     right = node.right
-    kind = static_type(node.left, scope) or (static_type(right, scope) if right else None)
-    problem = _first_problem(node, scope, path, unary) or _operator(node, kind, path)
+    left_type = static_type(node.left, scope)
+    right_type = static_type(right, scope) if right else None
+    kind = left_type or right_type
+    problem = _first_problem(node, scope, path, unary, depth) or _operator(node, kind, path)
+    if (
+        problem is None
+        and not unary
+        and node.operator in _ORDERING_OPERATORS
+        and left_type is not None
+        and right_type is not None
+        and _type_family(left_type) != _type_family(right_type)
+    ):
+        problem = (
+            path,
+            "type_mismatch",
+            f"Cannot compare {left_type} with {right_type} using {node.operator}.",
+        )
     if problem is None and not unary:
         problem = _literals(node, kind, path)
     if problem:
         yield problem
 
 
-def _predicate(node: Predicate, scope: Scope, path: str) -> Iterator[Found]:
+def _predicate(node: Predicate, scope: Scope, path: str, depth: int = 0) -> Iterator[Found]:
+    if depth > MAX_AST_DEPTH:
+        yield path, "too_deep", f"Rules may be nested at most {MAX_AST_DEPTH} levels deep."
+        return
     match node:
         case Condition():
-            yield from _condition(node, scope, path)
+            yield from _condition(node, scope, path, depth)
         case All(predicates=items) | AnyOf(predicates=items):
             for i, item in enumerate(items):
-                yield from _predicate(item, scope, f"{path}.predicates[{i}]")
+                yield from _predicate(item, scope, f"{path}.predicates[{i}]", depth + 1)
         case ForEachRow(table=table, predicate=inner):
+            if scope.table is not None:
+                yield (
+                    path,
+                    "nested_row_check",
+                    "Row checks cannot be nested inside another row check.",
+                )
+                return
             issues = list(_table(table, scope, path))
             yield from issues
             if not issues:
                 rows = Scope(
                     scope.schema, scope.allowed, scope.schema.resolve(table, scope.allowed)
                 )
-                yield from _predicate(inner, rows, f"{path}.predicate")
+                yield from _predicate(inner, rows, f"{path}.predicate", depth + 1)
         case TextEquals(left=a, right=b, normaliser=normaliser, scheme=scheme):
-            yield from _value(a, scope, f"{path}.left")
-            yield from _value(b, scope, f"{path}.right")
+            yield from _value(a, scope, f"{path}.left", depth + 1)
+            yield from _value(b, scope, f"{path}.right", depth + 1)
             if normaliser == "id":
                 try:
                     id_validator(scheme)
                 except ValueError as exc:
                     yield path, "bad_scheme", str(exc)
         case Within(left=a, right=b):
-            yield from _typed(a, DATE_TYPES, "date", scope, f"{path}.left")
-            yield from _typed(b, DATE_TYPES, "date", scope, f"{path}.right")
+            yield from _typed(a, DATE_TYPES, "date", scope, f"{path}.left", depth + 1)
+            yield from _typed(b, DATE_TYPES, "date", scope, f"{path}.right", depth + 1)
 
 
 def validate_definition(definition: Definition) -> list[Issue]:
@@ -293,6 +351,16 @@ def validate_definition(definition: Definition) -> list[Issue]:
                 message=f"Unknown time zone {definition.timezone}.",
             )
         )
+    for idx, doc in enumerate(definition.documents):
+        if schema_exceeds_depth(doc.schema_fields):
+            issues.append(
+                Issue(
+                    rule_id="",
+                    path=f"documents[{idx}].schema",
+                    code="too_deep",
+                    message=f"Schema fields may be nested at most {MAX_SCHEMA_DEPTH} levels deep.",
+                )
+            )
     schema = Schema.of(definition)
     for rule in definition.rules:
         # Names resolve against every document, as in 1.0 (evaluation reads only appliesTo's).

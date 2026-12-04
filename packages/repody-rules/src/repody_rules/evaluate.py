@@ -16,6 +16,8 @@ from pydantic import JsonValue
 
 from repody_rules.describe import describe
 from repody_rules.model import (
+    MAX_AST_DEPTH,
+    MAX_DISPLAY_EXP,
     Abs,
     Agg,
     Aggregate,
@@ -69,9 +71,12 @@ from repody_rules.values import (
     normalise,
     number,
     shift,
+    temporal_literal,
     text,
     zone,
 )
+
+MAX_TABLE_ROWS = 10_000
 
 # Without a tolerance, == and != hold to the 9th decimal place (1.0's math.isclose); ordering is
 # exact.
@@ -158,7 +163,7 @@ def _show(value: object) -> str | None:
         case bool():
             return str(value).lower()
         case Decimal():
-            return format(value, "f")
+            return format(value, "f") if abs(value.adjusted()) <= MAX_DISPLAY_EXP else str(value)
         case date() | time():
             return value.isoformat()
         case list():
@@ -207,10 +212,15 @@ def _table(name: str, env: Env) -> tuple[Leaf, list[dict[str, Any]]]:
     table = env.reader.read(raw, leaf.template_type, name)
     if not isinstance(table, list):
         raise Missing(MISSING_VALUE, field=name)
-    return leaf, [row for row in table if isinstance(row, dict)]  # pyright: ignore[reportUnknownVariableType]
+    rows: list[dict[str, Any]] = [
+        cast(dict[str, Any], row) for row in cast(list[object], table) if isinstance(row, dict)
+    ]
+    if len(rows) > MAX_TABLE_ROWS:
+        raise Invalid("rules.too_many_rows", field=name, limit=MAX_TABLE_ROWS)
+    return leaf, rows
 
 
-def _raw(node: Value, env: Env) -> Any:
+def _raw(node: Value, env: Env, depth: int = 0) -> Any:
     """A value before its type is applied (what normalisers read)."""
     match node:
         case FieldRef(field=name):
@@ -218,7 +228,7 @@ def _raw(node: Value, env: Env) -> Any:
         case Column():
             value = _column(node, env, typed=False)
         case _:
-            value = _value(node, env, None)
+            value = _value(node, env, None, depth)
     return env.reader.read(value, "verbatim-string", describe(node))
 
 
@@ -235,8 +245,8 @@ def _column(node: Column, env: Env, *, typed: bool = True) -> Any:
     return env.reader.read(value, found[1] if found else "verbatim-string", node.column)
 
 
-def _number(node: Value, env: Env) -> Decimal:
-    value = _value(node, env, "number")
+def _number(node: Value, env: Env, depth: int = 0) -> Decimal:
+    value = _value(node, env, "number", depth)
     if not isinstance(value, Decimal):
         raise Invalid("rules.type_mismatch", expected="number", value=_show(value))
     return value
@@ -254,6 +264,8 @@ def _calc(op: ArithmeticOp, numbers: list[Decimal]) -> Decimal:
 def _legacy_sum(node: Aggregate, env: Env) -> Decimal:
     """1.0's aggregates: rows whose filter column contains the text (case ignored); a summed
     cell that is not a JSON number adds nothing."""
+    if env.rows is not None:
+        raise Invalid("rules.nested_row_check")
     _, rows = _table(node.table, env)
     needle = node.filter_contains.strip().casefold()
     if node.fn != "sum_rows" and needle and node.filter_column:
@@ -264,13 +276,13 @@ def _legacy_sum(node: Aggregate, env: Env) -> Decimal:
     return sum((cell for cell in cells if cell is not None), Decimal(0))
 
 
-def _selected(node: Agg, env: Env) -> list[Env]:
+def _selected(node: Agg, env: Env, depth: int = 0) -> list[Env]:
     """Each row of the table that ``where`` holds on; an error in it stops the aggregate."""
     leaf, rows = _table(node.table, env)
     selected: list[Env] = []
     for index in range(len(rows)):
         row_env = env.at(leaf, rows, index)
-        outcome = _check(node.where, row_env) if node.where else None
+        outcome = _check(node.where, row_env, depth + 1) if node.where else None
         if outcome and outcome.status == "error":
             raise Invalid(outcome.key, **outcome.params)
         if outcome is None or outcome.status == "passed":
@@ -288,8 +300,10 @@ def _cell_number(column: str, row_env: Env) -> Decimal | None:
         return None
 
 
-def _agg(node: Agg, env: Env) -> Decimal:
-    selected = _selected(node, env)
+def _agg(node: Agg, env: Env, depth: int = 0) -> Decimal:
+    if env.rows is not None:
+        raise Invalid("rules.nested_row_check")
+    selected = _selected(node, env, depth)
     if node.fn == "count":
         return Decimal(len(selected))
     found = (_cell_number(node.column, row_env) for row_env in selected)
@@ -301,8 +315,10 @@ def _agg(node: Agg, env: Env) -> Decimal:
     return min(cells) if node.fn == "min" else max(cells)
 
 
-def _value(node: Value, env: Env, hint: str | None) -> Any:
+def _value(node: Value, env: Env, hint: str | None, depth: int = 0) -> Any:
     """A value node's value. ``hint`` types a literal (the other side's type)."""
+    if depth > MAX_AST_DEPTH:
+        raise Invalid("rules.too_deep")
     match node:
         case FieldRef(field=name):
             raw, leaf = _locate(name, env)
@@ -315,29 +331,41 @@ def _value(node: Value, env: Env, hint: str | None) -> Any:
         case Column():
             return _column(node, env)
         case Arithmetic(op=op, left=a, right=b):
-            return _calc(op, [_number(a, env), _number(b, env)])
+            return _calc(op, [_number(a, env, depth + 1), _number(b, env, depth + 1)])
         case Calc(op=op, args=args):
-            return _calc(op, [_number(arg, env) for arg in args])
+            return _calc(op, [_number(arg, env, depth + 1) for arg in args])
         case Abs(value=inner):
-            return abs(_number(inner, env))
+            return abs(_number(inner, env, depth + 1))
         case Round(value=inner, places=places, mode=mode):
-            return _number(inner, env).quantize(Decimal(1).scaleb(-places), rounding=mode)
+            return _number(inner, env, depth + 1).quantize(
+                Decimal(1).scaleb(-places), rounding=mode
+            )
         case Aggregate():
             return _legacy_sum(node, env)
         case Agg():
-            return _agg(node, env)
+            return _agg(node, env, depth)
         case DateDiff(unit=unit, start=start, end=end):
-            first, last = (_date(v, env) for v in (start, end))
+            first, last = (_date(v, env, depth + 1) for v in (start, end))
             return Decimal(between(first, last, unit))
         case DateShift(value=inner, days=days, months=months, years=years):
+            target = (
+                _date(inner, env, depth + 1)
+                if isinstance(inner, LiteralValue)
+                else _value(inner, env, None, depth + 1)
+            )
             try:
-                return shift(_value(inner, env, None), days, months, years)
+                return shift(target, days, months, years)
             except OverflowError:
                 raise Invalid(OVERFLOW) from None
 
 
-def _date(node: Value, env: Env) -> date:
-    return as_date(_value(node, env, "date"), env.reader.tz)
+def _date(node: Value, env: Env, depth: int = 0) -> date:
+    if isinstance(node, LiteralValue):
+        try:
+            return as_date(temporal_literal(node.value), env.reader.tz)
+        except ValueError:
+            raise Invalid("rules.bad_literal", value=node.value) from None
+    return as_date(_value(node, env, "date", depth), env.reader.tz)
 
 
 # --- Predicates ---
@@ -391,10 +419,10 @@ def _holds(op: Operator, a: Any, b: Any, env: Env) -> bool:
             }[op]
 
 
-def _present(node: Value, env: Env, hint: str | None) -> bool:
+def _present(node: Value, env: Env, hint: str | None, depth: int = 0) -> bool:
     """Whether a value was extracted (a missing document still skips the check)."""
     try:
-        _value(node, env, hint)
+        _value(node, env, hint, depth)
     except Invalid:
         raise
     except Missing as missing:
@@ -404,7 +432,7 @@ def _present(node: Value, env: Env, hint: str | None) -> bool:
     return True
 
 
-def _right(node: Condition, env: Env, left_type: str | None) -> Any:
+def _right(node: Condition, env: Env, left_type: str | None, depth: int = 0) -> Any:
     """The right side; a literal ``IN`` list is the comma-separated values."""
     match node.right:
         case None:
@@ -415,18 +443,18 @@ def _right(node: Condition, env: Env, left_type: str | None) -> Any:
             except ValueError:
                 raise Invalid("rules.bad_literal", value=raw) from None
         case _:
-            return _value(node.right, env, left_type)
+            return _value(node.right, env, left_type, depth)
 
 
-def _compare(node: Condition, env: Env) -> Outcome:
+def _compare(node: Condition, env: Env, depth: int = 0) -> Outcome:
     env = env.but(tolerance=node.tolerance)
     left_type = static_type(node.left, env.scope)
     right_type = static_type(node.right, env.scope) if node.right else None
     if node.operator in ("EXISTS", "IS_EMPTY"):
-        present = _present(node.left, env, right_type)
+        present = _present(node.left, env, right_type, depth + 1)
         return _done(present == (node.operator == "EXISTS"), node)
-    left = _value(node.left, env, right_type)
-    right = _right(node, env, left_type)
+    left = _value(node.left, env, right_type, depth + 1)
+    right = _right(node, env, left_type, depth + 1)
     tolerance = env.tolerance
     if tolerance is None and node.operator in ("==", "!=", "IN", "NOT_IN"):
         tolerance = DEFAULT_TOLERANCE
@@ -464,9 +492,11 @@ def _combine(outcomes: list[Outcome], order: dict[Status, int]) -> Outcome:
     return first.but(fields=tuple(dict.fromkeys(fields)))
 
 
-def _rows(node: ForEachRow, env: Env) -> Outcome:
+def _rows(node: ForEachRow, env: Env, depth: int = 0) -> Outcome:
+    if env.rows is not None:
+        raise Invalid("rules.nested_row_check")
     leaf, rows = _table(node.table, env)
-    outcomes = [_check(node.predicate, env.at(leaf, rows, i)) for i in range(len(rows))]
+    outcomes = [_check(node.predicate, env.at(leaf, rows, i), depth + 1) for i in range(len(rows))]
     # The first row has no previous row: a running-balance check starts at the second.
     counted = [o for o in outcomes if o.key != "rules.no_previous_row"]
     failing = tuple(i for i, o in enumerate(outcomes) if o.status == "failed")
@@ -478,27 +508,29 @@ def _rows(node: ForEachRow, env: Env) -> Outcome:
     return result.but(fields=fields)
 
 
-def _check(node: Predicate, env: Env) -> Outcome:
+def _check(node: Predicate, env: Env, depth: int = 0) -> Outcome:
     try:
+        if depth > MAX_AST_DEPTH:
+            raise Invalid("rules.too_deep")
         match node:
             case Condition():
-                return _compare(node, env)
+                return _compare(node, env, depth)
             case All(predicates=items) | AnyOf(predicates=items):
                 order = _WORST if isinstance(node, All) else _ANY
-                return _combine([_check(item, env) for item in items], order)
+                return _combine([_check(item, env, depth + 1) for item in items], order)
             case ForEachRow():
-                return _rows(node, env)
+                return _rows(node, env, depth)
             case TextEquals(left=a, right=b, normaliser=normaliser, scheme=scheme):
                 pair: list[object] = []
                 for side in (a, b):
-                    raw = _raw(side, env)
+                    raw = _raw(side, env, depth + 1)
                     try:
                         pair.append(normalise(raw, normaliser, scheme, env.reader))
                     except ValueError:
                         raise Invalid("rules.unparseable", value=_show(raw)) from None
                 return _done(pair[0] == pair[1], node, left=_show(pair[0]), right=_show(pair[1]))
             case Within(left=a, right=b, amount=amount, unit=unit):
-                first, second = _date(a, env), _date(b, env)
+                first, second = _date(a, env, depth + 1), _date(b, env, depth + 1)
                 gap = abs(between(first, second, unit))
                 return _done(gap <= amount, node, left=_show(first), right=_show(second))
     except Invalid as invalid:

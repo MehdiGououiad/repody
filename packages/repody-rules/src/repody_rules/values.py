@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Context, Decimal, DivisionByZero, InvalidOperation, Overflow
+from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -21,7 +22,7 @@ from babel import Locale, UnknownLocaleError
 from babel.dates import parse_date
 from babel.numbers import get_group_symbol, parse_decimal
 from pydantic import JsonValue
-from stdnum import bic, iban
+from stdnum import bic, ean, iban, isin, lei
 from stdnum.eu import vat
 from stdnum.util import get_cc_module
 
@@ -54,10 +55,10 @@ def is_empty(value: object) -> bool:
 
 
 def number(value: object) -> Decimal | None:
-    """A JSON number as a Decimal; None for a boolean, NaN, an infinity or anything else."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    """A JSON number (or Decimal) as a Decimal; None for a boolean, NaN, an infinity or anything else."""
+    if isinstance(value, bool) or not isinstance(value, int | float | Decimal):
         return None
-    result = Decimal(str(value))
+    result = value if isinstance(value, Decimal) else Decimal(str(value))
     return result if result.is_finite() else None
 
 
@@ -67,9 +68,18 @@ def decimal(text: str) -> Decimal:
         result = Decimal(text.strip())
     except InvalidOperation:
         raise ValueError(f"{text!r} is not a number") from None
-    if not result.is_finite():
+    if not result.is_finite() or abs(result.adjusted()) > DECIMAL.Emax:
         raise ValueError(f"{text!r} is not a number")
     return result
+
+
+def temporal_literal(text: str) -> date | datetime:
+    """ISO 8601 date or date-time literal. Raises ValueError."""
+    cleaned = text.strip()
+    try:
+        return date.fromisoformat(cleaned)
+    except ValueError:
+        return datetime.fromisoformat(cleaned)
 
 
 _ISO: dict[str, Callable[[str], Temporal]] = {
@@ -122,6 +132,32 @@ def locale_name(name: str) -> str:
         raise ValueError(f"Unknown locale {name!r}.") from exc
 
 
+_CURRENCY_SYM = r"[€$£¥₹₩₪₫₺₽]|kr\.|Rs\.|zł|Kč|kn|лв\.|lei|Ft"
+_LEADING_CURRENCY = re.compile(rf"^(?:{_CURRENCY_SYM}|[A-Z]{{3}}(?=\s|$|[\d+-]))\s*")
+_TRAILING_CURRENCY = re.compile(rf"\s*(?:{_CURRENCY_SYM}|(?<=[\s\d])[A-Z]{{3}})$")
+_NUMERIC_CORE = re.compile(r"^[\d.,'\s]+$")
+
+
+def _strip_amount_decorations(text: str) -> str:
+    """Normalize signs, accounting parentheses, and edge currency tokens without hiding garbage text."""
+    cleaned = text.replace(APOSTROPHE, "'").replace("\u2212", "-").replace("\u2013", "-").strip()
+    parens_neg = cleaned.startswith("(") and cleaned.endswith(")")
+    if parens_neg:
+        cleaned = cleaned[1:-1].strip()
+    cleaned = _LEADING_CURRENCY.sub("", _TRAILING_CURRENCY.sub("", cleaned)).strip()
+    sign = ""
+    if cleaned.startswith(("+", "-")):
+        if parens_neg:
+            raise ValueError(f"{text!r} is not an amount")
+        sign, cleaned = cleaned[0], cleaned[1:].strip()
+        cleaned = _LEADING_CURRENCY.sub("", _TRAILING_CURRENCY.sub("", cleaned)).strip()
+    elif parens_neg:
+        sign = "-"
+    if not _NUMERIC_CORE.fullmatch(cleaned) or not re.search(r"\d", cleaned):
+        raise ValueError(f"{text!r} is not an amount")
+    return f"{sign}{cleaned}"
+
+
 @dataclass(frozen=True, slots=True)
 class Reader:
     """Reads extracted values with the definition's locale and time zone."""
@@ -148,12 +184,10 @@ class Reader:
         """``1.250,00 €`` in ``de-DE`` is 1250.00. Ambiguous grouping is refused (Babel's
         strict mode), so ``1.250,00`` in ``en`` is an error, not 1.25."""
         locale = self.locale or "en"
-        cleaned = re.sub(r"[^\d.,'\s+-]", "", text.replace(APOSTROPHE, "'")).strip()
+        cleaned = _strip_amount_decorations(text)
         group = get_group_symbol(locale)
         if group.isspace():  # fr: a narrow no-break space; the document may have any space
             cleaned = re.sub(r"\s", group, cleaned)
-        if not re.search(r"\d", cleaned):
-            raise ValueError(f"{text!r} is not an amount")
         return parse_decimal(cleaned, locale=locale, strict=True)
 
     def date(self, text: str) -> date:
@@ -161,7 +195,7 @@ class Reader:
         4 March in ``en-US``; day first when no locale is set)."""
         text = text.strip()
         try:
-            return datetime.fromisoformat(text).date()
+            return as_date(datetime.fromisoformat(text), self.tz)
         except ValueError:
             pass
         try:
@@ -262,14 +296,20 @@ def _name(text: str) -> str:
     ``Dr. José  García`` is ``garcia jose``."""
     plain = unicodedata.normalize("NFKD", text)
     plain = "".join(c for c in plain if not unicodedata.combining(c)).casefold()
-    tokens = re.sub(r"[^\w]+", " ", plain).split()
+    tokens = re.sub(r"[\W_]+", " ", plain).split()
     while tokens and tokens[0] in HONORIFICS:
         tokens = tokens[1:]
     return " ".join(sorted(tokens))
 
 
+_GLOBAL_SCHEMES: dict[str, Any] = {"ean": ean, "isin": isin, "lei": lei}
+
+
+@lru_cache(maxsize=256)
 def id_validator(scheme: str) -> Callable[[str], str]:
-    """``validate`` of a python-stdnum module named ``cc.name`` (``fr.siren``)."""
+    """``validate`` of a python-stdnum module named ``cc.name`` (``fr.siren``) or global scheme."""
+    if scheme in _GLOBAL_SCHEMES:
+        return _GLOBAL_SCHEMES[scheme].validate
     match = re.fullmatch(r"([a-z]{2})\.([a-z_]+)", scheme)
     if not match:
         raise ValueError(f"Unknown identifier scheme {scheme!r}.")
@@ -295,7 +335,7 @@ def normalise(value: object, normaliser: Normaliser, scheme: str, reader: Reader
         return found
     if normaliser == "date" and isinstance(value, date):
         return as_date(value, reader.tz)
-    if not isinstance(value, str | int):
+    if isinstance(value, bool) or not isinstance(value, str | int):
         raise ValueError(f"{value!r} is not text")
     raw = str(value)
     match normaliser:
