@@ -27,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from multiprocessing.connection import Connection, wait
+from multiprocessing.process import BaseProcess
 from typing import Any, Literal
 
 import structlog
@@ -125,6 +126,19 @@ def _warn_unsandboxed() -> None:
     )
 
 
+def _reap_process(process: BaseProcess, *, wait_for_exit: bool) -> int | None:
+    try:
+        if process.pid is None:
+            return None
+        process.join(_JOIN_SECONDS if wait_for_exit else 0)
+        if process.is_alive():
+            process.kill()
+            process.join()
+        return process.exitcode
+    finally:
+        process.close()
+
+
 def run_isolated(
     target: Callable[[], Any], *, limits: SandboxLimits, cancelled: Connection | None = None
 ) -> Any:
@@ -140,7 +154,7 @@ def run_isolated(
     process = ctx.Process(target=_child, args=(sender, limits, target), daemon=True)
     message: tuple[str, Any] | None = None
     failure: SandboxFailure | None = None
-    should_kill = True
+    wait_for_exit = False
     try:
         if cancelled is not None and cancelled.poll():
             return None
@@ -155,20 +169,13 @@ def run_isolated(
         if receiver in ready:
             with contextlib.suppress(EOFError):  # EOF: the child died before answering
                 message = receiver.recv()
-            should_kill = False
+            wait_for_exit = True
         else:
             failure = SandboxFailure("limit", "wall clock")
     finally:
         sender.close()
         receiver.close()
-        exitcode = None
-        if process.pid is not None:
-            process.join(0 if should_kill else _JOIN_SECONDS)
-            if process.is_alive():
-                process.kill()
-                process.join()
-            exitcode = process.exitcode
-        process.close()
+        exitcode = _reap_process(process, wait_for_exit=wait_for_exit)
     if failure is not None:
         log.warning("fraud_sandbox_timeout", wall_seconds=limits.wall_seconds)
         return failure
