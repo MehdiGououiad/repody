@@ -21,16 +21,36 @@ belong to Core. Two audits (December 2026) found the consequences:
 **Agents keep no tables.** An agent receives everything it needs in its task input, writes files
 to S3, and returns its result. Core stores every result, meters it and audits it.
 
-| Concern                                                         | Owner                         |
-| --------------------------------------------------------------- | ----------------------------- |
-| Workflow definitions (documents, fields, rules), their versions | Core                          |
-| Pipeline and stage results, run history, the review UI's data   | Core                          |
-| Credits: balance, the one debit per IDP stage                   | Core                          |
-| Users, roles, Keycloak administration, access requests          | Core                          |
-| The audit chain (admin events included)                         | Core                          |
-| Extraction (NuExtract on Modal) and rule evaluation             | IDP, stateless                |
-| Validating a workflow definition (schema and rule syntax)       | IDP, as a task Core calls     |
-| File forensics                                                  | Fraud, stateless, no database |
+| Concern                                                         | Owner                          |
+| --------------------------------------------------------------- | ------------------------------ |
+| Workflow definitions (documents, fields, rules), their versions | Core                           |
+| Pipeline and stage results, run history, the review UI's data   | Core                           |
+| Credits: balance, the one debit per IDP stage                   | Core                           |
+| Users, roles, Keycloak administration, access requests          | Core                           |
+| The audit chain (admin events included)                         | Core                           |
+| Extraction (NuExtract on Modal, behind a model adapter)         | IDP, stateless                 |
+| Rule evaluation and definition validation                       | `repody-rules`, a pure package |
+| File forensics                                                  | Fraud, stateless, no database  |
+
+**Amended 4 December 2026** after comparing with an independent design
+(`ideal-architecture.md`), with the owner's approval:
+
+- **Rules are a pure package** (`packages/repody-rules`), not an IDP task. IDP evaluates them in a
+  pipeline; Core imports the same package to validate a definition on save and to re-check a
+  maker's correction at once, with no queue round trip.
+- **One extraction child per document** (`idp.extract_document`), then one `idp.check_rules` per
+  case for the cross-document rules: retries, timeouts, fairness and metering per document. They
+  replace `idp.extract_and_validate`.
+- **One Fraud task per file** (`fraud.inspect_file`); it replaces the pre-check, post-verify and
+  scan tasks, which already ran the same checks.
+- **An extraction cache in S3**, keyed by the file, the template and the model revision, so a
+  redelivered task costs no second GPU pass.
+- **Row-level security** in Core's database: every tenant table has a policy on
+  `current_setting('app.tenant_id')`, set per transaction, under an application role without
+  `BYPASSRLS`. A forgotten filter then returns nothing instead of another bank's rows.
+- A breaking contract change gets a **new task name** (`idp.extract_document.v2`); both run until
+  the old queue drains. A CI snapshot of the contracts' JSON Schema fails on any non-additive change,
+  and task payloads stay under 256 KiB (files and large results travel as `ArtifactRef`).
 
 ### The contracts
 
@@ -40,7 +60,8 @@ payloads, and Core and the agents restart at different moments.
 
 - `IdpStageInput` gains `workflow` (the full definition, inline) and `documents`, one entry per
   file: `{artifact_id, document_type}`. IDP uses the inline definition when present and stops
-  reading its own tables once every caller sends it.
+  reading its own tables once every caller sends it. The new per-document task takes one
+  document's definition and files.
 - `IdpStageOutput` gains `rule_results` (rule id, status, detail, affected fields) and keeps
   `pages_processed`, from which Core meters credits.
 - Fraud's outputs are unchanged. Core keeps them; Fraud's `fraud_analyses`, `fraud_findings`,
@@ -51,9 +72,9 @@ payloads, and Core and the agents restart at different moments.
 
 - Core gives each stage a deterministic `stage_id` (`pipeline_run_id:index`) and records one result
   per stage (a unique key); a second result for the same stage is ignored.
-- A redelivered task (a worker lost mid-run) can run twice. Fraud is cheap and deterministic. For
-  IDP it costs a second GPU extraction; that is accepted, and the debit stays single because Core
-  charges once per recorded stage result.
+- A redelivered task (a worker lost mid-run) can run twice. Fraud is cheap and deterministic. IDP
+  reads its S3 extraction cache first, so a repeat costs no GPU pass, and the debit stays single
+  because Core charges once per recorded stage result.
 
 ### Review
 
@@ -63,8 +84,8 @@ post-verify stage can later be dropped.
 
 ## Consequences
 
-- **IDP becomes about 2,000 lines**, a worker with two tasks (`idp.extract_and_validate`,
-  `idp.validate_workflow`); its API, tables and migrations go. The web talks to Core only.
+- **IDP becomes about 2,000 lines**, a worker with two tasks (`idp.extract_document`,
+  `idp.check_rules`); its API, tables and migrations go. The web talks to Core only.
 - **Core grows by about 5,000 lines** of moved code (admin, Keycloak, access, credits,
   workflows, runs, the review data), with tests on a migrated Postgres.
 - **Production cutover is a release of its own.** Production runs IDP without Core today. It needs
@@ -80,7 +101,14 @@ post-verify stage can later be dropped.
 2. Core fixes found by the audit (overrides, constraints, payload cap, cancel, deadline, approvals),
    and the pre-check gate.
 3. Fraud without a database.
-4. Contracts: `workflow`, `documents`, `rule_results` (additive).
-5. Move to Core, in three phases: admin, Keycloak and access requests; credits; workflows, runs and
+4. Contracts: `workflow`, `documents`, `rule_results` (additive), the contract snapshot test and
+   the payload cap.
+5. Hatchet hardening (re-push a decision until its run consumes it, eviction policy, cancel,
+   dispatch attempts, shutdown grace) and orchestration tests on embedded Hatchet.
+6. `repody-rules`; per-document extraction with the model adapter and the cache; Fraud's intake
+   checks, sandboxed parsing and `fraud.inspect_file`.
+7. Core: RFC 9457 errors, an append-only audit chain with checkpoints, row-level security,
+   observability.
+8. Move to Core, in three phases: admin, Keycloak and access requests; credits; workflows, runs and
    the review data. Each phase: Core gains it, the web switches, staging proves it, IDP deletes it.
-6. Production cutover (owner approval), then IDP's tables and API are removed.
+9. Production cutover (owner approval), then IDP's tables and API are removed.
