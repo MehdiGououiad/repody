@@ -107,6 +107,8 @@ async def test_workflow_lifecycle_preserves_published_history_and_tenant_scope(
         workflow_url = f"{url}/{workflow['id']}"
         published = await client.post(f"{workflow_url}/publish", json={"expected_revision": 1})
         assert published.status_code == 200
+        oversized = await client.post(f"{workflow_url}/duplicate", json={"name": "a" * 4096})
+        assert oversized.status_code == 413
         copy = await client.post(f"{workflow_url}/duplicate", json={"name": "Invoice draft"})
         assert copy.status_code == 201
         draft = copy.json()

@@ -66,7 +66,11 @@ async def update_workflow(
     )
 
 
-@router.post("/{workflow_id}/duplicate", status_code=201, max_body_size=4096)
+@router.post(
+    "/{workflow_id}/duplicate",
+    status_code=201,
+    max_body_size=4096,  # NOSONAR(S930): FastAPI supports route-level request size limits.
+)
 async def duplicate_workflow(
     workflow_id: str, body: DuplicateWorkflowRequest, store: StoreDep, user: Writer
 ) -> WorkflowResponse:
