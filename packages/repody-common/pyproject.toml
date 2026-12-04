@@ -7,7 +7,7 @@ dependencies = ["pydantic>=2.14.3", "pyjwt[crypto]>=2.15.1"]
 
 [project.optional-dependencies]
 db = ["sqlalchemy[asyncio]>=2.1.9", "asyncpg>=0.32.0"]
-s3 = ["boto3>=1.43.127"]
+s3 = ["boto3>=1.44.16"]
 
 [build-system]
 requires = ["hatchling"]
