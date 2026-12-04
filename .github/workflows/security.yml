@@ -189,6 +189,7 @@ jobs:
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         env:
           REPODY_IMAGE_TAG: ${{ env.SCAN_TAG }}
+          REPODY_REFRESH_OS_PACKAGES: "true"
         with:
           source: .
           files: ./docker-bake.hcl
