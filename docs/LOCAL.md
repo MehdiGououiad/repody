@@ -51,7 +51,7 @@ These defaults are for a trusted laptop only: do not expose the Compose ports to
 ## Modular Compose profiles (Core + IDP + Fraud Shield)
 
 To run isolated product module combinations locally or on a single on-premises host with separate
-PostgreSQL databases (`repody_core`, `repody_idp`, `repody_fraud` + `pgvector`), use
+PostgreSQL databases (`repody_core`, `repody_idp`; Fraud keeps none), use
 [`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml) with Compose profiles:
 
 ```bash

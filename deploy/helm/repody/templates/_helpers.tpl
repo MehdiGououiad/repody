@@ -206,22 +206,15 @@ envFrom:
       {{- end }}
 {{- end }}
 
-{{/* Environment variables for repody-fraud Hatchet workers (ADR 014: no HTTP API). */}}
+{{/* Environment variables for repody-fraud Hatchet workers (ADR 014, 015: no HTTP API, no database). */}}
 {{- define "repody.fraudEnv" -}}
 {{- $secret := required "existingSecret is required" .Values.existingSecret -}}
-{{- $dbSecret := include "repody.secretName" (dict "root" . "override" .Values.fraud.database.existingSecret) -}}
-{{- $dbKey := default "FRAUD_DATABASE_URL" .Values.fraud.database.secretKey -}}
 {{- $s3Secret := include "repody.secretName" (dict "root" . "override" .Values.fraud.s3.existingSecret) -}}
 {{- $s3AccessKey := default "AUDIT_S3_ACCESS_KEY" .Values.fraud.s3.accessKeySecretKey -}}
 {{- $s3SecretKey := default "AUDIT_S3_SECRET_KEY" .Values.fraud.s3.secretKeySecretKey -}}
 {{- $s3Endpoint := default (index .Values.config "AUDIT_S3_ENDPOINT_URL") .Values.fraud.s3.endpointUrl -}}
 - name: FRAUD_DEPLOYMENT_ENVIRONMENT
   value: {{ index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
-- name: FRAUD_DATABASE_URL
-  valueFrom:
-    secretKeyRef: { name: {{ $dbSecret }}, key: {{ $dbKey }} }
-- name: FRAUD_DB_POOL_SIZE
-  value: {{ .Values.fraud.database.poolSize | default 10 | toString | quote }}
 {{- with $s3Endpoint }}
 - name: FRAUD_S3_ENDPOINT_URL
   value: {{ . | toString | quote }}

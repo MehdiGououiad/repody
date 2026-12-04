@@ -1,6 +1,5 @@
 """Hatchet worker for the Fraud Shield agent pool (``pool=fraud``, ADR 014)."""
 
-from collections.abc import AsyncGenerator
 from datetime import timedelta
 from typing import Any
 
@@ -13,7 +12,6 @@ from hatchet_sdk import (
 )
 from hatchet_sdk.exceptions import NonRetryableException
 from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.contracts import (
     FraudPostVerifyInput,
@@ -24,14 +22,12 @@ from repody_common.contracts import (
     FraudScanOutput,
 )
 from repody_fraud.app.service import FraudService
-from repody_fraud.infra import db
 from repody_fraud.infra.queue import (
     FRAUD_POST_VERIFY_TASK,
     FRAUD_PRE_CHECK_TASK,
     FRAUD_SCAN_TASK,
     hatchet,
 )
-from repody_fraud.infra.repository import SqlFraudStore
 from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.settings import get_settings
@@ -51,11 +47,8 @@ _FRAUD_ACCOUNT_LIMIT = [
 ]
 
 
-def _build_worker_service(session: AsyncSession) -> FraudService:
-    return FraudService(
-        store=SqlFraudStore(session),
-        storage=get_s3_storage(),
-    )
+def _service() -> FraudService:
+    return FraudService(storage=get_s3_storage())
 
 
 def build_pre_check_workflow(
@@ -68,16 +61,16 @@ def build_pre_check_workflow(
         input_validator=FraudPreCheckInput,
         execution_timeout=timedelta(minutes=5),
         retries=2,
+        backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
+        backoff_max_seconds=30,
         desired_worker_labels=_FRAUD_POOL,
         concurrency=_FRAUD_ACCOUNT_LIMIT,
     )
     async def pre_check(input: FraudPreCheckInput, _ctx: Context) -> FraudPreCheckOutput:
-        async with db.get_session_factory()() as session:
-            service = _build_worker_service(session)
-            try:
-                return await service.run_pre_check(input)
-            except ValidationError as exc:
-                raise NonRetryableException(exc.detail) from exc
+        try:
+            return await _service().run_pre_check(input)
+        except ValidationError as exc:
+            raise NonRetryableException(exc.detail) from exc
 
     return pre_check
 
@@ -92,16 +85,16 @@ def build_post_verify_workflow(
         input_validator=FraudPostVerifyInput,
         execution_timeout=timedelta(minutes=10),
         retries=2,
+        backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
+        backoff_max_seconds=30,
         desired_worker_labels=_FRAUD_POOL,
         concurrency=_FRAUD_ACCOUNT_LIMIT,
     )
     async def post_verify(input: FraudPostVerifyInput, _ctx: Context) -> FraudPostVerifyOutput:
-        async with db.get_session_factory()() as session:
-            service = _build_worker_service(session)
-            try:
-                return await service.run_post_verify(input)
-            except ValidationError as exc:
-                raise NonRetryableException(exc.detail) from exc
+        try:
+            return await _service().run_post_verify(input)
+        except ValidationError as exc:
+            raise NonRetryableException(exc.detail) from exc
 
     return post_verify
 
@@ -116,26 +109,18 @@ def build_case_scan_workflow(
         input_validator=FraudScanInput,
         execution_timeout=timedelta(minutes=10),
         retries=2,
+        backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
+        backoff_max_seconds=30,
         desired_worker_labels=_FRAUD_POOL,
         concurrency=_FRAUD_ACCOUNT_LIMIT,
     )
     async def scan_case(input: FraudScanInput, _ctx: Context) -> FraudScanOutput:
-        async with db.get_session_factory()() as session:
-            service = _build_worker_service(session)
-            try:
-                return await service.run_scan(input)
-            except ValidationError as exc:
-                raise NonRetryableException(exc.detail) from exc
+        try:
+            return await _service().run_scan(input)
+        except ValidationError as exc:
+            raise NonRetryableException(exc.detail) from exc
 
     return scan_case
-
-
-async def lifespan() -> AsyncGenerator[None]:
-    """Release worker database resources at shutdown."""
-    try:
-        yield
-    finally:
-        await db.get_engine().dispose()
 
 
 def main() -> None:
@@ -152,7 +137,6 @@ def main() -> None:
         slots=settings.worker_concurrency,
         labels={"pool": "fraud"},
         workflows=workflows,
-        lifespan=lifespan,
     )
     worker.start()
 

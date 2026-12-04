@@ -15,10 +15,8 @@ from pyhanko.pdf_utils import generic
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.sign import signers
 
-from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
+from repody_common.contracts import ArtifactRef
 from repody_fraud.app.service import FraudService
-from repody_fraud.schemas.analyses import AnalysisMode, AnalysisResponse
-from repody_fraud.schemas.policy import ScoreBreakdown
 
 
 def text_pdf(
@@ -168,69 +166,11 @@ class InMemoryStorage:
         return data
 
 
-class InMemoryStore:
-    def __init__(self) -> None:
-        self.analyses: dict[str, AnalysisResponse] = {}
-
-    async def ping(self) -> bool:
-        return True
-
-    async def save_analysis(
-        self,
-        *,
-        analysis_id: str,
-        case_id: str | None,
-        account_id: str | None,
-        mode: AnalysisMode,
-        risk_score: int,
-        severity: FraudSeverity,
-        short_circuit_recommended: bool,
-        requires_four_eyes: bool,
-        findings: list[FraudFinding],
-        generated_artifacts: list[ArtifactRef],
-        source_filenames: list[str] | None = None,
-        score_breakdown: ScoreBreakdown | None = None,
-    ) -> AnalysisResponse:
-        report = AnalysisResponse(
-            id=analysis_id,
-            case_id=case_id,
-            account_id=account_id,
-            mode=mode,
-            risk_score=risk_score,
-            severity=severity,
-            short_circuit_recommended=short_circuit_recommended,
-            requires_four_eyes=requires_four_eyes,
-            findings=findings,
-            generated_artifacts=generated_artifacts,
-            source_filenames=list(source_filenames or []),
-            document_type=score_breakdown.document_type if score_breakdown else "generic",
-            policy_version=score_breakdown.policy_version if score_breakdown else None,
-            decision_band=score_breakdown.decision_band if score_breakdown else None,
-            score_breakdown=score_breakdown,
-            created_at=datetime.now(UTC),
-        )
-        self.analyses[analysis_id] = report
-        return report
-
-    async def get_analysis(
-        self, analysis_id: str, *, account: str | None
-    ) -> AnalysisResponse | None:
-        report = self.analyses.get(analysis_id)
-        if report is None or (account is not None and report.account_id != account):
-            return None
-        return report
-
-
 @pytest.fixture
 def storage() -> InMemoryStorage:
     return InMemoryStorage()
 
 
 @pytest.fixture
-def store() -> InMemoryStore:
-    return InMemoryStore()
-
-
-@pytest.fixture
-def service(store: InMemoryStore, storage: InMemoryStorage) -> FraudService:
-    return FraudService(store=store, storage=storage)
+def service(storage: InMemoryStorage) -> FraudService:
+    return FraudService(storage=storage)

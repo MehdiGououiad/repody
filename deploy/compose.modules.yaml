@@ -86,7 +86,6 @@ x-idp-env: &idp-env
 
 x-fraud-env: &fraud-env
   FRAUD_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
-  FRAUD_DATABASE_URL: postgresql+asyncpg://repody_fraud:${REPODY_FRAUD_DB_PASSWORD:?set in .env}@postgres:5432/repody_fraud
   FRAUD_S3_ENDPOINT_URL: http://seaweedfs:8333
   FRAUD_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   FRAUD_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
@@ -110,7 +109,6 @@ services:
       POSTGRES_DB: postgres
       REPODY_CORE_DB_PASSWORD: ${REPODY_CORE_DB_PASSWORD:?set in .env}
       REPODY_IDP_DB_PASSWORD: ${REPODY_IDP_DB_PASSWORD:?set in .env}
-      REPODY_FRAUD_DB_PASSWORD: ${REPODY_FRAUD_DB_PASSWORD:?set in .env}
       HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD:?set in .env}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
     volumes:
@@ -388,19 +386,6 @@ services:
 
   # ── Fraud Shield Module (`--profile fraud`) ──────────────────────────────────────────────
 
-  fraud-migrate:
-    <<: *app-hardening
-    profiles: [fraud]
-    image: ${REPODY_FRAUD_IMAGE:-repody-fraud:dev}
-    pull_policy: ${REPODY_PULL_POLICY:-missing}
-    restart: "no"
-    command: ["alembic", "upgrade", "head"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      <<: *fraud-env
-
   fraud-worker:
     <<: *app-hardening
     profiles: [fraud]
@@ -409,8 +394,6 @@ services:
     command: ["python", "-m", "repody_fraud.worker"]
     stop_grace_period: 180s
     depends_on:
-      fraud-migrate:
-        condition: service_completed_successfully
       hatchet-token:
         condition: service_completed_successfully
       seaweedfs:

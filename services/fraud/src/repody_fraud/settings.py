@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import NonNegativeInt, PositiveInt, SecretStr
+from pydantic import PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,10 +16,6 @@ class FraudSettings(BaseSettings):
     )
 
     deployment_environment: str = "development"
-    database_url: SecretStr = SecretStr("postgresql+asyncpg://localhost:5432/repody_fraud")
-    db_pool_size: PositiveInt = 10
-    db_max_overflow: NonNegativeInt = 4
-
     # Object storage (SeaweedFS / S3)
     s3_endpoint_url: str = "http://localhost:8333"
     s3_region: str = "us-east-1"

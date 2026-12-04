@@ -213,13 +213,12 @@ Core Spine reads `REPODY_CORE_*` through [`services/core/src/repody_core/setting
 
 ## Fraud Shield (`FRAUD_*`)
 
-Fraud Shield runs as a pure Hatchet worker (`pool=fraud`, no HTTP API or OIDC config per
-[ADR 014](../docs/adr/014-core-orchestrates-agents.md)) and reads `FRAUD_*` through
+Fraud Shield runs as a stateless Hatchet worker (`pool=fraud`: no HTTP API, OIDC config or database,
+[ADR 014](../docs/adr/014-core-orchestrates-agents.md), [ADR 015](../docs/adr/015-agents-keep-no-tables.md)) and reads `FRAUD_*` through
 [`services/fraud/src/repody_fraud/settings.py`](../services/fraud/src/repody_fraud/settings.py).
 
 | Variable                                        | Default           | Purpose                                                                     |
 | ----------------------------------------------- | ----------------- | --------------------------------------------------------------------------- |
-| `FRAUD_DATABASE_URL`                            | local Postgres    | `postgresql+asyncpg://…` (`repody_fraud` with `pgvector`, secret)           |
 | `FRAUD_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET` | `fraud-artifacts` | Bucket where Fraud writes the page previews reviewers see                   |
 | `FRAUD_S3_SOURCE_BUCKETS`                       | empty             | Additional buckets Fraud may read source documents from (`audit-documents`) |
 | `FRAUD_S3_ACCESS_KEY` / `_SECRET_KEY`           | dev keys          | S3 credentials (secret)                                                     |

@@ -1,6 +1,6 @@
 #!/bin/sh
 set -e
-# Preload jemalloc (arch-agnostic) so OpenCV/ONNX/PDFium native buffers return to the OS.
+# Preload jemalloc (arch-agnostic) so PDF parsing buffers return to the OS.
 if [ -z "${LD_PRELOAD:-}" ]; then
   for lib in /usr/lib/*-linux-gnu/libjemalloc.so.2 /usr/lib/libjemalloc.so.2; do
     if [ -r "$lib" ]; then
@@ -9,9 +9,6 @@ if [ -z "${LD_PRELOAD:-}" ]; then
       break
     fi
   done
-fi
-if [ "${FRAUD_RUN_MIGRATIONS_ON_STARTUP:-false}" = "true" ]; then
-  alembic upgrade head
 fi
 # Read the Hatchet API token from a mounted file when provided (Compose hatchet-token / K8s Secret).
 if [ -n "${HATCHET_CLIENT_TOKEN_FILE:-}" ] && [ -r "$HATCHET_CLIENT_TOKEN_FILE" ]; then

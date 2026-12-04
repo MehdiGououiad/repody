@@ -43,9 +43,6 @@ x-core-env: &core-env
 x-fraud-env: &fraud-env
   <<: *hatchet
   FRAUD_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-staging}
-  FRAUD_DATABASE_URL: postgresql+asyncpg://repody_fraud:${REPODY_FRAUD_DB_PASSWORD:?}@module-postgres:5432/repody_fraud
-  FRAUD_DB_POOL_SIZE: "4"
-  FRAUD_DB_MAX_OVERFLOW: "4"
   FRAUD_WORKER_CONCURRENCY: "1"
   FRAUD_S3_ENDPOINT_URL: http://seaweedfs:8333
   FRAUD_S3_ACCESS_KEY: repody
@@ -96,14 +93,13 @@ services:
       POSTGRES_PASSWORD: ${REPODY_MODULES_DB_PASSWORD:?}
       POSTGRES_DB: postgres
       REPODY_CORE_DB_PASSWORD: ${REPODY_CORE_DB_PASSWORD:?}
-      REPODY_FRAUD_DB_PASSWORD: ${REPODY_FRAUD_DB_PASSWORD:?}
     configs:
       - source: module-postgres-init
         target: /docker-entrypoint-initdb.d/10-module-databases.sh
     volumes:
       - module-postgres-data:/var/lib/postgresql
     healthcheck:
-      test: [CMD, pg_isready, -h, 127.0.0.1, -U, repody_modules, -d, repody_fraud]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, repody_modules, -d, repody_core]
       interval: 5s
       timeout: 4s
       retries: 16
@@ -156,25 +152,12 @@ services:
       resources:
         limits: { cpus: "1.0", memory: 512M }
 
-  fraud-migrate:
-    <<: *modular-app
-    image: ${REPODY_FRAUD_IMAGE:?}
-    restart: "no"
-    command: [alembic, upgrade, head]
-    depends_on:
-      module-postgres: { condition: service_healthy }
-    environment: *fraud-env
-    deploy:
-      resources:
-        limits: { memory: 512M }
-
   fraud-worker:
     <<: *modular-app
     image: ${REPODY_FRAUD_IMAGE:?}
     command: [python, -m, repody_fraud.worker]
     stop_grace_period: 180s
     depends_on:
-      fraud-migrate: { condition: service_completed_successfully }
       hatchet-token: { condition: service_completed_successfully }
       seaweedfs: { condition: service_healthy }
     environment:
@@ -219,6 +202,3 @@ configs:
       SQL
       }
       create_module repody_core "$$REPODY_CORE_DB_PASSWORD"
-      create_module repody_fraud "$$REPODY_FRAUD_DB_PASSWORD"
-      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname repody_fraud \
-        -c 'CREATE EXTENSION IF NOT EXISTS vector'

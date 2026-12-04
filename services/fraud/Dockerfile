@@ -60,12 +60,9 @@ WORKDIR /app
 
 # Root owns the code (read-only to the app); the non-root user only executes it.
 COPY --from=build /opt/venv /opt/venv
-COPY services/fraud/alembic.ini ./alembic.ini
-COPY services/fraud/alembic/ ./alembic/
 COPY --chmod=755 services/fraud/scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
 
-ENV FRAUD_RUN_MIGRATIONS_ON_STARTUP=false \
-    HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED=true
+ENV HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED=true
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
@@ -73,7 +70,7 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=3 \
 ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
 CMD ["python", "-m", "repody_fraud.worker"]
 
-# CPU production target (Tier 1 + Tier 2 + ImageHash/pgvector + classical OpenCV/Pillow).
+# CPU production target: the stateless Fraud worker (docs/FRAUD.md).
 FROM app-runtime AS fraud
 
 # Numeric UID/GID so Kubernetes `runAsNonRoot` can verify non-root statically.

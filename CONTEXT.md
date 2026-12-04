@@ -118,7 +118,7 @@ modules (**IDP Agent** and **Fraud Shield**), and a shared contract/infrastructu
 | ---------------- | --------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | **Core Spine**   | `services/core` (`repody-core`)   | FastAPI API + Hatchet worker (`pool=core`) | Cases, artifacts, durable pipelines, Four-Eyes approvals, SHA-256 audit ledger, Fraud API |
 | **IDP Agent**    | `backend` (`repody-backend`)      | FastAPI API + Hatchet worker (`pool=idp`)  | Workflows, NuExtract3 extraction, typed rules, runs, credits, Keycloak admin              |
-| **Fraud Shield** | `services/fraud` (`repody-fraud`) | Hatchet worker only (`pool=fraud`)         | Tier 1–3 forensic detectors, pgvector fingerprint index, scoring & evidence generation    |
+| **Fraud Shield** | `services/fraud` (`repody-fraud`) | Hatchet worker only (`pool=fraud`)         | PDF file checks (signatures, edit history, metadata), page previews; no database          |
 | **Web Shell**    | Root (`repody-web`)               | Next.js 16 App Router + Better Auth        | Runtime BFF proxy (`/api/core/v1/*` -> Core, `/api/v1/*` -> IDP), module workspaces       |
 
 Core is the single public entry point for Fraud scans and reports (`/v1/fraud/scans`,

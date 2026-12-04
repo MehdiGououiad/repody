@@ -4,6 +4,8 @@
 
 Fraud Shield is a Hatchet worker pool (`pool=fraud`, no HTTP API) orchestrated by Core ([ADR 014](./adr/014-core-orchestrates-agents.md)). Core exposes the Fraud routes (`/v1/fraud/scans`, `/v1/fraud/analyses`) and schedules three tasks: a standalone scan (`fraud.scan_case`), a pre-check before IDP (`fraud.pre_check`), and a post-verification after IDP (`fraud.post_verify`, which reuses the pre-check's analysis when the pipeline has one).
 
+Fraud keeps no state ([ADR 015](./adr/015-agents-keep-no-tables.md)): Core stores every result. A scan's analysis id comes from the files it read and the check version, so scanning the same files again (a retry, or the post-verify after a pre-check) gives the same id and Core reviews it once.
+
 Fraud answers one question: **is this file genuine and unmodified?** It runs three file checks on each PDF. It never rejects a document. It decides only whether a person should look, and Core routes those cases to Four-Eyes review.
 
 | Check        | What it finds                                                                                                                                    | Sends to review                                                 |
