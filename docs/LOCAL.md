@@ -99,6 +99,12 @@ process at a time, as well as that worker's model request concurrency. It defaul
 one in modular Compose. Tune the combined concurrency across worker replicas to fit
 the inference endpoint's capacity.
 
+Core's workflow API lives at `/api/core/v1/workflows`. The collection supports
+`?published_only=true` for run selection, and
+`POST /{id}/duplicate` copies the current draft into a new unpublished workflow.
+Administrators can archive a workflow with `DELETE /{id}`. Existing pipeline snapshots
+and `GET /{id}/versions/{version}` still support review of past runs.
+
 Standalone Fraud scans are orchestrated by Core Spine and executed on the CPU Fraud worker pool
 (`pool=fraud`) via Hatchet ([ADR 014](./adr/014-core-orchestrates-agents.md)). Upload documents or
 provide the ID of a case with source documents to `POST /api/core/v1/fraud/scans`. The response is

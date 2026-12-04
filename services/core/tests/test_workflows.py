@@ -1,9 +1,17 @@
 """Core persists workflow drafts, published snapshots, and tenant ownership."""
 
-import pytest
+from collections.abc import Callable
 
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from repody_common.entitlements import ModuleId
+from repody_common.ports import EntitlementProvider
+from repody_core.api.deps import get_entitlement_provider, get_store, optional_user
 from repody_core.app import workflows
 from repody_core.app.ports import WorkflowStore
+from repody_core.infra.auth import CoreUser
+from repody_core.main import create_app
 from repody_core.schemas.errors import ConflictError, NotFoundError
 from repody_core.schemas.pipelines import IdpWorkflowStageRequest, WorkflowSourceAssignment
 from repody_core.schemas.workflows import UpdateWorkflowDraft, WorkflowDraft
@@ -72,3 +80,61 @@ async def test_pipeline_uses_published_workflow_until_the_next_publish(
         await workflows.resolve_workflow_stage(core_store, request, account="tenant-b")
     with pytest.raises(NotFoundError):
         await workflows.resolve_workflow_stage(core_store, request, account=None)
+
+
+async def test_workflow_lifecycle_preserves_published_history_and_tenant_scope(
+    core_store: WorkflowStore,
+    entitlement_factory: Callable[[tuple[ModuleId, ...]], EntitlementProvider],
+) -> None:
+    app = create_app()
+    current_user = CoreUser(subject="operator", roles=frozenset({"operator"}), client="tenant-a")
+    app.dependency_overrides[optional_user] = lambda: current_user
+    app.dependency_overrides[get_store] = lambda: core_store
+    entitlements = entitlement_factory(("idp",))
+    app.dependency_overrides[get_entitlement_provider] = lambda: entitlements
+
+    url = "/v1/workflows"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        created = await client.post(
+            url,
+            json={
+                "name": "Invoices",
+                "definition": {"documents": [{"id": "invoice", "markdownExtraction": True}]},
+            },
+        )
+        assert created.status_code == 201
+        workflow = created.json()
+        workflow_url = f"{url}/{workflow['id']}"
+        published = await client.post(f"{workflow_url}/publish", json={"expected_revision": 1})
+        assert published.status_code == 200
+        copy = await client.post(f"{workflow_url}/duplicate", json={"name": "Invoice draft"})
+        assert copy.status_code == 201
+        draft = copy.json()
+        assert draft["id"] != workflow["id"]
+        assert draft["name"] == "Invoice draft"
+        assert draft["definition"] == workflow["definition"]
+        assert draft["published_version"] is None
+        assert [item["id"] for item in (await client.get(f"{url}?published_only=true")).json()] == [
+            workflow["id"]
+        ]
+        assert (await client.delete(workflow_url)).status_code == 403
+
+        current_user = CoreUser(subject="other", roles=frozenset({"admin"}), client="tenant-b")
+        assert (await client.delete(workflow_url)).status_code == 404
+        assert (await client.get(f"{workflow_url}/versions/1")).status_code == 404
+
+        current_user = CoreUser(subject="admin", roles=frozenset({"admin"}), client="tenant-a")
+        archived = await client.delete(workflow_url)
+        assert archived.status_code == 204
+        assert archived.content == b""
+        assert (await client.get(workflow_url)).status_code == 404
+        assert (await client.get(f"{url}?published_only=true")).json() == []
+        assert (await client.get(f"{workflow_url}/versions/1")).json() == published.json()
+
+    request = IdpWorkflowStageRequest(
+        workflow_id=workflow["id"],
+        workflow_version=1,
+        documents=[WorkflowSourceAssignment(artifact_id="source-1", template_id="invoice")],
+    )
+    with pytest.raises(NotFoundError):
+        await workflows.resolve_workflow_stage(core_store, request, account="tenant-a")

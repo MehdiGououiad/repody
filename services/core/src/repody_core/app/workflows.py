@@ -31,6 +31,23 @@ async def create_workflow(
     return await store.create_workflow(draft, account=account, actor_sub=actor_sub)
 
 
+async def duplicate_workflow(
+    store: WorkflowStore,
+    workflow_id: str,
+    *,
+    name: str,
+    account: str | None,
+    actor_sub: str,
+) -> WorkflowResponse:
+    source = await store.get_workflow(workflow_id, account=account)
+    return await create_workflow(
+        store,
+        WorkflowDraft(name=name, definition=source.definition),
+        account=account,
+        actor_sub=actor_sub,
+    )
+
+
 async def update_workflow(
     store: WorkflowStore,
     workflow_id: str,

@@ -35,6 +35,7 @@ class Workflow(Base):
     draft: Mapped[dict[str, Any]] = mapped_column(JSONB)
     revision: Mapped[int] = mapped_column(Integer)
     published_version: Mapped[int | None]
+    archived_at: Mapped[UtcDateTime | None]
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 

@@ -48,9 +48,16 @@ def _version(row: WorkflowVersion, *, account: str | None) -> WorkflowVersionRes
 
 class WorkflowsRepoMixin(AuditRepoMixin):
     async def _find_workflow(
-        self, workflow_id: str, *, account: str | None, lock: bool = False
+        self,
+        workflow_id: str,
+        *,
+        account: str | None,
+        lock: bool = False,
+        include_archived: bool = False,
     ) -> Workflow:
         query = select(Workflow).where(Workflow.id == workflow_id)
+        if not include_archived:
+            query = query.where(Workflow.archived_at.is_(None))
         if account is not None:
             query = query.where(Workflow.account_id == account)
         if lock:
@@ -93,17 +100,28 @@ class WorkflowsRepoMixin(AuditRepoMixin):
         return _draft(await self._find_workflow(workflow_id, account=account))
 
     async def list_workflows(
-        self, *, account: str | None, limit: int, offset: int
+        self, *, account: str | None, limit: int, offset: int, published_only: bool = False
     ) -> list[WorkflowSummary]:
         query = (
             select(Workflow)
+            .where(Workflow.archived_at.is_(None))
             .order_by(Workflow.updated_at.desc(), Workflow.id)
             .limit(limit)
             .offset(offset)
         )
         if account is not None:
             query = query.where(Workflow.account_id == account)
+        if published_only:
+            query = query.where(Workflow.published_version.is_not(None))
         return [_summary(row) for row in await self._session.scalars(query)]
+
+    async def archive_workflow(
+        self, workflow_id: str, *, account: str | None, actor_sub: str
+    ) -> None:
+        row = await self._find_workflow(workflow_id, account=account, lock=True)
+        row.archived_at = row.updated_at = datetime.now(UTC)
+        await self._record_workflow_change(row, action="workflow.archived", actor_sub=actor_sub)
+        await self._session.commit()
 
     async def update_workflow(
         self, workflow_id: str, draft: UpdateWorkflowDraft, *, account: str | None, actor_sub: str
@@ -146,9 +164,16 @@ class WorkflowsRepoMixin(AuditRepoMixin):
         return _version(published, account=row.account_id)
 
     async def get_workflow_version(
-        self, workflow_id: str, *, version: int | None, account: str | None
+        self,
+        workflow_id: str,
+        *,
+        version: int | None,
+        account: str | None,
+        include_archived: bool = False,
     ) -> WorkflowVersionResponse:
-        row = await self._find_workflow(workflow_id, account=account)
+        row = await self._find_workflow(
+            workflow_id, account=account, include_archived=include_archived
+        )
         chosen = version if version is not None else row.published_version
         if chosen is None:
             raise ConflictError("Publish the workflow before using it in a pipeline.")

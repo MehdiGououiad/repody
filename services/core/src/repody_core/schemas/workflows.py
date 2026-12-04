@@ -31,6 +31,10 @@ class WorkflowDraft(BaseModel):
     definition: WorkflowDefinition = Field(default_factory=WorkflowDefinition)
 
 
+class DuplicateWorkflowRequest(BaseModel):
+    name: WorkflowName
+
+
 class UpdateWorkflowDraft(WorkflowDraft):
     expected_revision: int = Field(ge=1)
 

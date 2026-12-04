@@ -10,6 +10,7 @@ from repody_core.app import workflows as app_workflows
 from repody_core.infra.auth import CoreUser
 from repody_core.schemas.errors import ForbiddenError
 from repody_core.schemas.workflows import (
+    DuplicateWorkflowRequest,
     PublishWorkflowRequest,
     UpdateWorkflowDraft,
     WorkflowDraft,
@@ -27,6 +28,7 @@ def require_idp(entitlements: EntitlementDep) -> None:
 router = APIRouter(prefix="/workflows", tags=["workflows"], dependencies=[Depends(require_idp)])
 Reader = Annotated[CoreUser, require("case:read")]
 Writer = Annotated[CoreUser, require("case:write")]
+Archiver = Annotated[CoreUser, require("workflow:delete")]
 _DRAFT_BODY_LIMIT = MAX_TASK_PAYLOAD_BYTES + 4096
 
 
@@ -36,8 +38,11 @@ async def list_workflows(
     user: Reader,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
+    published_only: bool = False,
 ) -> list[WorkflowSummary]:
-    return await store.list_workflows(account=user.account, limit=limit, offset=offset)
+    return await store.list_workflows(
+        account=user.account, limit=limit, offset=offset, published_only=published_only
+    )
 
 
 @router.post("", status_code=201, max_body_size=_DRAFT_BODY_LIMIT)
@@ -61,6 +66,20 @@ async def update_workflow(
     )
 
 
+@router.post("/{workflow_id}/duplicate", status_code=201, max_body_size=4096)
+async def duplicate_workflow(
+    workflow_id: str, body: DuplicateWorkflowRequest, store: StoreDep, user: Writer
+) -> WorkflowResponse:
+    return await app_workflows.duplicate_workflow(
+        store, workflow_id, name=body.name, account=user.account, actor_sub=user.subject
+    )
+
+
+@router.delete("/{workflow_id}", status_code=204)
+async def archive_workflow(workflow_id: str, store: StoreDep, user: Archiver) -> None:
+    await store.archive_workflow(workflow_id, account=user.account, actor_sub=user.subject)
+
+
 @router.post("/{workflow_id}/publish")
 async def publish_workflow(
     workflow_id: str, body: PublishWorkflowRequest, store: StoreDep, user: Writer
@@ -78,4 +97,6 @@ async def publish_workflow(
 async def get_workflow_version(
     workflow_id: str, version: int, store: StoreDep, user: Reader
 ) -> WorkflowVersionResponse:
-    return await store.get_workflow_version(workflow_id, version=version, account=user.account)
+    return await store.get_workflow_version(
+        workflow_id, version=version, account=user.account, include_archived=True
+    )
