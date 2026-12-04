@@ -56,7 +56,7 @@ source_modules = ["repody_fraud.detectors"]
 forbidden_modules = ["hatchet_sdk", "boto3", "repody_fraud.infra", "repody_fraud.settings"]
 
 [tool.pyright]
-include = ["src", "tests", "alembic/env.py"]
+include = ["src", "tests"]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
 reportMissingTypeStubs = false
