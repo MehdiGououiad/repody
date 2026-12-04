@@ -19,6 +19,7 @@ from hatchet_sdk import (
 )
 from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone, Workflow
 from hatchet_sdk.types.idempotency import TTLBasedIdempotencyConfig
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from repody_common.contracts import (
@@ -112,19 +113,39 @@ async def recover_dispatches(_input: EmptyModel, _ctx: Any) -> None:
                 )
         except Exception:
             log.warning("approval_event_still_pending", approval_id=event.approval_id)
-    for item in pending:
-        pipeline_id = item.pipeline_run_id
-        if pipeline_id is None:
-            continue
-        try:
-            run_id = await dispatcher.dispatch_pipeline(item)
-            if run_id:
-                async with db.get_session_factory()() as session:
-                    await SqlCoreStore(session).set_pipeline_hatchet_run(
-                        pipeline_id=pipeline_id, hatchet_run_id=run_id
-                    )
-        except Exception:
-            log.warning("pipeline_dispatch_still_pending", pipeline_id=item.pipeline_run_id)
+    for pipeline_id, payload in pending:
+        await _redispatch(dispatcher, pipeline_id, payload)
+
+
+# A run Hatchet keeps refusing fails after this many minutes of the recovery cron.
+MAX_DISPATCH_ATTEMPTS = 10
+
+
+async def _redispatch(
+    dispatcher: HatchetEventPublisher, pipeline_id: str, payload: dict[str, Any]
+) -> None:
+    """Start one queued run; a run that can't be started fails instead of blocking the others."""
+    try:
+        item = PipelineTaskInput.model_validate(payload)
+    except ValidationError:
+        log.error("pipeline_dispatch_input_invalid", pipeline_id=pipeline_id)
+        async with db.get_session_factory()() as session:
+            await SqlCoreStore(session).record_dispatch_failure(pipeline_id, max_attempts=1)
+        return
+    try:
+        run_id = await dispatcher.dispatch_pipeline(item)
+    except Exception:
+        async with db.get_session_factory()() as session:
+            attempts = await SqlCoreStore(session).record_dispatch_failure(
+                pipeline_id, max_attempts=MAX_DISPATCH_ATTEMPTS
+            )
+        log.warning("pipeline_dispatch_still_pending", pipeline_id=pipeline_id, attempts=attempts)
+        return
+    if run_id:
+        async with db.get_session_factory()() as session:
+            await SqlCoreStore(session).set_pipeline_hatchet_run(
+                pipeline_id=pipeline_id, hatchet_run_id=run_id
+            )
 
 
 async def read_pipeline_approval(

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import Text, case, cast, func, or_, select
+from sqlalchemy import Text, case, cast, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -186,18 +186,35 @@ class PipelinesRepoMixin(AuditRepoMixin):
         run = await self._session.scalar(stmt)
         return pipeline_to_schema(run) if run else None
 
-    async def pending_pipeline_dispatches(self, limit: int) -> list[PipelineTaskInput]:
-        inputs = await self._session.scalars(
-            select(PipelineRun.dispatch_input)
+    async def pending_pipeline_dispatches(self, limit: int) -> list[tuple[str, dict[str, Any]]]:
+        """Queued runs Hatchet never acknowledged, oldest first, with their raw task input: the
+        caller validates each one, so one bad row cannot stop the others."""
+        rows = await self._session.execute(
+            select(PipelineRun.id, PipelineRun.dispatch_input)
             .where(
                 PipelineRun.hatchet_run_id.is_(None),
                 PipelineRun.dispatch_input.is_not(None),
                 PipelineRun.status == "queued",
             )
-            .order_by(PipelineRun.created_at)
+            .order_by(PipelineRun.dispatch_attempts, PipelineRun.created_at)
             .limit(limit)
         )
-        return [PipelineTaskInput.model_validate(payload) for payload in inputs]
+        return [(pipeline_id, payload) for pipeline_id, payload in rows if payload is not None]
+
+    async def record_dispatch_failure(self, pipeline_id: str, *, max_attempts: int) -> int:
+        """Count a failed dispatch; at ``max_attempts`` the run fails. Returns the attempts."""
+        attempts = await self._session.scalar(
+            update(PipelineRun)
+            .where(PipelineRun.id == pipeline_id)
+            .values(dispatch_attempts=PipelineRun.dispatch_attempts + 1)
+            .returning(PipelineRun.dispatch_attempts)
+        )
+        await self._session.commit()
+        if attempts is not None and attempts >= max_attempts:
+            await self.set_pipeline_status(
+                pipeline_id, "failed", error="The pipeline could not be started."
+            )
+        return attempts or 0
 
     async def set_pipeline_hatchet_run(
         self,
