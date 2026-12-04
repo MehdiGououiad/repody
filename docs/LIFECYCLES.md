@@ -125,9 +125,13 @@ stateDiagram-v2
 
 Core Spine runs every cross-module workflow and standalone Fraud scan as a durable Hatchet
 `Workflow` (`pipeline-execute`, `pool=core`) with `@pipeline.durable_task` and
-`@pipeline.on_failure_task`. Each stage's outcome is persisted in `pipeline_stage_results`
-(`services/core/src/repody_core/infra/models.py`), and `POST /v1/pipelines/{id}/cancel` cancels
-queued/running/waiting pipelines and signals Hatchet.
+`@pipeline.on_failure_task`. Core records the first saved outcome for each stage index. A retry
+returns that outcome. The first Hatchet run to claim the pipeline owns the status updates.
+
+`POST /v1/pipelines/{id}/cancel` records cancellation and signals Hatchet if the run ID is known.
+A dispatch that returns after cancellation is cancelled when Core receives its ID. The worker
+checks the persisted pipeline state before starting a stage sequence or resuming after approval.
+[Hatchet cancellation](https://docs.hatchet.run/v1/cancellation)
 
 ## Four-Eyes approval
 

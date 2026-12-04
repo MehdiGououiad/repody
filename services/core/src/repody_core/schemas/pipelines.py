@@ -163,8 +163,14 @@ class PipelineApprovalState(BaseModel):
 class PipelineStatusUpdate(BaseModel):
     pipeline_id: str
     status: PipelineStatus
+    hatchet_run_id: str | None = None
     error: str | None = None
     latest_approval_id: str | None = None
+
+
+class PipelineStatusReceipt(BaseModel):
+    # Existing durable runs may replay a successful status write with an empty output.
+    accepted: bool = True
 
 
 class PipelineStageRecord(BaseModel):
