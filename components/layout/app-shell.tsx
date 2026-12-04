@@ -1,8 +1,10 @@
+import { unstable_rethrow } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { AccessProvider } from "@/components/auth/access-context";
 import { AccountProvider } from "@/components/auth/account-context";
 import { CreditsDialog } from "@/components/credits/credits-dialog";
 import { Overlays } from "@/components/ui/overlays";
+import { coreWorkflowActor } from "@/lib/api/core-workflows-server";
 import { fetchAccess } from "@/lib/api/server";
 import type { Account } from "@/lib/auth/account";
 import { creditsContact } from "@/lib/credits/contact";
@@ -30,12 +32,25 @@ export async function AppShell({
 }) {
   const [t, entitlements] = await Promise.all([getTranslations("common"), fetchEntitlements()]);
   const hasIdp = hasModule(entitlements, "idp");
-  const access = hasIdp ? await fetchAccess() : NO_IDP_ACCESS;
+  const [access, coreActor] = hasIdp
+    ? await Promise.all([
+        fetchAccess(),
+        coreWorkflowActor().catch((error) => {
+          unstable_rethrow(error);
+          return null;
+        }),
+      ])
+    : [NO_IDP_ACCESS, null];
 
   return (
     <AccountProvider value={account}>
       <EntitlementProvider value={entitlements}>
-        <AccessProvider value={access}>
+        <AccessProvider
+          value={{
+            ...access,
+            coreWorkflows: coreActor ? { canEdit: coreActor.can_edit_workflows } : undefined,
+          }}
+        >
           <a
             href="#main-content"
             className="sr-only focus:not-sr-only focus:absolute focus:start-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-overlay focus:px-3 focus:py-2 focus:text-sm focus:shadow-pop"

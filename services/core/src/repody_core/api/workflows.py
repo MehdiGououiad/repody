@@ -7,14 +7,17 @@ from fastapi import APIRouter, Depends, Query
 from repody_common.contracts import MAX_TASK_PAYLOAD_BYTES
 from repody_core.api.deps import EntitlementDep, StoreDep, require
 from repody_core.app import workflows as app_workflows
+from repody_core.app.document_rules import describe_workflow_rules
 from repody_core.infra.auth import CoreUser
 from repody_core.schemas.errors import ForbiddenError
 from repody_core.schemas.workflows import (
     DuplicateWorkflowRequest,
     PublishWorkflowRequest,
     UpdateWorkflowDraft,
+    WorkflowDefinition,
     WorkflowDraft,
     WorkflowResponse,
+    WorkflowRuleChecks,
     WorkflowSummary,
     WorkflowVersionResponse,
 )
@@ -57,6 +60,15 @@ async def create_workflow(body: WorkflowDraft, store: StoreDep, user: Writer) ->
     return await app_workflows.create_workflow(
         store, body, account=user.account, actor_sub=user.subject
     )
+
+
+@router.post(
+    "/check-rules",
+    dependencies=[require("case:read")],
+    max_body_size=_DRAFT_BODY_LIMIT,  # NOSONAR(S930)
+)
+async def check_rules(body: WorkflowDefinition) -> WorkflowRuleChecks:
+    return describe_workflow_rules(body)
 
 
 @router.get("/{workflow_id}")

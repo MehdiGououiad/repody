@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import { dequal } from "dequal";
 import { useRouter } from "next/navigation";
@@ -9,10 +9,12 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { useCan } from "@/components/auth/access-context";
 import type { BuilderStep } from "@/components/workflow/builder/step-nav";
 import { $api } from "@/lib/api/browser";
+import { publishCoreWorkflow, saveCoreWorkflow } from "@/lib/api/core-workflows";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
 import { errorMessage } from "@/lib/query/get-query-client";
 import { isComplete } from "@/lib/rules/conditions";
 import type { DocumentDef, Workflow, WorkflowRule } from "@/lib/types";
+import type { CoreEditorSession } from "@/lib/workflow/core-editor";
 
 const AUTOSAVE_MS = 2_500;
 
@@ -56,11 +58,16 @@ export type TestSession = { files: Record<string, File>; runId: string | null };
  * "Unsaved" is derived, not stored: the draft deeply differs from the last saved draft, so an edit
  * and its undo is not a change, and edits made while a save is in flight stay unsaved.
  */
-export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "edit") {
+export function useBuilderWorkflow(
+  workflow: Workflow,
+  mode: "new" | "edit",
+  core?: CoreEditorSession,
+) {
   const t = useTranslations("workflows.builder");
   const tCommon = useTranslations("common");
   const tShared = useTranslations("shared");
-  const canEdit = useCan("workflow:write");
+  const legacyCanEdit = useCan("workflow:write");
+  const canEdit = core?.canEdit ?? legacyCanEdit;
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -75,7 +82,9 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
 
   const [step, setStep] = useState<BuilderStep>(0);
   const [persisted, setPersisted] = useState(mode === "edit");
-  const [deployed, setDeployed] = useState(Boolean(workflow.deployedAt));
+  const [deployed, setDeployed] = useState(Boolean(core?.publishedVersion ?? workflow.deployedAt));
+  const [id, setId] = useState(workflow.id);
+  const [revision, setRevision] = useState(core?.revision ?? null);
   // The full key is returned once, by deploy; it is never stored (a reload shows the hint).
   const [apiKey, setApiKey] = useState(workflow.apiKey ?? "");
   const [testSession, setTestSession] = useState<TestSession>({ files: {}, runId: null });
@@ -85,11 +94,25 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const saveMutation = $api.useMutation("put", "/v1/workflows/{workflow_id}");
   const deployMutation = $api.useMutation("post", "/v1/workflows/{workflow_id}/deploy");
   const copyMutation = $api.useMutation("post", "/v1/workflows/{workflow_id}/duplicate");
-  const sync: BuilderSync = deployMutation.isPending
-    ? "deploying"
-    : saveMutation.isPending || copyMutation.isPending
-      ? "saving"
-      : "idle";
+  const coreSave = useMutation({
+    mutationFn: (snapshot: Draft) =>
+      saveCoreWorkflow(id, revision, snapshot.name, {
+        documents: snapshot.documents,
+        rules: snapshot.rules,
+        locale: core?.locale,
+        timezone: core?.timezone,
+      }),
+  });
+  const corePublish = useMutation({
+    mutationFn: (saved: { id: string; revision: number }) =>
+      publishCoreWorkflow(saved.id, saved.revision),
+  });
+  const sync: BuilderSync =
+    deployMutation.isPending || corePublish.isPending
+      ? "deploying"
+      : saveMutation.isPending || copyMutation.isPending || coreSave.isPending
+        ? "saving"
+        : "idle";
   const saveState = saveStateOf({ canEdit, sync, example: workflow.readOnly, dirty, saveError });
   useUnsavedChangesWarning(dirty && canEdit);
 
@@ -109,26 +132,32 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   }: {
     navigate: boolean;
     finishedRulesOnly?: boolean;
-  }): Promise<string> => {
+  }): Promise<{ id: string; revision: number | null }> => {
     const snapshot = draft;
     if (!snapshot.name.trim()) throw new Error(t("toasts.nameRequired"));
     const rules = finishedRulesOnly
       ? snapshot.rules.filter((r) => r.conditions.length > 0 && r.conditions.every(isComplete))
       : snapshot.rules;
-    await saveMutation.mutateAsync({
-      params: { path: { workflow_id: workflow.id } },
-      body: { ...snapshot, rules, description: workflow.description, owner: workflow.owner },
-    });
+    const savedWorkflow = core ? await coreSave.mutateAsync({ ...snapshot, rules }) : null;
+    if (!core) {
+      await saveMutation.mutateAsync({
+        params: { path: { workflow_id: workflow.id } },
+        body: { ...snapshot, rules, description: workflow.description, owner: workflow.owner },
+      });
+      void queryClient.invalidateQueries({ queryKey: ["get", "/v1/workflows"] });
+    }
+    const savedId = savedWorkflow?.id ?? workflow.id;
     if (!persisted) {
-      const href = `/workflows/${workflow.id}/edit`;
+      const href = `/workflows/${encodeURIComponent(savedId)}/edit${core ? "?owner=core" : ""}`;
       if (navigate) router.replace(href);
       else window.history.replaceState(null, "", href);
     }
+    setId(savedId);
+    setRevision(savedWorkflow?.revision ?? null);
     setSaved(snapshot);
     setSaveError(null);
     setPersisted(true);
-    void queryClient.invalidateQueries({ queryKey: ["get", "/v1/workflows"] });
-    return workflow.id;
+    return { id: savedId, revision: savedWorkflow?.revision ?? null };
   };
 
   /** A shared workflow: the caller's own copy, with their edits, opened. */
@@ -167,14 +196,27 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   };
 
   const handleDeploy = async () => {
-    if (sync !== "idle") return;
+    if (!canEdit || sync !== "idle") return;
     try {
-      const id = await persist({ navigate: false });
-      const result = await deployMutation.mutateAsync({ params: { path: { workflow_id: id } } });
+      const canReuseDraft =
+        core &&
+        revision !== null &&
+        !dirty &&
+        draft.rules.every((rule) => rule.conditions.length && rule.conditions.every(isComplete));
+      const saved = canReuseDraft ? { id, revision } : await persist({ navigate: false });
+      if (core && saved.revision !== null) {
+        const published = await corePublish.mutateAsync({ id: saved.id, revision: saved.revision });
+        void queryClient.invalidateQueries({ queryKey: ["case-published-workflows"] });
+        toast.success(t("core.published", { version: published.version }));
+      } else {
+        const result = await deployMutation.mutateAsync({
+          params: { path: { workflow_id: saved.id } },
+        });
+        setApiKey(result.apiKey ?? "");
+        toast.success(t("toasts.deployed"), { description: t("toasts.deployedDetail") });
+      }
       setDeployed(true);
-      setApiKey(result.apiKey ?? "");
       setStep(2);
-      toast.success(t("toasts.deployed"), { description: t("toasts.deployedDetail") });
     } catch (error) {
       toast.error(errorMessage(error, tCommon("saveFailed")));
     }
@@ -205,6 +247,6 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     handleDeploy,
     handleSaveDraft,
     /** Save before a test run, so it uses what the builder shows (returns the workflow id). */
-    saveForTestRun: () => persist({ navigate: false, finishedRulesOnly: true }),
+    saveForTestRun: async () => (await persist({ navigate: false, finishedRulesOnly: true })).id,
   };
 }

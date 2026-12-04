@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 export type BuilderStep = 0 | 1 | 2;
 
 export const STEP_KEYS = ["fields", "rules", "testDeploy"] as const;
+export const CORE_STEP_KEYS = ["fields", "rules", "previewPublish"] as const;
 
 export function stepComplete(
   step: BuilderStep,
@@ -17,7 +18,9 @@ export function stepComplete(
   rules: WorkflowRule[],
 ): boolean {
   if (step === 0)
-    return documents.some((d) => d.documentType.trim() && d.schema.some((f) => f.name.trim()));
+    return documents.some(
+      (d) => d.documentType.trim() && (d.markdownExtraction || d.schema.some((f) => f.name.trim())),
+    );
   if (step === 1) return rules.some((r) => r.name.trim() && r.conditions.length > 0);
   return false;
 }
@@ -39,18 +42,20 @@ export function BuilderSteps({
   documents,
   rules,
   deployed,
+  core = false,
   onStepChange,
 }: {
   step: BuilderStep;
   documents: DocumentDef[];
   rules: WorkflowRule[];
   deployed: boolean;
+  core?: boolean;
   onStepChange: (step: BuilderStep) => void;
 }) {
   const t = useTranslations("workflows.builder.steps");
   return (
     <Toolbar aria-label={t("navTitle")} className="flex items-center gap-1">
-      {STEP_KEYS.map((key, i) => {
+      {(core ? CORE_STEP_KEYS : STEP_KEYS).map((key, i) => {
         const index = i as BuilderStep;
         const current = index === step;
         const blocked = stepBlocked(index, documents, rules);

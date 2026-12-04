@@ -293,11 +293,32 @@
       "select": "select"
     },
     "builder": {
+      "core": {
+        "newLegacy": "New legacy workflow",
+        "catalogTitle": "Core workflows",
+        "catalogEmpty": "Create a workflow to save and publish it in Core.",
+        "draft": "Draft",
+        "published": "Version {version} published",
+        "publishTitle": "Publish workflow",
+        "publishHint": "Publish this draft to make it available in the case drawer.",
+        "publishedHint": "Cases use an immutable published version. Publish again to release draft changes.",
+        "publishAction": "Publish version",
+        "publishing": "Publishing?",
+        "previewTitle": "Test this draft",
+        "previewHint": "Attach a sample for each template. Core saves the test results on a case you can open from here.",
+        "previewName": "Workflow test ? {name}",
+        "previewAction": "Run draft test",
+        "previewStarting": "Starting test?",
+        "openPreview": "Open test case",
+        "previewFilesMissing": "Core did not return the uploaded samples for this test.",
+        "advancedRules": "This workflow uses rules that the browser editor cannot represent. Edit the definition through the Core API."
+      },
       "steps": {
         "navTitle": "Steps",
         "blockedHint": "Add a field to a document first",
         "fields": "Fields",
         "rules": "Rules",
+        "previewPublish": "Preview & publish",
         "testDeploy": "Test & deploy",
         "continueBlockedSchema": "Add at least one field to a document to test it.",
         "backTo": "Back to {step}",

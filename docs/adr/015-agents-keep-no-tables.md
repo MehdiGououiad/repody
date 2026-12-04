@@ -63,11 +63,12 @@ payloads, and Core and the agents restart at different moments.
   and returns the report reference, page count and review flag. Core verifies the report
   before rule evaluation and stores the versioned rule report separately.
 - The legacy `idp.extract_and_validate` task remains for callers still using IDP workflows.
-  The browser builder and direct-run API still use the legacy store. The case pipeline
-  drawer launches a Core published version with explicit source assignments when
-  published Core workflows are available for that case's account. The legacy catalog
-  remains the fallback while the builder moves. Core's `idp_workflow` stage works with
-  the standalone extraction worker.
+  The browser creates new workflows in Core when Core serves IDP. It saves revisions,
+  validates rules with Core, and tests drafts as cases before publishing. The case
+  drawer launches a Core published version with explicit source assignments and uses
+  the legacy catalog when the account has no published Core workflow. Existing IDP
+  workflows, API keys, and direct runs retain their legacy paths until cutover.
+  Core's `idp_workflow` stage works with the standalone extraction worker.
 - Fraud's outputs are unchanged. Core keeps them; Fraud's `fraud_analyses`, `fraud_findings`,
   `document_fingerprints` and `fraud_policies` tables go. Fraud's database is left in place for
   the owner to drop.

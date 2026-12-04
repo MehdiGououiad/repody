@@ -111,6 +111,7 @@ export type PipelineStageInput =
   | { kind: "fraud_pre_check"; short_circuit_on_critical?: boolean }
   | { kind: "idp"; workflow_id: string }
   | components["schemas"]["IdpWorkflowStageRequest"]
+  | components["schemas"]["IdpDocumentsStage-Input"]
   | { kind: "fraud_post_verify" }
   | { kind: "four_eyes_gate"; approval_id?: string | null; stage_name?: string };
 

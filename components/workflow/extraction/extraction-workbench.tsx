@@ -10,7 +10,6 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resiza
 import { FileUp, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
-import { useCan } from "@/components/auth/access-context";
 import { DocChip } from "@/components/shared/doc-chip";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
@@ -111,10 +110,12 @@ function SamplePane({
 export function ExtractionWorkbench({
   documents,
   test,
+  canEdit,
   onChange,
 }: {
   documents: DocumentDef[];
   test: TestRun;
+  canEdit: boolean;
   onChange: (documents: DocumentDef[]) => void;
 }) {
   const t = useTranslations("workflows.builder.workbench");
@@ -123,7 +124,6 @@ export function ExtractionWorkbench({
   const active = documents.find((d) => d.id === activeId) ?? documents[0];
   const activeIndex = documents.indexOf(active);
   const wide = useMediaQuery("(min-width: 1024px)");
-  const canEdit = useCan("workflow:write");
 
   const results = useMemo(() => {
     const byDoc = new Map<string, Map<string, FieldResult>>();

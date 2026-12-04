@@ -95,6 +95,30 @@ async def test_workflow_lifecycle_preserves_published_history_and_tenant_scope(
 
     url = "/v1/workflows"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        actor = await client.get("/v1/platform/me")
+        assert actor.json()["can_edit_workflows"] is True
+        rule_check = await client.post(
+            f"{url}/check-rules",
+            json={
+                "rules": [
+                    {
+                        "id": "check-total",
+                        "name": "Check total",
+                        "conditions": [
+                            {
+                                "left": {"kind": "field", "field": "missing_total"},
+                                "operator": "EXISTS",
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+        assert rule_check.status_code == 200
+        [rule] = rule_check.json()["rules"]
+        assert rule["ruleId"] == "check-total"
+        assert rule["issues"]
+        assert "missing_total" in rule["checks"][0]
         created = await client.post(
             url,
             json={

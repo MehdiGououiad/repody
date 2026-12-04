@@ -132,7 +132,7 @@
           "platform"
         ],
         "summary": "Get Actor",
-        "description": "Return the same actor subject the approval API records.",
+        "description": "Return the caller's subject and access to workflow authoring.",
         "operationId": "get_actor_v1_platform_me_get",
         "security": [
           {
@@ -1037,6 +1037,70 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkflowResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workflows/check-rules": {
+      "post": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Check Rules",
+        "operationId": "check_rules_v1_workflows_check_rules_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowDefinition-Input"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRuleChecks"
                 }
               }
             }
@@ -2542,6 +2606,11 @@
           "subject": {
             "type": "string",
             "title": "Subject"
+          },
+          "can_edit_workflows": {
+            "type": "boolean",
+            "title": "Can Edit Workflows",
+            "default": false
           }
         },
         "type": "object",
@@ -2549,7 +2618,7 @@
           "subject"
         ],
         "title": "ActorResponse",
-        "description": "Authenticated caller subject recorded by Core approval and audit APIs."
+        "description": "Authenticated caller and workflow permissions in Core."
       },
       "Agg-Input": {
         "properties": {
@@ -8073,6 +8142,51 @@
           "definition"
         ],
         "title": "WorkflowResponse"
+      },
+      "WorkflowRuleCheck": {
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "title": "Ruleid"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "checks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Checks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ruleId",
+          "issues",
+          "checks"
+        ],
+        "title": "WorkflowRuleCheck"
+      },
+      "WorkflowRuleChecks": {
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRuleCheck"
+            },
+            "type": "array",
+            "title": "Rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rules"
+        ],
+        "title": "WorkflowRuleChecks"
       },
       "WorkflowSourceAssignment": {
         "properties": {

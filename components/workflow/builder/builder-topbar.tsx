@@ -5,7 +5,6 @@ import { Check, CircleAlert, Dot } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useCan } from "@/components/auth/access-context";
 import { Button } from "@/components/ui/button";
 import { BareInput, inlineFieldClass } from "@/components/ui/input";
 import { StatusGlyph } from "@/components/ui/status-glyph";
@@ -73,6 +72,7 @@ export function BuilderTopbar({
   saveState,
   steps,
   test,
+  canEdit,
   onNameChange,
   onSaveDraft,
   onOpenTest,
@@ -83,6 +83,7 @@ export function BuilderTopbar({
   saveState: SaveState;
   steps?: React.ReactNode;
   test: TestRun;
+  canEdit: boolean;
   onNameChange: (name: string) => void;
   onSaveDraft: () => void;
   onOpenTest: () => void;
@@ -91,7 +92,6 @@ export function BuilderTopbar({
   const tCommon = useTranslations("common");
   const tShared = useTranslations("shared");
   const saveHint = useShortcutHint("mod+s");
-  const canEdit = useCan("workflow:write");
   useShortcut("mod+s", onSaveDraft, { allowInInput: true, description: tCommon("saveDraft") });
 
   return (

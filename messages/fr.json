@@ -293,11 +293,32 @@
       "select": "sélectionner"
     },
     "builder": {
+      "core": {
+        "newLegacy": "Nouveau workflow IDP h?rit?",
+        "catalogTitle": "Workflows Core",
+        "catalogEmpty": "Cr?ez un workflow pour l?enregistrer et le publier dans Core.",
+        "draft": "Brouillon",
+        "published": "Version {version} publi?e",
+        "publishTitle": "Publier le workflow",
+        "publishHint": "Publiez ce brouillon pour le rendre disponible dans le formulaire de cr?ation de dossier.",
+        "publishedHint": "Les dossiers utilisent une version publi?e immuable. Publiez ? nouveau pour appliquer les modifications du brouillon.",
+        "publishAction": "Publier la version",
+        "publishing": "Publication?",
+        "previewTitle": "Tester ce brouillon",
+        "previewHint": "Joignez un exemple pour chaque mod?le. Core enregistre les r?sultats dans un dossier accessible depuis cet ?cran.",
+        "previewName": "Test du workflow ? {name}",
+        "previewAction": "Lancer le test",
+        "previewStarting": "D?marrage du test?",
+        "openPreview": "Ouvrir le dossier de test",
+        "previewFilesMissing": "Core n?a pas renvoy? les exemples n?cessaires ? ce test.",
+        "advancedRules": "Ce workflow utilise des r?gles que l??diteur ne peut pas repr?senter. Modifiez la d?finition via l?API Core."
+      },
       "steps": {
         "navTitle": "Étapes",
         "blockedHint": "Ajoutez d'abord un champ à un document",
         "fields": "Champs",
         "rules": "Règles",
+        "previewPublish": "Tester et publier",
         "testDeploy": "Tester et déployer",
         "continueBlockedSchema": "Ajoutez au moins un champ à un document pour le tester.",
         "backTo": "Retour : {step}",
