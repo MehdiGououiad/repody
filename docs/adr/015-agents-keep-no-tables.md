@@ -35,12 +35,12 @@ to S3, and returns its result. Core stores every result, meters it and audits it
 **Amended 4 December 2026** after comparing with an independent design
 (`ideal-architecture.md`), with the owner's approval:
 
-- **Rules are a pure package** (`packages/repody-rules`), not an IDP task. IDP evaluates them in a
-  pipeline; Core imports the same package to validate a definition on save and to re-check a
-  maker's correction at once, with no queue round trip.
-- **One extraction child per document** (`idp.extract_document`), then one `idp.check_rules` per
-  case for the cross-document rules: retries, timeouts, fairness and metering per document. They
-  replace `idp.extract_and_validate`.
+- **Rules are a pure package** (`packages/repody-rules`), not an IDP task. Core imports and runs
+  `repody-rules` directly for definition validation on save, case rule evaluation after extraction,
+  and immediate re-checks on a maker's correction — with no queue round trip and no
+  `idp.check_rules` Hatchet task.
+- **One extraction child per document** (`idp.extract_document`): retries, timeouts, fairness and
+  metering per document. It replaces `idp.extract_and_validate`.
 - **One Fraud task per file** (`fraud.inspect_file`); it replaces the pre-check, post-verify and
   scan tasks, which already ran the same checks.
 - **An extraction cache in S3**, keyed by the file, the template and the model revision, so a
@@ -84,8 +84,9 @@ post-verify stage can later be dropped.
 
 ## Consequences
 
-- **IDP becomes about 2,000 lines**, a worker with two tasks (`idp.extract_document`,
-  `idp.check_rules`); its API, tables and migrations go. The web talks to Core only.
+- **IDP becomes about 2,000 lines**, a stateless worker with one task (`idp.extract_document`);
+  its API, tables and migrations go. Core runs `repody-rules` directly and the web talks to Core
+  only.
 - **Core grows by about 5,000 lines** of moved code (admin, Keycloak, access, credits,
   workflows, runs, the review data), with tests on a migrated Postgres.
 - **Production cutover is a release of its own.** Production runs IDP without Core today. It needs
