@@ -117,9 +117,9 @@ Before an external review, run the full gate:
 bun run review:check
 ```
 
-That is `bun run verify` (lint, format, types and dead code for both languages)
-followed by the backend test suite and the deployment checks. CI runs the same
-commands, so a green local `verify` predicts a green pipeline.
+That runs `bun run verify` for lint, formatting, types, and dead code, then runs the
+backend and service test suites and the deployment checks. The CI platform job also runs
+`bun run test:compose:modular` against built images. See the [local guide](./LOCAL.md#module-profiles).
 
 Reformat everything in place with `bun run format`; apply the safe lint fixes with
 `bun run lint:fix` and `bun run lint:py:fix`.

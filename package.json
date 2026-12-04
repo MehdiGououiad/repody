@@ -59,6 +59,7 @@
     "test:e2e:smoke": "playwright test e2e/tests/00-auth.spec.ts e2e/tests/01-navigation.spec.ts",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
+    "test:compose:modular": "uv run --locked python e2e/helpers/compose_mode_check.py",
     "test:platform": "node scripts/run-platform-e2e.mjs",
     "security:scan": "trivy fs --config deploy/security/trivy.yaml --scanners vuln,secret,misconfig ."
   },

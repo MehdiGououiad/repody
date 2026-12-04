@@ -1,0 +1,29 @@
+services:
+  model-fixture:
+    image: ${REPODY_BACKEND_IMAGE}
+    entrypoint: ["python", "/fixture/extraction_model_fixture.py"]
+    command: []
+    volumes:
+      - type: bind
+        source: ../e2e/helpers/extraction_model_fixture.py
+        target: /fixture/extraction_model_fixture.py
+        read_only: true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/v1/models', timeout=2)",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+  idp-worker:
+    depends_on:
+      model-fixture:
+        condition: service_healthy
+  idp-api:
+    depends_on:
+      model-fixture:
+        condition: service_healthy
