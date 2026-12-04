@@ -97,6 +97,7 @@ class PipelineRun(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     latest_approval_id: Mapped[str | None] = mapped_column(index=True, nullable=True)
     dispatch_input: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    dispatch_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[CreatedAt]
     finished_at: Mapped[UtcDateTime | None]
 
