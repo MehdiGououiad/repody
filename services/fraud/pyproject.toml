@@ -7,10 +7,6 @@ dependencies = [
   "repody-common[s3]",
   "pydantic>=2.14.3",
   "pydantic-settings>=2.16.2",
-  "sqlalchemy[asyncio]>=2.1.8",
-  "asyncpg>=0.32.0",
-  "alembic>=1.20.1",
-  "pgvector>=0.5.1",
   "hatchet-sdk>=1.46.0,<2",
   "structlog>=26.1.0",
   "pyhanko>=0.38.2",
@@ -48,25 +44,19 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Fraud worker stays FastAPI-free (ADR 014)"
+name = "Fraud is a stateless worker: no HTTP API, no database (ADR 014, ADR 015)"
 type = "forbidden"
 source_modules = ["repody_fraud"]
-forbidden_modules = ["fastapi", "starlette"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "asyncpg", "alembic"]
 
 [[tool.importlinter.contracts]]
 name = "Fraud detectors stay pure"
 type = "forbidden"
 source_modules = ["repody_fraud.detectors"]
-forbidden_modules = [
-  "sqlalchemy",
-  "hatchet_sdk",
-  "boto3",
-  "repody_fraud.infra",
-  "repody_fraud.settings",
-]
+forbidden_modules = ["hatchet_sdk", "boto3", "repody_fraud.infra", "repody_fraud.settings"]
 
 [tool.pyright]
-include = ["src", "tests", "alembic/env.py"]
+include = ["src", "tests"]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
 reportMissingTypeStubs = false

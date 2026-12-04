@@ -48,9 +48,9 @@ helm upgrade --install repody deploy/helm/repody -n repody -f values-production.
 
 ### Per-service PostgreSQL isolation (Tier-1 banks)
 
-By default each service connects to its own logical database (`repody_idp`, `repody_core`,
-`repody_fraud` with `pgvector`) using keys inside `existingSecret` (`AUDIT_DATABASE_URL`,
-`REPODY_CORE_DATABASE_URL`, `FRAUD_DATABASE_URL`).
+By default each service connects to its own logical database (`repody_idp`, `repody_core`) using
+keys inside `existingSecret` (`AUDIT_DATABASE_URL`, `REPODY_CORE_DATABASE_URL`). Fraud keeps no
+database ([ADR 015](./adr/015-agents-keep-no-tables.md)).
 
 For Tier-1 bank installations requiring physically separate PostgreSQL clusters per module, point
 each service at its own Secret (for example separate CloudNativePG `Cluster` secrets):
@@ -62,10 +62,6 @@ database:
 core:
   database:
     existingSecret: pg-core-app
-    secretKey: uri
-fraud:
-  database:
-    existingSecret: pg-fraud-app
     secretKey: uri
 ```
 
@@ -91,14 +87,14 @@ license:
 
 ## What the cluster provides
 
-| Service           | Typical choice                                                                                                                                   | Chart setting                                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| PostgreSQL        | Managed Postgres, or [CloudNativePG](https://cloudnative-pg.io/) ([examples](../deploy/managed/cloudnativepg/)) with `pgvector` for Fraud Shield | `AUDIT_DATABASE_URL`, `REPODY_CORE_DATABASE_URL`, `FRAUD_DATABASE_URL` in Secret(s)                                                             |
-| Hatchet           | [Hatchet's Helm chart](https://docs.hatchet.run/self-hosting/kubernetes-quickstart) (on your Postgres), or Hatchet Cloud                         | `HATCHET_CLIENT_TOKEN` in the Secret; `config.HATCHET_CLIENT_HOST_PORT` when the token's address is not reachable in-cluster                    |
-| S3 object storage | AWS S3, SeaweedFS, Ceph RGW / ODF                                                                                                                | `config.AUDIT_S3_ENDPOINT_URL`, `fraud.s3.*`, keys in the Secret                                                                                |
-| OIDC provider     | Keycloak (operator or managed), configured as in [Keycloak in production](#keycloak-in-production)                                               | `config.AUDIT_OIDC_ISSUER`, `config.AUDIT_OIDC_AUDIENCE`, `web.keycloakClientId`                                                                |
-| Document model    | llama-server / vLLM serving NuExtract3 ([EXTRACTION.md](./EXTRACTION.md))                                                                        | `config.AUDIT_INFERENCE_BASE_URL` (IDP module only)                                                                                             |
-| Secrets           | External Secrets Operator + Vault                                                                                                                | `existingSecret`, optional `database.existingSecret`, `core.database.existingSecret`, `fraud.database.existingSecret`, `license.existingSecret` |
+| Service           | Typical choice                                                                                                           | Chart setting                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL        | Managed Postgres, or [CloudNativePG](https://cloudnative-pg.io/) ([examples](../deploy/managed/cloudnativepg/))          | `AUDIT_DATABASE_URL`, `REPODY_CORE_DATABASE_URL` in Secret(s)                                                                |
+| Hatchet           | [Hatchet's Helm chart](https://docs.hatchet.run/self-hosting/kubernetes-quickstart) (on your Postgres), or Hatchet Cloud | `HATCHET_CLIENT_TOKEN` in the Secret; `config.HATCHET_CLIENT_HOST_PORT` when the token's address is not reachable in-cluster |
+| S3 object storage | AWS S3, SeaweedFS, Ceph RGW / ODF                                                                                        | `config.AUDIT_S3_ENDPOINT_URL`, `fraud.s3.*`, keys in the Secret                                                             |
+| OIDC provider     | Keycloak (operator or managed), configured as in [Keycloak in production](#keycloak-in-production)                       | `config.AUDIT_OIDC_ISSUER`, `config.AUDIT_OIDC_AUDIENCE`, `web.keycloakClientId`                                             |
+| Document model    | llama-server / vLLM serving NuExtract3 ([EXTRACTION.md](./EXTRACTION.md))                                                | `config.AUDIT_INFERENCE_BASE_URL` (IDP module only)                                                                          |
+| Secrets           | External Secrets Operator + Vault                                                                                        | `existingSecret`, optional `database.existingSecret`, `core.database.existingSecret`, `license.existingSecret`               |
 
 The pods run with the restricted security context (`runAsNonRoot`, `RuntimeDefault` seccomp,
 no capabilities, no pinned UID, read-only root filesystem with `emptyDir` volumes for `/tmp` and
@@ -165,7 +161,6 @@ ExternalSecret example is [`deploy/client/secrets/runtime.externalsecret.example
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `AUDIT_DATABASE_URL`                                | IDP API, workers, migrations (`postgresql+asyncpg://...`, when `modules.idp.enabled`)       |
 | `REPODY_CORE_DATABASE_URL`                          | Core Spine API, worker, migrations (when `modules.core.enabled` or `modules.fraud.enabled`) |
-| `FRAUD_DATABASE_URL`                                | Fraud Shield API, workers, migrations (when `modules.fraud.enabled`, Postgres + `pgvector`) |
 | `HATCHET_CLIENT_TOKEN`                              | APIs, workers (a Hatchet API token: dashboard -> Settings -> API Tokens)                    |
 | `AUDIT_S3_ACCESS_KEY`, `AUDIT_S3_SECRET_KEY`        | IDP and Fraud APIs/workers                                                                  |
 | `AUTH_SECRET`                                       | web (Better Auth session encryption, as `BETTER_AUTH_SECRET`)                               |
@@ -271,7 +266,7 @@ containers log to journald; they have no role on Kubernetes.
 
 ### Connection budget
 
-Defaults: `AUDIT_DB_POOL_SIZE=10`, `core.database.poolSize=10`, `fraud.database.poolSize=10`, `AUDIT_WORKER_CONCURRENCY=1` (runs per IDP worker pod).
+Defaults: `AUDIT_DB_POOL_SIZE=10`, `core.database.poolSize=10`, `AUDIT_WORKER_CONCURRENCY=1` (runs per IDP worker pod).
 
 ```
 Postgres connections per DB ~ (api + worker replicas) x (pool size + overflow)
@@ -297,7 +292,7 @@ Lower the pool settings when Postgres `max_connections` is tight (or put PgBounc
 | Symptom                           | Check                                                                                                                                                                                     |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pods `CreateContainerConfigError` | `repody-runtime-secrets` (and any per-service DB Secret) exists and has the keys above                                                                                                    |
-| Migrations Job fails              | `AUDIT_DATABASE_URL`, `REPODY_CORE_DATABASE_URL`, or `FRAUD_DATABASE_URL` reachable from the namespace                                                                                    |
+| Migrations Job fails              | `AUDIT_DATABASE_URL` or `REPODY_CORE_DATABASE_URL` reachable from the namespace                                                                                                           |
 | Workers cannot extract            | `AUDIT_INFERENCE_BASE_URL` reachable; 401 means `AUDIT_INFERENCE_API_KEY`                                                                                                                 |
 | Upload fails                      | `AUDIT_MAX_UPLOAD_BYTES` and the Ingress body size limit                                                                                                                                  |
 | Sign-in loops / 401               | Issuer and JWKS reachable from API and web pods (`web.internalIssuer`)                                                                                                                    |

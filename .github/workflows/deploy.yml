@@ -231,7 +231,7 @@ jobs:
           migrations=(migrate)
           if [[ "$MODULAR_STAGING" == true ]]; then
             databases+=(module-postgres)
-            migrations+=(core-migrate fraud-migrate)
+            migrations+=(core-migrate)
           fi
           remote "cd ${DIR} && ${compose} up -d --wait --wait-timeout 300 ${databases[*]}"
           for job in "${migrations[@]}"; do
@@ -279,7 +279,7 @@ jobs:
             case "$target" in
               backend) services=(api worker migrate) ;;
               core) services=(core-api core-worker core-migrate) ;;
-              fraud) services=(fraud-worker fraud-migrate) ;;
+              fraud) services=(fraud-worker) ;;
               *) services=("$target") ;;
             esac
             for service in "${services[@]}"; do
@@ -291,10 +291,8 @@ jobs:
           migrate="$(remote "cd ${DIR} && ${compose} ps -a migrate --format '{{.ExitCode}}'")"
           [ "${migrate}" = "0" ] || fail "the migrations exited with ${migrate}"
           if [[ "$MODULAR_STAGING" == true ]]; then
-            for module in core fraud; do
-              migrate="$(remote "cd ${DIR} && ${compose} ps -a ${module}-migrate --format '{{.ExitCode}}'")"
-              [ "${migrate}" = "0" ] || fail "${module} migration exited with ${migrate}"
-            done
+            migrate="$(remote "cd ${DIR} && ${compose} ps -a core-migrate --format '{{.ExitCode}}'")"
+            [ "${migrate}" = "0" ] || fail "core migration exited with ${migrate}"
             remote "cd ${DIR} && ${compose} exec -T core-api python -c \"import json, urllib.request; d = json.load(urllib.request.urlopen('http://127.0.0.1:8000/v1/platform/modules', timeout=5)); assert set(d['modules']) == {'idp', 'fraud'}, 'Both staging modules must be licensed and enabled'\""
           fi
 
@@ -362,7 +360,7 @@ jobs:
           services="migrate api worker web keycloak"
           if [[ "$MODULAR_STAGING" == true ]]; then
             compose+=" -f compose.modular-staging.yaml"
-            services+=" core-migrate core-api core-worker fraud-migrate fraud-worker"
+            services+=" core-migrate core-api core-worker fraud-worker"
           fi
           tailscale ssh "deploy@${HOST}" "cd ${DIR} && ${compose} ps -a \
             && ${compose} logs --no-color --tail 80 ${services}" || true

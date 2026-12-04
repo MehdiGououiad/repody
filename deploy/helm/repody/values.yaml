@@ -44,7 +44,7 @@ images:
     pullPolicy: IfNotPresent
 
 # Secret holding the runtime credentials (create it with External Secrets / Vault / SOPS):
-#   AUDIT_DATABASE_URL (IDP), REPODY_CORE_DATABASE_URL (Core), FRAUD_DATABASE_URL (Fraud),
+#   AUDIT_DATABASE_URL (IDP), REPODY_CORE_DATABASE_URL (Core; Fraud keeps no database),
 #   HATCHET_CLIENT_TOKEN, AUDIT_S3_ACCESS_KEY, AUDIT_S3_SECRET_KEY,
 #   AUTH_SECRET, AUTH_KEYCLOAK_CLIENT_SECRET, and optionally AUDIT_INFERENCE_API_KEY, BUGSINK_DSN,
 #   KEYCLOAK_ADMIN_CLIENT_SECRET, REPODY_LICENSE_TOKEN, REPODY_LICENSE_PUBLIC_KEY
@@ -176,12 +176,7 @@ core:
 # Fraud Shield Agent (rendered when modules.fraud.enabled is true; Hatchet worker only per ADR 014):
 # PDF file checks: signatures, edit history and metadata (docs/FRAUD.md).
 fraud:
-  # Logical DB `repody_fraud` (with pgvector) on shared Postgres, or point existingSecret to a
-  # physically separate Postgres cluster Secret (Tier-1 bank isolation, ADR 013).
-  database:
-    existingSecret: ""
-    secretKey: FRAUD_DATABASE_URL
-    poolSize: 10
+  # Fraud keeps no database (ADR 015): it reads sources from S3 and writes page previews there.
   s3:
     # Leave empty to reuse config.AUDIT_S3_ENDPOINT_URL and top-level existingSecret S3 keys.
     endpointUrl: ""

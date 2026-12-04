@@ -306,7 +306,6 @@ def build_environment(image_tag: str, model_url: str) -> dict[str, str]:
                 "POSTGRES_PASSWORD",
                 "REPODY_CORE_DB_PASSWORD",
                 "REPODY_IDP_DB_PASSWORD",
-                "REPODY_FRAUD_DB_PASSWORD",
                 "HATCHET_DB_PASSWORD",
                 "KEYCLOAK_DB_PASSWORD",
                 "S3_SECRET_KEY",

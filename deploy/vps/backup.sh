@@ -124,12 +124,10 @@ restore_test() {
     docker rm -f "${restore_db}" >/dev/null
     restore_db=
     restore_cluster module-postgres "${MODULE_POSTGRES_IMAGE}"
-    local cases pipelines analyses fingerprints
+    local cases pipelines
     cases="$(restored_count repody_core 'select count(*) from cases')"
     pipelines="$(restored_count repody_core 'select count(*) from pipeline_runs')"
-    analyses="$(restored_count repody_fraud 'select count(*) from fraud_analyses')"
-    fingerprints="$(restored_count repody_fraud 'select count(*) from document_fingerprints')"
-    echo "modules restored: ${cases} cases, ${pipelines} pipelines, ${analyses} analyses, ${fingerprints} fingerprints"
+    echo "modules restored: ${cases} cases, ${pipelines} pipelines"
   fi
   restic restore latest --host "${project}" --tag documents --target /data/dump
   echo "documents restored: $(find "${work}/data/documents" -type f | wc -l) files"

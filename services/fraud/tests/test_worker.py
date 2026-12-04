@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 from hatchet_sdk import DesiredWorkerLabel
@@ -25,23 +25,9 @@ def test_worker_registers_fraud_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     assert config["labels"] == {"pool": "fraud"}
     expected = {FRAUD_PRE_CHECK_TASK, FRAUD_POST_VERIFY_TASK, FRAUD_SCAN_TASK}
     assert set(config["workflows"]) == expected
-    assert config["lifespan"] is worker.lifespan
     task_options = {call.kwargs["name"]: call.kwargs for call in client.task.call_args_list}
     expected_labels = [DesiredWorkerLabel(key="pool", value="fraud", required=True)]
     assert task_options[FRAUD_PRE_CHECK_TASK]["desired_worker_labels"] == expected_labels
     assert task_options[FRAUD_POST_VERIFY_TASK]["desired_worker_labels"] == expected_labels
     assert task_options[FRAUD_SCAN_TASK]["desired_worker_labels"] == expected_labels
     client.worker.return_value.start.assert_called_once_with()
-
-
-async def test_worker_lifespan_disposes_database(monkeypatch: pytest.MonkeyPatch) -> None:
-    engine = SimpleNamespace(dispose=AsyncMock())
-    monkeypatch.setattr(worker.db, "get_engine", lambda: engine)
-
-    lifecycle = worker.lifespan()
-    await anext(lifecycle)
-    engine.dispose.assert_not_awaited()
-    with pytest.raises(StopAsyncIteration):
-        await anext(lifecycle)
-
-    engine.dispose.assert_awaited_once_with()

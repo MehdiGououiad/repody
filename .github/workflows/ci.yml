@@ -244,24 +244,6 @@ jobs:
         run: |
           uv run --no-sync --no-build --directory services/core python scripts/export_openapi.py
           git diff --exit-code lib/api/core-openapi.json
-      - name: Alembic migrations (Core + Fraud on Postgres + pgvector)
-        run: |
-          uv run --no-sync --no-build python -c "
-          import asyncio, asyncpg
-          async def prep():
-              conn = await asyncpg.connect('postgresql://repody@localhost:5432/repody_services_test')
-              await conn.execute('CREATE DATABASE repody_core')
-              await conn.execute('CREATE DATABASE repody_fraud')
-              await conn.close()
-              fconn = await asyncpg.connect('postgresql://repody@localhost:5432/repody_fraud')
-              await fconn.execute('CREATE EXTENSION IF NOT EXISTS vector')
-              await fconn.close()
-          asyncio.run(prep())
-          "
-          REPODY_CORE_DATABASE_URL=postgresql+asyncpg://repody@localhost:5432/repody_core \
-            uv run --no-sync --no-build --directory services/core alembic upgrade head
-          FRAUD_DATABASE_URL=postgresql+asyncpg://repody@localhost:5432/repody_fraud \
-            uv run --no-sync --no-build --directory services/fraud alembic upgrade head
       - name: Pytest (repody-common, repody-core, repody-fraud)
         run: |
           uv run --no-sync --no-build pytest -q --tb=short benchmarks/fraud

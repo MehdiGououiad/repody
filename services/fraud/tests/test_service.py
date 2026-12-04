@@ -1,6 +1,6 @@
 """Fraud use cases: nothing is rejected automatically; edits and images go to a reviewer."""
 
-from conftest import InMemoryStorage, InMemoryStore, png_bytes, source, tampered_pdf, text_pdf
+from conftest import InMemoryStorage, png_bytes, source, tampered_pdf, text_pdf
 
 from repody_common.contracts import (
     CaseRef,
@@ -49,28 +49,23 @@ async def test_an_image_is_marked_not_inspected_and_reviewed(
     assert len(out.generated_artifacts) == 1
 
 
-async def test_post_verify_reuses_the_pre_check(
-    service: FraudService, storage: InMemoryStorage, store: InMemoryStore
+async def test_pre_check_and_post_verify_of_the_same_files_share_one_analysis(
+    service: FraudService, storage: InMemoryStorage
 ) -> None:
     case = _case(storage, tampered_pdf())
     pre = await service.run_pre_check(
         FraudPreCheckInput(case=case, artifacts=case.artifacts, stage_id="run-1:0")
     )
     assert pre.short_circuit_recommended is False
+    assert pre.requires_four_eyes is True
     post = await service.run_post_verify(
-        FraudPostVerifyInput(
-            case=case,
-            artifacts=case.artifacts,
-            pre_check_analysis_id=pre.analysis_id,
-            stage_id="run-1:2",
-        )
+        FraudPostVerifyInput(case=case, artifacts=case.artifacts, stage_id="run-1:2")
     )
-    assert post.analysis_id == pre.analysis_id
-    assert post.requires_four_eyes is True
-    assert len(store.analyses) == 1
+    assert post.analysis_id == pre.analysis_id  # Core reviews it once
+    assert post.findings == pre.findings
 
 
-async def test_a_retried_stage_returns_the_stored_analysis(
+async def test_a_repeated_scan_gives_the_same_result_and_preview_keys(
     service: FraudService, storage: InMemoryStorage
 ) -> None:
     case = _case(storage, text_pdf())
@@ -78,4 +73,15 @@ async def test_a_retried_stage_returns_the_stored_analysis(
     keys = set(storage.objects)
     again = await service.run_scan(FraudScanInput(case=case, stage_id="run-2:0"))
     assert again.analysis_id == first.analysis_id
+    assert again.generated_artifacts == first.generated_artifacts
     assert set(storage.objects) == keys
+
+
+async def test_another_account_gets_another_analysis(
+    service: FraudService, storage: InMemoryStorage
+) -> None:
+    case = _case(storage, text_pdf())
+    other = case.model_copy(update={"account_id": "acct-2"})
+    mine = await service.run_scan(FraudScanInput(case=case))
+    theirs = await service.run_scan(FraudScanInput(case=other))
+    assert mine.analysis_id != theirs.analysis_id
