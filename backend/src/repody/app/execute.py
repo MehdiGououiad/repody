@@ -220,7 +220,7 @@ async def _extract_one(run_doc: RunDocument, doc: DocumentDef, tracker: Tracker)
     step_id = extract_step(doc.id)
     await tracker.start(step_id)
     try:
-        data = await get_store().get(run_doc.storage_key)
+        data = await get_store().get_bytes(run_doc.storage_key)
         values, meta = await extract(doc, data, run_doc.mime_type)
     except Exception as error:
         log.exception("document_extraction_failed", document_id=doc.id)

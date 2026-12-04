@@ -26,7 +26,7 @@ async def _deploy_invoice_workflow(api, workflow_id: str = "wf-stage") -> None:
 async def _stage_pdf_artifact(
     key: str = "cases/case-1/facture.pdf", sha: str | None = None
 ) -> ArtifactRef:
-    await get_store().put(key, io.BytesIO(PDF), "application/pdf")
+    await get_store().put_file(key, io.BytesIO(PDF), "application/pdf")
     return ArtifactRef(
         artifact_id="art-pdf-1",
         module="core",
@@ -61,7 +61,7 @@ async def test_execute_idp_stage_extracts_and_is_idempotent(api, model_answer) -
     assert second == first
     assert len(model_answer["calls"]) == first_call_count
     # Core's immutable artifact key stays intact in S3.
-    assert await get_store().get(artifact.storage_key) == PDF
+    assert await get_store().get_bytes(artifact.storage_key) == PDF
 
 
 async def test_execute_idp_stage_rejects_sha256_mismatch(api, model_answer) -> None:

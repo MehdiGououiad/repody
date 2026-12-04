@@ -7,6 +7,7 @@ import structlog
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from repody_common.storage import S3ObjectStore
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -16,7 +17,7 @@ from repody.app.seed import seed
 from repody.extraction import client
 from repody.infra import db, keycloak_admin, observability
 from repody.infra.keycloak_admin import KeycloakError
-from repody.infra.storage import S3Store, get_store
+from repody.infra.storage import get_store
 from repody.settings import get_settings
 
 log = structlog.get_logger(__name__)
@@ -25,7 +26,7 @@ log = structlog.get_logger(__name__)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     store = get_store()
-    if isinstance(store, S3Store):
+    if isinstance(store, S3ObjectStore):
         await store.ensure_bucket()
     if get_settings().seed_on_startup:
         async with db.session_factory() as session:

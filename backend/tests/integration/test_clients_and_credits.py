@@ -353,7 +353,7 @@ async def test_pages_the_model_never_saw_are_not_paid(
         raise openai.APIConnectionError(request=request)
 
     if failure == "unreadable":
-        monkeypatch.setattr(get_store(), "get", unreadable)
+        monkeypatch.setattr(get_store(), "get_bytes", unreadable)
     else:
         monkeypatch.setattr(inference, "chat", refused if failure == "refused" else unreachable)
     run = (await acme.post("/v1/workflows/wf-acme/runs", files=FILE)).json()["runId"]
@@ -381,7 +381,7 @@ async def test_a_run_whose_documents_never_reached_the_model_still_pays_its_fee(
     async def unreadable(_key: str) -> bytes:
         raise OSError("storage unavailable")
 
-    monkeypatch.setattr(get_store(), "get", unreadable)
+    monkeypatch.setattr(get_store(), "get_bytes", unreadable)
     run = (await acme.post("/v1/workflows/wf-acme/runs", files=FILE)).json()["runId"]
     assert (await acme.get(f"/v1/runs/{run}")).json()["status"] == "done"
     assert (await credits(acme))["balance"] == 20 - 8

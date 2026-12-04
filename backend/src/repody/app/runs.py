@@ -25,7 +25,7 @@ from repody.extraction.pipeline import request_tokens
 from repody.extraction.render import FileInfo, LockedPdfError, inspect, page_preview
 from repody.infra import db, queue
 from repody.infra.models import RuleResult, Run, RunDocument, Workflow, new_id
-from repody.infra.storage import get_store
+from repody.infra.storage import delete_stored_objects, get_store
 from repody.schemas.run import (
     REVIEW_OUTCOMES,
     AuditDetail,
@@ -228,7 +228,7 @@ async def create_run(
             zip(uploads, document_ids, files, strict=True)
         ):
             key = f"runs/{run.id}/{position}"
-            await get_store().put(key, upload.file, info.mime)
+            await get_store().put_file(key, upload.file, info.mime)
             stored_keys.append(key)
             run.documents.append(
                 RunDocument(
@@ -248,12 +248,12 @@ async def create_run(
     except IntegrityError:
         # The same Idempotency-Key at the same time: the other request saved its run.
         await session.rollback()
-        await get_store().delete(stored_keys)
+        await delete_stored_objects(stored_keys)
         if idempotency_key and (started := await _started(session, client_key, idempotency_key)):
             return started, False
         raise
     except BaseException:
-        await get_store().delete(stored_keys)
+        await delete_stored_objects(stored_keys)
         raise
     return run.id, True
 
@@ -399,7 +399,7 @@ async def document_page(
     if (image := _PREVIEWS.get((doc.id, page))) is not None:
         _PREVIEWS.move_to_end((doc.id, page))
         return image
-    data = await get_store().get(doc.storage_key)
+    data = await get_store().get_bytes(doc.storage_key)
     image = await asyncio.to_thread(page_preview, data, doc.mime_type, page)
     if image is None:
         raise AppError(404, "Page not found.")
@@ -614,5 +614,5 @@ async def purge_expired() -> int:
             )
             await session.execute(delete(Run).where(Run.id.in_(ids)))
             await session.commit()
-        await get_store().delete(keys)
+        await delete_stored_objects(keys)
         purged += len(ids)

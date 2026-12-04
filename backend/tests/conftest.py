@@ -45,6 +45,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
+from repody_common.storage import ObjectTooLargeError
 from sqlalchemy import text
 
 from repody.app import execute
@@ -52,7 +53,7 @@ from repody.app.seed import seed
 from repody.extraction import client as inference
 from repody.extraction import render
 from repody.infra import db, queue
-from repody.infra.storage import ObjectTooLargeError, use_store
+from repody.infra.storage import use_store
 from repody.main import create_app
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -62,10 +63,10 @@ class MemoryStore:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
 
-    async def put(self, key: str, file: BinaryIO, content_type: str) -> None:
+    async def put_file(self, key: str, file: BinaryIO, content_type: str) -> None:
         self.objects[key] = file.read()
 
-    async def get(
+    async def get_bytes(
         self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
     ) -> bytes:
         data = self.objects[key]
@@ -73,9 +74,10 @@ class MemoryStore:
             raise ObjectTooLargeError("Stored object exceeds the read limit.")
         return data
 
-    async def delete(self, keys: list[str]) -> None:
+    async def delete_keys(self, keys: list[str]) -> list[dict[str, str]]:
         for key in keys:
             self.objects.pop(key, None)
+        return []
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

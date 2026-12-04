@@ -3,16 +3,17 @@
 import hashlib
 
 from repody_common.contracts import ArtifactRef
+from repody_common.storage import ObjectBucketNotAllowedError, ObjectTooLargeError
 
 from repody.app.errors import AppError
-from repody.infra.storage import ObjectBucketNotAllowedError, ObjectTooLargeError, Store
+from repody.infra.storage import Store
 
 
 async def read_verified_source(store: Store, source: ArtifactRef, *, max_bytes: int) -> bytes:
     if source.byte_size > max_bytes:
         raise AppError(413, "IDP stage documents exceed the upload size limit.")
     try:
-        data = await store.get(source.storage_key, bucket=source.bucket, max_bytes=max_bytes)
+        data = await store.get_bytes(source.storage_key, bucket=source.bucket, max_bytes=max_bytes)
     except ObjectTooLargeError as exc:
         raise AppError(413, "IDP stage documents exceed the upload size limit.") from exc
     except ObjectBucketNotAllowedError as exc:
