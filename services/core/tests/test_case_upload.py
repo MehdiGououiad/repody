@@ -71,6 +71,42 @@ async def test_tenant_requires_uploaded_pipeline_sources(
     assert core_gateway.dispatched == []
 
 
+async def test_single_mode_operator_cannot_attach_artifacts_or_spoof_account(
+    core_store: Any, core_gateway: Any, entitlement_factory: Any
+) -> None:
+    """In single-tenant mode user.account is None, yet operators must not have platform_admin privileges."""
+    app = create_app()
+    app.dependency_overrides[get_store] = lambda: core_store
+    app.dependency_overrides[get_dispatcher] = lambda: core_gateway
+    app.dependency_overrides[get_entitlement_provider] = lambda: entitlement_factory(("fraud",))
+    single_op = CoreUser(subject="single-op", roles=frozenset({"operator"}), client=None)
+    app.dependency_overrides[optional_user] = lambda: single_op
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        denied = await client.post(
+            "/v1/cases",
+            json={
+                "account_id": "other-bank",
+                "artifacts": [
+                    {
+                        "storage_key": "cases/victim/secret.pdf",
+                        "sha256": "0" * 64,
+                        "mime_type": "application/pdf",
+                        "byte_size": 5,
+                    }
+                ],
+            },
+        )
+        assert denied.status_code == 403
+
+        spoofed = await client.post(
+            "/v1/cases",
+            json={"account_id": "other-bank", "external_ref": "LOCAL-1"},
+        )
+        assert spoofed.status_code == 201
+        assert spoofed.json()["account_id"] is None
+
+
 def test_a_case_payload_must_fit_in_an_agent_task() -> None:
     CreateCaseRequest(input_payload={"blob": "x" * (200 * 1024)})
     with pytest.raises(ValidationError, match="Upload large data as an artifact"):

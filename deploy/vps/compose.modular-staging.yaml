@@ -32,7 +32,7 @@ x-core-env: &core-env
   REPODY_CORE_S3_BUCKET: audit-documents
   REPODY_CORE_S3_SOURCE_BUCKETS: fraud-artifacts
   REPODY_CORE_OIDC_ENABLED: "true"
-  REPODY_CORE_REQUIRE_CLIENT_GROUP: "true"
+  REPODY_CORE_TENANCY: shared
   REPODY_CORE_OIDC_ISSUER: https://${AUTH_HOST:?}/realms/repody
   REPODY_CORE_OIDC_JWKS_URL: http://keycloak:8080/realms/repody/protocol/openid-connect/certs
   REPODY_CORE_OIDC_AUDIENCE: repody-api

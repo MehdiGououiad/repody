@@ -44,6 +44,7 @@ async def start_pipeline(
         actor_sub=user.subject,
         account_id=user.account,
         request=body,
+        is_platform_admin=user.is_platform_admin,
     )
 
 

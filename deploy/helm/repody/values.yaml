@@ -89,8 +89,10 @@ config:
   # Access requests are Repody's own site's form: leave them off (the route answers 404). On,
   # production needs TURNSTILE_SECRET in the Secret.
   # AUDIT_ACCESS_REQUESTS_ENABLED: "false"
-  # Several client companies on one installation: users outside every company see nothing.
-  # AUDIT_REQUIRE_CLIENT_GROUP: "false"
+  # shared (the default, fails closed): several client companies; a user who is not a platform
+  # admin and not in exactly one client-* group gets no permission. single: one client company
+  # per installation. It applies to IDP and Core.
+  # AUDIT_TENANCY: shared
   # Keys from the in-cluster Keycloak when the public issuer is not reachable from the pods.
   # AUDIT_OIDC_JWKS_URL: http://keycloak.keycloak.svc:8080/realms/repody/protocol/openid-connect/certs
   # The model server: requests in flight (its parallel slots), and whether the settings page asks

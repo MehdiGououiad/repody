@@ -65,7 +65,7 @@ x-backend-env: &backend-env
   AUDIT_OIDC_AUDIENCE: repody-api
   # Several client companies share this installation: a user outside every company (and not a
   # platform admin) gets no permission, instead of seeing every company's work.
-  AUDIT_REQUIRE_CLIENT_GROUP: "true"
+  AUDIT_TENANCY: shared
   # NuExtract3 on Modal (deploy/modal/README.md): the token is the Modal Proxy Token.
   AUDIT_INFERENCE_BASE_URL: ${MODAL_URL:?}/v1
   AUDIT_INFERENCE_API_KEY: ${MODAL_PROXY_TOKEN:?}

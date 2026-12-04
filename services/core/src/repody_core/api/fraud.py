@@ -98,6 +98,7 @@ async def submit_fraud_scan(
         document_type=document_type,
         locale=locale.strip() if locale and locale.strip() else None,
         idempotency_key=idempotency_key,
+        is_platform_admin=user.is_platform_admin,
     )
     response.headers["Location"] = f"/v1/fraud/scans/{job.id}"
     return job

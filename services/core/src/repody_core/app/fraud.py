@@ -51,6 +51,7 @@ async def submit_fraud_scan(
     document_type: str = "generic",
     locale: str | None = None,
     idempotency_key: str | None = None,
+    is_platform_admin: bool = False,
 ) -> FraudScanJobResponse:
     """Submit a Fraud Shield scan as a one-stage Core pipeline (ADR 014)."""
     if not entitlements.current().has_module("fraud"):
@@ -82,6 +83,7 @@ async def submit_fraud_scan(
             ),
             uploads=uploads,
             storage=storage,
+            is_platform_admin=is_platform_admin,
         )
 
     run = await app_pipelines.start_pipeline(
@@ -96,6 +98,7 @@ async def submit_fraud_scan(
         ),
         kind="fraud_scan",
         idempotency_key=clean_idem,
+        is_platform_admin=is_platform_admin,
     )
     return _pipeline_to_scan_job(run)
 

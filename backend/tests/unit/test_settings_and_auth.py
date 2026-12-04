@@ -6,6 +6,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import SecretStr, ValidationError
+from repody_common import keycloak
 
 from repody.infra import auth
 from repody.settings import Settings, get_settings
@@ -79,7 +80,8 @@ def test_user_from_token(monkeypatch, fresh_settings):
     private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     monkeypatch.setenv("AUDIT_OIDC_ISSUER", "http://kc.test/realms/repody")
     monkeypatch.setenv("AUDIT_OIDC_ISSUER_ALIASES", "http://localhost/realms/repody")
-    monkeypatch.setattr(auth, "_jwks", lambda _url: _Keys(private.public_key()))
+    monkeypatch.setattr(keycloak, "_jwks", lambda _url: _Keys(private.public_key()))
+    monkeypatch.setenv("AUDIT_TENANCY", "single")  # one client: a user needs no company
 
     def token(issuer: str, **claims) -> str:
         payload = {
@@ -122,9 +124,20 @@ def test_user_from_token(monkeypatch, fresh_settings):
     assert escalated.roles == frozenset()
     assert escalated.account == "client-acme"
 
-    # A multi-client installation: outside every company, a user has no permission at all.
-    monkeypatch.setenv("AUDIT_REQUIRE_CLIENT_GROUP", "true")
+    # A shared installation (the default): outside every company, or in two, a user has no
+    # permission at all; a platform admin needs no company.
+    monkeypatch.setenv("AUDIT_TENANCY", "shared")
     get_settings.cache_clear()
+    in_two = auth.user_from_token(
+        token(
+            "http://kc.test/realms/repody",
+            realm_access={"roles": ["operator"]},
+            groups=["/client-acme", "/client-beta"],
+        )
+    )
+    assert in_two.roles == frozenset()
+    assert in_two.account is None
+    assert not in_two.can("run:read")
     stray = auth.user_from_token(
         token("http://kc.test/realms/repody", realm_access={"roles": ["admin"]})
     )
@@ -135,12 +148,51 @@ def test_user_from_token(monkeypatch, fresh_settings):
         token("http://kc.test/realms/repody", realm_access={"roles": ["platform_admin"]})
     )
     assert platform.can("clients:manage")
+    platform_in_group = auth.user_from_token(
+        token(
+            "http://kc.test/realms/repody",
+            realm_access={"roles": ["platform_admin"]},
+            groups=["/client-acme"],
+        )
+    )
+    assert platform_in_group.client is None
+    assert platform_in_group.account is None
+
+    malformed = auth.user_from_token(
+        token("http://kc.test/realms/repody", realm_access="bad", groups="bad")
+    )
+    assert malformed.roles == frozenset()
+    assert malformed.client is None
+
+    monkeypatch.setenv("AUDIT_TENANCY", "single")
+    get_settings.cache_clear()
+    single_two = auth.user_from_token(
+        token(
+            "http://kc.test/realms/repody",
+            realm_access={"roles": ["operator"]},
+            groups=["/client-acme", "/client-beta"],
+        )
+    )
+    assert single_two.roles == frozenset()
+    assert single_two.account is None
     with pytest.raises(auth.InvalidTokenError):
         auth.user_from_token(token("http://evil.test"))
     with pytest.raises(auth.InvalidTokenError):
         auth.user_from_token("not-a-jwt")
     with pytest.raises(auth.InvalidTokenError, match="Not an access token"):
         auth.user_from_token(token("http://localhost/realms/repody", typ="ID"))
+
+
+def test_deprecated_require_client_group_rejected_without_tenancy(
+    monkeypatch: pytest.MonkeyPatch, fresh_settings, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AUDIT_REQUIRE_CLIENT_GROUP", "false")
+    monkeypatch.delenv("AUDIT_TENANCY", raising=False)
+    with pytest.raises(ValidationError, match="AUDIT_REQUIRE_CLIENT_GROUP was replaced"):
+        Settings()
+    monkeypatch.setenv("AUDIT_TENANCY", "single")
+    assert Settings().tenancy == "single"
 
 
 def test_uvicorn_logs_are_written_once_as_json_without_health_checks(capsys):

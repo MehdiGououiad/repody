@@ -62,9 +62,14 @@ class CoreUser:
         return any(permission in CORE_PERMISSIONS.get(role, ()) for role in self.roles)
 
     @property
+    def is_platform_admin(self) -> bool:
+        """Whether the caller holds platform-wide administrative scope."""
+        return "platform_admin" in self.roles
+
+    @property
     def account(self) -> str | None:
         """Tenant account scope (None for platform admins)."""
-        if "platform_admin" in self.roles:
+        if self.is_platform_admin:
             return None
         return self.client
 
@@ -81,6 +86,6 @@ def user_from_token(token: str) -> CoreUser:
         jwks_url=settings.oidc_jwks_url,
         audience=settings.oidc_audience,
         allowed_roles=CORE_PERMISSIONS.keys(),
-        require_client_group=settings.require_client_group,
+        tenancy=settings.tenancy,
     )
     return CoreUser(subject=identity.subject, roles=identity.roles, client=identity.client)

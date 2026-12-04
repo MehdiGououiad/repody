@@ -141,14 +141,14 @@ realm-management's `manage-users`, `view-users`, `query-users` and `query-groups
 client role (viewer, operator, admin) and never edits a platform admin; Keycloak itself would let
 this account grant any realm role, so keep its secret like the others.
 
-| Variable                             | Default             | Purpose                                                                                                                                                                                   |
-| ------------------------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET` | —                   | The `repody-admin` client's secret; without it, Admin shows credits and spend but cannot manage clients                                                                                   |
-| `AUDIT_REQUIRE_CLIENT_GROUP`         | `false`             | `true` on an installation shared by several client companies (the hosted demo): a user in no `client-*` group who is not a platform admin gets no permission instead of seeing everything |
-| `AUDIT_KEYCLOAK_ADMIN_CLIENT_ID`     | `repody-admin`      |                                                                                                                                                                                           |
-| `AUDIT_KEYCLOAK_INTERNAL_ISSUER`     | `AUDIT_OIDC_ISSUER` | The realm as the API reaches it, e.g. `http://keycloak:8080/realms/repody`                                                                                                                |
-| `AUDIT_CREDIT_LOW_BALANCE`           | `20`                | Admin flags a client below this; its users see a warning banner                                                                                                                           |
-| `AUDIT_GPU_DOLLARS_PER_HOUR`         | `1.10`              | For Admin's spend estimate (model time × this)                                                                                                                                            |
+| Variable                             | Default             | Purpose                                                                                                                                                                                                                                              |
+| ------------------------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET` | —                   | The `repody-admin` client's secret; without it, Admin shows credits and spend but cannot manage clients                                                                                                                                              |
+| `AUDIT_TENANCY`                      | `shared`            | `shared` (fails closed): several client companies; a user who is not a platform admin and not in exactly one `client-*` group gets no permission. `single`: one client company per installation (Core reads the same value as `REPODY_CORE_TENANCY`) |
+| `AUDIT_KEYCLOAK_ADMIN_CLIENT_ID`     | `repody-admin`      |                                                                                                                                                                                                                                                      |
+| `AUDIT_KEYCLOAK_INTERNAL_ISSUER`     | `AUDIT_OIDC_ISSUER` | The realm as the API reaches it, e.g. `http://keycloak:8080/realms/repody`                                                                                                                                                                           |
+| `AUDIT_CREDIT_LOW_BALANCE`           | `20`                | Admin flags a client below this; its users see a warning banner                                                                                                                                                                                      |
+| `AUDIT_GPU_DOLLARS_PER_HOUR`         | `1.10`              | For Admin's spend estimate (model time × this)                                                                                                                                                                                                       |
 
 **New installation:** the realm files create `repody-admin` with the secret
 `KEYCLOAK_ADMIN_CLIENT_SECRET` (VPS `.env`, `openssl rand -hex 32`). **A realm imported before
@@ -198,18 +198,18 @@ The web container's own environment (Next.js). Locally it comes from `.env.local
 
 Core Spine reads `REPODY_CORE_*` through [`services/core/src/repody_core/settings.py`](../services/core/src/repody_core/settings.py).
 
-| Variable                                                           | Default                       | Purpose                                                                                     |
-| ------------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `REPODY_CORE_DEPLOYMENT_ENVIRONMENT`                               | `development`                 | `production` and `staging` require OIDC                                                     |
-| `REPODY_CORE_DATABASE_URL`                                         | local Postgres                | `postgresql+asyncpg://…` (`repody_core`, secret)                                            |
-| `REPODY_CORE_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET`              | SeaweedFS / `audit-documents` | Object storage for case uploads                                                             |
-| `REPODY_CORE_S3_SOURCE_BUCKETS`                                    | empty                         | Additional buckets Core may serve artifacts from (e.g. `fraud-artifacts`)                   |
-| `REPODY_CORE_S3_ACCESS_KEY` / `_SECRET_KEY`                        | dev keys                      | S3 credentials (secret)                                                                     |
-| `REPODY_CORE_ENABLED_MODULES`                                      | `idp,fraud`                   | Deployed modules intersected with the offline Ed25519 license                               |
-| `REPODY_CORE_LICENSE_TOKEN` / `_LICENSE_PUBLIC_KEY_PEM`            | unset                         | Offline Ed25519 license JWT and public key PEM (secret)                                     |
-| `REPODY_CORE_OIDC_ENABLED` / `_ISSUER` / `_AUDIENCE` / `_JWKS_URL` | `false`                       | Keycloak JWT verification (`REPODY_CORE_REQUIRE_CLIENT_GROUP` scopes multi-tenant accounts) |
-| `REPODY_CORE_HATCHET_ENABLED` / `_WORKER_CONCURRENCY`              | `true` / `8`                  | Durable pipeline scheduling and `pool=core` worker slots                                    |
-| `REPODY_CORE_APPROVAL_SLA_HOURS`                                   | `72`                          | Four-Eyes review SLA target                                                                 |
+| Variable                                                           | Default                       | Purpose                                                                                   |
+| ------------------------------------------------------------------ | ----------------------------- | ----------------------------------------------------------------------------------------- |
+| `REPODY_CORE_DEPLOYMENT_ENVIRONMENT`                               | `development`                 | `production` and `staging` require OIDC                                                   |
+| `REPODY_CORE_DATABASE_URL`                                         | local Postgres                | `postgresql+asyncpg://…` (`repody_core`, secret)                                          |
+| `REPODY_CORE_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET`              | SeaweedFS / `audit-documents` | Object storage for case uploads                                                           |
+| `REPODY_CORE_S3_SOURCE_BUCKETS`                                    | empty                         | Additional buckets Core may serve artifacts from (e.g. `fraud-artifacts`)                 |
+| `REPODY_CORE_S3_ACCESS_KEY` / `_SECRET_KEY`                        | dev keys                      | S3 credentials (secret)                                                                   |
+| `REPODY_CORE_ENABLED_MODULES`                                      | `idp,fraud`                   | Deployed modules intersected with the offline Ed25519 license                             |
+| `REPODY_CORE_LICENSE_TOKEN` / `_LICENSE_PUBLIC_KEY_PEM`            | unset                         | Offline Ed25519 license JWT and public key PEM (secret)                                   |
+| `REPODY_CORE_OIDC_ENABLED` / `_ISSUER` / `_AUDIENCE` / `_JWKS_URL` | `false`                       | Keycloak JWT verification (`REPODY_CORE_TENANCY`, as `AUDIT_TENANCY`, scopes the tenants) |
+| `REPODY_CORE_HATCHET_ENABLED` / `_WORKER_CONCURRENCY`              | `true` / `8`                  | Durable pipeline scheduling and `pool=core` worker slots                                  |
+| `REPODY_CORE_APPROVAL_SLA_HOURS`                                   | `72`                          | Four-Eyes review SLA target                                                               |
 
 ## Fraud Shield (`FRAUD_*`)
 

@@ -128,6 +128,10 @@ function patchBackendEnv() {
   if (!parseEnvFile(BACKEND_ENV).HATCHET_DB_PASSWORD) {
     setEnvKeys(BACKEND_ENV, { HATCHET_DB_PASSWORD: randomBytes(24).toString("hex") });
   }
+  // The dev realm's users are in no client company: a file made before AUDIT_TENANCY existed
+  // gets "single", or the shared default would give them no permission.
+  if (!parseEnvFile(BACKEND_ENV).AUDIT_TENANCY)
+    setEnvKeys(BACKEND_ENV, { AUDIT_TENANCY: "single" });
   setEnvKeys(BACKEND_ENV, {
     AUDIT_INFERENCE_BASE_URL: "http://127.0.0.1:8081/v1",
     AUDIT_INFERENCE_MODEL:

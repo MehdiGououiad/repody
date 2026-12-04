@@ -67,6 +67,7 @@ async def create_case(
         actor_sub=user.subject,
         account_id=user.account,
         request=body,
+        is_platform_admin=user.is_platform_admin,
     )
 
 
@@ -146,4 +147,5 @@ async def upload_case(
         request=request,
         uploads=tuple(uploads),
         storage=storage,
+        is_platform_admin=user.is_platform_admin,
     )
