@@ -35,7 +35,8 @@ from repody_common.contracts import (
     IdpStageInput,
     IdpStageOutput,
 )
-from repody_core.app.pipelines import execute_pipeline_stages
+from repody_core.app.pipelines import acknowledge_dispatch, execute_pipeline_stages
+from repody_core.app.ports import PipelineDispatcher
 from repody_core.infra import db
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
@@ -53,6 +54,7 @@ from repody_core.schemas.pipelines import (
     PipelineApprovalRequest,
     PipelineApprovalState,
     PipelineStageRecord,
+    PipelineStatusReceipt,
     PipelineStatusUpdate,
     PipelineTaskInput,
 )
@@ -132,7 +134,7 @@ MAX_DISPATCH_ATTEMPTS = 10
 
 
 async def _redispatch(
-    dispatcher: HatchetEventPublisher, pipeline_id: str, payload: dict[str, Any]
+    dispatcher: PipelineDispatcher, pipeline_id: str, payload: dict[str, Any]
 ) -> None:
     """Start one queued run; a run that can't be started fails instead of blocking the others."""
     try:
@@ -153,9 +155,7 @@ async def _redispatch(
         return
     if run_id:
         async with db.get_session_factory()() as session:
-            await SqlCoreStore(session).set_pipeline_hatchet_run(
-                pipeline_id=pipeline_id, hatchet_run_id=run_id
-            )
+            await acknowledge_dispatch(SqlCoreStore(session), dispatcher, pipeline_id, run_id)
 
 
 async def read_pipeline_approval(
@@ -205,21 +205,25 @@ async def read_pipeline_approval(
         )
 
 
-async def record_pipeline_status(input: PipelineStatusUpdate, _ctx: Any) -> None:
+async def record_pipeline_status(input: PipelineStatusUpdate, _ctx: Any) -> PipelineStatusReceipt:
     async with db.get_session_factory()() as session:
         try:
             await SqlCoreStore(session).set_pipeline_status(
                 input.pipeline_id,
                 input.status,
+                hatchet_run_id=input.hatchet_run_id,
                 error=input.error,
                 latest_approval_id=input.latest_approval_id,
             )
-        except ConflictError:
+        except ConflictError as exc:
             log.info(
-                "pipeline_status_already_terminal",
+                "pipeline_status_conflict",
                 pipeline_id=input.pipeline_id,
                 attempted=input.status,
+                detail=exc.detail,
             )
+            return PipelineStatusReceipt(accepted=False)
+        return PipelineStatusReceipt()
 
 
 async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Any) -> None:
@@ -275,7 +279,7 @@ def build_pipeline_workflows(
 ) -> tuple[
     Workflow[PipelineTaskInput],
     Standalone[PipelineApprovalRequest, PipelineApprovalState],
-    Standalone[PipelineStatusUpdate, None],
+    Standalone[PipelineStatusUpdate, PipelineStatusReceipt],
     Standalone[PipelineStageRecord, None],
     Workflow[EmptyModel],
 ]:
@@ -349,19 +353,22 @@ def build_pipeline_workflows(
             *,
             error: str | None = None,
             latest_approval_id: str | None = None,
-        ) -> None:
+        ) -> bool:
             nonlocal status_step
-            if input.pipeline_run_id:
-                status_step += 1
-                await record_status.aio_run(
-                    PipelineStatusUpdate(
-                        pipeline_id=input.pipeline_run_id,
-                        status=status,
-                        error=error,
-                        latest_approval_id=latest_approval_id,
-                    ),
-                    child_key=f"status:{input.pipeline_run_id}:{status_step}",
-                )
+            if not input.pipeline_run_id:
+                return True
+            status_step += 1
+            receipt = await record_status.aio_run(
+                PipelineStatusUpdate(
+                    pipeline_id=input.pipeline_run_id,
+                    status=status,
+                    hatchet_run_id=ctx.workflow_run_id,
+                    error=error,
+                    latest_approval_id=latest_approval_id,
+                ),
+                child_key=f"status:{input.pipeline_run_id}:{status_step}",
+            )
+            return receipt.accepted
 
         async def on_stage_result(record: PipelineStageRecord) -> None:
             if input.pipeline_run_id:
@@ -377,16 +384,22 @@ def build_pipeline_workflows(
             )
             if initial_state.status == "invalid":
                 return initial_state
-            await set_status("waiting_approval", latest_approval_id=request.approval_id)
+            if not await set_status("waiting_approval", latest_approval_id=request.approval_id):
+                return PipelineApprovalState(status="invalid")
             remaining = deadline - await ctx.aio_now()
             state = await wait_for_pipeline_approval(
                 request, ctx, read_approval, min(approval_sla, remaining)
             )
-            if state.status == "approved":
-                await set_status("running")
+            if state.status == "approved" and not await set_status("running"):
+                return PipelineApprovalState(status="invalid")
             return state
 
-        await set_status("running")
+        if not await set_status("running"):
+            return {
+                "case_id": input.case.case_id,
+                "pipeline_run_id": input.pipeline_run_id,
+                "status": "already_terminal",
+            }
         try:
             result = await execute_pipeline_stages(
                 input,
@@ -419,6 +432,7 @@ def build_pipeline_workflows(
                 await SqlCoreStore(session).set_pipeline_status(
                     input.pipeline_run_id,
                     "failed",
+                    hatchet_run_id=_ctx.workflow_run_id,
                     error="Pipeline execution terminated unexpectedly.",
                 )
             except ConflictError:

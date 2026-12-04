@@ -113,6 +113,7 @@ class CoreStore(Protocol):
         pipeline_id: str,
         status: PipelineStatus,
         *,
+        hatchet_run_id: str | None = None,
         error: str | None = None,
         latest_approval_id: str | None = None,
     ) -> None: ...
