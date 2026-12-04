@@ -45,6 +45,7 @@ from repody_core.infra.queue import (
     hatchet,
 )
 from repody_core.infra.repository import SqlCoreStore
+from repody_core.infra.storage import get_case_storage
 from repody_core.schemas.cases import PipelineStatus
 from repody_core.schemas.errors import ConflictError
 from repody_core.schemas.hashing import canonical_sha256
@@ -392,6 +393,7 @@ def build_pipeline_workflows(
                 invoker=DeadlineInvoker(invoker, ctx, deadline),
                 wait_for_approval=wait_for_approval,
                 on_stage_result=on_stage_result,
+                storage=get_case_storage(),
             )
         except Exception as exc:
             await set_status("failed", error=str(exc) or "Pipeline stage failed.")

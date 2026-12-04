@@ -19,7 +19,8 @@ from repody_common.contracts import (
 from repody_common.entitlements import EntitlementState, ModuleId
 from repody_common.ids import new_id
 from repody_common.ports import EntitlementProvider
-from repody_core.app.ports import CoreStore, PipelineDispatcher, StageInvoker
+from repody_core.app.document_rules import evaluate_document_rules, validate_documents_stage
+from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher, StageInvoker
 from repody_core.schemas.cases import CaseResponse
 from repody_core.schemas.errors import ConflictError, CoreError, ForbiddenError, NotFoundError
 from repody_core.schemas.pipelines import (
@@ -62,10 +63,12 @@ async def _validate_stages(
             raise ForbiddenError(
                 f"Module '{required}' is not enabled and licensed for this installation."
             )
-        if isinstance(stage, IdpDocumentsStage) and any(
-            entry.artifact_id not in source_ids for entry in stage.documents
-        ):
-            raise CoreError(422, "Each extraction must reference a source document on this case.")
+        if isinstance(stage, IdpDocumentsStage):
+            if any(entry.artifact_id not in source_ids for entry in stage.documents):
+                raise CoreError(
+                    422, "Each extraction must reference a source document on this case."
+                )
+            validate_documents_stage(stage)
         if isinstance(stage, FourEyesGateStage) and stage.approval_id:
             approval = await store.get_approval(stage.approval_id)
             if (
@@ -258,6 +261,7 @@ async def execute_pipeline_stages(
     invoker: StageInvoker,
     wait_for_approval: Callable[[PipelineApprovalRequest], Awaitable[PipelineApprovalState]],
     on_stage_result: Callable[[PipelineStageRecord], Awaitable[None]] | None = None,
+    storage: CaseArtifactStorage | None = None,
 ) -> dict[str, Any]:
     """Execute ordered cross-module pipeline stages using child tasks and HITL waits."""
     pre_check_analysis_id: str | None = None
@@ -384,10 +388,18 @@ async def execute_pipeline_stages(
                 gate = FourEyesGateStage(stage_name="idp_review")
         elif isinstance(stage, IdpDocumentsStage):
             result = await _extract_documents(
-                task_input, stage, artifacts, invoker, stage_index=position, stage_id=stage_id
+                task_input,
+                stage,
+                artifacts,
+                invoker,
+                stage_index=position,
+                stage_id=stage_id,
+                storage=storage,
             )
             await persist_stage(result)
             idp_report_ids.extend(ref.artifact_id for ref in result.generated_artifacts)
+            if result.status == "failed":
+                return finish("rejected")
             later_gate = any(isinstance(s, FourEyesGateStage) for s in stages[position + 1 :])
             if result.requires_four_eyes and not later_gate:
                 gate = FourEyesGateStage(stage_name="idp_review")
@@ -485,6 +497,7 @@ async def _extract_documents(
     *,
     stage_index: int,
     stage_id: str | None,
+    storage: CaseArtifactStorage | None,
 ) -> PipelineStageRecord:
     case = task_input.case
     by_id = {artifact.artifact_id: artifact for artifact in artifacts}
@@ -495,7 +508,6 @@ async def _extract_documents(
         for entry in stage.documents
     ]
     results = await invoker.extract_documents(inputs, stage_id=stage_id)
-    review = any(item.requires_review for item in results)
     documents = []
     for entry, result in zip(stage.documents, results, strict=True):
         if (
@@ -505,14 +517,30 @@ async def _extract_documents(
         ):
             raise ValueError("IDP returned a report for a different source.")
         documents.append({"template_id": entry.template.id, **result.model_dump(mode="json")})
+    reports = [result.report for result in results]
+    output: dict[str, Any] = {
+        "documents": documents,
+        "pages_processed": sum(r.pages_processed for r in results),
+    }
+    status = "warning" if any(item.requires_review for item in results) else "passed"
+    if stage.rules:
+        if storage is None:
+            raise RuntimeError("Storage is required for document rules.")
+        outcome, counts, rule_report = await evaluate_document_rules(
+            stage, reports, storage, case_id=case.case_id
+        )
+        output.update(rule_counts=counts, rule_report=rule_report.model_dump(mode="json"))
+        reports.append(rule_report)
+        if outcome != "passed":
+            status = outcome
     return PipelineStageRecord(
         pipeline_id=task_input.pipeline_run_id or "",
         case_id=case.case_id,
         account_id=case.account_id,
         stage_index=stage_index,
         stage_kind=stage.kind,
-        status="warning" if review else "passed",
-        requires_four_eyes=review,
-        output={"documents": documents, "pages_processed": sum(r.pages_processed for r in results)},
-        generated_artifacts=[result.report for result in results],
+        status=status,
+        requires_four_eyes=status == "warning",
+        output=output,
+        generated_artifacts=reports,
     )

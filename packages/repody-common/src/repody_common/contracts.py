@@ -14,6 +14,7 @@ PIPELINE_WORKFLOW = "pipeline-execute"
 IDP_STAGE_TASK = "idp.extract_and_validate"
 IDP_EXTRACT_DOCUMENT_TASK = "idp.extract_document.v1"
 MAX_TASK_PAYLOAD_BYTES = 256 * 1024
+MAX_IDP_REPORT_BYTES = 2 * 1024 * 1024
 FRAUD_PRE_CHECK_TASK = "fraud.pre_check"
 FRAUD_POST_VERIFY_TASK = "fraud.post_verify"
 FRAUD_SCAN_TASK = "fraud.scan_case"

@@ -2,7 +2,8 @@
 
 Repody's rules engine: typed, deterministic checks on the fields extracted from a run's
 documents. It is pure: no I/O, no database, no web framework, no queue (import-linter enforces it).
-Core's planned use of this package is recorded in [ADR 015](../../docs/adr/015-agents-keep-no-tables.md).
+Core uses this package in per-document pipeline stages. See the [extraction guide](../../docs/EXTRACTION.md#extract-documents-from-a-core-case)
+and [ADR 015](../../docs/adr/015-agents-keep-no-tables.md).
 The existing standalone IDP workflow uses its original evaluator under `backend/src/repody/rules/`.
 
 ```python

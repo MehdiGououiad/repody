@@ -4,12 +4,14 @@ import hashlib
 import io
 
 from repody_common.contracts import (
+    MAX_IDP_REPORT_BYTES,
     ArtifactRef,
     IdpDocumentExtraction,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
 
+from repody.app.errors import AppError
 from repody.app.source_documents import read_verified_source
 from repody.extraction.pipeline import extract
 from repody.infra.storage import get_store
@@ -24,6 +26,8 @@ async def extract_source_document(payload: IdpExtractDocumentInput) -> IdpExtrac
     fields, meta = await extract(payload.template, data, source.mime_type)
     result = IdpDocumentExtraction(fields={field.key: field.value for field in fields}, meta=meta)
     encoded = result.model_dump_json().encode()
+    if len(encoded) > MAX_IDP_REPORT_BYTES:
+        raise AppError(422, "The extraction report exceeds the 2 MiB report limit.")
     digest = hashlib.sha256(encoded).hexdigest()
     artifact_id = hashlib.sha256(f"{source.artifact_id}:{digest}".encode()).hexdigest()
     key = f"idp-reports/{source.artifact_id}/{digest}.json"
