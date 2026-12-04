@@ -50,6 +50,7 @@ class CoreStore(Protocol):
         case_id: str,
         actor_sub: str,
         request: CreateCaseRequest,
+        commit: bool = True,
     ) -> CaseResponse: ...
 
     async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None: ...
@@ -91,6 +92,8 @@ class CoreStore(Protocol):
         account: str | None,
         idempotency_key: str,
     ) -> PipelineRunResponse | None: ...
+
+    async def lock_fraud_submission(self, *, account: str | None, idempotency_key: str) -> None: ...
 
     async def pending_pipeline_dispatches(self, limit: int) -> list[tuple[str, dict[str, Any]]]: ...
 

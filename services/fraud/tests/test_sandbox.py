@@ -1,12 +1,14 @@
 """The sandbox: a file that exhausts memory or CPU, or crashes the reader, goes to review and the
 worker carries on. The limits are enforced on Linux only (the platform the worker runs on)."""
 
+import asyncio
 import io
 import os
 import sys
 import time
 from collections.abc import Callable, Iterator
 from functools import partial
+from pathlib import Path
 
 import pytest
 from conftest import InMemoryStorage, source, text_pdf
@@ -14,7 +16,7 @@ from PIL import Image
 
 from repody_common.contracts import CaseRef, FraudScanInput
 from repody_fraud.app import service as service_module
-from repody_fraud.app.sandbox import SandboxFailure, SandboxLimits, run_isolated
+from repody_fraud.app.sandbox import SandboxFailure, SandboxLimits, inspect_isolated, run_isolated
 from repody_fraud.app.service import FraudService
 from repody_fraud.settings import get_settings
 
@@ -51,6 +53,20 @@ def _abort(*_args: object, **_kwargs: object) -> None:
     os.abort()
 
 
+def _record_pid_and_wait(path: Path) -> None:
+    path.write_text(str(os.getpid()))
+    _hang()
+
+
+def _wait_for_pid(path: Path) -> int:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if path.exists() and (pid := path.read_text()):
+            return int(pid)
+        time.sleep(0.025)
+    raise TimeoutError("The parser did not start")
+
+
 @pytest.fixture
 def tight_limits(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("FRAUD_SANDBOX_MEMORY_MB", str(_TINY.memory_mb))
@@ -85,6 +101,22 @@ def test_a_child_killed_by_a_signal_is_a_crash() -> None:
     failure = run_isolated(_abort, limits=_TINY)
     assert isinstance(failure, SandboxFailure)
     assert failure.reason == "crash"
+
+
+@linux_only
+async def test_cancellation_reaps_a_running_parser(tmp_path: Path) -> None:
+    pid_file = tmp_path / "parser-pid"
+    limits = SandboxLimits(memory_mb=512, cpu_seconds=30)
+    task = asyncio.create_task(
+        inspect_isolated(partial(_record_pid_and_wait, pid_file), limits=limits)
+    )
+    try:
+        pid = await asyncio.to_thread(_wait_for_pid, pid_file)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=5)
+    assert not await asyncio.to_thread(Path(f"/proc/{pid}").exists)
 
 
 @linux_only

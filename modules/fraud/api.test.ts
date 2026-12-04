@@ -13,7 +13,9 @@ it("retries an interrupted submission with the same key and follows the job to i
   const fetchMock = mock(async (_url: string, _options?: RequestInit) => new Response())
     .mockRejectedValueOnce(new TypeError("Connection was interrupted"))
     .mockResolvedValueOnce(Response.json({ id: "scan-1", status: "queued" }, { status: 202 }))
-    .mockResolvedValueOnce(Response.json({ id: "scan-1", status: "done", analysis_id: "report-1" }))
+    .mockResolvedValueOnce(
+      Response.json({ id: "scan-1", status: "waiting_approval", analysis_id: "report-1" }),
+    )
     .mockResolvedValueOnce(Response.json({ id: "report-1", risk_score: 0 }));
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 

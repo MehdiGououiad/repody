@@ -1,25 +1,13 @@
 import { coreFetch, coreFetchJson } from "@/lib/api/core-fetch";
 import { responseApiError } from "@/lib/api/api-error";
+import type { components as CoreComponents } from "@/lib/api/generated/core-schema";
 import type { components } from "@/lib/api/generated/schema";
 import type { FraudAnalysis, FraudAnalysisListResponse, FraudListParams } from "./types";
 
 const ANALYSES_PATH = "/api/core/v1/fraud/analyses";
 const SCANS_PATH = "/api/core/v1/fraud/scans";
 
-type FraudScanJob = {
-  id: string;
-  status:
-    | "queued"
-    | "running"
-    | "waiting_maker"
-    | "waiting_checker"
-    | "done"
-    | "rejected"
-    | "failed"
-    | "cancelled";
-  analysis_id: string | null;
-  error: string | null;
-};
+type FraudScanJob = CoreComponents["schemas"]["FraudScanJobResponse"];
 
 function requestSignal(timeoutMs: number, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -31,7 +19,7 @@ async function waitForScan(accepted: FraudScanJob, signal?: AbortSignal): Promis
   const deadline = Date.now() + 95 * 60_000;
 
   async function poll(job: FraudScanJob, interval: number): Promise<FraudScanJob> {
-    if (job.status !== "queued" && job.status !== "running") return job;
+    if (job.analysis_id || (job.status !== "queued" && job.status !== "running")) return job;
     if (Date.now() >= deadline) throw new Error("The scan status could not be confirmed.");
     await new Promise((resolve) => setTimeout(resolve, interval));
     signal?.throwIfAborted();

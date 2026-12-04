@@ -22,7 +22,6 @@ _AMOUNT_OR_ID_RE = re.compile(
     r"|(?:[€$£¥]|EUR|USD|GBP|CHF)?\s*[+-]?\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d{2})\b"
     r"|\b\d{3,}\b"
 )
-_SIGNATURE_MARKERS = (b"/ByteRange", b"/Type /Sig", b"/Type/Sig", b"/DSS", b"/DocTimeStamp")
 _MAX_COMPARED_REVISIONS = 8
 
 Word = tuple[str, tuple[float, float, float, float]]
@@ -117,7 +116,7 @@ def _text_change_finding(
     )
 
 
-def _updates_finding(total: int, signature_only: bool) -> FraudFinding:
+def _updates_finding(total: int) -> FraudFinding:
     return FraudFinding(
         detector="pdf_revisions",
         tier=1,
@@ -126,16 +125,11 @@ def _updates_finding(total: int, signature_only: bool) -> FraudFinding:
         signal_class="contextual",
         signal_family="pdf_revisions",
         confidence=0.5,
-        title=(
-            "Saved again after creation (signatures only)"
-            if signature_only
-            else "Saved again after creation"
-        ),
-        detail=f"The PDF has {total} saved versions; no visible text changed between them.",
+        title="Saved again after creation",
+        detail=f"The PDF has {total} saved versions; no text changes were detected in the comparison.",
         evidence_data={
             "kind": "incremental_revisions",
             "revision_count": total,
-            "signature_only": signature_only,
         },
     )
 
@@ -148,29 +142,21 @@ def analyze_pdf_revisions(
     if total < 2:
         return []
     findings: list[FraudFinding] = []
-    signature_only = True
     first = max(0, total - _MAX_COMPARED_REVISIONS)
-    prev_bytes = data[: revision_ends[first]]
-    prev_words = _page_words(prev_bytes, max_pages=max_pages)
+    prev_words = _page_words(data[: revision_ends[first]], max_pages=max_pages)
     for index in range(first + 1, total):
         curr_bytes = data[: revision_ends[index]]
         curr_words = _page_words(curr_bytes, max_pages=max_pages)
-        delta = curr_bytes[len(prev_bytes) :]
-        is_signature = any(marker in delta for marker in _SIGNATURE_MARKERS)
-        signature_only &= is_signature
         changes = [
             change
             for page in range(min(len(prev_words), len(curr_words)))
             for change in _diff(prev_words[page], curr_words[page], page + 1)
         ]
-        # A signature's visible stamp ("Digitally signed by ...") only adds words.
-        if is_signature and all(change["op"] == "insert" for change in changes):
-            changes = []
         if changes:
             findings.append(
                 _text_change_finding(changes, from_rev=index, to_rev=index + 1, total=total)
             )
-        prev_bytes, prev_words = curr_bytes, curr_words
+        prev_words = curr_words
     if not findings:
-        findings.append(_updates_finding(total, signature_only))
+        findings.append(_updates_finding(total))
     return findings

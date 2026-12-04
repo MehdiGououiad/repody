@@ -16,7 +16,6 @@ preview keys, and Core reviews one analysis once.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 from functools import partial
 from typing import Any
@@ -34,7 +33,7 @@ from repody_common.contracts import (
     FraudScanOutput,
 )
 from repody_fraud.app.ports import ArtifactStorage
-from repody_fraud.app.sandbox import SandboxFailure, SandboxLimits, run_isolated
+from repody_fraud.app.sandbox import SandboxFailure, SandboxLimits, inspect_isolated
 from repody_fraud.app.scoring import INCOMPLETE_COVERAGE, NOT_INSPECTED, score_findings
 from repody_fraud.detectors.document import Document, load_document
 from repody_fraud.detectors.intake import (
@@ -82,9 +81,7 @@ def inspect_document(
     if not doc.is_pdf:
         return [_coverage_finding(doc, "images get no file checks yet; a person should look.")]
     findings = [
-        *analyze_pdf_signatures(
-            doc.raw_bytes, trust_store_pem_path=trust_store, revision_ends=doc.revision_ends
-        ),
+        *analyze_pdf_signatures(doc.raw_bytes, trust_store_pem_path=trust_store),
         *analyze_pdf_revisions(doc.raw_bytes, doc.revision_ends, max_pages=max_pages),
         *analyze_pdf_metadata(doc.raw_bytes),
     ]
@@ -163,7 +160,7 @@ class FraudService:
     ) -> tuple[list[FraudFinding], list[GeneratedEvidence]]:
         """One file's findings and previews, from a child process a hostile file can't escape."""
         work = partial(inspect_file, ref, raw, max_pages=max_pages, trust_store=self._trust_store)
-        result = await asyncio.to_thread(run_isolated, work, limits=self._limits)
+        result = await inspect_isolated(work, limits=self._limits)
         if isinstance(result, SandboxFailure):
             return [_failure_finding(ref, result)], []
         return (

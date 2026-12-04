@@ -52,7 +52,7 @@ def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
     responses={
         413: {"description": "Uploaded files exceed the size limit."},
         415: {"description": "An uploaded file type is unsupported."},
-        422: {"description": "Neither files nor valid extracted_data JSON were supplied."},
+        422: {"description": "A source document is required, or the scan input is invalid."},
     },
     max_body_size=MAX_CASE_BYTES + 64 * 1024,  # NOSONAR(S930)
 )
@@ -70,7 +70,7 @@ async def submit_fraud_scan(
     locale: Annotated[str | None, Form(max_length=35)] = None,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None,
 ) -> FraudScanJobResponse:
-    """Accept documents and/or extracted fields and run a single-stage Fraud Shield pipeline."""
+    """Scan uploaded documents or reuse source documents already attached to a case."""
     parsed_extracted = _parse_extracted_json(extracted_data)
     remaining = MAX_CASE_BYTES
     uploads: list[app_cases.SourceUpload] = []

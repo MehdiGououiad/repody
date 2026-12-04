@@ -40,6 +40,33 @@ def _sample(**overrides: Any) -> Any:
     return evaluate_mod.Sample(**base)
 
 
+def test_scan_reads_the_report_while_review_is_pending(tmp_path: Path) -> None:
+    (tmp_path / "a.pdf").write_bytes(b"sample")
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "scan-1", "status": "queued"})
+        if request.url.path.endswith("/scans/scan-1"):
+            return httpx.Response(
+                200,
+                json={"id": "scan-1", "status": "waiting_approval", "analysis_id": "report-1"},
+            )
+        assert request.url.path.endswith("/analyses/report-1")
+        return httpx.Response(
+            200,
+            json={
+                "id": "report-1",
+                "decision_band": "four_eyes_review",
+                "risk_score": 10,
+                "policy_version": "fixture",
+            },
+        )
+
+    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(respond)) as client:
+        report = evaluate_mod.scan(client, tmp_path, _sample(), "fixture", 2)
+    assert report.decision_band == "four_eyes_review"
+
+
 def test_smoke_corpus_is_deterministic_and_passes_validation(tmp_path: Path) -> None:
     first_dir = tmp_path / "run1"
     second_dir = tmp_path / "run2"

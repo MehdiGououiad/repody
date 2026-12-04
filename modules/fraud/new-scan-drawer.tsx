@@ -89,7 +89,7 @@ export function NewScanDrawer({
   }, [open, fromAuditId, initialExtractedJson]);
 
   const jsonValidation = validateExtractedJson(extractedJson);
-  const hasInput = files.length > 0 || Boolean(extractedJson.trim());
+  const hasInput = files.length > 0 || Boolean(caseId);
   const canSubmit = hasInput && jsonValidation.valid && !running;
 
   function resetForm() {

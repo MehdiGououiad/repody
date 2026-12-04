@@ -28,6 +28,9 @@ NOT_INSPECTED = frozenset(
         FILE_ENCRYPTED,
         FILE_LIMIT_EXCEEDED,
         FILE_UNREADABLE,
+        "PDF_SIG_TIMESTAMP_UNVERIFIED",
+        "PDF_SIG_UNREADABLE",
+        "PDF_SIG_UNVERIFIED",
     }
 )
 

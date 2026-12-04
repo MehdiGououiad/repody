@@ -1,10 +1,11 @@
 """Pipelines, stage results, and Fraud analysis read repository mixin."""
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import Text, case, cast, func, or_, select, update
+from sqlalchemy import Text, case, cast, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -185,6 +186,13 @@ class PipelinesRepoMixin(AuditRepoMixin):
         )
         run = await self._session.scalar(stmt)
         return pipeline_to_schema(run) if run else None
+
+    async def lock_fraud_submission(self, *, account: str | None, idempotency_key: str) -> None:
+        # Hold the per-key lock through the transaction that creates the case and pipeline.
+        lock_key = json.dumps(["repody_core_fraud_submission", account, idempotency_key])
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": lock_key}
+        )
 
     async def pending_pipeline_dispatches(self, limit: int) -> list[tuple[str, dict[str, Any]]]:
         """Queued runs Hatchet never acknowledged, oldest first, with their raw task input: the

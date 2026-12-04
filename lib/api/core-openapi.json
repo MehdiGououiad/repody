@@ -895,7 +895,7 @@
           "fraud"
         ],
         "summary": "Submit Fraud Scan",
-        "description": "Accept documents and/or extracted fields and run a single-stage Fraud Shield pipeline.",
+        "description": "Scan uploaded documents or reuse source documents already attached to a case.",
         "operationId": "submit_fraud_scan_v1_fraud_scans_post",
         "security": [
           {
@@ -964,7 +964,7 @@
             "description": "An uploaded file type is unsupported."
           },
           "422": {
-            "description": "Neither files nor valid extracted_data JSON were supplied."
+            "description": "A source document is required, or the scan input is invalid."
           }
         }
       }

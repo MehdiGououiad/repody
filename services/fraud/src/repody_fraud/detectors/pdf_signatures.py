@@ -10,17 +10,22 @@ from typing import Any
 import pikepdf
 import structlog
 from pyhanko.keys import load_certs_from_pemder
+from pyhanko.pdf_utils.crypt.api import AuthStatus
+from pyhanko.pdf_utils.misc import PdfReadError
 from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.sign.diff_analysis import DEFAULT_DIFF_POLICY
 from pyhanko.sign.diff_analysis.policy_api import ModificationLevel
-from pyhanko.sign.validation import validate_pdf_signature, validate_pdf_timestamp
+from pyhanko.sign.validation import (
+    EmbeddedPdfSignature,
+    validate_pdf_signature,
+    validate_pdf_timestamp,
+)
 from pyhanko.sign.validation.dss import DocumentSecurityStore
 from pyhanko.sign.validation.errors import NoDSSFoundError
 from pyhanko.sign.validation.status import SignatureCoverageLevel
 from pyhanko_certvalidator import ValidationContext
 
 from repody_common.contracts import FraudFinding
-from repody_fraud.detectors.document import extract_pdf_revision_ends
 
 log = structlog.get_logger(__name__)
 _ALNUM_RE = re.compile(r"[A-Za-z0-9]+")
@@ -65,92 +70,6 @@ def _extract_stream_text_literals(stream: pikepdf.Stream) -> str:
 
 def _normalize_alnum(text: str) -> str:
     return "".join(_ALNUM_RE.findall(text)).lower()
-
-
-def _parse_byterange(sig: Any) -> tuple[int, int, int, int] | None:
-    sig_obj = getattr(sig, "sig_object", None)
-    if sig_obj is None:
-        return None
-    try:
-        raw_br = sig_obj.get("/ByteRange")
-        if raw_br is None or len(raw_br) != 4:
-            return None
-        return (int(raw_br[0]), int(raw_br[1]), int(raw_br[2]), int(raw_br[3]))
-    except Exception:
-        return None
-
-
-def _check_unsigned_tail_gap(
-    data: bytes,
-    signed_end: int,
-    revision_ends: set[int],
-) -> str | None:
-    # The signed revision should terminate at a legitimate %%EOF boundary (allowing trailing EOL/spaces).
-    tail_window = data[max(0, signed_end - 32) : signed_end]
-    near_eof = b"%%EOF" in tail_window
-    aligned_to_rev = any(abs(signed_end - rev_end) <= 4 for rev_end in revision_ends)
-    if near_eof or aligned_to_rev:
-        return None
-
-    # Check if there are substantial unsigned bytes before the next %%EOF in the same revision.
-    next_eof = data.find(b"%%EOF", signed_end)
-    gap_bytes = (next_eof - signed_end) if next_eof != -1 else (len(data) - signed_end)
-    if gap_bytes <= 16:
-        return None
-    return (
-        f"signed /ByteRange ends at byte {signed_end} leaving {gap_bytes} unsigned "
-        "byte(s) before revision %%EOF"
-    )
-
-
-def _check_byterange_shadow_attack(
-    data: bytes,
-    sig: Any,
-    *,
-    field_name: str,
-    revision_ends: set[int],
-) -> FraudFinding | None:
-    """Detect Ruhr-University-Bochum ByteRange gaps / unsigned trailing payload inside a signed revision."""
-    parsed = _parse_byterange(sig)
-    if parsed is None:
-        return None
-
-    o1, l1, o2, l2 = parsed
-    total_len = len(data)
-    signed_end = o2 + l2
-    reasons: list[str] = []
-
-    if o1 != 0:
-        reasons.append(f"/ByteRange starts at non-zero offset {o1}")
-    if l1 <= 0 or l2 <= 0 or o2 <= o1 + l1 or signed_end > total_len:
-        reasons.append(f"malformed /ByteRange intervals [{o1}, {l1}, {o2}, {l2}]")
-    else:
-        gap_reason = _check_unsigned_tail_gap(data, signed_end, revision_ends)
-        if gap_reason is not None:
-            reasons.append(gap_reason)
-
-    if not reasons:
-        return None
-
-    return FraudFinding(
-        detector="pdf_signatures",
-        tier=1,
-        code="PDF_SIG_SHADOW_ATTACK",
-        severity="critical",
-        signal_class="hard",
-        signal_family="pdf_signatures",
-        confidence=0.98,
-        title="Potential PDF Shadow Attack detected in signature /ByteRange",
-        detail=f"Signature '{field_name}' exhibits /ByteRange coverage anomaly: {'; '.join(reasons)}.",
-        evidence_data={
-            "kind": "signature_shadow_attack",
-            "attack_vector": "byterange_gap",
-            "field_name": field_name,
-            "byte_range": [o1, l1, o2, l2],
-            "file_size": total_len,
-            "reasons": reasons,
-        },
-    )
 
 
 _BOOLEAN_FIELD_VALUES = frozenset({"yes", "no", "off", "on", "true", "false"})
@@ -249,7 +168,7 @@ def _check_acroform_ap_shadow_attack(data: bytes) -> list[FraudFinding]:
 
 
 def _verification_unavailable(
-    code: str, description: str, error: Exception, **evidence: Any
+    code: str, description: str, error: Exception | None = None, **evidence: Any
 ) -> FraudFinding:
     return FraudFinding(
         detector="pdf_signatures",
@@ -264,21 +183,21 @@ def _verification_unavailable(
         evidence_data={
             "kind": "signature_validation",
             "outcome": "unavailable",
-            "error_type": type(error).__name__,
+            **({"error_type": type(error).__name__} if error is not None else {}),
             **evidence,
         },
     )
 
 
 def _validate_single_timestamp(
-    ts_sig: Any,
+    ts_sig: EmbeddedPdfSignature,
     *,
     ts_name: str,
     vc: ValidationContext,
     ltv_info: dict[str, Any],
 ) -> FraudFinding | None:
     try:
-        ts_status: Any = validate_pdf_timestamp(ts_sig, validation_context=vc)
+        ts_status = validate_pdf_timestamp(ts_sig, validation_context=vc)
     except Exception as exc:
         return _verification_unavailable(
             "PDF_SIG_TIMESTAMP_UNVERIFIED",
@@ -288,7 +207,19 @@ def _validate_single_timestamp(
             ltv=ltv_info,
         )
 
-    if bool(getattr(ts_status, "intact", False)) and bool(getattr(ts_status, "valid", False)):
+    if ts_status.coverage is None and ts_status.intact and ts_status.valid:
+        return _verification_unavailable(
+            "PDF_SIG_TIMESTAMP_UNVERIFIED",
+            "The verifier could not determine document timestamp coverage.",
+            field_name=ts_name,
+            ltv=ltv_info,
+        )
+    if (
+        ts_status.intact
+        and ts_status.valid
+        and ts_status.coverage is not None
+        and ts_status.coverage >= SignatureCoverageLevel.ENTIRE_REVISION
+    ):
         return None
     return FraudFinding(
         detector="pdf_signatures",
@@ -344,10 +275,7 @@ def _inspect_ltv_and_timestamps(
     except Exception as exc:
         log.debug("pdf_signatures_dss_read_failed", error=repr(exc))
 
-    try:
-        ts_sigs = list(reader.embedded_timestamp_signatures)
-    except Exception:
-        ts_sigs = []
+    ts_sigs = reader.embedded_timestamp_signatures
 
     ltv_info["doc_timestamp_count"] = len(ts_sigs)
     for ts_idx, ts_sig in enumerate(ts_sigs, start=1):
@@ -360,16 +288,15 @@ def _inspect_ltv_and_timestamps(
 
 
 def _validate_single_signature(
-    sig: Any,
+    sig: EmbeddedPdfSignature,
     *,
     field_name: str,
     vc: ValidationContext,
     ltv_info: dict[str, Any],
     trust_store_configured: bool,
-    already_flagged_byterange: bool = False,
 ) -> FraudFinding | None:
     try:
-        status: Any = validate_pdf_signature(
+        status = validate_pdf_signature(
             sig,
             signer_validation_context=vc,
             diff_policy=DEFAULT_DIFF_POLICY,
@@ -383,8 +310,7 @@ def _validate_single_signature(
             ltv=ltv_info,
         )
 
-    intact = bool(getattr(status, "intact", False))
-    valid = bool(getattr(status, "valid", False))
+    intact, valid = status.intact, status.valid
     if not intact or not valid:
         return FraudFinding(
             detector="pdf_signatures",
@@ -408,12 +334,15 @@ def _validate_single_signature(
             },
         )
 
-    coverage = getattr(status, "coverage", None)
-    if (
-        not already_flagged_byterange
-        and isinstance(coverage, SignatureCoverageLevel)
-        and coverage < SignatureCoverageLevel.ENTIRE_REVISION
-    ):
+    coverage = status.coverage
+    if coverage is None:
+        return _verification_unavailable(
+            "PDF_SIG_UNVERIFIED",
+            "The verifier could not determine signature coverage.",
+            field_name=field_name,
+            ltv=ltv_info,
+        )
+    if coverage < SignatureCoverageLevel.ENTIRE_REVISION:
         return FraudFinding(
             detector="pdf_signatures",
             tier=1,
@@ -436,8 +365,7 @@ def _validate_single_signature(
             },
         )
 
-    mod_level = getattr(status, "modification_level", None)
-    docmdp_ok = getattr(status, "docmdp_ok", True)
+    mod_level, docmdp_ok = status.modification_level, status.docmdp_ok
     if mod_level == ModificationLevel.OTHER or docmdp_ok is False:
         return FraudFinding(
             detector="pdf_signatures",
@@ -461,7 +389,7 @@ def _validate_single_signature(
             },
         )
 
-    if not bool(getattr(status, "trusted", False)):
+    if not status.trusted:
         return FraudFinding(
             detector="pdf_signatures",
             tier=1,
@@ -490,7 +418,6 @@ def analyze_pdf_signatures(
     data: bytes,
     *,
     trust_store_pem_path: str | None = None,
-    revision_ends: list[int] | None = None,
 ) -> list[FraudFinding]:
     """Check embedded signature integrity, timestamps, trust and signed PDF revisions."""
     if not data.lstrip().startswith(b"%PDF-"):
@@ -499,7 +426,9 @@ def analyze_pdf_signatures(
     findings: list[FraudFinding] = []
     try:
         reader = PdfFileReader(io.BytesIO(data), strict=False)
-        embedded = list(reader.embedded_signatures)
+        if reader.encrypted and reader.decrypt("").status == AuthStatus.FAILED:
+            raise PdfReadError("The document requires a password.")
+        embedded = reader.embedded_signatures
     except Exception as exc:
         return [
             _verification_unavailable(
@@ -514,33 +443,17 @@ def analyze_pdf_signatures(
     vc, ltv_info, ts_findings = _inspect_ltv_and_timestamps(reader, trust_roots=trust_roots)
     findings.extend(ts_findings)
 
-    rev_end_set = set(
-        revision_ends if revision_ends is not None else extract_pdf_revision_ends(data)
-    )
-
     # Shadow Attack check: AcroForm /V vs /AP /N contradictions inside a signed PDF.
     findings.extend(_check_acroform_ap_shadow_attack(data))
 
-    for sig_idx, sig in enumerate(embedded, start=1):
+    for sig_idx, sig in enumerate(reader.embedded_regular_signatures, start=1):
         field_name = sig.field_name or f"sig_{sig_idx}"
-
-        # Shadow Attack check: /ByteRange completeness & trailing gap.
-        br_shadow = _check_byterange_shadow_attack(
-            data,
-            sig,
-            field_name=field_name,
-            revision_ends=rev_end_set,
-        )
-        if br_shadow is not None:
-            findings.append(br_shadow)
-
         sig_finding = _validate_single_signature(
             sig,
             field_name=field_name,
             vc=vc,
             ltv_info=ltv_info,
             trust_store_configured=bool(trust_roots),
-            already_flagged_byterange=br_shadow is not None,
         )
         if sig_finding is not None:
             findings.append(sig_finding)

@@ -81,6 +81,7 @@ async def create_case(
     uploads: tuple[SourceUpload, ...] = (),
     storage: CaseArtifactStorage | None = None,
     is_platform_admin: bool = False,
+    commit: bool = True,
 ) -> CaseResponse:
     """Create a case with optional artifacts, JSON payload, or both."""
     if not is_platform_admin and request.artifacts:
@@ -104,11 +105,18 @@ async def create_case(
             case_id=case_id,
             actor_sub=actor_sub,
             request=scoped_request,
+            commit=commit,
         )
     except Exception:
         if storage is not None and uploaded_keys:
             await _cleanup_stored_keys(storage, case_id, uploaded_keys)
         raise
+
+
+async def cleanup_source_uploads(storage: CaseArtifactStorage, case: CaseResponse) -> None:
+    """Remove objects stored for a new case when its transaction could not finish."""
+    keys = [a.storage_key for a in case.artifacts if a.kind == "source_document"]
+    await _cleanup_stored_keys(storage, case.id, keys)
 
 
 async def get_case(store: CoreStore, *, case_id: str, account_id: str | None) -> CaseResponse:
