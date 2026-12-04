@@ -34,13 +34,12 @@ class IdpDocumentAssignment(BaseModel):
         return self
 
 
-class IdpDocumentsStage(BaseModel):
-    """Extract each assigned source through IDP without creating a second run."""
+class IdpExtractionStage(BaseModel):
+    """The explicit extraction inputs saved and sent to the durable pipeline."""
 
     # A worker still on this stage version must reject policy fields it cannot apply.
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["idp_documents"] = "idp_documents"
     documents: list[IdpDocumentAssignment] = Field(min_length=1, max_length=20)
     rules: list[Rule] = Field(default_factory=list, max_length=200)
     locale: str | None = Field(default=None, max_length=35)
@@ -51,6 +50,32 @@ class IdpDocumentsStage(BaseModel):
         if len({entry.artifact_id for entry in self.documents}) != len(self.documents):
             raise ValueError("Assign each source document only once per stage.")
         return self
+
+
+class IdpDocumentsStage(IdpExtractionStage):
+    kind: Literal["idp_documents"] = "idp_documents"
+
+
+class PublishedWorkflowStage(IdpExtractionStage):
+    """Server-resolved snapshot of a published document workflow."""
+
+    kind: Literal["published_idp_workflow"] = "published_idp_workflow"
+    workflow_id: str
+    workflow_version: int = Field(ge=1)
+
+
+class WorkflowSourceAssignment(BaseModel):
+    artifact_id: str = Field(min_length=1, max_length=128)
+    template_id: str = Field(min_length=1, max_length=64)
+
+
+class IdpWorkflowStageRequest(BaseModel):
+    """Start the selected version of a saved workflow with explicit source assignments."""
+
+    kind: Literal["idp_workflow"] = "idp_workflow"
+    workflow_id: str = Field(min_length=1, max_length=64)
+    workflow_version: int | None = Field(default=None, ge=1)
+    documents: list[WorkflowSourceAssignment] = Field(min_length=1, max_length=20)
 
 
 class FraudPreCheckStage(BaseModel):
@@ -87,6 +112,19 @@ class FourEyesGateStage(BaseModel):
 PipelineStage = Annotated[
     IdpPipelineStage
     | IdpDocumentsStage
+    | PublishedWorkflowStage
+    | FraudPreCheckStage
+    | FraudPostVerifyStage
+    | FraudScanStage
+    | FourEyesGateStage,
+    Field(discriminator="kind"),
+]
+
+
+RequestedPipelineStage = Annotated[
+    IdpPipelineStage
+    | IdpDocumentsStage
+    | IdpWorkflowStageRequest
     | FraudPreCheckStage
     | FraudPostVerifyStage
     | FraudScanStage
@@ -99,7 +137,7 @@ class StartPipelineRequest(BaseModel):
     """Start a durable multi-module pipeline for an existing case."""
 
     # A pipeline chains a few agents; more stages than this is a malformed request.
-    stages: list[PipelineStage] = Field(min_length=1, max_length=20)
+    stages: list[RequestedPipelineStage] = Field(min_length=1, max_length=20)
 
 
 class StageResultResponse(BaseModel):

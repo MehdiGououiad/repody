@@ -200,10 +200,38 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
             ],
         }
     ]
-    stages: list[dict[str, Any]] = [{"kind": "idp_documents", "documents": entries, "rules": rules}]
+    definition = {"documents": [entry["template"] for entry in entries], "rules": rules}
+    draft = data(
+        client.post(
+            f"{CORE}/workflows", json={"name": "Published invoice check", "definition": definition}
+        ),
+        201,
+    )
+    workflow = f"{CORE}/workflows/{draft['id']}"
+    published = data(client.post(workflow + "/publish", json={"expected_revision": 1}), 200)
+    assert published["version"] == 1
+    data(
+        client.put(
+            workflow + "/draft",
+            json={"name": "Next draft", "expected_revision": 1, "definition": {}},
+        ),
+        200,
+    )
+    assert data(client.get(workflow + "/versions/1"), 200)["name"] == draft["name"]
+    stages: list[dict[str, Any]] = [
+        {
+            "kind": "idp_workflow",
+            "workflow_id": draft["id"],
+            "documents": [
+                {"artifact_id": entry["artifact_id"], "template_id": entry["template"]["id"]}
+                for entry in entries
+            ],
+        }
+    ]
     if with_fraud:
         stages.append({"kind": "fraud_post_verify"})
     started = data(client.post(url, json={"stages": stages}), 202)
+    assert started["stages"][0]["workflow_version"] == 1
 
     def finished() -> dict[str, Any] | None:
         run = data(client.get(f"{CORE}/pipelines/{started['id']}"), 200)
@@ -212,6 +240,7 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
 
     run = eventually(finished, 180, "per-document IDP extraction through Core")
     [stage, *remaining] = run["stage_results"]
+    assert stage["stage_kind"] == "published_idp_workflow"
     assert [row["stage_kind"] for row in remaining] == (["fraud_post_verify"] if with_fraud else [])
     documents = stage["output"]["documents"]
     assert stage["output"]["pages_processed"] == 2
@@ -231,7 +260,7 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
     assert [(r["ruleId"], r["status"]) for r in rule_report["results"]] == [
         ("invoice-total", "passed")
     ]
-    print("PASS Core per-document IDP extraction, rules, and report artifacts", flush=True)
+    print("PASS published Core workflows, IDP extraction, rules, and report artifacts", flush=True)
 
 
 def check_fraud(
