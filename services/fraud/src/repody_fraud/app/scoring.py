@@ -2,18 +2,36 @@
 
 Until the checks are measured on genuine documents, Fraud only decides whether a person should
 look: the codes in ``REVIEW_CODES`` (a broken signature, a change after signing, text that
-changed between saved versions) and a document it could not fully inspect send it to review.
-Everything else is context shown to the reviewer.
+changed between saved versions) and a document it could not fully inspect (``NOT_INSPECTED``:
+another file type, encrypted, over a size limit, unreadable) send it to review. Everything else,
+JavaScript and attached files included, is context shown to the reviewer.
 """
 
 from __future__ import annotations
 
 from repody_common.contracts import FraudFinding, FraudSeverity
+from repody_fraud.detectors.intake import (
+    FILE_ENCRYPTED,
+    FILE_LIMIT_EXCEEDED,
+    FILE_TYPE_NOT_ALLOWED,
+    FILE_UNREADABLE,
+)
 from repody_fraud.schemas.policy import DocumentType, ScoreBreakdown
 
 INCOMPLETE_COVERAGE = "INCOMPLETE_PAGE_COVERAGE"
 
-REVIEW_CODES = frozenset(
+# A document with one of these was not (fully) checked: ``incomplete_page_coverage`` is set.
+NOT_INSPECTED = frozenset(
+    {
+        INCOMPLETE_COVERAGE,
+        FILE_TYPE_NOT_ALLOWED,
+        FILE_ENCRYPTED,
+        FILE_LIMIT_EXCEEDED,
+        FILE_UNREADABLE,
+    }
+)
+
+REVIEW_CODES = NOT_INSPECTED | frozenset(
     {
         "PDF_SIG_INVALID",
         "PDF_SIG_MODIFIED_AFTER_SIGNING",
@@ -21,7 +39,6 @@ REVIEW_CODES = frozenset(
         "PDF_SIG_TIMESTAMP_INVALID",
         "PDF_REVISION_TEXT_ALTERED",
         "PDF_REVISION_AMOUNT_ALTERED",
-        INCOMPLETE_COVERAGE,
     }
 )
 

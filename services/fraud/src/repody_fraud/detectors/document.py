@@ -14,14 +14,13 @@ import pypdfium2 as pdfium
 from PIL import Image
 
 from repody_common.contracts import ArtifactRef
+from repody_fraud.detectors.intake import MAX_IMAGE_PIXELS, file_type
 from repody_fraud.schemas.analyses import GeneratedEvidence
 
 _PDFIUM_LOCK = Lock()  # PDFium is not thread-safe.
 _PREVIEW_DPI = 110
 _PREVIEW_PAGE_PIXELS = 4_000_000
 _PREVIEW_TOTAL_PIXELS = 24_000_000
-# Pillow refuses images above this (decompression bombs); larger previews are downscaled.
-_MAX_IMAGE_PIXELS = 100_000_000
 _DIRECT_LENGTH_RE = re.compile(rb"/Length\s+(\d+)(?!\s+\d+\s+R\b)")
 _STREAM_PRECEDING_BYTES = frozenset(b" \t\r\n\f\x00>")
 
@@ -88,7 +87,7 @@ def _image_preview(data: bytes) -> GeneratedEvidence:
     try:
         with Image.open(io.BytesIO(data)) as img:
             width, height = img.size
-            if width <= 0 or height <= 0 or width * height > _MAX_IMAGE_PIXELS:
+            if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
                 raise ValueError("The image is empty or too large to inspect.")
             if width * height > _PREVIEW_PAGE_PIXELS:
                 ratio = math.sqrt(_PREVIEW_PAGE_PIXELS / (width * height))
@@ -101,6 +100,8 @@ def _image_preview(data: bytes) -> GeneratedEvidence:
                 return _preview(rgb, 1)
     except Image.DecompressionBombError as exc:
         raise ValueError("The image is too large to inspect.") from exc
+    except (OSError, SyntaxError) as exc:  # Pillow's errors for a truncated or unknown image
+        raise ValueError("The image can't be read.") from exc
 
 
 def _skip_stream(data: bytes, stream_at: int) -> int:
@@ -155,7 +156,7 @@ def load_document(artifact: ArtifactRef, data: bytes, *, max_pages: int) -> Docu
     if not data:
         raise ValueError("The document is empty.")
     sha256 = hashlib.sha256(data).hexdigest()
-    if artifact.mime_type == "application/pdf" or data.lstrip().startswith(b"%PDF-"):
+    if file_type(data) == "pdf":  # the bytes decide, not the declared MIME type
         try:
             page_count, previews = _pdf_previews(data, max_pages=max_pages)
         except pdfium.PdfiumError as exc:

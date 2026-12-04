@@ -31,6 +31,10 @@ class FraudSettings(BaseSettings):
     max_upload_bytes: PositiveInt = 25 * 1024 * 1024
     max_pages: PositiveInt = 10
 
+    # Each document is parsed in a child process with these limits (Linux; app/sandbox.py)
+    sandbox_memory_mb: PositiveInt = 1536
+    sandbox_cpu_seconds: PositiveInt = 60
+
     # Optional on-prem PEM/DER trust store for PDF signature CA validation
     trust_store_pem_path: str | None = None
 

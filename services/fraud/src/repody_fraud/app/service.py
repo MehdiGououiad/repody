@@ -1,7 +1,11 @@
 """Fraud Shield use cases: inspect a case's source files and decide whether a person should look.
 
-Three file checks run on each PDF (signatures, edit history, metadata). An image gets a page
-preview but no checks, so it is marked as not fully inspected and goes to review. Business checks
+Each file first passes intake (its type by its first bytes, encryption, JavaScript or attached
+files, page and pixel limits), then three file checks run on each PDF (signatures, edit history,
+metadata). An image gets a page preview but no checks, so it is marked as not fully inspected and
+goes to review. All the parsing of one file runs in a child process with memory and CPU limits
+(``app/sandbox.py``): a file that crashes the parsers or exceeds a limit goes to review, and the
+task carries on. Business checks
 on the extracted data (totals, dates, cross-document consistency) are IDP workflow rules.
 
 Fraud keeps no state (ADR 015): Core stores every result. A scan is deterministic, so its analysis
@@ -14,7 +18,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from functools import partial
 from typing import Any
+
+from PIL import Image
 
 from repody_common.contracts import (
     ArtifactRef,
@@ -27,8 +34,16 @@ from repody_common.contracts import (
     FraudScanOutput,
 )
 from repody_fraud.app.ports import ArtifactStorage
-from repody_fraud.app.scoring import INCOMPLETE_COVERAGE, score_findings
+from repody_fraud.app.sandbox import SandboxFailure, SandboxLimits, run_isolated
+from repody_fraud.app.scoring import INCOMPLETE_COVERAGE, NOT_INSPECTED, score_findings
 from repody_fraud.detectors.document import Document, load_document
+from repody_fraud.detectors.intake import (
+    FILE_LIMIT_EXCEEDED,
+    FILE_UNREADABLE,
+    MAX_IMAGE_PIXELS,
+    check_intake,
+    file_finding,
+)
 from repody_fraud.detectors.pdf_metadata import analyze_pdf_metadata
 from repody_fraud.detectors.pdf_revisions import analyze_pdf_revisions
 from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
@@ -63,7 +78,7 @@ def _coverage_finding(doc: Document, detail: str) -> FraudFinding:
 def inspect_document(
     doc: Document, *, max_pages: int, trust_store: str | None
 ) -> list[FraudFinding]:
-    """The file checks for one document (CPU work: run it in a thread)."""
+    """The file checks for one document that passed intake."""
     if not doc.is_pdf:
         return [_coverage_finding(doc, "images get no file checks yet; a person should look.")]
     findings = [
@@ -82,14 +97,79 @@ def inspect_document(
     return [f.model_copy(update={"source_artifact_id": doc.artifact.artifact_id}) for f in findings]
 
 
+def inspect_file(
+    artifact: ArtifactRef, data: bytes, *, max_pages: int, trust_store: str | None
+) -> dict[str, list[dict[str, Any]]]:
+    """Intake, previews and checks of one file, as plain data: the sandboxed child's work."""
+    # Pillow's own decompression-bomb guard, at the intake's pixel cap (it raises at twice this).
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+    intake = check_intake(data)
+    findings = list(intake.findings)
+    previews: list[GeneratedEvidence] = []
+    if not intake.blocked:
+        try:
+            doc = load_document(artifact, data, max_pages=max_pages)
+        except ValueError as exc:
+            findings.append(
+                file_finding(
+                    FILE_UNREADABLE, "The file can't be read", f"{exc} A person should look."
+                )
+            )
+        else:
+            previews = doc.previews
+            findings.extend(inspect_document(doc, max_pages=max_pages, trust_store=trust_store))
+    return {
+        "findings": [
+            f.model_copy(update={"source_artifact_id": artifact.artifact_id}).model_dump()
+            for f in findings
+        ],
+        "previews": [item.model_dump() for item in previews],
+    }
+
+
+def _failure_finding(artifact: ArtifactRef, failure: SandboxFailure) -> FraudFinding:
+    if failure.reason == "limit":
+        finding = file_finding(
+            FILE_LIMIT_EXCEEDED,
+            "Too costly to inspect",
+            "Reading the file went over the memory or time limit, so it was not inspected.",
+            evidence={"limit": failure.detail},
+        )
+    else:
+        finding = file_finding(
+            FILE_UNREADABLE,
+            "The file can't be read",
+            "The file stopped the reader, so it was not inspected. A person should look.",
+            evidence={"error": failure.detail},
+        )
+    return finding.model_copy(update={"source_artifact_id": artifact.artifact_id})
+
+
 class FraudService:
     """Runs the file checks on a case's sources and returns the result to Core."""
 
     def __init__(
         self, storage: ArtifactStorage, *, trust_store_pem_path: str | None = None
     ) -> None:
+        settings = get_settings()
         self._storage = storage
-        self._trust_store = trust_store_pem_path or get_settings().trust_store_pem_path
+        self._trust_store = trust_store_pem_path or settings.trust_store_pem_path
+        self._limits = SandboxLimits(
+            memory_mb=settings.sandbox_memory_mb, cpu_seconds=settings.sandbox_cpu_seconds
+        )
+
+    async def _inspect(
+        self, ref: ArtifactRef, raw: bytes, *, max_pages: int
+    ) -> tuple[list[FraudFinding], list[GeneratedEvidence]]:
+        """One file's findings and previews, from a child process a hostile file can't escape."""
+        work = partial(inspect_file, ref, raw, max_pages=max_pages, trust_store=self._trust_store)
+        result = await asyncio.to_thread(run_isolated, work, limits=self._limits)
+        if isinstance(result, SandboxFailure):
+            return [_failure_finding(ref, result)], []
+        return (
+            [FraudFinding.model_validate(item) for item in result["findings"]],
+            [GeneratedEvidence.model_validate(item) for item in result["previews"]],
+        )
 
     async def _store_preview(
         self, analysis_id: str, item: GeneratedEvidence, source: ArtifactRef, page: int
@@ -146,20 +226,12 @@ class FraudService:
         findings: list[FraudFinding] = []
         previews: list[ArtifactRef] = []
         for ref, raw in blobs:
-            try:
-                doc = await asyncio.to_thread(load_document, ref, raw, max_pages=settings.max_pages)
-            except ValueError as exc:
-                raise ValidationError(f"{ref.artifact_id}: {exc}") from exc
-            for page, item in enumerate(doc.previews, start=1):
-                previews.append(await self._store_preview(analysis_id, item, ref, page))
-            findings.extend(
-                await asyncio.to_thread(
-                    inspect_document,
-                    doc,
-                    max_pages=settings.max_pages,
-                    trust_store=self._trust_store,
-                )
+            file_findings, file_previews = await self._inspect(
+                ref, raw, max_pages=settings.max_pages
             )
+            for page, item in enumerate(file_previews, start=1):
+                previews.append(await self._store_preview(analysis_id, item, ref, page))
+            findings.extend(file_findings)
         doc_type = resolve_document_type(document_type)
         score, severity, requires_review, breakdown = score_findings(
             findings, document_type=doc_type
@@ -170,7 +242,7 @@ class FraudService:
             "severity": severity,
             "short_circuit_recommended": False,
             "requires_four_eyes": requires_review,
-            "incomplete_page_coverage": any(f.code == INCOMPLETE_COVERAGE for f in findings),
+            "incomplete_page_coverage": any(f.code in NOT_INSPECTED for f in findings),
             "document_type": doc_type,
             "policy_version": breakdown.policy_version,
             "decision_band": breakdown.decision_band,
