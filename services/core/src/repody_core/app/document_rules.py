@@ -1,7 +1,7 @@
 """Validate and evaluate the rules of a Core document stage."""
 
 import hashlib
-from collections import Counter
+from collections import Counter, defaultdict
 from typing import Literal
 
 from pydantic import BaseModel
@@ -11,8 +11,8 @@ from repody_common.document_templates import DocumentDef
 from repody_core.app.ports import CaseArtifactStorage
 from repody_core.schemas.errors import CoreError
 from repody_core.schemas.pipelines import IdpExtractionStage
-from repody_core.schemas.workflows import WorkflowDefinition
-from repody_rules import RULES_ENGINE_VERSION, Definition, Document, RuleResult, evaluate
+from repody_core.schemas.workflows import WorkflowDefinition, WorkflowRuleCheck, WorkflowRuleChecks
+from repody_rules import RULES_ENGINE_VERSION, Definition, Document, RuleResult, describe, evaluate
 from repody_rules import validate_definition as validate_rule_definition
 from repody_rules.model import DocumentDef as RuleDocumentDef
 
@@ -53,6 +53,23 @@ def validate_documents_stage(stage: IdpExtractionStage) -> None:
 
 def validate_workflow(workflow: WorkflowDefinition) -> None:
     _validate(_rule_definition(workflow))
+
+
+def describe_workflow_rules(workflow: WorkflowDefinition) -> WorkflowRuleChecks:
+    definition = _rule_definition(workflow)
+    issues_by_rule: dict[str, list[str]] = defaultdict(list)
+    for issue in validate_rule_definition(definition):
+        issues_by_rule[issue.rule_id].append(issue.message)
+    return WorkflowRuleChecks(
+        rules=[
+            WorkflowRuleCheck(
+                rule_id=rule.id,
+                issues=issues_by_rule[rule.id],
+                checks=[describe(condition) for condition in rule.conditions],
+            )
+            for rule in definition.rules
+        ]
+    )
 
 
 def _validate(definition: Definition) -> None:

@@ -31,6 +31,16 @@ class WorkflowDraft(BaseModel):
     definition: WorkflowDefinition = Field(default_factory=WorkflowDefinition)
 
 
+class WorkflowRuleCheck(BaseModel):
+    rule_id: str = Field(serialization_alias="ruleId")
+    issues: list[str]
+    checks: list[str]
+
+
+class WorkflowRuleChecks(BaseModel):
+    rules: list[WorkflowRuleCheck]
+
+
 class DuplicateWorkflowRequest(BaseModel):
     name: WorkflowName
 

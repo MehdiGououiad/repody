@@ -16,18 +16,21 @@ export function useTestRun({
   session,
   onSessionChange,
   saveForTestRun,
+  enabled = true,
 }: {
   documents: DocumentDef[];
   rules: WorkflowRule[];
   session: TestSession;
   onSessionChange: (session: TestSession) => void;
   saveForTestRun: () => Promise<string>;
+  enabled?: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<Map<string, string>>(new Map());
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const canEdit = useCan("workflow:write");
-  const canRun = useCan("run:execute");
+  const permitted = useCan("run:execute");
+  const canRun = enabled && permitted;
 
   const start = useMutation({
     mutationFn: async () =>

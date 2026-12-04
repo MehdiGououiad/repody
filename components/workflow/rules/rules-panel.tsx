@@ -12,17 +12,19 @@ export function RulesPanel({
   rules,
   documents,
   results,
+  core = false,
   onSwitchFieldToNumber,
   onChange,
 }: {
   rules: WorkflowRule[];
   documents: DocumentDef[];
   results?: RunAuditRule[];
+  core?: boolean;
   onSwitchFieldToNumber?: (fieldName: string) => void;
   onChange: (rules: WorkflowRule[]) => void;
 }) {
   const t = useTranslations("workflows.builder.rules");
-  const validationById = useRuleValidation(documents, rules);
+  const validationById = useRuleValidation(documents, rules, core);
   const updateRule = (id: string, patch: Partial<WorkflowRule>) =>
     onChange(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 

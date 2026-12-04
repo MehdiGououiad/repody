@@ -26,7 +26,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import { useState } from "react";
-import { useCan, useNavItems } from "@/components/auth/access-context";
+import { useCanCreateWorkflow, useCan, useNavItems } from "@/components/auth/access-context";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { popupItem, popupLabel } from "@/components/ui/popup";
 import { StatusGlyph } from "@/components/ui/status-glyph";
@@ -89,7 +89,7 @@ export function CommandPalette() {
   const hasCore = useHasCore();
   const showSwitcher = useShowModuleSwitcher();
   const [open, setOpen] = useState(false);
-  const canWriteWorkflow = useCan("workflow:write");
+  const canWriteWorkflow = useCanCreateWorkflow();
   const canReadWorkflows = useCan("workflow:read");
   const canReadRuns = useCan("run:read");
   const canCreateWorkflow = hasIdp && canWriteWorkflow;

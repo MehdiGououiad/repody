@@ -94,12 +94,16 @@ They then stop the legacy API and replace the worker with
 run the published workflow, retrieve the document reports and evaluate its rules.
 The combined mode also sends the case to Fraud.
 
-The case drawer can launch a published Core workflow and assign each uploaded file to a
-template from that version. When no Core workflow is published for the case's account,
-the drawer shows the legacy catalog so workflows created by the existing browser
-builder remain available. To exercise the published workflow path in Chromium, run
-`bunx playwright install chromium` once and then
-`bun run test:compose:modular --mode both --browser` after building the images.
+The workflow builder saves and publishes new workflows in Core when the IDP module is
+enabled there. It can test a draft by running a Core case with one uploaded sample per
+template, and links to the resulting case. The case drawer launches a published version
+with explicit template assignments. Existing legacy workflows keep their editor and
+direct-run API, and users with legacy authoring access can still create a legacy workflow
+for an integration that needs its API key. The drawer uses the legacy catalog when no
+Core workflow is published for the case's account.
+
+To exercise browser authoring and case launch, run `bunx playwright install chromium` once
+and then `bun run test:compose:modular --mode both --browser` after building the images.
 
 `AUDIT_INFERENCE_CONCURRENCY` sets how many documents each IDP worker can load and
 process at a time, as well as that worker's model request concurrency. It defaults to

@@ -9,9 +9,17 @@ import { Button } from "@/components/ui/button";
 import { EASE_OUT } from "@/lib/motion";
 import { fieldKey } from "@/lib/rules/field-key";
 import type { Workflow } from "@/lib/types";
+import type { CoreEditorSession } from "@/lib/workflow/core-editor";
 import { BuilderTopbar } from "./builder/builder-topbar";
+import { CorePublishStep } from "./builder/core-publish-step";
 import { NameWorkflowDialog } from "./builder/name-workflow-dialog";
-import { type BuilderStep, BuilderSteps, STEP_KEYS, stepComplete } from "./builder/step-nav";
+import {
+  type BuilderStep,
+  BuilderSteps,
+  CORE_STEP_KEYS,
+  STEP_KEYS,
+  stepComplete,
+} from "./builder/step-nav";
 import { TestDeployStep } from "./builder/test-run-panel";
 import { useBuilderWorkflow } from "./builder/use-builder-workflow";
 import { useTestRun } from "./builder/use-test-run";
@@ -20,7 +28,15 @@ import { RulesPanel } from "./rules/rules-panel";
 
 type BuilderMode = "new" | "edit";
 
-function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: BuilderMode }) {
+function BuilderShellCore({
+  workflow,
+  mode,
+  core,
+}: {
+  workflow: Workflow;
+  mode: BuilderMode;
+  core?: CoreEditorSession;
+}) {
   const t = useTranslations("workflows.builder.steps");
   const router = useRouter();
   const [naming, setNaming] = useState(mode === "new");
@@ -43,15 +59,17 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
     handleDeploy,
     handleSaveDraft,
     saveForTestRun,
-  } = useBuilderWorkflow(workflow, mode);
+  } = useBuilderWorkflow(workflow, mode, core);
   const test = useTestRun({
     documents,
     rules,
     session: testSession,
     onSessionChange: setTestSession,
     saveForTestRun,
+    enabled: !core,
   });
   const schemaReady = stepComplete(0, documents, rules);
+  const steps = core ? CORE_STEP_KEYS : STEP_KEYS;
 
   const switchFieldToNumber = (fieldName: string) => {
     const target = fieldKey(fieldName);
@@ -102,6 +120,7 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
         sync={sync}
         saveState={saveState}
         test={test}
+        canEdit={canEdit}
         onNameChange={setName}
         onSaveDraft={() => handleSaveDraft()}
         onOpenTest={() => {
@@ -113,6 +132,7 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
             documents={documents}
             rules={rules}
             deployed={deployed}
+            core={Boolean(core)}
             onStepChange={setStep}
           />
         }
@@ -126,9 +146,14 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
           transition={{ duration: 0.18, ease: EASE_OUT }}
           className="min-h-0 flex-1"
         >
-          <section aria-label={t(STEP_KEYS[step])} className="h-full">
+          <section aria-label={t(steps[step])} className="h-full">
             {step === 0 ? (
-              <ExtractionWorkbench documents={documents} test={test} onChange={setDocuments} />
+              <ExtractionWorkbench
+                documents={documents}
+                test={test}
+                canEdit={canEdit}
+                onChange={setDocuments}
+              />
             ) : (
               <div className="h-full overflow-y-auto overscroll-contain">
                 <div className="mx-auto w-full max-w-[1160px] px-4 py-6 md:px-8">
@@ -136,6 +161,7 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
                     <fieldset disabled={!canEdit} className="contents">
                       <RulesPanel
                         rules={rules}
+                        core={Boolean(core)}
                         documents={documents}
                         results={
                           test.run.phase === "done" ? test.run.result.ruleResults : undefined
@@ -144,6 +170,19 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
                         onChange={setRules}
                       />
                     </fieldset>
+                  ) : core ? (
+                    <CorePublishStep
+                      name={name}
+                      documents={documents}
+                      rules={rules}
+                      locale={core.locale}
+                      timezone={core.timezone}
+                      test={test}
+                      canEdit={canEdit}
+                      deployed={deployed}
+                      sync={sync}
+                      onPublish={handleDeploy}
+                    />
                   ) : (
                     <TestDeployStep
                       workflowId={workflow.id}
@@ -167,7 +206,7 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
         {step > 0 ? (
           <Button variant="ghost" size="md" onClick={() => setStep((step - 1) as BuilderStep)}>
             <ArrowLeft />
-            {t("backTo", { step: t(STEP_KEYS[step - 1]) })}
+            {t("backTo", { step: t(steps[step - 1]) })}
           </Button>
         ) : (
           <span />
@@ -183,7 +222,7 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
             title={step === 1 && !schemaReady ? t("continueBlockedSchema") : undefined}
             onClick={() => setStep((step + 1) as BuilderStep)}
           >
-            {t("nextTo", { step: t(STEP_KEYS[step + 1]) })}
+            {t("nextTo", { step: t(steps[step + 1]) })}
             <ArrowRight />
           </Button>
         ) : (
@@ -194,10 +233,12 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
   );
 }
 
-export function NewWorkflowBuilder({ workflow }: { workflow: Workflow }) {
-  return <BuilderShellCore key={workflow.id} workflow={workflow} mode="new" />;
+type EntryProps = { workflow: Workflow; core?: CoreEditorSession };
+
+export function NewWorkflowBuilder({ workflow, core }: EntryProps) {
+  return <BuilderShellCore key={workflow.id} workflow={workflow} mode="new" core={core} />;
 }
 
-export function EditWorkflowBuilder({ workflow }: { workflow: Workflow }) {
-  return <BuilderShellCore key={workflow.id} workflow={workflow} mode="edit" />;
+export function EditWorkflowBuilder({ workflow, core }: EntryProps) {
+  return <BuilderShellCore key={workflow.id} workflow={workflow} mode="edit" core={core} />;
 }

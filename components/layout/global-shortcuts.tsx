@@ -5,7 +5,7 @@ import { shortcuts, useShortcut } from "@ui-sdk/react/shortcuts";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
-import { useCan } from "@/components/auth/access-context";
+import { useCanCreateWorkflow } from "@/components/auth/access-context";
 import {
   Dialog,
   DialogBackdrop,
@@ -60,7 +60,7 @@ export function GlobalShortcuts() {
   const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
   const showSwitcher = useShowModuleSwitcher();
-  const canCreateWorkflow = useCan("workflow:write");
+  const canCreateWorkflow = useCanCreateWorkflow();
   const activeWorkspace = resolveActiveWorkspace(pathname, entitlements);
   const [listed, setListed] = useState<ReturnType<typeof shortcuts.list>>([]);
 

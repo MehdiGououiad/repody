@@ -93,7 +93,7 @@ export interface paths {
         };
         /**
          * Get Actor
-         * @description Return the same actor subject the approval API records.
+         * @description Return the caller's subject and access to workflow authoring.
          */
         get: operations["get_actor_v1_platform_me_get"];
         put?: never;
@@ -284,6 +284,23 @@ export interface paths {
         put?: never;
         /** Create Workflow */
         post: operations["create_workflow_v1_workflows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/check-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Rules */
+        post: operations["check_rules_v1_workflows_check_rules_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -626,11 +643,16 @@ export interface components {
         };
         /**
          * ActorResponse
-         * @description Authenticated caller subject recorded by Core approval and audit APIs.
+         * @description Authenticated caller and workflow permissions in Core.
          */
         ActorResponse: {
             /** Subject */
             subject: string;
+            /**
+             * Can Edit Workflows
+             * @default false
+             */
+            can_edit_workflows: boolean;
         };
         /**
          * Agg
@@ -2533,6 +2555,20 @@ export interface components {
             updated_at: string;
             definition: components["schemas"]["WorkflowDefinition-Output"];
         };
+        /** WorkflowRuleCheck */
+        WorkflowRuleCheck: {
+            /** Ruleid */
+            ruleId: string;
+            /** Issues */
+            issues: string[];
+            /** Checks */
+            checks: string[];
+        };
+        /** WorkflowRuleChecks */
+        WorkflowRuleChecks: {
+            /** Rules */
+            rules: components["schemas"]["WorkflowRuleCheck"][];
+        };
         /** WorkflowSourceAssignment */
         WorkflowSourceAssignment: {
             /** Artifact Id */
@@ -3117,6 +3153,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_rules_v1_workflows_check_rules_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowDefinition-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRuleChecks"];
                 };
             };
             /** @description Validation Error */

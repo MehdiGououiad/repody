@@ -7,7 +7,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { useCan, useNavItems } from "@/components/auth/access-context";
+import { useCanCreateWorkflow, useCan, useNavItems } from "@/components/auth/access-context";
 import { UserMenu } from "@/components/auth/user-menu";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -97,7 +97,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           : idpNavItems;
 
   const canReadMetrics = useCan("metrics:read");
-  const canWriteWorkflow = useCan("workflow:write");
+  const canWriteWorkflow = useCanCreateWorkflow();
 
   const quickCreate =
     activeWorkspace === "idp" && hasIdp && canWriteWorkflow

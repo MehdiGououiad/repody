@@ -83,3 +83,69 @@ test("launches a published Core workflow with a template for each uploaded file"
   });
   expect(legacyRequests).toEqual([]);
 });
+
+test("authors, previews and publishes a Core workflow with the IDP API stopped", async ({
+  page,
+  request,
+}) => {
+  const legacyRequests: string[] = [];
+  page.on("request", (event) => {
+    if (/^\/api\/v1\/(workflows|runs)(\/|$)/.test(new URL(event.url()).pathname)) {
+      legacyRequests.push(event.url());
+    }
+  });
+  await page.goto(`${base}/workflows`);
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /New workflow/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "New workflow" });
+  await dialog.getByRole("textbox", { name: "Workflow name" }).fill("Core browser authoring");
+  await dialog.getByRole("textbox", { name: "First document" }).fill("Invoice");
+  await dialog.getByRole("button", { name: "Create workflow" }).click();
+  await page.getByRole("button", { name: "Add field" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Invoice reference");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page).toHaveURL(/\/workflows\/wf-[^/]+\/edit\?owner=core/);
+  const workflowId = new URL(page.url()).pathname.split("/").at(-2);
+  const draftPath = `${base}/api/core/v1/workflows/${workflowId}`;
+  const draft = await (await request.get(draftPath)).json();
+  expect(draft).toMatchObject({
+    name: "Core browser authoring",
+    published_version: null,
+    definition: {
+      documents: [{ documentType: "Invoice", schema: [{ name: "Invoice reference" }] }],
+    },
+  });
+
+  await page.getByRole("button", { name: /Preview & publish/ }).click();
+  const runTest = page.getByRole("button", { name: "Run draft test" });
+  await expect(runTest).toBeDisabled();
+  await page
+    .locator('section[aria-label="Preview & publish"] input[type="file"]')
+    .setInputFiles(path.join(process.cwd(), "e2e", "fixtures", "documents", "Facture.pdf"));
+  await runTest.click();
+  const caseLink = page.getByRole("link", { name: "Open test case" });
+  await expect(caseLink).toHaveAttribute("href", /\/cases\/case-.*\?pipelineId=pipe-/);
+  const href = await caseLink.getAttribute("href");
+  if (!href) throw new Error("The draft test did not return its case link.");
+  const pipelineId = new URL(href, base).searchParams.get("pipelineId");
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(`${base}/api/core/v1/pipelines/${pipelineId}`);
+        return (await response.json()).status;
+      },
+      { timeout: 120_000 },
+    )
+    .toBe("done");
+  expect((await (await request.get(draftPath)).json()).published_version).toBeNull();
+
+  await page.getByRole("button", { name: "Publish version" }).click();
+  await expect
+    .poll(async () => (await (await request.get(draftPath)).json()).published_version)
+    .toBe(1);
+  await page.goto(`${base}/workflows`);
+  await expect(page.getByRole("link", { name: "Core browser authoring" })).toBeVisible();
+  expect(legacyRequests).toEqual([]);
+});
