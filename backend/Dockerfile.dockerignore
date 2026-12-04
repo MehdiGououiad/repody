@@ -3,6 +3,8 @@
 *
 !pyproject.toml
 !uv.lock
+!packages/repody-common/pyproject.toml
+!packages/repody-common/src/**
 !backend/pyproject.toml
 !backend/alembic.ini
 !backend/alembic/**

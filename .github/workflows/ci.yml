@@ -55,6 +55,7 @@ jobs:
             # A change to this workflow runs the jobs it changes.
             backend:
               - 'backend/**'
+              - 'packages/repody-common/**' # IDP's contracts with Core
               - 'pyproject.toml' # the uv workspace and its lockfile
               - 'uv.lock'
               - 'lib/api/openapi.json'
@@ -137,6 +138,7 @@ jobs:
         run: |
           uv sync --locked --no-install-workspace --no-build --package repody
           wheels="$(mktemp -d)"
+          uv build --wheel --out-dir "$wheels" ../packages/repody-common
           uv build --wheel --out-dir "$wheels" .
           uv pip install --no-deps --no-build "$wheels"/*.whl
       - name: Lint and format check (ruff)
@@ -191,6 +193,7 @@ jobs:
         run: |
           uv sync --locked --no-install-workspace --no-build --package repody
           wheels="$(mktemp -d)"
+          uv build --wheel --out-dir "$wheels" ../packages/repody-common
           uv build --wheel --out-dir "$wheels" .
           uv pip install --no-deps --no-build "$wheels"/*.whl
       - name: Pytest (unit + integration, Postgres + Alembic)

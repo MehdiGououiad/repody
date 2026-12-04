@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
+from repody_common.contracts import ArtifactRef, IdpDocumentContext, IdpStageInput, IdpStageOutput
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -17,7 +18,6 @@ from repody.infra import db
 from repody.infra.models import Run, RunDocument
 from repody.infra.storage import ObjectBucketNotAllowedError, ObjectTooLargeError, get_store
 from repody.schemas.run import ExtractionMeta
-from repody.schemas.stage import ArtifactRef, IdpDocumentContext, IdpStageInput, IdpStageOutput
 from repody.settings import get_settings
 
 _LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")

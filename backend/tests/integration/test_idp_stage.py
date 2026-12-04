@@ -5,11 +5,11 @@ import io
 import json
 
 import pytest
+from repody_common.contracts import ArtifactRef, CaseRef, IdpStageInput
 
 from repody.app.errors import AppError
 from repody.app.stage import execute_idp_stage
 from repody.infra.storage import get_store
-from repody.schemas.stage import ArtifactRef, CaseRef, IdpStageInput
 from tests.files import PDF
 from tests.integration.helpers import condition, invoice_workflow, rule
 

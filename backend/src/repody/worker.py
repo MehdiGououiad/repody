@@ -33,6 +33,7 @@ from hatchet_sdk import (
 from hatchet_sdk.exceptions import NonRetryableException
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 from pydantic import BaseModel
+from repody_common.contracts import IDP_STAGE_TASK, IdpStageInput, IdpStageOutput
 
 from repody.app import maintenance
 from repody.app.errors import AppError
@@ -41,8 +42,7 @@ from repody.app.lifecycle import QUEUE_TIMEOUT
 from repody.app.stage import StageRunFailedError, execute_idp_stage
 from repody.extraction import client
 from repody.infra import db, observability
-from repody.infra.queue import IDP_STAGE_WORKFLOW, MAINTENANCE_WORKFLOW, RUN_WORKFLOW, hatchet
-from repody.schemas.stage import IdpStageInput, IdpStageOutput
+from repody.infra.queue import MAINTENANCE_WORKFLOW, RUN_WORKFLOW, hatchet
 from repody.settings import Settings, get_settings
 
 # Both payload shapes must yield the same key for the same account. Inputs already queued by an
@@ -131,7 +131,7 @@ def build_workflows(
         await maintenance.upkeep()
 
     @hatchet_client.task(
-        name=IDP_STAGE_WORKFLOW,
+        name=IDP_STAGE_TASK,
         input_validator=IdpStageInput,
         execution_timeout=timeout,
         schedule_timeout=QUEUE_TIMEOUT,

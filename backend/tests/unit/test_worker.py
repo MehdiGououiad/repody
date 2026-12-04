@@ -7,12 +7,12 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from hatchet_sdk import DesiredWorkerLabel
 from hatchet_sdk.exceptions import NonRetryableException
+from repody_common.contracts import IDP_STAGE_TASK, CaseRef, IdpStageInput
 
 from repody import worker
 from repody.app.errors import AppError
 from repody.app.stage import StageRunFailedError
-from repody.infra.queue import IDP_STAGE_WORKFLOW, MAINTENANCE_WORKFLOW, RUN_WORKFLOW
-from repody.schemas.stage import CaseRef, IdpStageInput
+from repody.infra.queue import MAINTENANCE_WORKFLOW, RUN_WORKFLOW
 from repody.settings import Settings
 
 
@@ -63,7 +63,7 @@ def test_build_workflows_shares_account_concurrency_and_rate_limits() -> None:
     assert wf_names == [RUN_WORKFLOW, MAINTENANCE_WORKFLOW]
 
     direct_opts = task_options[f"{RUN_WORKFLOW}.process"]
-    stage_opts = task_options[IDP_STAGE_WORKFLOW]
+    stage_opts = task_options[IDP_STAGE_TASK]
     assert direct_opts["concurrency"] == stage_opts["concurrency"]
     assert direct_opts["rate_limits"] == stage_opts["rate_limits"]
     assert direct_opts["concurrency"][0].name == "repody-idp-per-client"
@@ -100,7 +100,7 @@ async def test_extract_and_validate_marks_permanent_errors_non_retryable(
         artifacts=[],
     )
     with pytest.raises(NonRetryableException):
-        await task_fns[IDP_STAGE_WORKFLOW](payload, Mock())
+        await task_fns[IDP_STAGE_TASK](payload, Mock())
 
 
 async def test_extract_and_validate_allows_retry_on_transient_503(
@@ -120,5 +120,5 @@ async def test_extract_and_validate_allows_retry_on_transient_503(
         artifacts=[],
     )
     with pytest.raises(AppError) as exc_info:
-        await task_fns[IDP_STAGE_WORKFLOW](payload, Mock())
+        await task_fns[IDP_STAGE_TASK](payload, Mock())
     assert exc_info.value.status_code == 503
