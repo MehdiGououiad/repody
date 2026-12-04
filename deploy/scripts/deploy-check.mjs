@@ -347,11 +347,7 @@ function samePostgres() {
       /^MODULE_POSTGRES_IMAGE="([^"]+)"/m,
     ],
     // The restore test serves the restored documents with the stack's SeaweedFS.
-    [
-      "deploy/vps/compose.yaml",
-      /image: (chrislusf\/seaweedfs:\S+)/,
-      /^SEAWEEDFS_IMAGE="([^"]+)"/m,
-    ],
+    ["deploy/vps/compose.yaml", /image: (chrislusf\/seaweedfs:\S+)/, /^SEAWEEDFS_IMAGE="([^"]+)"/m],
   ];
   for (const [file, stackPattern, backupPattern] of images) {
     const stack = readFileSync(file, "utf8").match(stackPattern)?.[1];
