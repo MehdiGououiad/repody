@@ -67,6 +67,7 @@ jobs:
         env:
           REPODY_IMAGE_REGISTRY: ${{ steps.images.outputs.registry }}
           REPODY_IMAGE_TAG: ${{ steps.images.outputs.tag }}
+          REPODY_REFRESH_OS_PACKAGES: "true"
         with:
           source: .
           files: |
@@ -76,9 +77,7 @@ jobs:
           push: true
           provenance: mode=max
           sbom: true
-          # Reuse and keep warm the per-image GitHub Actions caches for all five platform targets
-          # (including core and fraud, which CI's platform job does not build). Only master pushes
-          # export cache layers; pre-release tags read master's layers without overwriting them.
+          # Only master pushes export layers to the per-image GitHub Actions caches.
           set: |
             core.cache-from=type=gha,scope=core
             backend.cache-from=type=gha,scope=backend
