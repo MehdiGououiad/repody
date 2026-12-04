@@ -31,7 +31,7 @@ async def extract_source_document(payload: IdpExtractDocumentInput) -> IdpExtrac
     digest = hashlib.sha256(encoded).hexdigest()
     artifact_id = hashlib.sha256(f"{source.artifact_id}:{digest}".encode()).hexdigest()
     key = f"idp-reports/{source.artifact_id}/{digest}.json"
-    await store.put(key, io.BytesIO(encoded), "application/json")
+    await store.put_file(key, io.BytesIO(encoded), "application/json")
     return IdpExtractDocumentOutput(
         report=ArtifactRef(
             artifact_id=f"idp-{artifact_id}",

@@ -3,12 +3,22 @@
 import asyncio
 from collections.abc import Iterable
 from contextlib import closing
-from typing import Any
+from itertools import batched
+from typing import Any, BinaryIO
 
 import boto3
 from botocore.exceptions import ClientError
 
 MISSING_BUCKET_CODES = frozenset({"404", "NoSuchBucket"})
+DELETE_BATCH_SIZE = 1000
+
+
+class ObjectTooLargeError(ValueError):
+    """The object exceeds the caller's read limit."""
+
+
+class ObjectBucketNotAllowedError(ValueError):
+    """The deployment does not permit reads from this bucket."""
 
 
 class S3ObjectStore:
@@ -45,7 +55,7 @@ class S3ObjectStore:
     def _create_bucket_sync(self) -> None:
         config = (
             {}
-            if self._region == "us-east-1"
+            if self._region in ("", "us-east-1")
             else {"CreateBucketConfiguration": {"LocationConstraint": self._region}}
         )
         try:
@@ -65,6 +75,16 @@ class S3ObjectStore:
     async def ensure_bucket(self) -> None:
         """Create the configured bucket if it does not yet exist."""
         await asyncio.to_thread(self._ensure_bucket_sync)
+
+    async def put_file(self, key: str, file: BinaryIO, content_type: str) -> None:
+        """Upload a binary file using boto3's managed multipart transfer."""
+        await asyncio.to_thread(
+            self._client.upload_fileobj,
+            file,
+            self._bucket,
+            key,
+            ExtraArgs={"ContentType": content_type},
+        )
 
     async def put_bytes(
         self,
@@ -105,7 +125,9 @@ class S3ObjectStore:
         """Download raw bytes from an allowed bucket, enforcing ``max_bytes`` when set."""
         source_bucket = bucket or self._bucket
         if source_bucket not in self._source_buckets:
-            raise ValueError("Artifact bucket is not configured for this deployment.")
+            raise ObjectBucketNotAllowedError(
+                "Artifact bucket is not configured for this deployment."
+            )
         if max_bytes is not None and max_bytes < 0:
             raise ValueError("Artifact read limit must be non-negative.")
 
@@ -115,10 +137,10 @@ class S3ObjectStore:
                 if max_bytes is None:
                     return body.read()
                 if (response.get("ContentLength") or 0) > max_bytes:
-                    raise ValueError("Artifact exceeds the read limit.")
+                    raise ObjectTooLargeError("Artifact exceeds the read limit.")
                 data = body.read(max_bytes + 1)
                 if len(data) > max_bytes:
-                    raise ValueError("Artifact exceeds the read limit.")
+                    raise ObjectTooLargeError("Artifact exceeds the read limit.")
                 return data
 
         return await asyncio.to_thread(_get)
@@ -134,6 +156,25 @@ class S3ObjectStore:
             ):
                 raise
 
+    def _delete_batch_sync(self, keys: Iterable[str]) -> list[dict[str, str]]:
+        objects = [{"Key": key} for key in keys]
+        if not objects:
+            return []
+        return self._client.delete_objects(
+            Bucket=self._bucket, Delete={"Objects": objects, "Quiet": True}
+        ).get("Errors", [])
+
+    async def delete_keys(self, keys: list[str]) -> list[dict[str, str]]:
+        """Delete the given keys in S3 batches and return per-object failures."""
+
+        def _delete() -> list[dict[str, str]]:
+            errors: list[dict[str, str]] = []
+            for batch in batched(keys, DELETE_BATCH_SIZE):
+                errors.extend(self._delete_batch_sync(batch))
+            return errors
+
+        return await asyncio.to_thread(_delete) if keys else []
+
     async def delete_prefix_page(self, prefix: str, *, max_keys: int = 100) -> bool:
         """Delete up to ``max_keys`` objects under ``prefix``. Return whether none remain."""
 
@@ -141,13 +182,9 @@ class S3ObjectStore:
             page = self._client.list_objects_v2(
                 Bucket=self._bucket, Prefix=prefix, MaxKeys=max_keys
             )
-            objects = [{"Key": item["Key"]} for item in page.get("Contents", ())]
-            if objects:
-                deleted = self._client.delete_objects(
-                    Bucket=self._bucket, Delete={"Objects": objects, "Quiet": True}
-                )
-                if deleted.get("Errors"):
-                    raise RuntimeError("Object storage did not delete all objects under prefix.")
+            keys = (item["Key"] for item in page.get("Contents", ()))
+            if self._delete_batch_sync(keys):
+                raise RuntimeError("Object storage did not delete all objects under prefix.")
             return not page.get("IsTruncated", False)
 
         try:

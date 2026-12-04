@@ -2314,7 +2314,6 @@ source = { editable = "backend" }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
-    { name = "boto3" },
     { name = "fastapi" },
     { name = "hatchet-sdk" },
     { name = "httpx" },
@@ -2326,7 +2325,7 @@ dependencies = [
     { name = "pyjwt", extra = ["crypto"] },
     { name = "pypdfium2" },
     { name = "python-multipart" },
-    { name = "repody-common" },
+    { name = "repody-common", extra = ["s3"] },
     { name = "sentry-sdk", extra = ["fastapi"] },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "structlog" },
@@ -2355,7 +2354,6 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "asyncpg", specifier = ">=0.32.0" },
-    { name = "boto3", specifier = ">=1.44.16" },
     { name = "fastapi", specifier = ">=0.162.3" },
     { name = "hatchet-sdk", specifier = ">=1.46.0,<2" },
     { name = "hatchet-sdk", extras = ["otel"], marker = "extra == 'otel'", specifier = ">=1.46.0,<2" },
@@ -2372,7 +2370,7 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
     { name = "python-multipart", specifier = ">=0.0.33" },
-    { name = "repody-common", editable = "packages/repody-common" },
+    { name = "repody-common", extras = ["s3"], editable = "packages/repody-common" },
     { name = "sentry-sdk", extras = ["fastapi"], specifier = ">=2.74.0,<3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.9" },
     { name = "structlog", specifier = ">=26.1.0" },

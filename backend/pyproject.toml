@@ -4,8 +4,8 @@ version = "1.0.0"
 description = "Repody — document audit platform backend"
 requires-python = ">=3.14"
 dependencies = [
-  # The contracts with Core (repody_common.contracts), shared through the uv workspace
-  "repody-common",
+  # Shared task contracts and S3 adapter.
+  "repody-common[s3]",
   # HTTP API
   "fastapi>=0.162.3",
   "uvicorn[standard]>=0.55.0",
@@ -25,8 +25,7 @@ dependencies = [
   "openai>=3.49.0",
   "pypdfium2>=5.15.2",
   "pillow>=13.0.0",
-  # Storage, auth, logs and errors
-  "boto3>=1.44.16",
+  # Auth, logs and errors
   "pyjwt[crypto]>=2.15.1",
   "structlog>=26.1.0",
   "sentry-sdk[fastapi]>=2.74.0,<3", # 3.x is a breaking major: its own upgrade

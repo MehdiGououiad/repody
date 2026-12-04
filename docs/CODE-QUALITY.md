@@ -42,7 +42,8 @@ is made an error on purpose.
   third-party framework demands (Starlette middleware, SDK adapters). Behaviour
   lives in module-level functions that take their state explicitly. A
   swappable dependency is a `typing.Protocol` with one real implementation
-  and a test fake - see `Store` in `backend/src/repody/infra/storage.py`.
+  and a test fake. IDP's storage protocol in `backend/src/repody/infra/storage.py`
+  uses the same `repody_common.storage.S3ObjectStore` implementation as Core and Fraud.
 - **No pass-through re-exports.** Import from the module that defines a symbol.
   A barrel is acceptable only for a types-only module that is erased at compile
   time, such as `lib/types.ts`.
