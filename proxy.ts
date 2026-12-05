@@ -52,12 +52,14 @@ function withCookies(response: NextResponse, token: Token): NextResponse {
 type UpstreamTarget = { origin: string; upstreamPath: string } | "unconfigured" | null;
 
 const LEGACY_IDP_PAGES = ["/dashboard", "/operations", "/audits", "/admin"];
+const ACCESS_REQUEST_PATH = "/api/v1/access-requests";
 
 function pageAt(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
 
 function moduleForPath(path: string): ModuleId | null {
+  if (path === ACCESS_REQUEST_PATH && !legacyIdpConfigured()) return null;
   if (path.startsWith("/api/core/v1/fraud/") || pageAt(path, "/fraud")) return "fraud";
   if (
     path.startsWith("/api/idp/v1/") ||
@@ -72,6 +74,10 @@ function moduleForPath(path: string): ModuleId | null {
 }
 
 function resolveUpstream(path: string): UpstreamTarget {
+  if (path === ACCESS_REQUEST_PATH && !legacyIdpConfigured()) {
+    const origin = coreOrigin();
+    return origin ? { origin, upstreamPath: "/v1/access-requests" } : "unconfigured";
+  }
   if (path.startsWith("/api/core/v1/")) {
     const origin = coreOrigin();
     return origin ? { origin, upstreamPath: path.replace(/^\/api\/core/, "") } : "unconfigured";

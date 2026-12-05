@@ -37,6 +37,8 @@ class TenantDirectory(Protocol):
 
     async def user(self, user_id: str) -> KcUser: ...
 
+    async def find_user(self, email: str) -> KcUser | None: ...
+
     async def user_groups(self, user_id: str) -> list[KcGroup]: ...
 
     async def create_user(
@@ -65,6 +67,14 @@ async def list_tenants(directory: TenantDirectory, *, offset: int, limit: int) -
 async def ensure_tenant(
     directory: TenantDirectory, store: CoreStore, *, account_id: str, actor_sub: str
 ) -> Tenant:
+    group, created = await ensure_group(directory, account_id)
+    await store.audit_tenant_provisioning(
+        actor_sub=actor_sub, account_id=group.name, group_id=group.id, created=created
+    )
+    return Tenant(account_id=group.name)
+
+
+async def ensure_group(directory: TenantDirectory, account_id: str) -> tuple[KcGroup, bool]:
     group = await directory.group(account_id)
     created = False
     if group is None:
@@ -75,12 +85,7 @@ async def ensure_tenant(
             # Two API instances may try to provision the same Keycloak group.
             if exc.status != 409 or (group := await directory.group(account_id)) is None:
                 raise
-    # The event records the request, including a retry after Keycloak succeeded
-    # but Core could not commit its audit entry.
-    await store.audit_tenant_provisioning(
-        actor_sub=actor_sub, account_id=group.name, group_id=group.id, created=created
-    )
-    return Tenant(account_id=group.name)
+    return group, created
 
 
 async def list_members(
@@ -113,7 +118,7 @@ def _member_view(user: KcUser) -> TenantMember:
     )
 
 
-async def _managed_member(
+async def require_managed_member(
     directory: TenantDirectory, store: CoreStore, group: KcGroup, user_id: str
 ) -> KcUser:
     await store.lock_tenant_member(user_id)
@@ -143,25 +148,32 @@ async def invite_member(
     request: TenantMemberInvite,
 ) -> TenantMemberCredential:
     group = await _tenant_group(directory, account_id)
+    credential = await invite_identity(directory, store, group, request)
+    await store.audit_tenant_member_change(
+        actor_sub=actor_sub,
+        account_id=account_id,
+        user_id=credential.user.id,
+        action="tenant.member.invited",
+        detail={"role": request.role},
+    )
+    return credential
+
+
+async def invite_identity(
+    directory: TenantDirectory, store: CoreStore, group: KcGroup, request: TenantMemberInvite
+) -> TenantMemberCredential:
     user_id = await directory.create_user(
         email=request.email,
         first_name=request.first_name,
         last_name=request.last_name,
         tenant=group,
     )
-    await _managed_member(directory, store, group, user_id)
+    await require_managed_member(directory, store, group, user_id)
     password = secrets.token_urlsafe(24)
     await directory.set_role(user_id, request.role, MANAGED_ROLES)
     await directory.set_temporary_password(user_id, password)
     await directory.set_enabled(user_id, True)
     user = await directory.user(user_id)
-    await store.audit_tenant_member_change(
-        actor_sub=actor_sub,
-        account_id=account_id,
-        user_id=user_id,
-        action="tenant.member.invited",
-        detail={"role": request.role},
-    )
     return TenantMemberCredential(user=_member_view(user), temporary_password=password)
 
 
@@ -175,7 +187,7 @@ async def change_member(
     request: TenantMemberChange,
 ) -> TenantMember:
     group = await _tenant_group(directory, account_id)
-    await _managed_member(directory, store, group, user_id)
+    await require_managed_member(directory, store, group, user_id)
     if request.enabled is False:
         await directory.set_enabled(user_id, False)
     if request.role is not None:
@@ -204,7 +216,7 @@ async def reset_member_password(
     directory: TenantDirectory, store: CoreStore, *, account_id: str, user_id: str, actor_sub: str
 ) -> TenantMemberCredential:
     group = await _tenant_group(directory, account_id)
-    user = await _managed_member(directory, store, group, user_id)
+    user = await require_managed_member(directory, store, group, user_id)
     password = secrets.token_urlsafe(24)
     await directory.set_temporary_password(user_id, password)
     await directory.logout(user_id)
@@ -222,7 +234,7 @@ async def remove_member(
     directory: TenantDirectory, store: CoreStore, *, account_id: str, user_id: str, actor_sub: str
 ) -> None:
     group = await _tenant_group(directory, account_id)
-    await _managed_member(directory, store, group, user_id)
+    await require_managed_member(directory, store, group, user_id)
     await directory.set_enabled(user_id, False)
     await directory.logout(user_id)
     await directory.leave(user_id, group.id)

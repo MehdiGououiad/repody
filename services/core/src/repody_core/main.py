@@ -4,10 +4,12 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from repody_common.keycloak_admin import KeycloakAdmin, KeycloakError
 from repody_core.api import (
+    access,
     approvals,
     audit,
     cases,
@@ -97,6 +99,14 @@ def create_app() -> FastAPI:
     """Create the ``repody-core`` FastAPI application."""
     app = FastAPI(title="Repody Core", version="0.1.0", lifespan=lifespan)
     app.add_middleware(BodyLimitMiddleware, max_bytes=MAX_REQUEST_BODY_BYTES)
+    settings = get_settings()
+    if settings.access_requests_enabled:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[str(settings.access_request_origin).rstrip("/")],
+            allow_methods=["POST"],
+            allow_headers=["Content-Type"],
+        )
 
     @app.exception_handler(CoreError)
     async def core_error(_request: Request, exc: CoreError) -> JSONResponse:
@@ -113,6 +123,7 @@ def create_app() -> FastAPI:
         workflows.router,
         credits.router,
         tenants.router,
+        access.router,
         fraud.router,
         approvals.router,
         audit.router,

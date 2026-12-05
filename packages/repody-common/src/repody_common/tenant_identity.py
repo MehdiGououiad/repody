@@ -6,6 +6,7 @@ from pydantic import StringConstraints
 
 ClientRole = Literal["viewer", "operator", "admin"]
 CLIENT_ROLES: tuple[ClientRole, ...] = ("viewer", "operator", "admin")
+CLIENT_SLUG = r"^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$"
 Email = Annotated[
     str,
     StringConstraints(

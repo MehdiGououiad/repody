@@ -99,6 +99,13 @@ class CreditsRepoMixin(AuditRepoMixin):
     async def grant_credits(
         self, grant: CreditGrantRequest, *, request_key: str, actor_sub: str
     ) -> CreditGrant:
+        receipt = await self._grant_credits(grant, request_key=request_key, actor_sub=actor_sub)
+        await self._session.commit()
+        return receipt
+
+    async def _grant_credits(
+        self, grant: CreditGrantRequest, *, request_key: str, actor_sub: str
+    ) -> CreditGrant:
         stmt = (
             insert(CreditEntry)
             .values(
@@ -141,7 +148,6 @@ class CreditsRepoMixin(AuditRepoMixin):
             resource_id=row.id,
             detail={"amount": grant.amount, "note": grant.note},
         )
-        await self._session.commit()
         return CreditGrant.model_validate(row)
 
     async def list_credit_usage(
