@@ -55,6 +55,9 @@ class CoreSettings(BaseSettings):
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None
+    keycloak_internal_issuer: str | None = None
+    keycloak_admin_client_id: str = "repody-admin"
+    keycloak_admin_client_secret: SecretStr | None = None
 
     # Offline Ed25519 license
     license_token: SecretStr | None = None

@@ -50,6 +50,7 @@ CORE_PERMISSIONS: dict[str, frozenset[str]] = {
             "audit:read",
             "audit:verify",
             "credits:grant",
+            "clients:manage",
         }
     ),
 }

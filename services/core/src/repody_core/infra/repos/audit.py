@@ -67,6 +67,19 @@ class AuditRepoMixin:
         self._session.add(row)
         return row
 
+    async def audit_tenant_provisioning(
+        self, *, actor_sub: str, account_id: str, group_id: str, created: bool
+    ) -> None:
+        await self._append_audit(
+            actor_sub=actor_sub,
+            account_id=account_id,
+            module="core",
+            action="tenant.provisioned",
+            resource_id=group_id,
+            detail={"created": created},
+        )
+        await self._session.commit()
+
     async def list_audit_events(
         self,
         *,

@@ -75,6 +75,9 @@ payloads, and Core and the agents restart at different moments.
   Core owns workflow and run state, while the IDP worker uses Hatchet and object storage.
   The modular profile does not start the legacy API or provision its database. The legacy
   stage and API remain available in installations that still run the legacy backend.
+- Core can provision and list tenant groups and read their membership through the same
+  Keycloak Admin REST client used by the legacy IDP API. Keycloak is the identity store.
+  Core records provisioning requests in its audit ledger.
 - Fraud's outputs are unchanged. Core keeps them; Fraud's `fraud_analyses`, `fraud_findings`,
   `document_fingerprints` and `fraud_policies` tables go. Fraud's database is left in place for
   the owner to drop.

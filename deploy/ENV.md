@@ -130,7 +130,7 @@ The web app reads where it points at runtime:
 
 ## Admin area
 
-Platform admins manage client companies in Repody (**Admin** in the sidebar): create a client
+The legacy **Admin** page lets platform admins manage client companies: create a client
 (its Keycloak group), invite its users with a one-time password, change their role, disable or
 remove them, give credits, hand a workflow to a client, see this month's GPU spend, and read the
 audit log of every change. Keycloak stays the source of truth for users and passwords.
@@ -155,6 +155,26 @@ this account grant any realm role, so keep its secret like the others.
 1.5:** set `KEYCLOAK_ADMIN_CLIENT_SECRET` in `.env`, deploy, then run once on the server, from
 `/opt/repody`: `sh setup-admin-client.sh` (copied from `deploy/keycloak/`). It is safe to run
 again.
+
+### Core tenant directory
+
+On a modular installation, platform admins can list tenant groups with
+`GET /v1/admin/tenants`, provision a tenant with `PUT /v1/admin/tenants/{account_id}`,
+and list members with `GET /v1/admin/tenants/{account_id}/members` on Core.
+Account IDs start with `client-`. Both list endpoints accept `limit` and `offset`
+and return `next_offset`. Provisioning is safe to retry and each successful
+request writes a Core audit event with the Keycloak group ID and whether it was
+created. Core reads membership from Keycloak.
+
+Set `KEYCLOAK_ADMIN_CLIENT_SECRET` in modular Compose to configure the Core API.
+On a fresh bundled realm it also supplies the imported `repody-admin` client.
+For an existing realm, use the configured client's secret. Set
+`OIDC_INTERNAL_ISSUER` to the realm URL reachable from Core when using an external
+realm. Outside Compose, the corresponding Core settings are
+`REPODY_CORE_KEYCLOAK_ADMIN_CLIENT_SECRET`, `REPODY_CORE_KEYCLOAK_ADMIN_CLIENT_ID`
+(default `repody-admin`) and `REPODY_CORE_KEYCLOAK_INTERNAL_ISSUER` (defaults to the OIDC
+issuer). The directory requires OIDC and this admin client. The service credential is
+configured on the Core API only among Repody application services in the modular stack.
 
 ## Access requests
 
