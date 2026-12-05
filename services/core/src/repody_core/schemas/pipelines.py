@@ -179,6 +179,12 @@ class PipelineTaskInput(BaseModel):
     case: CaseRef
     stages: list[PipelineStage] = Field(default_factory=list)
     approval_id: str | None = None
+    idp_page_limit: int | None = Field(default=None, ge=1, le=200)
+
+
+class ExtractionCreditStart(BaseModel):
+    pipeline_id: str
+    stage_index: int = Field(ge=0)
 
 
 class PipelineApprovalRequest(BaseModel):

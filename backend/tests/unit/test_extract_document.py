@@ -8,6 +8,23 @@ from repody_common.contracts import ArtifactRef, ExtractionMeta, IdpExtractDocum
 from repody_common.document_templates import DocumentDef
 
 from repody.app import extract_document
+from repody.extraction import pipeline
+
+
+async def test_capped_pdf_is_rejected_before_inference(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pipeline, "_pages_to_send", lambda *_: 3)
+    ask = AsyncMock()
+    monkeypatch.setattr(pipeline, "_render_and_ask", ask)
+
+    with pytest.raises(pipeline.PageLimitError, match="2-page extraction limit"):
+        await pipeline.extract(
+            DocumentDef(id="transcript", markdown_extraction=True),
+            b"%PDF",
+            "application/pdf",
+            page_limit=2,
+        )
+
+    ask.assert_not_awaited()
 
 
 async def test_source_download_waits_for_a_document_slot(monkeypatch: pytest.MonkeyPatch) -> None:

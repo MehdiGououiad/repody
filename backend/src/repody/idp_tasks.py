@@ -14,7 +14,9 @@ from hatchet_sdk import (
 from hatchet_sdk.exceptions import NonRetryableException
 from hatchet_sdk.runnables.workflow import Standalone
 from repody_common.contracts import (
+    IDP_CAPPED_EXTRACT_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
+    IdpCappedExtractDocumentInput,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
@@ -62,14 +64,12 @@ def idp_rate_limits(settings: Settings) -> list[RateLimit] | None:
     ]
 
 
-def build_extract_document_task(
-    hatchet_client: Hatchet, settings: Settings
-) -> Standalone[IdpExtractDocumentInput, IdpExtractDocumentOutput]:
-    """Register the per-document contract used by Core's workflow tasks."""
-
+def _build_extract_task[T: IdpExtractDocumentInput](
+    hatchet_client: Hatchet, settings: Settings, name: str, validator: type[T]
+) -> Standalone[T, IdpExtractDocumentOutput]:
     @hatchet_client.task(
-        name=IDP_EXTRACT_DOCUMENT_TASK,
-        input_validator=IdpExtractDocumentInput,
+        name=name,
+        input_validator=validator,
         execution_timeout=timedelta(minutes=settings.run_timeout_minutes),
         schedule_timeout=QUEUE_TIMEOUT,
         retries=3,
@@ -79,9 +79,7 @@ def build_extract_document_task(
         concurrency=idp_concurrency(settings),
         rate_limits=idp_rate_limits(settings),
     )
-    async def extract_document(
-        input: IdpExtractDocumentInput, _ctx: Context
-    ) -> IdpExtractDocumentOutput:
+    async def extract_document(input: T, _ctx: Context) -> IdpExtractDocumentOutput:
         try:
             return await extract_source_document(input)
         except AppError as exc:
@@ -90,3 +88,18 @@ def build_extract_document_task(
             raise
 
     return extract_document
+
+
+def build_extract_document_tasks(
+    client: Hatchet, settings: Settings
+) -> tuple[
+    Standalone[IdpExtractDocumentInput, IdpExtractDocumentOutput],
+    Standalone[IdpCappedExtractDocumentInput, IdpExtractDocumentOutput],
+]:
+    """Keep the original task available during the staged worker upgrade."""
+    return (
+        _build_extract_task(client, settings, IDP_EXTRACT_DOCUMENT_TASK, IdpExtractDocumentInput),
+        _build_extract_task(
+            client, settings, IDP_CAPPED_EXTRACT_TASK, IdpCappedExtractDocumentInput
+        ),
+    )

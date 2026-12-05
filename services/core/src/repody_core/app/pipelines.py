@@ -13,6 +13,7 @@ from repody_common.contracts import (
     FraudPostVerifyInput,
     FraudPreCheckInput,
     FraudScanInput,
+    IdpCappedExtractDocumentInput,
     IdpDocumentContext,
     IdpExtractDocumentInput,
     IdpStageInput,
@@ -49,6 +50,7 @@ from repody_core.schemas.pipelines import (
     PublishedWorkflowStage,
     StartPipelineRequest,
 )
+from repody_core.settings import get_settings
 from repody_rules import Document
 
 STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
@@ -205,11 +207,18 @@ async def prepare_pipeline(
             if a.kind == "source_document"
         ],
     )
+    settings = get_settings()
+    credit_holds = (
+        _estimate_credit_holds(stages, case_ref, settings.credit_page_limit)
+        if settings.credits_enforced and case.account_id is not None
+        else {}
+    )
     pipeline_id = new_id("pipe")
     task_input = PipelineTaskInput(
         pipeline_run_id=pipeline_id,
         case=case_ref,
         stages=stages,
+        idp_page_limit=settings.credit_page_limit if credit_holds else None,
     )
     if len(task_input.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
         raise CoreError(422, "The complete pipeline input exceeds the 256 KiB task payload limit.")
@@ -222,8 +231,23 @@ async def prepare_pipeline(
         dispatch_input=task_input,
         kind=kind,
         idempotency_key=idempotency_key,
+        credit_holds=credit_holds,
     )
     return run, task_input
+
+
+def _estimate_credit_holds(
+    stages: list[PipelineStage], case: CaseRef, page_limit: int
+) -> dict[int, int]:
+    mime_by_id = {artifact.artifact_id: artifact.mime_type for artifact in case.artifacts}
+    return {
+        position: sum(
+            1 if mime_by_id[document.artifact_id].startswith("image/") else page_limit
+            for document in stage.documents
+        )
+        for position, stage in enumerate(stages)
+        if isinstance(stage, IdpExtractionStage)
+    }
 
 
 async def dispatch_prepared_pipeline(
@@ -312,6 +336,7 @@ async def execute_pipeline_stages(
     invoker: StageInvoker,
     wait_for_approval: Callable[[PipelineApprovalRequest], Awaitable[PipelineApprovalState]],
     on_stage_result: Callable[[PipelineStageRecord], Awaitable[None]] | None = None,
+    begin_extraction: Callable[[int], Awaitable[bool]] | None = None,
     storage: CaseArtifactStorage | None = None,
 ) -> dict[str, Any]:
     """Execute ordered cross-module pipeline stages using child tasks and HITL waits."""
@@ -438,6 +463,11 @@ async def execute_pipeline_stages(
             if idp_out.outcome == "warning" and not later_gate:
                 gate = FourEyesGateStage(stage_name="idp_review")
         elif isinstance(stage, (IdpDocumentsStage, PublishedWorkflowStage)):
+            if task_input.idp_page_limit is not None:
+                if begin_extraction is None:
+                    raise RuntimeError("A capped extraction needs a Core credit reservation.")
+                if not await begin_extraction(position):
+                    return finish("cancelled")
             later_stages = stages[position + 1 :]
             carry_fields = any(
                 isinstance(step, (FraudPostVerifyStage, FraudScanStage, FourEyesGateStage))
@@ -575,12 +605,22 @@ async def _extract_documents(
 ) -> tuple[PipelineStageRecord, dict[str, Any] | None, dict[str, IdpDocumentContext]]:
     case = task_input.case
     by_id = {artifact.artifact_id: artifact for artifact in artifacts}
-    inputs = [
+    inputs: list[IdpExtractDocumentInput] = [
         IdpExtractDocumentInput(
             account_id=case.account_id, source=by_id[entry.artifact_id], template=entry.template
         )
         for entry in stage.documents
     ]
+    if task_input.idp_page_limit is not None:
+        inputs = [
+            IdpCappedExtractDocumentInput(
+                account_id=document.account_id,
+                source=document.source,
+                template=document.template,
+                page_limit=task_input.idp_page_limit,
+            )
+            for document in inputs
+        ]
     results = await invoker.extract_documents(inputs, stage_id=stage_id)
     documents = []
     for entry, result in zip(stage.documents, results, strict=True):

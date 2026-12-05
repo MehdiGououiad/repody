@@ -285,6 +285,8 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
     assert usage == {
         "account_id": None,
         "balance": -2,
+        "held": 0,
+        "available": -2,
         "credits_granted": 0,
         "pages_charged": 2,
         "extraction_stages": 1,
@@ -301,7 +303,68 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
             client.get(f"{CORE}/credits/usage", params={"account_id": "client-smoke"}), 200
         )["accounts"]
         assert tenant["balance"] == tenant["credits_granted"] == 10
+        check_credit_admission(client, pdf)
     print("PASS Core workflow lifecycle, IDP extraction, rules, and credits", flush=True)
+
+
+def check_credit_admission(client: httpx.Client, pdf: bytes) -> None:
+    account = "client-credit-test"
+    case = data(
+        client.post(
+            f"{CORE}/cases/with-files",
+            data={"case": '{"account_id":"client-credit-test"}'},
+            files={"files": ("invoice.pdf", pdf, PDF_MIME_TYPE)},
+        ),
+        201,
+    )
+    [source] = case["artifacts"]
+    url = f"{CORE}/cases/{case['id']}/pipelines"
+    definition = {
+        "stages": [
+            {
+                "kind": "idp_documents",
+                "documents": [
+                    {
+                        "artifact_id": source["id"],
+                        "template": {
+                            "id": "invoice",
+                            "schema": [
+                                {"id": "total", "name": "Invoice Total", "templateType": "number"}
+                            ],
+                        },
+                    }
+                ],
+            }
+        ]
+    }
+    assert client.post(url, json=definition).status_code == 402
+    grant = {"account_id": account, "amount": 2, "note": "Compose admission test"}
+    data(
+        client.post(
+            f"{CORE}/credits/grants", json=grant, headers={"Idempotency-Key": "admission-test"}
+        ),
+        201,
+    )
+    run = data(client.post(url, json=definition), 202)
+
+    def finished() -> bool | None:
+        pipeline = data(client.get(f"{CORE}/pipelines/{run['id']}"), 200)
+        assert pipeline["status"] not in {"failed", "rejected", "waiting_approval"}, pipeline.get(
+            "error"
+        )
+        return True if pipeline["status"] == "done" else None
+
+    eventually(finished, 180, "credit-reserved IDP extraction")
+    [usage] = data(client.get(f"{CORE}/credits/usage", params={"account_id": account}), 200)[
+        "accounts"
+    ]
+    assert (usage["balance"], usage["held"], usage["available"], usage["pages_charged"]) == (
+        1,
+        0,
+        1,
+        1,
+    )
+    print("PASS Core refused unfunded work, then settled a capped IDP task", flush=True)
 
 
 def check_fraud(
@@ -431,6 +494,8 @@ def build_environment(image_tag: str, model_url: str | None) -> dict[str, str]:
         "HATCHET_ADMIN_PASSWORD": "Aa!" + secrets.token_hex(24),
         "KEYCLOAK_BOOTSTRAP_PASSWORD": secrets.token_hex(24),
         "OIDC_ENABLED": "false",
+        "REPODY_CORE_CREDITS_ENFORCED": "true",
+        "REPODY_CORE_CREDIT_PAGE_LIMIT": "2",
         "DEPLOYMENT_ENVIRONMENT": "development",
         "REPODY_LICENSE_TOKEN": license_token,
         "REPODY_LICENSE_PUBLIC_KEY_PEM": public_pem,

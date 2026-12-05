@@ -209,6 +209,8 @@ Core Spine reads `REPODY_CORE_*` through [`services/core/src/repody_core/setting
 | `REPODY_CORE_LICENSE_TOKEN` / `_LICENSE_PUBLIC_KEY_PEM`            | unset                         | Offline Ed25519 license JWT and public key PEM (secret)                                   |
 | `REPODY_CORE_OIDC_ENABLED` / `_ISSUER` / `_AUDIENCE` / `_JWKS_URL` | `false`                       | Keycloak JWT verification (`REPODY_CORE_TENANCY`, as `AUDIT_TENANCY`, scopes the tenants) |
 | `REPODY_CORE_ALLOW_LEGACY_IDP_STAGE`                               | `true`                        | Allow the legacy `idp` stage. Modular Compose sets this to `false`.                       |
+| `REPODY_CORE_CREDITS_ENFORCED`                                     | `false`                       | Require a reservation before scheduling native tenant IDP work.                           |
+| `REPODY_CORE_CREDIT_PAGE_LIMIT`                                    | `20`                          | Maximum reserved credits per PDF when Core enforces balances.                             |
 | `REPODY_CORE_HATCHET_ENABLED` / `_WORKER_CONCURRENCY`              | `false` / `8`                 | Durable pipeline scheduling and `pool=core` worker slots                                  |
 | `REPODY_CORE_APPROVAL_SLA_HOURS`                                   | `72`                          | Four-Eyes review SLA target                                                               |
 

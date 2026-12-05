@@ -11,6 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
 from repody_common.contracts import (
+    IDP_CAPPED_EXTRACT_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
     ArtifactRef,
     CaseRef,
@@ -427,6 +428,7 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     await invoker.run_fraud_scan(FraudScanInput(case=case, artifacts=[], stage_id="pipe:3"))
 
     assert set(fake.stubs.registered) == {
+        IDP_CAPPED_EXTRACT_TASK,
         IDP_EXTRACT_DOCUMENT_TASK,
         IDP_STAGE_TASK,
         FRAUD_PRE_CHECK_TASK,

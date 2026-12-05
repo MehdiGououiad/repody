@@ -44,7 +44,7 @@ from repody.app.stage import StageRunFailedError, execute_idp_stage
 from repody.extraction import client
 from repody.idp_tasks import (
     NON_RETRYABLE_STATUSES,
-    build_extract_document_task,
+    build_extract_document_tasks,
     idp_concurrency,
     idp_rate_limits,
 )
@@ -124,7 +124,7 @@ def build_workflows(
                 raise NonRetryableException(exc.detail) from exc
             raise
 
-    return [runs, upkeep, extract_and_validate, build_extract_document_task(hatchet_client, cfg)]
+    return [runs, upkeep, extract_and_validate, *build_extract_document_tasks(hatchet_client, cfg)]
 
 
 async def lifespan() -> AsyncGenerator[None]:

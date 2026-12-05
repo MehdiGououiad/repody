@@ -4,6 +4,7 @@ from functools import lru_cache
 from typing import Annotated, Any, Self, get_args
 
 from pydantic import (
+    Field,
     NonNegativeInt,
     PositiveFloat,
     PositiveInt,
@@ -72,6 +73,8 @@ class CoreSettings(BaseSettings):
     # Hatchet orchestration
     hatchet_enabled: bool = False
     allow_legacy_idp_stage: bool = True
+    credits_enforced: bool = False
+    credit_page_limit: Annotated[int, Field(ge=1, le=200)] = 20
     worker_concurrency: PositiveInt = 8
     approval_sla_hours: PositiveFloat = 72
 

@@ -127,6 +127,7 @@ async def publish_workflow(
     status_code=202,
     responses={
         202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+        402: {"description": "The account cannot reserve credits for extraction."},
         409: {"description": "The workflow has no published version."},
         413: {"description": "Uploaded files exceed the size limit."},
         415: {"description": "An uploaded file type is unsupported."},

@@ -711,6 +711,16 @@ export interface components {
              */
             balance: number;
             /**
+             * Held
+             * @default 0
+             */
+            held: number;
+            /**
+             * Available
+             * @default 0
+             */
+            available: number;
+            /**
              * Credits Granted
              * @default 0
              */
@@ -3148,6 +3158,13 @@ export interface operations {
                     "application/json": components["schemas"]["PipelineRunResponse"];
                 };
             };
+            /** @description The account cannot reserve credits for extraction. */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3534,6 +3551,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PipelineRunResponse"];
                 };
+            };
+            /** @description The account cannot reserve credits for extraction. */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The workflow has no published version. */
             409: {

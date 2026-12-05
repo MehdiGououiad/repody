@@ -1,6 +1,7 @@
 """Core owns credit grants and records each native extraction debit once."""
 
 import asyncio
+from collections.abc import Callable
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -8,16 +9,23 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.contracts import CaseRef
+from repody_common.entitlements import ModuleId
 from repody_common.ids import new_id
-from repody_core.api.deps import optional_user
-from repody_core.app.ports import CoreStore
+from repody_common.ports import EntitlementProvider
+from repody_core.api.deps import get_dispatcher, get_entitlement_provider, optional_user
+from repody_core.app.ports import CoreStore, PipelineDispatcher
 from repody_core.infra.auth import CoreUser
 from repody_core.infra.models import PipelineRun
 from repody_core.main import create_app
-from repody_core.schemas.cases import CreateCaseRequest
+from repody_core.schemas.cases import ArtifactCreate, CreateCaseRequest
 from repody_core.schemas.errors import ConflictError
-from repody_core.schemas.pipelines import PipelineStageRecord, PipelineTaskInput
-from repody_core.worker import record_pipeline_stage_result
+from repody_core.schemas.pipelines import (
+    ExtractionCreditStart,
+    PipelineStageRecord,
+    PipelineTaskInput,
+)
+from repody_core.settings import get_settings
+from repody_core.worker import begin_extraction_credit, record_pipeline_stage_result
 
 
 async def test_credit_grants_are_idempotent_audited_and_tenant_scoped(
@@ -73,6 +81,8 @@ async def test_credit_grants_are_idempotent_audited_and_tenant_scoped(
             "account_id": "client-atlas",
             "credits_granted": 40,
             "balance": 40,
+            "held": 0,
+            "available": 40,
             "pages_charged": 0,
             "extraction_stages": 0,
         }
@@ -150,3 +160,122 @@ async def test_credit_debit_is_atomic_with_a_native_stage_and_survives_retention
     assert await core_store.list_credit_usage(
         account_id=account, include_all=False, limit=25, offset=0
     ) == [usage]
+
+
+async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecycle(
+    core_store: CoreStore,
+    core_gateway: PipelineDispatcher,
+    entitlement_factory: Callable[[tuple[ModuleId, ...]], EntitlementProvider],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "credits_enforced", True)
+    monkeypatch.setattr(settings, "credit_page_limit", 2)
+    app = create_app()
+    app.dependency_overrides[get_dispatcher] = lambda: core_gateway
+    app.dependency_overrides[get_entitlement_provider] = lambda: entitlement_factory(("idp",))
+    account = "client-credit-test"
+    case = await core_store.create_case(
+        case_id=new_id("case"),
+        actor_sub="maker",
+        request=CreateCaseRequest(
+            account_id=account,
+            artifacts=[
+                ArtifactCreate(
+                    storage_key="invoice.pdf",
+                    sha256="a" * 64,
+                    mime_type="application/pdf",
+                    byte_size=100,
+                )
+            ],
+        ),
+    )
+    stages = {
+        "stages": [
+            {
+                "kind": "idp_documents",
+                "documents": [
+                    {
+                        "artifact_id": case.artifacts[0].id,
+                        "template": {"id": "invoice", "markdownExtraction": True},
+                    }
+                ],
+            }
+        ],
+    }
+    submit = f"/v1/cases/{case.id}/pipelines"
+    grant = {"account_id": account, "amount": 2, "note": "Admission test"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+        async def wallet() -> tuple[int, int, int]:
+            response = await client.get("/v1/credits/usage", params={"account_id": account})
+            [usage] = response.json()["accounts"]
+            return usage["balance"], usage["held"], usage["available"]
+
+        assert (await client.post(submit, json=stages)).status_code == 402
+        assert not (await client.get(submit)).json()
+        assert (
+            await client.post(
+                "/v1/credits/grants", json=grant, headers={"Idempotency-Key": "first"}
+            )
+        ).status_code == 201
+        replies = await asyncio.gather(
+            client.post(submit, json=stages), client.post(submit, json=stages)
+        )
+        assert sorted(response.status_code for response in replies) == [202, 402]
+        (admitted,) = [response.json() for response in replies if response.status_code == 202]
+        empty = ExtractionCreditStart(pipeline_id=admitted["id"], stage_index=0)
+        assert await wallet() == (2, 2, 0)
+        assert (await client.post(f"/v1/pipelines/{admitted['id']}/cancel")).status_code == 200
+        assert not (await begin_extraction_credit(empty, None)).accepted
+        assert await wallet() == (2, 0, 2)
+
+        failed_dispatch = new_id("pipe")
+        await core_store.create_pipeline_run(
+            pipeline_id=failed_dispatch,
+            case_id=case.id,
+            stages=[],
+            actor_sub="maker",
+            account_id=account,
+            credit_holds={0: 2},
+            dispatch_input=PipelineTaskInput(case=CaseRef(case_id=case.id, account_id=account)),
+        )
+        assert await wallet() == (2, 2, 0)
+        assert await core_store.record_dispatch_failure(failed_dispatch, max_attempts=1) == 1
+        assert await wallet() == (2, 0, 2)
+
+        interrupted = (await client.post(submit, json=stages)).json()["id"]
+        started = ExtractionCreditStart(pipeline_id=interrupted, stage_index=0)
+        assert (await begin_extraction_credit(started, None)).accepted
+        cancel_path = f"/v1/pipelines/{interrupted}/cancel"
+        assert (await client.post(cancel_path)).status_code == 200
+        assert (await client.post(cancel_path)).status_code == 200
+        assert await wallet() == (0, 0, 0)
+        assert (
+            await client.post(
+                "/v1/credits/grants", json=grant, headers={"Idempotency-Key": "second"}
+            )
+        ).status_code == 201
+
+        completed = (await client.post(submit, json=stages)).json()["id"]
+        assert (
+            await begin_extraction_credit(
+                ExtractionCreditStart(pipeline_id=completed, stage_index=0), None
+            )
+        ).accepted
+        report = PipelineStageRecord(
+            pipeline_id=completed,
+            case_id=case.id,
+            account_id=account,
+            stage_index=0,
+            stage_kind="idp_documents",
+            metered_pages=1,
+        )
+        with pytest.raises(ConflictError, match="credit reservation"):
+            await record_pipeline_stage_result(report.model_copy(update={"metered_pages": 3}), None)
+        assert await wallet() == (2, 2, 0)
+        await record_pipeline_stage_result(report, None)
+        await record_pipeline_stage_result(report, None)
+        assert await wallet() == (1, 0, 1)
+        await core_store.set_pipeline_status(completed, "done")
+        assert await wallet() == (1, 0, 1)
