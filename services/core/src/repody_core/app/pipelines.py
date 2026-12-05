@@ -592,9 +592,10 @@ async def _extract_documents(
             raise ValueError("IDP returned a report for a different source.")
         documents.append({"template_id": entry.template.id, **result.model_dump(mode="json")})
     reports = [result.report for result in results]
+    pages_processed = sum(result.pages_processed for result in results)
     output: dict[str, Any] = {
         "documents": documents,
-        "pages_processed": sum(r.pages_processed for r in results),
+        "pages_processed": pages_processed,
     }
     status = "warning" if any(item.requires_review for item in results) else "passed"
     extracted: dict[str, Any] = {}
@@ -638,5 +639,6 @@ async def _extract_documents(
         requires_four_eyes=status == "warning",
         output=output,
         generated_artifacts=reports,
+        metered_pages=pages_processed,
     )
     return record, extracted if carry_fields or status == "warning" else None, contexts

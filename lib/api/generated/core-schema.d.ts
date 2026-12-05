@@ -413,6 +413,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/credits/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Credit Usage
+         * @description List account balances and the extraction pages charged by Core.
+         */
+        get: operations["get_credit_usage_v1_credits_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/credits/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Grant Credits
+         * @description Grant credits and return the original receipt on a matching retry.
+         */
+        post: operations["grant_credits_v1_credits_grants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fraud/scans": {
         parameters: {
             query?: never;
@@ -660,6 +700,31 @@ export interface components {
             kind: "abs";
             /** Value */
             value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+        };
+        /** AccountUsage */
+        AccountUsage: {
+            /** Account Id */
+            account_id: string | null;
+            /**
+             * Balance
+             * @default 0
+             */
+            balance: number;
+            /**
+             * Credits Granted
+             * @default 0
+             */
+            credits_granted: number;
+            /**
+             * Pages Charged
+             * @default 0
+             */
+            pages_charged: number;
+            /**
+             * Extraction Stages
+             * @default 0
+             */
+            extraction_stages: number;
         };
         /**
          * ActorResponse
@@ -1336,6 +1401,38 @@ export interface components {
             };
             /** Artifacts */
             artifacts?: components["schemas"]["ArtifactCreate"][];
+        };
+        /** CreditGrant */
+        CreditGrant: {
+            /** Account Id */
+            account_id: string;
+            /** Amount */
+            amount: number;
+            /** Note */
+            note: string;
+            /** Id */
+            id: string;
+            /** Actor Sub */
+            actor_sub: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** CreditGrantRequest */
+        CreditGrantRequest: {
+            /** Account Id */
+            account_id: string;
+            /** Amount */
+            amount: number;
+            /** Note */
+            note: string;
+        };
+        /** CreditUsage */
+        CreditUsage: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountUsage"][];
         };
         /**
          * DateDiff
@@ -3490,6 +3587,84 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkflowVersionResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_credit_usage_v1_credits_usage_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditUsage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    grant_credits_v1_credits_grants_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditGrant"];
+                };
+            };
+            /** @description The idempotency key belongs to a different grant. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -281,7 +281,27 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
     assert client.post(url, json={"stages": stages}).status_code == 404
     assert data(client.get(workflow + "/versions/1"), 200) == published
     assert data(client.get(f"{CORE}/pipelines/{started['id']}"), 200)["status"] == "done"
-    print("PASS Core workflow lifecycle, IDP extraction, and rule artifacts", flush=True)
+    [usage] = data(client.get(f"{CORE}/credits/usage"), 200)["accounts"]
+    assert usage == {
+        "account_id": None,
+        "balance": -2,
+        "credits_granted": 0,
+        "pages_charged": 2,
+        "extraction_stages": 1,
+    }
+    if not with_fraud:
+        grant_payload = {"account_id": "client-smoke", "amount": 10, "note": "Compose fixture"}
+        grant_headers = {"Idempotency-Key": "compose-credit-grant"}
+        grant_url = f"{CORE}/credits/grants"
+        receipt = data(client.post(grant_url, json=grant_payload, headers=grant_headers), 201)
+        assert (
+            data(client.post(grant_url, json=grant_payload, headers=grant_headers), 201) == receipt
+        )
+        [tenant] = data(
+            client.get(f"{CORE}/credits/usage", params={"account_id": "client-smoke"}), 200
+        )["accounts"]
+        assert tenant["balance"] == tenant["credits_granted"] == 10
+    print("PASS Core workflow lifecycle, IDP extraction, rules, and credits", flush=True)
 
 
 def check_fraud(
@@ -361,6 +381,7 @@ def check_fraud(
     evidence = client.get(f"{FRAUD}/analyses/{recovered['id']}/artifacts/{art_id}")
     assert evidence.status_code == 200
     assert evidence.content.startswith(b"\x89PNG")
+    assert data(client.get(f"{CORE}/credits/usage"), 200)["accounts"] == []
     print("PASS Fraud scans, Four-Eyes, idempotency, cancellation, and evidence", flush=True)
 
 

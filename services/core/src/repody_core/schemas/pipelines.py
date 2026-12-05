@@ -227,3 +227,5 @@ class PipelineStageRecord(BaseModel):
     short_circuit_recommended: bool = False
     output: dict[str, Any] = Field(default_factory=dict)
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
+    # Older Core workers did not meter their stage receipts.
+    metered_pages: int = Field(default=0, ge=0, le=2**31 - 1)

@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
-from repody_core.infra.models import Artifact, Case, PipelineRun, PipelineStageResult
+from repody_core.infra.models import Artifact, Case, CreditEntry, PipelineRun, PipelineStageResult
 from repody_core.infra.repos.audit import AuditRepoMixin
 from repody_core.schemas.cases import CaseStatus, PipelineStatus
 from repody_core.schemas.errors import ConflictError, NotFoundError
@@ -357,6 +357,22 @@ class PipelinesRepoMixin(AuditRepoMixin):
             created_at=now,
         )
         self._session.add(row)
+        if record.metered_pages and record.stage_kind in {
+            "idp_documents",
+            "published_idp_workflow",
+        }:
+            self._session.add(
+                CreditEntry(
+                    id=new_id("cr"),
+                    account_id=run.account_id,
+                    kind="extraction",
+                    amount=-record.metered_pages,
+                    pipeline_id=run.id,
+                    stage_index=record.stage_index,
+                    actor_sub="system:pipeline",
+                    created_at=now,
+                )
+            )
 
         if record.generated_artifacts:
             existing_ids = set(

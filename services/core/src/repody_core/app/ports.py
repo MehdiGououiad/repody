@@ -33,6 +33,7 @@ from repody_core.schemas.cases import (
     CreateCaseRequest,
     PipelineStatus,
 )
+from repody_core.schemas.credits import AccountUsage, CreditGrant, CreditGrantRequest
 from repody_core.schemas.fraud import FraudAnalysisDetail, FraudAnalysisListResponse
 from repody_core.schemas.pipelines import (
     PipelineKind,
@@ -89,7 +90,17 @@ class WorkflowStore(Protocol):
     ) -> WorkflowVersionResponse: ...
 
 
-class CoreStore(WorkflowStore, Protocol):
+class CreditStore(Protocol):
+    async def grant_credits(
+        self, grant: CreditGrantRequest, *, request_key: str, actor_sub: str
+    ) -> CreditGrant: ...
+
+    async def list_credit_usage(
+        self, *, account_id: str | None, include_all: bool, limit: int, offset: int
+    ) -> list[AccountUsage]: ...
+
+
+class CoreStore(CreditStore, WorkflowStore, Protocol):
     """Persistence port for ``repody_core`` cases, pipelines, approvals, and audit chain."""
 
     async def create_case(

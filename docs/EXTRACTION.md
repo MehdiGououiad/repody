@@ -205,3 +205,24 @@ completed stage links to document and rule reports. Download them from
 Core's `case:read` permission on the case's tenant.
 
 Existing workflow API keys continue to use the legacy IDP run endpoints.
+
+## Core extraction credits
+
+Core debits one credit per page reported by a committed native IDP stage. A stage
+that flags a case for review or rejects it under a rule can already have done
+extraction work. Its debit is recorded with the stage. Retrying the same stage
+does not charge it again. Queued cancellations, Fraud stages, and work that
+never produces a stage result have no Core debit.
+
+- `GET /api/core/v1/credits/usage` lists balances, grants, pages and extraction
+  stage counts. Operators and tenant admins see their own account. Platform
+  admins can list all accounts or filter by `account_id`. The row with a null
+  account tracks deployment-level usage.
+- `POST /api/core/v1/credits/grants` allows a platform admin to grant credits. Send
+  `account_id`, a positive integer `amount`, a `note`, and an
+  `Idempotency-Key` header. A matching retry returns the original receipt. A
+  different request with the same account and key returns `409`.
+
+The ledger starts with new results. Core accepts runs regardless of balance
+while reservation and admission controls are being migrated. The legacy
+credit ledger remains responsible for legacy runs and balances.

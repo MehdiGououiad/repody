@@ -43,8 +43,8 @@ to S3, and returns its result. Core stores every result, meters it and audits it
   metering per document. It replaces `idp.extract_and_validate`.
 - **One Fraud task per file** (`fraud.inspect_file`); it replaces the pre-check, post-verify and
   scan tasks, which already ran the same checks.
-- **An extraction cache in S3**, keyed by the file, the template and the model revision, so a
-  redelivered task costs no second GPU pass.
+- **Planned extraction cache in S3**, keyed by the file, template and model revision.
+  The worker stores a verified extraction report, and Hatchet replays completed child results.
 - **Row-level security** in Core's database: every tenant table has a policy on
   `current_setting('app.tenant_id')`, set per transaction, under an application role without
   `BYPASSRLS`. A forgotten filter then returns nothing instead of another bank's rows.
@@ -82,9 +82,10 @@ payloads, and Core and the agents restart at different moments.
 
 - Core gives each stage a deterministic `stage_id` (`pipeline_run_id:index`) and records one result
   per stage (a unique key); a second result for the same stage is ignored.
-- A redelivered task (a worker lost mid-run) can run twice. Fraud is cheap and deterministic. IDP
-  reads its S3 extraction cache first and reuses a cached report. Credits still belong to the legacy
-  API. Core's metering will use a recorded stage result as the unit of charging.
+- A worker can repeat an interrupted task. Core commits the debit and native IDP stage result
+  together, so replay of the same stage cannot charge a second time. Core also records grants and
+  serves account balances. Legacy runs keep their own credits and admission checks until cutover.
+  See [Core extraction credits](../EXTRACTION.md#core-extraction-credits).
 
 ### Review
 
