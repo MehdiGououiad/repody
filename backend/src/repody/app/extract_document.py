@@ -6,6 +6,7 @@ import io
 from repody_common.contracts import (
     MAX_IDP_REPORT_BYTES,
     ArtifactRef,
+    IdpCappedExtractDocumentInput,
     IdpDocumentExtraction,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
@@ -13,7 +14,7 @@ from repody_common.contracts import (
 
 from repody.app.errors import AppError
 from repody.app.source_documents import read_verified_source
-from repody.extraction.pipeline import document_slots, extract
+from repody.extraction.pipeline import PageLimitError, document_slots, extract
 from repody.infra.storage import get_store
 from repody.settings import get_settings
 
@@ -24,7 +25,15 @@ async def extract_source_document(payload: IdpExtractDocumentInput) -> IdpExtrac
     store = get_store()
     async with document_slots():
         data = await read_verified_source(store, source, max_bytes=settings.max_upload_bytes)
-        fields, meta = await extract(payload.template, data, source.mime_type)
+        page_limit = (
+            payload.page_limit if isinstance(payload, IdpCappedExtractDocumentInput) else None
+        )
+        try:
+            fields, meta = await extract(
+                payload.template, data, source.mime_type, page_limit=page_limit
+            )
+        except PageLimitError as exc:
+            raise AppError(422, str(exc)) from exc
         result = IdpDocumentExtraction(
             fields={field.key: field.value for field in fields}, meta=meta
         )

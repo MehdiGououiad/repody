@@ -206,6 +206,21 @@ class CreditEntry(Base):
     created_at: Mapped[CreatedAt]
 
 
+class CreditReservation(Base):
+    """An active per-stage hold. It is removed when the stage or pipeline settles."""
+
+    __tablename__ = "credit_reservations"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_credit_reservations_amount_positive"),)
+
+    pipeline_id: Mapped[str] = mapped_column(
+        ForeignKey("pipeline_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    stage_index: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(128), index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    started: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
 class ApprovalTask(Base):
     """Four-Eyes (Maker-Checker) approval checkpoint with DB-level actor separation."""
 

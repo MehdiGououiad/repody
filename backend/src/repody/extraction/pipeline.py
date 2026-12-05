@@ -47,6 +47,10 @@ class ModelRequestError(Exception):
         self.pages_sent = pages_sent
 
 
+class PageLimitError(ValueError):
+    """The document exceeds the page limit on a reserved extraction."""
+
+
 def _pages_reached(error: Exception, pages: int) -> int:
     if isinstance(error, openai.APIStatusError):  # the server answered: 4xx refused the request
         return 0 if error.status_code < 500 else pages
@@ -180,9 +184,20 @@ def _pages_to_send(data: bytes, mime: str, max_pages: int | None) -> int:
     return min(pages, max_pages or pages)
 
 
-async def _ask_model(doc: DocumentDef, data: bytes, mime: str, request: dict[str, Any]) -> _Answer:
+async def _ask_model(
+    doc: DocumentDef,
+    data: bytes,
+    mime: str,
+    request: dict[str, Any],
+    *,
+    page_limit: int | None,
+) -> _Answer:
     max_pages = get_settings().max_pages_per_document
     pages = await asyncio.to_thread(_pages_to_send, data, mime, max_pages)
+    if page_limit is not None:
+        if pages > page_limit:
+            raise PageLimitError(f"The document exceeds the {page_limit}-page extraction limit.")
+        max_pages = min(max_pages or page_limit, page_limit)
     twice = _reads_twice(doc, mime)
     async with _page_budget().hold(pages * (2 if twice else 1)):
         return await _render_and_ask(doc, data, mime, request, max_pages, twice=twice)
@@ -239,10 +254,10 @@ async def _render_and_ask(
 
 
 async def extract(
-    doc: DocumentDef, data: bytes, mime: str
+    doc: DocumentDef, data: bytes, mime: str, *, page_limit: int | None = None
 ) -> tuple[list[FieldValue], ExtractionMeta]:
     started = time.perf_counter()
-    answer = await _ask_model(doc, data, mime, _request(doc))
+    answer = await _ask_model(doc, data, mime, _request(doc), page_limit=page_limit)
     elapsed = int((time.perf_counter() - started) * 1000)
 
     fields: list[FieldValue] = []

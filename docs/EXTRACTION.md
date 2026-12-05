@@ -211,8 +211,8 @@ Existing workflow API keys continue to use the legacy IDP run endpoints.
 Core debits one credit per page reported by a committed native IDP stage. A stage
 that flags a case for review or rejects it under a rule can already have done
 extraction work. Its debit is recorded with the stage. Retrying the same stage
-does not charge it again. Queued cancellations, Fraud stages, and work that
-never produces a stage result have no Core debit.
+does not charge it again. Queued cancellations and Fraud stages have no Core
+debit.
 
 - `GET /api/core/v1/credits/usage` lists balances, grants, pages and extraction
   stage counts. Operators and tenant admins see their own account. Platform
@@ -223,6 +223,19 @@ never produces a stage result have no Core debit.
   `Idempotency-Key` header. A matching retry returns the original receipt. A
   different request with the same account and key returns `409`.
 
-The ledger starts with new results. Core accepts runs regardless of balance
-while reservation and admission controls are being migrated. The legacy
-credit ledger remains responsible for legacy runs and balances.
+The ledger starts with new results. To enforce balances for tenant IDP runs, set
+`REPODY_CORE_CREDITS_ENFORCED=true` after upgrading both Core and IDP workers
+and draining unreserved runs. Core reserves one credit per image and
+`REPODY_CORE_CREDIT_PAGE_LIMIT` per PDF (default 20). A request that cannot cover
+the full reserve receives `402` before scheduling, even for a shorter PDF.
+The worker enforces the page budget with `idp.extract_document.v2`.
+Deployment-level runs without a tenant and Fraud stages do not require a
+reservation.
+
+A completed IDP stage settles its reported pages and releases unused credits.
+A terminal pipeline releases holds for stages it never started. A started stage
+that terminates without reporting pages settles its estimate. `held` shows
+pending reservations and `available` is the balance a new run can use.
+
+Existing legacy runs still use the legacy ledger. Core does not import older
+balances or entries.

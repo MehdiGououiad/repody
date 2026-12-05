@@ -143,6 +143,7 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         dispatch_input: PipelineTaskInput,
         kind: PipelineKind = "pipeline",
         idempotency_key: str | None = None,
+        credit_holds: dict[int, int] | None = None,
     ) -> PipelineRunResponse: ...
 
     async def find_pipeline_by_idempotency_key(

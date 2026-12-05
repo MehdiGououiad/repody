@@ -40,6 +40,7 @@ from repody_core.app.ports import PipelineDispatcher
 from repody_core.infra import db
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
+    CREDIT_ADMISSION_LABEL,
     PIPELINE_WORKFLOW,
     HatchetEventPublisher,
     HatchetStageInvoker,
@@ -51,6 +52,7 @@ from repody_core.schemas.cases import PipelineStatus
 from repody_core.schemas.errors import ConflictError
 from repody_core.schemas.hashing import canonical_sha256
 from repody_core.schemas.pipelines import (
+    ExtractionCreditStart,
     PipelineApprovalRequest,
     PipelineApprovalState,
     PipelineStageRecord,
@@ -226,6 +228,14 @@ async def record_pipeline_status(input: PipelineStatusUpdate, _ctx: Any) -> Pipe
         return PipelineStatusReceipt()
 
 
+async def begin_extraction_credit(input: ExtractionCreditStart, _ctx: Any) -> PipelineStatusReceipt:
+    async with db.get_session_factory()() as session:
+        accepted = await SqlCoreStore(session).begin_credit_stage(
+            input.pipeline_id, input.stage_index
+        )
+        return PipelineStatusReceipt(accepted=accepted)
+
+
 async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Any) -> None:
     async with db.get_session_factory()() as session:
         await SqlCoreStore(session).record_stage_result(input)
@@ -281,6 +291,7 @@ def build_pipeline_workflows(
     Standalone[PipelineApprovalRequest, PipelineApprovalState],
     Standalone[PipelineStatusUpdate, PipelineStatusReceipt],
     Standalone[PipelineStageRecord, None],
+    Standalone[ExtractionCreditStart, PipelineStatusReceipt],
     Workflow[EmptyModel],
 ]:
     """Build Core's Hatchet durable pipeline workflow, failure hook, and DB helper tasks."""
@@ -318,6 +329,16 @@ def build_pipeline_workflows(
         desired_worker_labels=core_pool,
         retries=2,
     )(record_pipeline_stage_result)
+
+    begin_credit_stage = client.task(
+        name="core.begin_extraction_credit",
+        input_validator=ExtractionCreditStart,
+        desired_worker_labels=[
+            *core_pool,
+            DesiredWorkerLabel(key=CREDIT_ADMISSION_LABEL, value=1, required=True),
+        ],
+        retries=2,
+    )(begin_extraction_credit)
 
     pipeline = client.workflow(
         name=PIPELINE_WORKFLOW,
@@ -377,6 +398,15 @@ def build_pipeline_workflows(
                     child_key=f"stage_result:{input.pipeline_run_id}:{record.stage_index}",
                 )
 
+        async def begin_extraction(stage_index: int) -> bool:
+            if not input.pipeline_run_id:
+                return False
+            receipt = await begin_credit_stage.aio_run(
+                ExtractionCreditStart(pipeline_id=input.pipeline_run_id, stage_index=stage_index),
+                child_key=f"credit:{input.pipeline_run_id}:{stage_index}",
+            )
+            return receipt.accepted
+
         async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
             # Create or load the ApprovalTask first, then link latest_approval_id on PipelineRun.
             initial_state = await read_approval.aio_run(
@@ -406,11 +436,14 @@ def build_pipeline_workflows(
                 invoker=DeadlineInvoker(invoker, ctx, deadline),
                 wait_for_approval=wait_for_approval,
                 on_stage_result=on_stage_result,
+                begin_extraction=begin_extraction,
                 storage=get_case_storage(),
             )
         except Exception as exc:
             await set_status("failed", error=str(exc) or "Pipeline stage failed.")
             raise
+        if result["status"] == "cancelled":
+            return result
         status: PipelineStatus
         error_msg: str | None = None
         if result["status"] == "completed":
@@ -441,7 +474,7 @@ def build_pipeline_workflows(
                     pipeline_id=input.pipeline_run_id,
                 )
 
-    return pipeline, read_approval, record_status, record_stage, upkeep
+    return pipeline, read_approval, record_status, record_stage, begin_credit_stage, upkeep
 
 
 def main() -> None:
@@ -453,7 +486,7 @@ def main() -> None:
         "repody-core-worker",
         slots=settings.worker_concurrency,
         durable_slots=settings.worker_concurrency,
-        labels={"pool": "core"},
+        labels={"pool": "core", CREDIT_ADMISSION_LABEL: 1},
         workflows=workflows,
         lifespan=lifespan,
     )

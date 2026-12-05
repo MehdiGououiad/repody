@@ -58,9 +58,10 @@ All changes to `repody_common.contracts` are **additive for one release**: a new
 optional, the old one stays until every installation runs the new workers. Queued tasks carry old
 payloads, and Core and the agents restart at different moments.
 
-- Core calls `idp.extract_document.v1` once per source. It sends the artifact reference
-  and its assigned template. The worker stores the fields and extraction metadata as JSON
-  and returns the report reference, page count and review flag. Core verifies the report
+- Core calls the extraction task once per source with the artifact reference and its assigned
+  template. Reserved work uses `idp.extract_document.v2` with a required page budget.
+  Other work uses `idp.extract_document.v1`. The worker stores the fields and extraction metadata
+  as JSON and returns the report reference, page count and review flag. Core verifies the report
   before rule evaluation and stores the versioned rule report separately.
 - The legacy `idp.extract_and_validate` task remains for callers still using IDP workflows.
   The browser creates new workflows in Core when Core serves IDP. It saves revisions,
@@ -83,8 +84,9 @@ payloads, and Core and the agents restart at different moments.
 - Core gives each stage a deterministic `stage_id` (`pipeline_run_id:index`) and records one result
   per stage (a unique key); a second result for the same stage is ignored.
 - A worker can repeat an interrupted task. Core commits the debit and native IDP stage result
-  together, so replay of the same stage cannot charge a second time. Core also records grants and
-  serves account balances. Legacy runs keep their own credits and admission checks until cutover.
+  together, so replay of the same stage cannot charge a second time. Core records grants, serves
+  account balances, and can require an atomic reservation before admitting native tenant IDP work.
+  Legacy runs keep their own credits and admission checks until cutover.
   See [Core extraction credits](../EXTRACTION.md#core-extraction-credits).
 
 ### Review

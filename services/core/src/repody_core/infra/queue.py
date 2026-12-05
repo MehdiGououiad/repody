@@ -5,6 +5,7 @@ from functools import cache
 import structlog
 from hatchet_sdk import DesiredWorkerLabel, Hatchet
 from hatchet_sdk.exceptions import IdempotencyCollisionError
+from hatchet_sdk.runnables.workflow import Standalone
 
 from repody_common.contracts import (
     FRAUD_POST_VERIFY_TASK as FRAUD_POST_VERIFY_TASK,
@@ -16,6 +17,7 @@ from repody_common.contracts import (
     FRAUD_SCAN_TASK as FRAUD_SCAN_TASK,
 )
 from repody_common.contracts import (
+    IDP_CAPPED_EXTRACT_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
     FourEyesApprovalEvent,
     FraudPostVerifyInput,
@@ -24,6 +26,7 @@ from repody_common.contracts import (
     FraudPreCheckOutput,
     FraudScanInput,
     FraudScanOutput,
+    IdpCappedExtractDocumentInput,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
     IdpStageInput,
@@ -41,6 +44,7 @@ from repody_core.settings import get_settings
 log = structlog.get_logger(__name__)
 
 APPROVAL_DECIDED_EVENT = "approval:decided"
+CREDIT_ADMISSION_LABEL = "core-credit-reservations"
 
 
 @cache
@@ -73,11 +77,11 @@ class HatchetEventPublisher:
             name=PIPELINE_WORKFLOW,
             input_validator=PipelineTaskInput,
         )
+        labels = [DesiredWorkerLabel(key="pool", value="core", required=True)]
+        if task_input.idp_page_limit is not None:
+            labels.append(DesiredWorkerLabel(key=CREDIT_ADMISSION_LABEL, value=1, required=True))
         try:
-            ref = await stub.aio_run_no_wait(
-                task_input,
-                desired_worker_labels=[DesiredWorkerLabel(key="pool", value="core", required=True)],
-            )
+            ref = await stub.aio_run_no_wait(task_input, desired_worker_labels=labels)
         except IdempotencyCollisionError as exc:
             return exc.existing_run_external_id
         log.info(
@@ -108,6 +112,11 @@ class HatchetStageInvoker:
             input_validator=IdpExtractDocumentInput,
             output_validator=IdpExtractDocumentOutput,
         )
+        self._capped_extract_stub = client.stubs.task(
+            name=IDP_CAPPED_EXTRACT_TASK,
+            input_validator=IdpCappedExtractDocumentInput,
+            output_validator=IdpExtractDocumentOutput,
+        )
         self._fraud_pre_stub = client.stubs.task(
             name=FRAUD_PRE_CHECK_TASK,
             input_validator=FraudPreCheckInput,
@@ -135,9 +144,24 @@ class HatchetStageInvoker:
     async def extract_documents(
         self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
     ) -> list[IdpExtractDocumentOutput]:
-        return await self._extract_stub.aio_run_many(
+        capped = [
+            document
+            for document in documents
+            if isinstance(document, IdpCappedExtractDocumentInput)
+        ]
+        if capped:
+            if len(capped) != len(documents):
+                raise ValueError("A stage cannot mix capped and uncapped extraction.")
+            return await self._extract_batch(self._capped_extract_stub, capped, stage_id)
+        return await self._extract_batch(self._extract_stub, documents, stage_id)
+
+    @staticmethod
+    async def _extract_batch[T: IdpExtractDocumentInput](
+        stub: Standalone[T, IdpExtractDocumentOutput], documents: list[T], stage_id: str | None
+    ) -> list[IdpExtractDocumentOutput]:
+        return await stub.aio_run_many(
             [
-                self._extract_stub.create_bulk_run_item(
+                stub.create_bulk_run_item(
                     input=document,
                     child_key=f"{stage_id}:{document.source.artifact_id}" if stage_id else None,
                     desired_worker_labels=[

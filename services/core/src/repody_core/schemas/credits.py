@@ -25,6 +25,8 @@ class CreditGrant(CreditGrantRequest):
 class AccountUsage(BaseModel):
     account_id: str | None
     balance: int = 0
+    held: int = 0
+    available: int = 0
     credits_granted: int = 0
     pages_charged: int = 0
     extraction_stages: int = 0

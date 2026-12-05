@@ -3,7 +3,7 @@
 from collections.abc import AsyncGenerator
 
 from repody.extraction import client
-from repody.idp_tasks import build_extract_document_task
+from repody.idp_tasks import build_extract_document_tasks
 from repody.infra import observability
 from repody.infra.queue import hatchet
 from repody.settings import get_settings
@@ -24,7 +24,7 @@ def main() -> None:
         "repody-idp-extraction-worker",
         slots=settings.worker_concurrency,
         labels={"pool": "idp"},
-        workflows=[build_extract_document_task(hatchet_client, settings)],
+        workflows=list(build_extract_document_tasks(hatchet_client, settings)),
         lifespan=lifespan,
     )
     worker.start()

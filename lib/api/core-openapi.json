@@ -748,6 +748,9 @@
               }
             }
           },
+          "402": {
+            "description": "The account cannot reserve credits for extraction."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1538,6 +1541,9 @@
                 }
               }
             }
+          },
+          "402": {
+            "description": "The account cannot reserve credits for extraction."
           },
           "409": {
             "description": "The workflow has no published version."
@@ -2892,6 +2898,16 @@
           "balance": {
             "type": "integer",
             "title": "Balance",
+            "default": 0
+          },
+          "held": {
+            "type": "integer",
+            "title": "Held",
+            "default": 0
+          },
+          "available": {
+            "type": "integer",
+            "title": "Available",
             "default": 0
           },
           "credits_granted": {
