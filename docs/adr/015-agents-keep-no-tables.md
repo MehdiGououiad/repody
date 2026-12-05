@@ -83,6 +83,8 @@ payloads, and Core and the agents restart at different moments.
   serializes concurrent changes to the same member and audits successful changes.
 - Core owns public access intake in modular Compose. It validates the existing Turnstile
   challenge and stores request decisions and starting credit grants in its database.
+- The browser Admin page calls Core for tenants, members, credits, access requests,
+  and recent administrative events. Its navigation permission comes from Core.
 - Fraud's outputs are unchanged. Core keeps them; Fraud's `fraud_analyses`, `fraud_findings`,
   `document_fingerprints` and `fraud_policies` tables go. Fraud's database is left in place for
   the owner to drop.
@@ -110,11 +112,11 @@ post-verify stage can later be dropped.
   only.
 - **Core grows by about 5,000 lines** of moved code (admin, Keycloak, access, credits,
   workflows, runs, the review data), with tests on a migrated Postgres.
-- **Production cutover is a release of its own.** Production runs IDP without Core today. It needs
-  Core deployed there, new `.env` values and a data migration of workflows, runs, credits and users.
-  The owner approves it separately. Until then every change is expand/contract: Core gains the
-  piece, the web switches, staging proves it, and IDP's copy is deleted last. Master stays
-  releasable to today's production at every merge.
+- **Production cutover is a release of its own.** The hosted Compose manifest still starts
+  the original IDP API and worker. The Core-only browser needs the replacement services and
+  Keycloak configuration in the same release. Rehearse the clean deployment and verify
+  bootstrap administrator access, workflows and reviews on staging before the approved data
+  reset. Publish the release from the staging-verified commit.
 
 ## Order
 

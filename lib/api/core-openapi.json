@@ -132,7 +132,7 @@
           "platform"
         ],
         "summary": "Get Actor",
-        "description": "Return the caller's subject and access to workflow authoring.",
+        "description": "Return the caller's subject and platform capabilities.",
         "operationId": "get_actor_v1_platform_me_get",
         "security": [
           {
@@ -2343,6 +2343,94 @@
         }
       }
     },
+    "/v1/admin/events": {
+      "get": {
+        "tags": [
+          "tenant administration"
+        ],
+        "summary": "List Events",
+        "description": "Read the latest provisioning, onboarding, and grant events.",
+        "operationId": "list_events_v1_admin_events_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditEventResponse"
+                  },
+                  "title": "Response List Events V1 Admin Events Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/access-requests": {
       "post": {
         "tags": [
@@ -3962,6 +4050,11 @@
             "type": "boolean",
             "title": "Can Edit Workflows",
             "default": false
+          },
+          "can_manage_clients": {
+            "type": "boolean",
+            "title": "Can Manage Clients",
+            "default": false
           }
         },
         "type": "object",
@@ -3969,7 +4062,7 @@
           "subject"
         ],
         "title": "ActorResponse",
-        "description": "Authenticated caller and workflow permissions in Core."
+        "description": "Authenticated caller and platform capabilities in Core."
       },
       "Agg-Input": {
         "properties": {

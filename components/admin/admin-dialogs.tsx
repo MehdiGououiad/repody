@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import {
   NumberInput,
@@ -12,7 +12,7 @@ import {
 import { toast } from "@ui-sdk/react/toast";
 import { Copy, Minus, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,20 +26,21 @@ import {
 } from "@/components/ui/dialog";
 import { fieldClass, Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
-import { $api } from "@/lib/api/browser";
+import {
+  ADMIN_QUERY,
+  coreAdmin,
+  type ClientRole,
+  type TemporaryPassword,
+} from "@/lib/api/core-admin";
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { errorMessage } from "@/lib/query/get-query-client";
-import type { ClientRole, TemporaryPassword } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const CLIENT_ROLES: ClientRole[] = ["viewer", "operator", "admin"];
 
 export function useRefreshAdmin() {
   const queryClient = useQueryClient();
-  return () =>
-    queryClient.invalidateQueries({
-      predicate: (query) => String(query.queryKey[1] ?? "").startsWith("/v1/admin"),
-    });
+  return () => queryClient.invalidateQueries({ queryKey: [ADMIN_QUERY] });
 }
 
 type DialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
@@ -49,9 +50,10 @@ export function NewClientDialog({ open, onOpenChange }: DialogProps) {
   const tCommon = useTranslations("common");
   const refresh = useRefreshAdmin();
   const [error, setError] = useState<string | null>(null);
-  const create = $api.useMutation("post", "/v1/admin/clients", {
+  const create = useMutation({
+    mutationFn: coreAdmin.createTenant,
     onSuccess: (client) => {
-      toast.success(t("clientCreated", { account: client.account }));
+      toast.success(t("clientCreated", { account: client.account_id }));
       void refresh();
       onOpenChange(false);
     },
@@ -66,7 +68,7 @@ export function NewClientDialog({ open, onOpenChange }: DialogProps) {
             event.preventDefault();
             const slug = String(new FormData(event.currentTarget).get("slug") ?? "").trim();
             setError(null);
-            create.mutate({ body: { slug } });
+            create.mutate(slug);
           }}
         >
           <DialogHeader>
@@ -162,11 +164,13 @@ export function InviteUserDialog({
   const tCommon = useTranslations("common");
   const refresh = useRefreshAdmin();
   const [error, setError] = useState<string | null>(null);
-  const invite = $api.useMutation("post", "/v1/admin/clients/{account}/users", {
-    onSuccess: (result) => {
+  const invite = useMutation({
+    mutationFn: async (body: Parameters<typeof coreAdmin.invite>[1]) => {
+      onInvited(await coreAdmin.invite(account, body));
+    },
+    onSuccess: () => {
       void refresh();
       onOpenChange(false);
-      onInvited(result);
     },
     onError: (e) => setError(errorMessage(e, t("failed"))),
   });
@@ -180,13 +184,10 @@ export function InviteUserDialog({
             const form = new FormData(event.currentTarget);
             setError(null);
             invite.mutate({
-              params: { path: { account } },
-              body: {
-                email: String(form.get("email") ?? ""),
-                firstName: String(form.get("firstName") ?? ""),
-                lastName: String(form.get("lastName") ?? ""),
-                role: String(form.get("role") ?? "operator") as ClientRole,
-              },
+              email: String(form.get("email") ?? ""),
+              first_name: String(form.get("firstName") ?? ""),
+              last_name: String(form.get("lastName") ?? ""),
+              role: String(form.get("role") ?? "operator") as ClientRole,
             });
           }}
         >
@@ -252,9 +253,13 @@ export function GrantDialog({ account, open, onOpenChange }: DialogProps & { acc
   const refresh = useRefreshAdmin();
   const [amount, setAmount] = useState<number | null>(200);
   const [error, setError] = useState<string | null>(null);
-  const grant = $api.useMutation("post", "/v1/admin/clients/{account}/credits", {
+  const receipt = useRef<{ amount: number; note: string; key: string } | null>(null);
+  const grant = useMutation({
+    mutationFn: ({ amount, note, key }: { amount: number; note: string; key: string }) =>
+      coreAdmin.grant({ account_id: account, amount, note }, key),
     onSuccess: (credits) => {
-      toast.success(t("granted", { account, balance: credits.balance }));
+      receipt.current = null;
+      toast.success(t("coreGranted", { account, amount: credits.amount }));
       void refresh();
       onOpenChange(false);
     },
@@ -267,15 +272,18 @@ export function GrantDialog({ account, open, onOpenChange }: DialogProps & { acc
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (!amount) return;
+            if (amount === null || amount < 1 || !Number.isInteger(amount)) return;
             const note = String(new FormData(event.currentTarget).get("note") ?? "");
             setError(null);
-            grant.mutate({ params: { path: { account } }, body: { amount, note } });
+            if (receipt.current?.amount !== amount || receipt.current.note !== note) {
+              receipt.current = { amount, note, key: crypto.randomUUID() };
+            }
+            grant.mutate(receipt.current);
           }}
         >
           <DialogHeader>
             <DialogTitle>{t("grantCredits")}</DialogTitle>
-            <DialogDescription>{t("grantHint")}</DialogDescription>
+            <DialogDescription>{t("coreGrantHint")}</DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-3">
             <Field invalid={error !== null}>
@@ -283,9 +291,9 @@ export function GrantDialog({ account, open, onOpenChange }: DialogProps & { acc
               <NumberInput
                 value={amount}
                 onValueChange={setAmount}
-                min={-1_000_000}
+                min={1}
                 max={1_000_000}
-                step={10}
+                step={1}
                 required
               >
                 <NumberInputGroup className="mt-1 flex items-center gap-1">
@@ -304,9 +312,6 @@ export function GrantDialog({ account, open, onOpenChange }: DialogProps & { acc
                   </NumberInputIncrement>
                 </NumberInputGroup>
               </NumberInput>
-              <FieldDescription className="mt-1 text-xs text-ink-3">
-                {t("creditsHint")}
-              </FieldDescription>
               {error ? (
                 <FieldError match className="mt-1 text-xs text-fail-ink">
                   {error}
@@ -328,7 +333,7 @@ export function GrantDialog({ account, open, onOpenChange }: DialogProps & { acc
               disabled={grant.isPending || !amount}
               data-agent-confirm={t("grantConfirm", { account, amount: amount ?? 0 })}
             >
-              {amount !== null && amount < 0 ? t("takeBack") : t("grant")}
+              {t("grant")}
             </Button>
           </DialogFooter>
         </form>
@@ -361,7 +366,7 @@ export function PasswordDialog({
             className="flex items-center gap-2 rounded-md bg-raised px-3 py-2 shadow-[inset_0_0_0_1px_var(--line-strong)]"
           >
             <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">
-              {result?.temporaryPassword}
+              {result?.temporary_password}
             </code>
             <Button
               type="button"
@@ -369,7 +374,7 @@ export function PasswordDialog({
               variant="ghost"
               aria-label={t("copyPassword")}
               onClick={async () => {
-                if (result && (await copy(result.temporaryPassword))) toast.success(t("copied"));
+                if (result && (await copy(result.temporary_password))) toast.success(t("copied"));
               }}
             >
               <Copy aria-hidden />

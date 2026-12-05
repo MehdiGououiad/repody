@@ -48,10 +48,11 @@ class PlatformModulesResponse(BaseModel):
 
 
 class ActorResponse(BaseModel):
-    """Authenticated caller and workflow permissions in Core."""
+    """Authenticated caller and platform capabilities in Core."""
 
     subject: str
     can_edit_workflows: bool = False
+    can_manage_clients: bool = False
 
 
 class PlatformCounts(BaseModel):

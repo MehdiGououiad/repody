@@ -113,8 +113,19 @@ class AuditRepoMixin:
         case_id: str | None = None,
         after_seq: int = 0,
         limit: int = 200,
+        administrative: bool = False,
     ) -> list[AuditEventResponse]:
-        stmt = select(AuditEvent).order_by(AuditEvent.seq.asc()).limit(limit)
+        stmt = select(AuditEvent).limit(limit)
+        if administrative:
+            stmt = stmt.where(
+                or_(
+                    AuditEvent.action.startswith("tenant."),
+                    AuditEvent.action.startswith("access."),
+                    AuditEvent.action == "credits.granted",
+                )
+            ).order_by(AuditEvent.seq.desc())
+        else:
+            stmt = stmt.order_by(AuditEvent.seq.asc())
         if after_seq > 0:
             stmt = stmt.where(AuditEvent.seq > after_seq)
         if account_id is not None:

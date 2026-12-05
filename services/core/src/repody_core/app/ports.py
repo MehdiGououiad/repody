@@ -313,6 +313,7 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         case_id: str | None = None,
         after_seq: int = 0,
         limit: int = 200,
+        administrative: bool = False,
     ) -> list[AuditEventResponse]: ...
 
     async def get_platform_counts(self, *, account: str | None) -> PlatformCounts: ...

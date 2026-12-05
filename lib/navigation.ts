@@ -35,12 +35,19 @@ export type MainNavItem = {
   permission?: Permission;
 };
 
+export const ADMIN_NAV_ITEM: MainNavItem = {
+  href: "/admin",
+  labelKey: "admin",
+  icon: ShieldCheck,
+  permission: "clients:manage",
+};
+
 export const MAIN_NAV_ITEMS: MainNavItem[] = [
   { href: "/dashboard", labelKey: "dashboard", icon: LayoutDashboard, permission: "metrics:read" },
   { href: "/operations", labelKey: "operations", icon: Activity, permission: "run:read" },
   { href: "/workflows", labelKey: "workflows", icon: GitBranch, permission: "workflow:read" },
   { href: "/audits", labelKey: "audits", icon: FileCheck2, permission: "run:read" },
-  { href: "/admin", labelKey: "admin", icon: ShieldCheck, permission: "clients:manage" },
+  ADMIN_NAV_ITEM,
   { href: "/settings", labelKey: "settings", icon: Settings },
 ];
 

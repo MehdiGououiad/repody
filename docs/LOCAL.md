@@ -108,6 +108,11 @@ an existing installation. An existing modular volume keeps any old IDP database 
 To exercise browser authoring and case launch, run `bunx playwright install chromium` once
 and then `bun run test:compose:modular --mode both --browser` after building the images.
 
+On a modular installation with Keycloak configured, the **Admin** page uses
+Core for tenant provisioning, member management, credits, access requests, and
+the administrative audit log. Its sidebar link is available to platform
+administrators in every workspace.
+
 `AUDIT_INFERENCE_CONCURRENCY` sets how many documents each IDP worker can load and
 process at a time, as well as that worker's model request concurrency. It defaults to
 one in modular Compose. Tune the combined concurrency across worker replicas to fit
