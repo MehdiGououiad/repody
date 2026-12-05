@@ -1299,7 +1299,7 @@ export const en: Dict = {
         },
         {
           title: "Full local environment",
-          body: "The whole platform starts in one command, observability included.",
+          body: "One command starts Core and the selected document workers.",
         },
         {
           title: "Design system",

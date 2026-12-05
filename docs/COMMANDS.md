@@ -7,20 +7,16 @@ command named in a doc, a script or a Compose file does not exist.
 
 Guide: [LOCAL.md](./LOCAL.md).
 
-| Command                   | What it does                                                                         |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| `bun run platform setup`  | Once: write the env files and build the images                                       |
-| `bun run platform`        | Check the machine, build the images, start the stack and the host model              |
-| `bun run platform dev`    | Data services in Compose; API and web app on the host, reloading on edits            |
-| `bun run platform doctor` | Check Node, Bun, Docker, llama-server, the GGUF files, env files and ports           |
-| `bun run platform status` | Health of each service                                                               |
-| `bun run platform logs`   | Follow the API, web and worker logs                                                  |
-| `bun run platform stop`   | Stop the host model and every container                                              |
-| `bun run platform help`   | Commands and options (`--no-nuextract`, `--platform-only`, `--no-obs`, `--no-build`) |
-| `bun run doctor`          | Check Node and Bun only                                                              |
-| `bun run ui`              | The web app alone (`next dev`), with an API already running                          |
-| `bun run db:migrate`      | Apply the Alembic migrations                                                         |
-| `bun run db:reset`        | Drop every table, migrate and load the demo data (local only)                        |
+| Command                   | What it does                                           |
+| ------------------------- | ------------------------------------------------------ |
+| `bun run platform setup`  | Create local credentials and build the selected images |
+| `bun run platform`        | Start Core, the selected workers, and the web app      |
+| `bun run platform dev`    | Reload Core and run Next.js on the host                |
+| `bun run platform doctor` | Check the toolchain and host model configuration       |
+| `bun run platform status` | Show Compose service state                             |
+| `bun run platform logs`   | Follow container logs                                  |
+| `bun run platform stop`   | Stop the local project and host model                  |
+| `bun run platform help`   | Commands, profiles, and options                        |
 
 ## The local model (llama-server)
 
@@ -68,11 +64,11 @@ Details: [DEVELOPMENT.md](./DEVELOPMENT.md#tests).
 | `bun run test:unit`            | Backend unit tests only                                                          |
 | `bun run test:integration`     | Backend integration tests only                                                   |
 | `bun run test:live`            | Backend tests against a running stack                                            |
-| `bun run test:e2e`             | Every Playwright spec against `bun run platform`                                 |
+| `bun run test:e2e`             | Playwright specs against configured endpoints                                    |
 | `bun run test:e2e:modular`     | Playwright modular platform E2E (in-memory Core + Fraud)                         |
 | `bun run test:e2e:smoke`       | Playwright: sign-in and navigation                                               |
 | `bun run test:compose:modular` | IDP-only, Fraud-only, and combined Compose smoke tests with an inference fixture |
-| `bun run test:platform`        | Playwright against the local Compose stack                                       |
+| `bun run test:platform`        | Isolated Compose and Chromium tests for the module profiles                      |
 
 ## Images, deploy and security
 

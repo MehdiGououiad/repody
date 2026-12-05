@@ -91,7 +91,7 @@ Dependencies point inward. `bun run architecture:check` fails the build when the
 | Rules        | Typed `Condition` models evaluated directly (`rules/evaluate.py`)                        | No generated expression text, no `dict` rules                                   |
 | HTTP layer   | `api/` validates auth, request/response shape, and delegates                             | Routers should not contain business rules                                       |
 | Worker layer | `infra/queue.py` / `worker.py` deliver; `app/execute.py` processes                       | Worker claims the run, processes it, records terminal failure                   |
-| Deployment   | `deploy/helm/` and `compose.yaml` express runtime modules                                | Docs and env examples name the same variables as settings                       |
+| Deployment   | `deploy/helm/` and `deploy/compose.modules.yaml` express runtime modules                 | Docs and env examples name the same variables as settings                       |
 | Frontend     | `app/` pages stay thin; reusable UI lives in `components/`; API calls live in `lib/api/` | UI code does not duplicate backend contracts by hand when generated types exist |
 
 ## Current Strong Modules

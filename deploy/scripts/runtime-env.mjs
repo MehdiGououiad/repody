@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-export const BACKEND_ENV = path.join(ROOT, "backend/.env");
 
 /** Absolute path of `name` on PATH (Windows prefers the `.exe` hit), or null. */
 export function findExecutable(name) {
@@ -64,15 +63,6 @@ export function llamaServe(cmd, opts = {}) {
   });
 }
 
-/** `docker compose` args with the given -f files; backend/.env is passed only when it exists. */
-export function composeArgs(files, ...parts) {
-  const args = ["compose"];
-  for (const file of files) args.push("-f", file);
-  if (fs.existsSync(BACKEND_ENV)) args.push("--env-file", "backend/.env");
-  args.push(...parts);
-  return args;
-}
-
 export function copyIfMissing(src, dest) {
   if (fs.existsSync(dest)) return false;
   if (!fs.existsSync(src)) {
@@ -85,29 +75,9 @@ export function copyIfMissing(src, dest) {
   return true;
 }
 
-/** Set or append KEY=value lines in an existing env file. */
-export function setEnvKeys(filePath, sets) {
-  if (!fs.existsSync(filePath)) return;
-  let body = fs.readFileSync(filePath, "utf8");
-  for (const [key, value] of Object.entries(sets)) {
-    const re = new RegExp(`^${key}=.*$`, "m");
-    if (re.test(body)) body = body.replace(re, `${key}=${value}`);
-    else body += `\n${key}=${value}\n`;
-  }
-  fs.writeFileSync(filePath, body);
-}
-
 /** Parse a .env file with Node's built-in dotenv parser (util.parseEnv); {} when missing. */
 export function parseEnvFile(filePath) {
   return fs.existsSync(filePath) ? parseEnv(fs.readFileSync(filePath, "utf8")) : {};
-}
-
-export function runtimeEnv(...files) {
-  const fileEnv = {};
-  for (const file of files) {
-    Object.assign(fileEnv, parseEnvFile(file));
-  }
-  return { ...fileEnv, ...process.env };
 }
 
 export async function fetchProbe(url, timeoutMs = 5000, init = {}) {

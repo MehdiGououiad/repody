@@ -1,0 +1,20 @@
+# Source reload for Core. Next.js runs on the host in this mode.
+services:
+  core-api:
+    command:
+      - uvicorn
+      - repody_core.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+      - --reload-dir
+      - /app/source
+    environment:
+      PYTHONPATH: /app/source
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ../services/core/src:/app/source:ro
+  web:
+    profiles: [image-web]

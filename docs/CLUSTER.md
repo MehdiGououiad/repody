@@ -103,16 +103,13 @@ without a custom SCC.
 
 ### Test it locally
 
-With [kind](https://kind.sigs.k8s.io/) and Helm. The services the chart points at can be the
-local Compose stack's (`bun run platform dev`), reached from the cluster at `host.docker.internal`:
+Use [kind](https://kind.sigs.k8s.io/) and Helm. Provision the services from
+[What the cluster provides](#what-the-cluster-provides) on endpoints reachable from the pods.
+Supply their runtime Secret before installing the chart.
 
 ```bash
 kind create cluster --name repody
 kubectl create namespace repody
-kubectl -n repody create secret generic repody-runtime \
-  --from-literal=AUDIT_DATABASE_URL=postgresql+asyncpg://<user>:<password>@host.docker.internal:5432/repody \
-  --from-literal=HATCHET_CLIENT_TOKEN=<token> \
-  --from-literal=AUDIT_S3_ACCESS_KEY=<key> --from-literal=AUDIT_S3_SECRET_KEY=<secret>
 helm install repody deploy/helm/repody -n repody --set existingSecret=repody-runtime \
   --set config.AUDIT_DEPLOYMENT_ENVIRONMENT=development --set ingress.enabled=false
 kubectl -n repody get pods -w
@@ -125,7 +122,7 @@ The migrations Jobs run first; then the enabled APIs, web, and workers turn read
 ### Keycloak in production
 
 `deploy/keycloak/realm-repody.json` is the **development** realm: demo users with a shared
-password, fixed client secrets and the `repody-e2e` service account. Never import it into a
+password, local client credentials and the `repody-e2e` service account. Never import it into a
 production Keycloak. Create the realm with:
 
 | Setting               | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |

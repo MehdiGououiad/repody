@@ -102,7 +102,9 @@ jobs:
               - '.github/workflows/ci.yml'
             platform:
               - 'compose*.yaml'
-              - 'deploy/compose.modules.yaml'
+              - 'deploy/compose*.yaml'
+              - 'deploy/scripts/**'
+              - 'deploy/keycloak/**'
               - 'docker-bake.hcl'
               - 'Dockerfile*'
               - 'backend/Dockerfile*'
@@ -177,7 +179,7 @@ jobs:
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
     services:
-      # The same image as compose.yaml.
+      # Pinned Postgres image for Python tests.
       postgres:
         image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
         env:
@@ -421,8 +423,6 @@ jobs:
     timeout-minutes: 30
     env:
       REPODY_IMAGE_TAG: ci-${{ github.sha }}
-      REPODY_BACKEND_IMAGE: repody-backend:ci-${{ github.sha }}
-      REPODY_WEB_IMAGE: repody-web:ci-${{ github.sha }}
       # No build summary or build record artifact: they are uploaded after the build, on this
       # job's clock, and nobody reads them for a CI image.
       DOCKER_BUILD_SUMMARY: "false"
@@ -432,8 +432,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # deploy/scripts/platform-dev.mjs uses Node's own modules only: no package install. Bun
-      # starts it (bun run platform) and its preflight checks Bun's version.
+      # Bun launches the local Compose CLI. uv provisions local credentials through repody-common.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -478,10 +477,10 @@ jobs:
       # Waits for every container's healthcheck (compose up --wait); fails on an unhealthy one.
       # No tear-down: the runner and its containers are discarded with the job.
       - name: Start platform (containers only)
-        run: bun run platform -- --platform-only --no-obs --no-pull
+        run: bun run platform -- --platform-only --no-build
       - name: Container logs
         if: failure()
-        run: docker compose -p repody logs --no-color --tail 200
+        run: bun run platform logs --no-follow
 
   # ── The result ─────────────────────────────────────────────────────────────────────────────
 

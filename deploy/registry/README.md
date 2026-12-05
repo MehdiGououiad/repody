@@ -13,7 +13,7 @@ Repody does not ship Argo CD for client production.
 
 ## Where Repody's own images are
 
-CI publishes three images to GHCR, `ghcr.io/mehdigououiad/repody-{backend,web,keycloak}`, and
+CI publishes five images to GHCR, `ghcr.io/mehdigououiad/repody-{backend,core,fraud,web,keycloak}`, and
 signs each digest with cosign:
 
 - every master commit whose tests pass, tagged with the commit (12 characters), which staging
@@ -23,11 +23,10 @@ signs each digest with cosign:
 
 The packages are private. Pull them after `docker login ghcr.io` with a token that has
 `read:packages`. To run a release on a laptop:
-`REPODY_BACKEND_IMAGE=ghcr.io/mehdigououiad/repody-backend:1.2.3 REPODY_WEB_IMAGE=ghcr.io/mehdigououiad/repody-web:1.2.3 bun run platform`
+`REPODY_IMAGE_REGISTRY=ghcr.io/mehdigououiad REPODY_IMAGE_TAG=1.2.3 bun run platform`
 (plain `bun run platform` builds from the checkout, [docs/LOCAL.md](../../docs/LOCAL.md)).
 
-The images hold the API, the worker (the same backend image), the web app and Keycloak. The
-model is not in them: inference is an external endpoint by design
+Core, the IDP and Fraud workers, the web app, and Keycloak run from these images. Inference uses an external endpoint
 ([ADR 005](../../docs/adr/005-kubernetes-only-external-inference.md)), such as the Modal app
 ([deploy/modal/README.md](../modal/README.md)).
 

@@ -12,7 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 **Hub:** [docs/README.md](./docs/README.md) · **Commands:** [docs/COMMANDS.md](./docs/COMMANDS.md)
 
-Bun is the package manager (`package.json` pins `bun@1.4.4`). Daily: `bun run platform` · once: `bun run platform setup` · stop: `bun run platform stop` · contributors (API and UI reloading on the host): `bun run platform dev` · before pushing: `bun run verify`
+Bun is the package manager (`package.json` pins `bun@1.4.4`). Daily: `bun run platform` · once: `bun run platform setup` · stop: `bun run platform stop` · contributors (Core and UI source reload): `bun run platform dev` · before pushing: `bun run verify`
 
 Guides: [docs/LOCAL.md](./docs/LOCAL.md) · [docs/CLUSTER.md](./docs/CLUSTER.md) · architecture: [CONTEXT.md](./CONTEXT.md)
 

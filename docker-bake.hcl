@@ -7,8 +7,7 @@
 #   docker buildx bake -f docker-bake.hcl fraud-only --load   # Core + Fraud Shield + Web + Keycloak
 #   docker buildx bake -f docker-bake.hcl core fraud --load   # Core + Fraud Shield only
 #
-# Always pass -f docker-bake.hcl: without it bake also reads compose.yaml, whose variables
-# (HATCHET_DB_PASSWORD) come from backend/.env.
+# Pass -f docker-bake.hcl to select the repository's build targets.
 #
 # Every variable can be set from the environment of the same name:
 #   REPODY_IMAGE_REGISTRY=ghcr.io/org REPODY_IMAGE_TAG=v1.2.3 \

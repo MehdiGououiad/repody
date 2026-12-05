@@ -1,81 +1,47 @@
 # Run Repody on a laptop
 
-`bun run platform` builds the images from your checkout and starts the whole product with
-Docker Compose. The model (NuExtract3) runs on the host with llama-server. It works on Windows
-and Linux. Every command: [COMMANDS.md](./COMMANDS.md).
-
-## What runs where
-
-| Part                                             | Where                                                                    |
-| ------------------------------------------------ | ------------------------------------------------------------------------ |
-| API, web app, worker                             | Containers built from this checkout (`repody-*:dev`, cached)             |
-| Postgres, Hatchet Lite, SeaweedFS (S3), Keycloak | Containers ([`compose.yaml`](../compose.yaml))                           |
-| Logs and errors: Grafana, Loki, Tempo, Bugsink   | Containers, on by default (`--no-obs` skips them)                        |
-| NuExtract3 on `:8081`                            | The host: llama-server ([deploy/llamacpp](../deploy/llamacpp/README.md)) |
-
-## Prerequisites (once)
-
-1. **Docker Desktop**, running.
-2. **Node 26** and **Bun 1.4.4**: `npm install --global bun@1.4.4`.
-3. **llama-server** on `PATH`: `winget install ggml.llamacpp` on Windows, or
-   [llama.cpp's build](https://github.com/ggml-org/llama.cpp) on Linux.
-4. **The NuExtract3 GGUF files**: `bun run llamacpp:download` (needs the Hugging Face CLI), or
-   download them from [numind/NuExtract3-GGUF](https://huggingface.co/numind/NuExtract3-GGUF).
-   Then set `LLAMACPP_MODEL` and `LLAMACPP_MMPROJ` in `deploy/llamacpp/paths.local.env`.
-
-`bun run platform` always sends extraction to `:8081` on the host: it rewrites
-`AUDIT_INFERENCE_BASE_URL` in `backend/.env` at each start, and the containers reach the host at
-`host.docker.internal:8081`. No GPU here? Run llama-server on another machine and forward its
-port to the host's `:8081` (for example `ssh -L 8081:localhost:8081 gpu-box`), then start with
-`--no-nuextract`. Without a model, everything but extraction works.
+`bun run platform` starts Core, the web app, and the selected document workers with Docker
+Compose. Core owns the application database and runs workflows in Hatchet. IDP and Fraud run
+as separate workers and exchange artifacts through object storage.
 
 ## Start
 
+Install Docker with the Compose plugin, Node 26, Bun 1.4.4, and uv. Then run:
+
 ```bash
 bun install
-bun run platform setup    # once: writes the env files, builds the images
-bun run platform          # checks everything (doctor), then starts the stack and the model
+bun run platform setup
+bun run platform
 bun run platform status
 ```
 
-`setup` writes these files from templates, with local-only passwords:
+Setup builds the images and creates `.env.platform.local` with local credentials and a
+development license. Keep the file with the Compose volumes because it contains the
+database and service credentials. The default project is `repody-local`. Each checkout can set
+its own `COMPOSE_PROJECT_NAME` and host ports.
+If an earlier local installation is still running, stop it from its checkout before reusing
+its host ports.
 
-| File                              | From                             | Holds                               |
-| --------------------------------- | -------------------------------- | ----------------------------------- |
-| `backend/.env`                    | `deploy/env/compose.env.example` | API, Compose and model settings     |
-| `.env.local`                      | `deploy/env.auth.example`        | The web app's sign-in (Better Auth) |
-| `deploy/llamacpp/paths.local.env` | its `.example`                   | Where the GGUF files are            |
+IDP runs NuExtract3 with llama-server on the host. Install llama.cpp, download the weights
+with `bun run llamacpp:download`, and set `LLAMACPP_MODEL` and `LLAMACPP_MMPROJ` in
+`deploy/llamacpp/paths.local.env`. Set `AUDIT_INFERENCE_BASE_URL` to use an existing
+endpoint reachable from Docker. Fraud-only mode starts without a model.
+[llama-server configuration](../deploy/llamacpp/README.md)
 
-These defaults are for a trusted laptop only: do not expose the Compose ports to a network.
+## Choose modules
 
-## Modular Compose profiles (Core + IDP + Fraud Shield)
-
-Use [`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml) to run IDP, Fraud or both
-on one host. Core owns the application database. IDP and Fraud run as separate Hatchet workers
-with access to object storage. They require no application database credentials.
+Set `COMPOSE_PROFILES` to `idp`, `fraud`, or `idp,fraud`. The default is both. For example:
 
 ```bash
-# 1. Build the module images you need with Buildx Bake:
-docker buildx bake -f docker-bake.hcl platform --load      # core, backend, fraud, web, keycloak
-docker buildx bake -f docker-bake.hcl fraud-only --load    # core, fraud, web, keycloak
-docker buildx bake -f docker-bake.hcl idp --load           # core, backend, web, keycloak
-
-# 2. Pick the local module set (Core and the web run in all three modes):
-DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=fraud \
-  docker compose -f deploy/compose.modules.yaml up -d
-
-DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=idp \
-  docker compose -f deploy/compose.modules.yaml up -d
-
-DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=idp,fraud \
-  docker compose -f deploy/compose.modules.yaml up -d
+COMPOSE_PROFILES=fraud bun run platform
+COMPOSE_PROFILES=idp bun run platform
 ```
 
-Compose uses `COMPOSE_PROFILES` to start containers and tell Core which product modules are
-installed. Core intersects that selection with the signed license. An explicit
-`REPODY_ENABLED_MODULES` overrides the list passed to the application, for example when starting
-profiles through command-line flags. Keep the two selections aligned. When changing an already
-running project, stop the module containers you are disabling. [Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
+In PowerShell, set `$env:COMPOSE_PROFILES = "fraud"` before running the command. Switching
+profiles in the same project stops the worker you disabled. Core and shared infrastructure keep
+their volumes. The CLI uses [the modular Compose manifest](../deploy/compose.modules.yaml)
+and adds [local ports and Keycloak realm settings](../deploy/compose.local.yaml).
+[Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
 
 Build the platform images and run the same isolated mode checks as CI.
 
@@ -101,9 +67,8 @@ with explicit template assignments. An IDP-only install opens Workflows, with Pi
 Approvals in the sidebar. Integrations
 [submit documents directly to Core](./EXTRACTION.md#run-a-published-workflow-from-an-integration).
 
-The original developer Compose stack and hosted VPS stack still serve the legacy workflow
-API and API-key clients. Use a separate Compose project for a fresh modular install alongside
-an existing installation. An existing modular volume keeps any old IDP database it contains.
+The original hosted VPS still serves direct IDP workflow and API-key clients until its Core cutover.
+For a fresh local install alongside another stack, use a separate Compose project and host ports.
 
 To exercise browser authoring and case launch, run `bunx playwright install chromium` once
 and then `bun run test:compose:modular --mode both --browser` after building the images.
@@ -138,24 +103,17 @@ The optional `oidc` profile adds a bundled Keycloak. For Kubernetes/OpenShift mo
 
 ## Sign in
 
-| What       | Where                                                         |
-| ---------- | ------------------------------------------------------------- |
-| Web app    | http://localhost:3000, `operator@repody.local` / `repody-dev` |
-| API health | http://localhost:8000/v1/healthz/live                         |
-| Keycloak   | http://localhost:8080 (`admin` / `admin`)                     |
-| Hatchet    | http://localhost:8888 (`admin@example.com` / `Admin123!!`)    |
-| Grafana    | http://localhost:3030                                         |
-| Bugsink    | http://localhost:8090, `admin@repody.local` / `repody-dev`    |
+| Service     | Address                               |
+| ----------- | ------------------------------------- |
+| Web app     | http://localhost:3000                 |
+| Core health | http://localhost:8000/v1/healthz/live |
+| Keycloak    | http://localhost:8080                 |
+| Hatchet     | http://localhost:8888                 |
 
-Use **`localhost`, not `127.0.0.1`**, in the browser: the sign-in cookies are tied to the host
-name.
-
-The web app reaches the API through its own `/api/v1/*` proxy (`INTERNAL_API_URL`), and the
-API checks tokens against Keycloak on the Compose network, so the same images run in Compose
-and on a cluster.
-
-To report errors to the local Bugsink, create a project there, set its DSN as `BUGSINK_DSN` in
-`backend/.env`, and run `bun run platform` again.
+Open the web app on `localhost` and sign in with a demo account from the
+[development realm](../deploy/keycloak/realm-repody.json). Hatchet uses
+`admin@repody.local` and the generated `HATCHET_ADMIN_PASSWORD`. The container ports are
+bound to loopback.
 
 ## Work on the code
 
@@ -163,33 +121,32 @@ To report errors to the local Bugsink, create a project there, set its DSN as `B
 bun run platform dev
 ```
 
-Compose runs the data services and the worker. The API (uvicorn) and the web app (`next dev`)
-run on the host and reload when you edit them. Ctrl+C stops those two;
-`bun run platform stop` stops everything. Tests, layout and conventions:
-[DEVELOPMENT.md](./DEVELOPMENT.md).
+Compose runs Core with source reload and starts the selected workers. Next.js runs on the host
+with hot reload. Ctrl+C stops Next.js. Run `bun run platform stop` to stop the Compose project
+and the managed host model. Your local volumes are kept. Use `bun run platform logs` for
+container logs and `bun run test:platform` for the isolated Compose and Chromium suite.
 
 ## Options
 
-| Option            | Effect                                              |
-| ----------------- | --------------------------------------------------- |
-| `--no-nuextract`  | Do not start the host model (use a remote endpoint) |
-| `--platform-only` | Containers only, no host model                      |
-| `--no-obs`        | Skip Grafana, Loki, Tempo and Bugsink               |
-| `--no-build`      | Start the images already built                      |
+| Option                                | Effect                                          |
+| ------------------------------------- | ----------------------------------------------- |
+| `--no-nuextract` or `--platform-only` | Skip starting llama-server                      |
+| `--no-build`                          | Start the loaded images                         |
+| `--no-pull`                           | Use the published images already loaded locally |
+| `platform logs --no-follow`           | Show a snapshot of container logs               |
 
-Pass them after `--`: `bun run platform -- --no-obs`.
+For published images, set `REPODY_IMAGE_REGISTRY` and `REPODY_IMAGE_TAG`. See
+[the image registry guide](../deploy/registry/README.md).
 
-To run a published release instead of your checkout, set `REPODY_BACKEND_IMAGE` and
-`REPODY_WEB_IMAGE` to its images (GHCR, after `docker login ghcr.io`:
-[deploy/registry/README.md](../deploy/registry/README.md)).
+To run another instance, set `COMPOSE_PROJECT_NAME`, `WEB_PORT`, `CORE_PORT`, `KEYCLOAK_PORT`,
+`HATCHET_DASHBOARD_PORT`, and `POSTGRES_PORT` to distinct values. Use
+`REPODY_LOCAL_ENV_FILE` for a separate credentials file.
 
 ## Troubleshooting
 
-| Symptom                         | Fix                                                                      |
-| ------------------------------- | ------------------------------------------------------------------------ |
-| `bun run platform doctor` fails | It says what is missing; start Docker Desktop and wait until it is ready |
-| `llama-server` not found        | Install llama.cpp, then open a new terminal                              |
-| The model is not ready          | Check the GGUF paths, then `bun run llamacpp:verify`                     |
-| Sign-in loops or redirects      | Open http://localhost:3000, not 127.0.0.1                                |
-| After recreating Keycloak       | Sign out and in again, or clear the `localhost` cookies                  |
-| A port is in use                | `bun run platform stop`                                                  |
+| Symptom                                  | Fix                                                                  |
+| ---------------------------------------- | -------------------------------------------------------------------- |
+| Docker is unreachable                    | Start Docker and run `bun run platform doctor`                       |
+| The model is unavailable                 | Check the GGUF paths and run `bun run llamacpp:verify`               |
+| The browser keeps redirecting to sign-in | Use `localhost` and clear the site cookies after recreating Keycloak |
+| A port is in use                         | Stop the other project or choose another host port                   |

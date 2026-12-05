@@ -28,10 +28,9 @@
       "name": "Repody Web",
       "enabled": true,
       "publicClient": false,
-      "secret": "repody-web-dev-secret",
+      "secret": "${AUTH_KEYCLOAK_CLIENT_SECRET}",
       "redirectUris": [
-        "http://localhost:3000/api/auth/callback/keycloak",
-        "http://127.0.0.1:3000/api/auth/callback/keycloak",
+        "${REPODY_APP_URL}/api/auth/callback/keycloak",
         "http://app.repody.local/api/auth/callback/keycloak"
       ],
       "webOrigins": ["+"],
@@ -110,7 +109,7 @@
       "description": "Service account the Repody API uses to manage client groups and their users.",
       "enabled": true,
       "publicClient": false,
-      "secret": "repody-admin-dev-secret",
+      "secret": "${KEYCLOAK_ADMIN_CLIENT_SECRET}",
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,

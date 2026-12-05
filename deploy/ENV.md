@@ -2,26 +2,25 @@
 
 The API and the worker read every `AUDIT_*` variable through one model,
 [`backend/src/repody/settings.py`](../backend/src/repody/settings.py); anything unset uses the
-default there. Locally, copy `deploy/env/compose.env.example` to `backend/.env` (and
-`deploy/env.auth.example` to `.env.local` for Better Auth). On Kubernetes the Helm chart renders
+default there. Locally, `bun run platform setup` creates `.env.platform.local`. On Kubernetes the Helm chart renders
 `config` into a ConfigMap and reads credentials from the `existingSecret`
 ([docs/CLUSTER.md](../docs/CLUSTER.md#2-runtime-secret)). List values (`AUDIT_CORS_ORIGINS`,
 `AUDIT_OIDC_ISSUER_ALIASES`, `AUDIT_UPLOAD_ALLOWED_MIME_TYPES`) are comma-separated.
 
 ## Services
 
-| Variable                                                 | Default                     | Purpose                                                                                                                                                 |
-| -------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUDIT_DATABASE_URL`                                     | local Postgres              | `postgresql+asyncpg://…` (secret)                                                                                                                       |
-| `AUDIT_DB_POOL_SIZE`                                     | `10`                        | Connections per process                                                                                                                                 |
-| `HATCHET_CLIENT_TOKEN`                                   | —                           | Hatchet API token: the run queue and the maintenance cron (secret). Compose: written by `bun run platform` (local) or the `hatchet-token` service (VPS) |
-| `HATCHET_CLIENT_HOST_PORT` / `HATCHET_CLIENT_SERVER_URL` | from the token              | Hatchet's gRPC address and API URL, when the token's are not reachable from the container                                                               |
-| `HATCHET_CLIENT_TLS_STRATEGY`                            | `tls`                       | `none` for an engine on a private network without TLS (Compose)                                                                                         |
-| `AUDIT_S3_ENDPOINT_URL`                                  | `http://localhost:8333`     | S3-compatible storage for uploaded documents                                                                                                            |
-| `AUDIT_S3_ACCESS_KEY` / `AUDIT_S3_SECRET_KEY`            | Compose: SeaweedFS dev keys | Storage credentials (secret)                                                                                                                            |
-| `AUDIT_S3_BUCKET`                                        | `audit-documents`           | Created at API start when missing                                                                                                                       |
-| `AUDIT_S3_SOURCE_BUCKETS`                                | empty                       | Comma-separated additional source buckets IDP may read. Source files without a bucket use `AUDIT_S3_BUCKET`.                                            |
-| `AUDIT_S3_REGION`                                        | `us-east-1`                 | The storage's region (SeaweedFS ignores it)                                                                                                             |
+| Variable                                                 | Default                     | Purpose                                                                                                             |
+| -------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `AUDIT_DATABASE_URL`                                     | local Postgres              | `postgresql+asyncpg://…` (secret)                                                                                   |
+| `AUDIT_DB_POOL_SIZE`                                     | `10`                        | Connections per process                                                                                             |
+| `HATCHET_CLIENT_TOKEN`                                   | —                           | Hatchet API token: the run queue and the maintenance cron (secret). Compose: written by the `hatchet-token` service |
+| `HATCHET_CLIENT_HOST_PORT` / `HATCHET_CLIENT_SERVER_URL` | from the token              | Hatchet's gRPC address and API URL, when the token's are not reachable from the container                           |
+| `HATCHET_CLIENT_TLS_STRATEGY`                            | `tls`                       | `none` for an engine on a private network without TLS (Compose)                                                     |
+| `AUDIT_S3_ENDPOINT_URL`                                  | `http://localhost:8333`     | S3-compatible storage for uploaded documents                                                                        |
+| `AUDIT_S3_ACCESS_KEY` / `AUDIT_S3_SECRET_KEY`            | Compose: SeaweedFS dev keys | Storage credentials (secret)                                                                                        |
+| `AUDIT_S3_BUCKET`                                        | `audit-documents`           | Created at API start when missing                                                                                   |
+| `AUDIT_S3_SOURCE_BUCKETS`                                | empty                       | Comma-separated additional source buckets IDP may read. Source files without a bucket use `AUDIT_S3_BUCKET`.        |
+| `AUDIT_S3_REGION`                                        | `us-east-1`                 | The storage's region (SeaweedFS ignores it)                                                                         |
 
 ## Platform
 
@@ -203,8 +202,8 @@ member password endpoint to issue a new credential if needed.
 
 ## Web app
 
-The web container's own environment (Next.js). Locally it comes from `.env.local`
-(`deploy/env.auth.example`); on the VPS, from `deploy/vps/compose.yaml`.
+The local Compose CLI supplies the Next.js settings to the web container or host development server.
+On the VPS they come from `deploy/vps/compose.yaml`.
 
 | Variable                                                                     | Purpose                                                                                                       |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -228,15 +227,15 @@ Installations running the original IDP API use these settings until they move to
 
 | Variable                              | Default        | Purpose                                                            |
 | ------------------------------------- | -------------- | ------------------------------------------------------------------ |
-| `AUDIT_KEYCLOAK_INTERNAL_ISSUER`       | —              | Keycloak realm URL reachable from the API container.                |
-| `AUDIT_KEYCLOAK_ADMIN_CLIENT_ID`       | `repody-admin` | Service account client for tenant and member administration.       |
-| `AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET`   | —              | Service account secret for tenant and member administration.       |
-| `AUDIT_ACCESS_REQUESTS_ENABLED`        | `false`        | Enable the public access-request route on the IDP API.             |
-| `AUDIT_TURNSTILE_SECRET`               | —              | Verify Turnstile challenges. Required for hosted public intake.    |
-| `AUDIT_ACCESS_REQUESTS_PER_HOUR`       | `5`            | Maximum public access requests from one network in an hour.        |
-| `AUDIT_ACCESS_REQUEST_RETENTION_DAYS`  | `90`           | Days to keep declined access requests.                             |
-| `AUDIT_CREDIT_LOW_BALANCE`             | `20`           | Balance below which the original IDP API reports a credit warning. |
-| `AUDIT_GPU_DOLLARS_PER_HOUR`           | `1.10`         | USD per GPU-hour for the original IDP API's spend estimate.        |
+| `AUDIT_KEYCLOAK_INTERNAL_ISSUER`      | —              | Keycloak realm URL reachable from the API container.               |
+| `AUDIT_KEYCLOAK_ADMIN_CLIENT_ID`      | `repody-admin` | Service account client for tenant and member administration.       |
+| `AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET`  | —              | Service account secret for tenant and member administration.       |
+| `AUDIT_ACCESS_REQUESTS_ENABLED`       | `false`        | Enable the public access-request route on the IDP API.             |
+| `AUDIT_TURNSTILE_SECRET`              | —              | Verify Turnstile challenges. Required for hosted public intake.    |
+| `AUDIT_ACCESS_REQUESTS_PER_HOUR`      | `5`            | Maximum public access requests from one network in an hour.        |
+| `AUDIT_ACCESS_REQUEST_RETENTION_DAYS` | `90`           | Days to keep declined access requests.                             |
+| `AUDIT_CREDIT_LOW_BALANCE`            | `20`           | Balance below which the original IDP API reports a credit warning. |
+| `AUDIT_GPU_DOLLARS_PER_HOUR`          | `1.10`         | USD per GPU-hour for the original IDP API's spend estimate.        |
 
 ## Core Spine (`REPODY_CORE_*`)
 
