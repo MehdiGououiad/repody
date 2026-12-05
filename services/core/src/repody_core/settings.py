@@ -4,6 +4,7 @@ from functools import lru_cache
 from typing import Annotated, Any, Self, get_args
 
 from pydantic import (
+    AnyHttpUrl,
     Field,
     NonNegativeInt,
     PositiveFloat,
@@ -58,6 +59,15 @@ class CoreSettings(BaseSettings):
     keycloak_internal_issuer: str | None = None
     keycloak_admin_client_id: str = "repody-admin"
     keycloak_admin_client_secret: SecretStr | None = None
+    access_requests_enabled: bool = False
+    access_request_origin: AnyHttpUrl = Field(
+        default_factory=lambda: AnyHttpUrl("https://repody.com")
+    )
+    access_request_turnstile_secret: SecretStr | None = None
+    access_request_turnstile_action: str | None = None
+    access_requests_per_hour: PositiveInt = 5
+    access_request_retention_days: PositiveInt = 90
+    access_request_trust_cf_ip: bool = False
 
     # Offline Ed25519 license
     license_token: SecretStr | None = None
@@ -90,6 +100,20 @@ class CoreSettings(BaseSettings):
                 raise ValueError("REPODY_CORE_OIDC_ENABLED must be true in production and staging.")
             if not self.oidc_audience:
                 raise ValueError("REPODY_CORE_OIDC_AUDIENCE is required in production and staging.")
+            if self.access_requests_enabled and (
+                self.access_request_turnstile_secret is None
+                or not self.access_request_turnstile_secret.get_secret_value()
+            ):
+                raise ValueError("Public access requests require a Turnstile secret.")
+        if self.access_request_origin.path not in (None, "/") or any(
+            (
+                self.access_request_origin.query,
+                self.access_request_origin.fragment,
+                self.access_request_origin.username,
+                self.access_request_origin.password,
+            )
+        ):
+            raise ValueError("REPODY_CORE_ACCESS_REQUEST_ORIGIN must be an origin.")
         return self
 
 

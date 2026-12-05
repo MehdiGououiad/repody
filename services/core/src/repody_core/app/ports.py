@@ -18,6 +18,7 @@ from repody_common.contracts import (
     IdpStageInput,
     IdpStageOutput,
 )
+from repody_core.schemas.access import AccessRequestInput, AccessRequestView, AccessStatus
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
     ApprovalStatus,
@@ -102,6 +103,31 @@ class CreditStore(Protocol):
 
 
 class CoreStore(CreditStore, WorkflowStore, Protocol):
+    async def submit_access_request(
+        self, body: AccessRequestInput, *, network_key: str, hourly_limit: int
+    ) -> int | None: ...
+
+    async def list_access_requests(
+        self, *, status: AccessStatus | None, limit: int, offset: int
+    ) -> list[AccessRequestView]: ...
+
+    async def lock_access_request(self, request_id: str) -> AccessRequestView: ...
+
+    async def approve_access_request(
+        self,
+        request_id: str,
+        *,
+        account_id: str,
+        actor_sub: str,
+        user_id: str,
+        credits: int,
+        invited: bool,
+    ) -> AccessRequestView: ...
+
+    async def decline_access_request(
+        self, request_id: str, *, actor_sub: str, note: str
+    ) -> AccessRequestView: ...
+
     """Persistence port for ``repody_core`` cases, pipelines, approvals, and audit chain."""
 
     async def create_case(

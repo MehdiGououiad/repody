@@ -477,11 +477,26 @@ def build_pipeline_workflows(
     return pipeline, read_approval, record_status, record_stage, begin_credit_stage, upkeep
 
 
+async def prune_access_requests(_input: EmptyModel, _ctx: Any) -> None:
+    async with db.get_session_factory()() as session:
+        await SqlCoreStore(session).prune_access_requests(
+            retention_days=get_settings().access_request_retention_days
+        )
+
+
 def main() -> None:
     """Start the ``pool=core`` Hatchet worker."""
     settings = get_settings()
     client = hatchet()
     workflows: list[BaseWorkflow[Any]] = list(build_pipeline_workflows(client))
+    workflows.append(
+        client.task(
+            name="core.prune_access_requests",
+            on_crons=["13 3 * * *"],
+            execution_timeout=timedelta(minutes=2),
+            desired_worker_labels=[DesiredWorkerLabel(key="pool", value="core", required=True)],
+        )(prune_access_requests)
+    )
     worker = client.worker(
         "repody-core-worker",
         slots=settings.worker_concurrency,

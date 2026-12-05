@@ -2,14 +2,22 @@
 
 import asyncio
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
+import pytest
+from hatchet_sdk import EmptyModel
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.keycloak_admin import KcGroup, KcUser, KeycloakError
 from repody_core.api.deps import optional_user
 from repody_core.app.ports import CoreStore
 from repody_core.infra.auth import CoreUser
+from repody_core.infra.models import AccessRequest, AccessRequestWindow
 from repody_core.main import create_app
+from repody_core.settings import get_settings
+from repody_core.worker import prune_access_requests
 
 
 class Directory:
@@ -48,6 +56,9 @@ class Directory:
 
     async def user(self, user_id: str) -> KcUser:
         return self.users[user_id]
+
+    async def find_user(self, email: str) -> KcUser | None:
+        return next((user for user in self.users.values() if user.email == email), None)
 
     async def user_groups(self, user_id: str) -> list[KcGroup]:
         return list(self.memberships.get(user_id, ()))
@@ -194,3 +205,109 @@ async def test_member_administration_stays_scoped_and_audited(core_store: CoreSt
         {},
     ]
     assert {event.resource_id for event in events} == {user_id}
+
+
+async def test_core_accepts_and_decides_access_requests(
+    core_store: CoreStore, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "access_requests_enabled", True)
+    monkeypatch.setattr(settings, "access_requests_per_hour", 2)
+    app = create_app()
+    app.state.tenant_directory = directory = Directory()
+    current: CoreUser | None = None
+    app.dependency_overrides[optional_user] = lambda: current
+    body = {
+        "name": "First Applicant",
+        "email": "applicant@example.test",
+        "company": "Atlas",
+        "consent": True,
+        "message": "Hello.",
+    }
+    path = "/v1/access-requests"
+    admin = "/v1/admin/requests"
+    origin = str(settings.access_request_origin).rstrip("/")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        preflight = await client.options(
+            path,
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Content-Type",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers["Access-Control-Allow-Origin"] == origin
+        assert (await client.get(admin)).status_code == 401
+        current = CoreUser("tenant-admin", frozenset({"admin"}), client="client-atlas")
+        assert (await client.get(admin)).status_code == 403
+        assert (await client.post(path, json=body | {"consent": False})).status_code == 422
+        responses = await asyncio.gather(*(client.post(path, json=body) for _ in range(3)))
+        assert sorted(response.status_code for response in responses) == [202, 202, 429]
+        limited = next(response for response in responses if response.status_code == 429)
+        assert int(limited.headers["Retry-After"]) > 0
+        # Core must not accept an attacker-supplied client IP unless configured for Cloudflare.
+        spoof = await client.post(path, json=body, headers={"CF-Connecting-IP": "192.0.2.7"})
+        assert spoof.status_code == 429
+        current = CoreUser("platform-admin", frozenset({"platform_admin"}))
+        [pending] = (await client.get(admin, params={"status": "new"})).json()
+        assert pending["message"] == "Hello.\n\nHello."
+        assert "network_key" not in pending
+        approve = f"{admin}/{pending['id']}/approve"
+        outcomes = await asyncio.gather(
+            *(client.post(approve, json={"slug": "atlas", "credits": 14}) for _ in range(2))
+        )
+        assert sorted(response.status_code for response in outcomes) == [200, 409]
+        approved = next(response for response in outcomes if response.status_code == 200)
+        assert approved.headers["Cache-Control"] == "no-store"
+        assert approved.json()["request"]["status"] == "approved"
+        assert approved.json()["invited"]["user"]["role"] == "admin"
+        assert len(directory.users) == 1
+
+        monkeypatch.setattr(settings, "access_requests_per_hour", 4)
+        assert (await client.post(path, json=body)).status_code == 202
+        [retry] = (await client.get(admin, params={"status": "new"})).json()
+        assert (
+            await client.post(
+                f"{admin}/{retry['id']}/approve",
+                json={"slug": "other", "credits": 0},
+            )
+        ).status_code == 409
+        assert "client-other" not in directory.groups
+        resumed = await client.post(
+            f"{admin}/{retry['id']}/approve", json={"slug": "atlas", "credits": 0}
+        )
+        assert resumed.status_code == 200
+        assert resumed.json()["invited"] is None
+        assert resumed.json()["user_id"] == approved.json()["user_id"]
+        assert (
+            await client.post(path, json=body | {"email": "decline@example.test"})
+        ).status_code == 202
+        [decline] = (await client.get(admin, params={"status": "new"})).json()
+        result = await client.post(
+            f"{admin}/{decline['id']}/decline", json={"note": "Not eligible."}
+        )
+        assert result.json()["status"] == "declined"
+
+    [usage] = await core_store.list_credit_usage(
+        account_id="client-atlas", include_all=False, limit=10, offset=0
+    )
+    assert usage.balance == 14
+    events = await core_store.list_audit_events()
+    assert [event.action for event in events] == [
+        "credits.granted",
+        "access.approved",
+        "access.approved",
+        "access.declined",
+    ]
+
+    old = datetime.now(UTC) - timedelta(days=100)
+    await db_session.execute(
+        update(AccessRequest).where(AccessRequest.id == decline["id"]).values(decided_at=old)
+    )
+    await db_session.execute(update(AccessRequestWindow).values(started_at=old))
+    await db_session.commit()
+    await prune_access_requests(EmptyModel(), None)
+    assert await core_store.list_access_requests(status="declined", limit=10, offset=0) == []
+    assert len(await core_store.list_access_requests(status="approved", limit=10, offset=0)) == 2
+    assert await db_session.scalar(select(func.count()).select_from(AccessRequestWindow)) == 0
