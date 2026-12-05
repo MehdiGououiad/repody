@@ -85,7 +85,6 @@ class CoreSettings(BaseSettings):
 
     # Hatchet orchestration
     hatchet_enabled: bool = False
-    allow_legacy_idp_stage: bool = True
     credits_enforced: bool = False
     credit_page_limit: Annotated[int, Field(ge=1, le=200)] = 20
     worker_concurrency: PositiveInt = 8

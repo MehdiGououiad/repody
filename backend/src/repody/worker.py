@@ -1,6 +1,6 @@
 """The Hatchet worker: runs the runs and the maintenance cron (`python -m repody.worker`).
 
-- Direct runs, legacy Core stages, and per-document extraction share the Hatchet limits for
+- Direct runs and per-document extraction share the Hatchet limits for
   an account. Tasks wait at most QUEUE_TIMEOUT and run at most AUDIT_RUN_TIMEOUT_MINUTES.
   An account starts at most AUDIT_RUNS_PER_MINUTE_PER_CLIENT a minute and has at most
   AUDIT_RUNS_IN_PROGRESS_PER_CLIENT in progress. Hatchet takes turns among the groups.
@@ -24,26 +24,16 @@ from hatchet_sdk import (
     ConcurrencyExpression,
     ConcurrencyLimitStrategy,
     Context,
-    DesiredWorkerLabel,
     EmptyModel,
     Hatchet,
 )
-from hatchet_sdk.exceptions import NonRetryableException
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 from pydantic import BaseModel
-from repody_common.contracts import (
-    IDP_STAGE_TASK,
-    IdpStageInput,
-    IdpStageOutput,
-)
 
 from repody.app import maintenance
-from repody.app.errors import AppError
 from repody.app.execute import fail_unfinished, process_run
-from repody.app.stage import StageRunFailedError, execute_idp_stage
 from repody.extraction import client
 from repody.idp_tasks import (
-    NON_RETRYABLE_STATUSES,
     build_extract_document_tasks,
     idp_concurrency,
     idp_rate_limits,
@@ -63,7 +53,7 @@ def build_workflows(
     hatchet_client: Hatchet,
     settings: Settings | None = None,
 ) -> list[BaseWorkflow[Any]]:
-    """Register IDP run, upkeep, and Core stage workflows on ``hatchet_client``."""
+    """Register IDP run, upkeep, and per-document work on ``hatchet_client``."""
     cfg = settings or get_settings()
     concurrency = idp_concurrency(cfg)
     rate_limits = idp_rate_limits(cfg)
@@ -101,30 +91,7 @@ def build_workflows(
     async def maintain(_input: EmptyModel, _ctx: Context) -> None:
         await maintenance.upkeep()
 
-    @hatchet_client.task(
-        name=IDP_STAGE_TASK,
-        input_validator=IdpStageInput,
-        execution_timeout=timeout,
-        schedule_timeout=QUEUE_TIMEOUT,
-        retries=3,
-        backoff_factor=3.0,
-        backoff_max_seconds=60,
-        desired_worker_labels=[DesiredWorkerLabel(key="pool", value="idp", required=True)],
-        concurrency=concurrency,
-        rate_limits=rate_limits,
-    )
-    async def extract_and_validate(input: IdpStageInput, _ctx: Context) -> IdpStageOutput:
-        """Process an IDP stage invoked by ``repody-core`` over Hatchet."""
-        try:
-            return await execute_idp_stage(input)
-        except StageRunFailedError as exc:
-            raise NonRetryableException(exc.detail) from exc
-        except AppError as exc:
-            if exc.status_code in NON_RETRYABLE_STATUSES:
-                raise NonRetryableException(exc.detail) from exc
-            raise
-
-    return [runs, upkeep, extract_and_validate, *build_extract_document_tasks(hatchet_client, cfg)]
+    return [runs, upkeep, *build_extract_document_tasks(hatchet_client, cfg)]
 
 
 async def lifespan() -> AsyncGenerator[None]:

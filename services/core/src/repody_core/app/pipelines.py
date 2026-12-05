@@ -16,7 +16,6 @@ from repody_common.contracts import (
     IdpCappedExtractDocumentInput,
     IdpDocumentContext,
     IdpExtractDocumentInput,
-    IdpStageInput,
 )
 from repody_common.document_templates import field_key
 from repody_common.entitlements import EntitlementState, ModuleId
@@ -38,7 +37,6 @@ from repody_core.schemas.pipelines import (
     FraudScanStage,
     IdpDocumentsStage,
     IdpExtractionStage,
-    IdpPipelineStage,
     IdpWorkflowStageRequest,
     PipelineApprovalRequest,
     PipelineApprovalState,
@@ -54,7 +52,6 @@ from repody_core.settings import get_settings
 from repody_rules import Document
 
 STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
-    "idp": "idp",
     "idp_documents": "idp",
     "published_idp_workflow": "idp",
     "fraud_pre_check": "fraud",
@@ -95,11 +92,8 @@ async def _validate_stages(
             if stage.approval_id in approval_ids:
                 raise ConflictError("Each pipeline gate needs its own approval.")
             approval_ids.add(stage.approval_id)
-    if (
-        any(isinstance(stage, (IdpPipelineStage, FraudPreCheckStage)) for stage in stages)
-        and not source_ids
-    ):
-        raise CoreError(422, "Pre-check and extraction stages require a source document.")
+    if not source_ids and any(isinstance(stage, FraudPreCheckStage) for stage in stages):
+        raise CoreError(422, "Fraud pre-check requires a source document.")
     if not source_ids and any(
         isinstance(stage, (FraudScanStage, FraudPostVerifyStage)) for stage in stages
     ):
@@ -431,37 +425,6 @@ async def execute_pipeline_stages(
             if pre.requires_four_eyes:
                 gate = FourEyesGateStage(stage_name="fraud_pre_check")
                 fraud_analysis_id = pre.analysis_id
-        elif isinstance(stage, IdpPipelineStage):
-            idp_out = await invoker.run_idp(
-                IdpStageInput(
-                    case=case,
-                    workflow_id=stage.workflow_id,
-                    artifacts=artifacts,
-                    stage_id=stage_id,
-                )
-            )
-            extracted_data = dict(idp_out.extracted_data)
-            document_context = idp_out.document_context
-            payload_out = idp_out.model_dump(mode="json")
-            await persist_stage(
-                PipelineStageRecord(
-                    pipeline_id=task_input.pipeline_run_id or "",
-                    case_id=case.case_id,
-                    account_id=case.account_id,
-                    stage_index=position,
-                    stage_kind="idp",
-                    status=idp_out.outcome,
-                    output=payload_out,
-                )
-            )
-            if idp_out.outcome == "failed":
-                return finish("failed")
-            # A warning means a person must look (a flag rule failed, a value a reject rule needs
-            # was not read, or a second read did not confirm it): it never ends a run unreviewed.
-            # A later explicit Four-Eyes gate reviews it there instead.
-            later_gate = any(isinstance(s, FourEyesGateStage) for s in stages[position + 1 :])
-            if idp_out.outcome == "warning" and not later_gate:
-                gate = FourEyesGateStage(stage_name="idp_review")
         elif isinstance(stage, (IdpDocumentsStage, PublishedWorkflowStage)):
             if task_input.idp_page_limit is not None:
                 if begin_extraction is None:

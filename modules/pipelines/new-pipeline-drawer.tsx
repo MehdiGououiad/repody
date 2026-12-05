@@ -36,11 +36,10 @@ import {
 } from "@/components/ui/select";
 import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { cn, shortId } from "@/lib/utils";
-import { useHasLegacyIdp, useHasModule } from "@/modules/core/entitlement-context";
+import { useHasModule } from "@/modules/core/entitlement-context";
 import {
   createApproval,
   createCase,
-  fetchIdpWorkflows,
   fetchPublishedWorkflows,
   fetchWorkflowVersion,
   startPipeline,
@@ -163,20 +162,9 @@ export function NewPipelineDrawer({
     queryFn: ({ signal }) => fetchPublishedWorkflows(signal),
     enabled: open && needsWorkflow,
   });
-  const useLegacyCatalog = useHasLegacyIdp() && publishedQuery.data?.length === 0;
-  const legacyQuery = useQuery({
-    queryKey: ["case-legacy-workflows"],
-    queryFn: ({ signal }) => fetchIdpWorkflows(signal),
-    enabled: open && needsWorkflow && useLegacyCatalog,
-  });
-  const catalog = useLegacyCatalog ? legacyQuery : publishedQuery;
-  const workflows = catalog.data ?? [];
-  const chosen =
-    workflows.find((workflow) => workflow.id === workflowId) ??
-    workflows.find((workflow) => "status" in workflow && workflow.status === "active") ??
-    workflows[0];
-  const publishedVersion =
-    chosen && "published_version" in chosen ? chosen.published_version : null;
+  const workflows = publishedQuery.data ?? [];
+  const chosen = workflows.find((workflow) => workflow.id === workflowId) ?? workflows[0];
+  const publishedVersion = chosen?.published_version ?? null;
   const chosenId = chosen?.id;
   const versionQuery = useQuery({
     queryKey: ["case-workflow-version", chosenId, publishedVersion],
@@ -285,13 +273,12 @@ export function NewPipelineDrawer({
       return;
     }
 
-    if (needsWorkflow && (!chosenId || (publishedVersion !== null && !versionQuery.data))) {
+    if (needsWorkflow && (!chosenId || !versionQuery.data)) {
       setError(t("idpWorkflowRequired"));
       return;
     }
     if (
       needsWorkflow &&
-      publishedVersion !== null &&
       (assignments.some((id) => id === null) || new Set(assignments).size !== templateIds.size)
     ) {
       setError(t("workflowAssignmentsRequired"));
@@ -323,18 +310,14 @@ export function NewPipelineDrawer({
       const stages: PipelineStageInput[] = [];
       if (hasFraud && enableFraudPre) stages.push({ kind: "fraud_pre_check" });
       if (needsWorkflow && chosenId) {
-        if (publishedVersion === null) {
-          stages.push({ kind: "idp", workflow_id: chosenId });
-        } else {
-          const documents = workflowSourceAssignments(createdCase.artifacts, assignments);
-          if (!documents) throw new Error(t("workflowAssignmentsFailed"));
-          stages.push({
-            kind: "idp_workflow",
-            workflow_id: chosenId,
-            workflow_version: publishedVersion,
-            documents,
-          });
-        }
+        const documents = workflowSourceAssignments(createdCase.artifacts, assignments);
+        if (!documents) throw new Error(t("workflowAssignmentsFailed"));
+        stages.push({
+          kind: "idp_workflow",
+          workflow_id: chosenId,
+          workflow_version: publishedVersion,
+          documents,
+        });
       }
       if (hasFraud && enableFraudPost) stages.push({ kind: "fraud_post_verify" });
 
@@ -512,9 +495,10 @@ export function NewPipelineDrawer({
                     </SelectContent>
                   </Select>
                   <FieldDescription>
-                    {catalog.isError || (publishedVersion !== null && versionQuery.isError) ? (
+                    {publishedQuery.isError ||
+                    (publishedVersion !== null && versionQuery.isError) ? (
                       t("workflowsOfflineHint")
-                    ) : catalog.isPending ||
+                    ) : publishedQuery.isPending ||
                       (publishedVersion !== null && versionQuery.isPending) ? (
                       t("loadingWorkflows")
                     ) : workflows.length === 0 ? (

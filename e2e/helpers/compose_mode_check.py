@@ -131,7 +131,6 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
     url = f"{CORE}/cases/{case['id']}/pipelines"
     legacy = client.post(url, json={"stages": [{"kind": "idp", "workflow_id": "legacy"}]})
     assert legacy.status_code == 422
-    assert "published Core workflow" in legacy.json()["detail"]
     rejected = client.post(
         url,
         json={
