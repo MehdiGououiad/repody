@@ -22,7 +22,11 @@ describe("workflow API keys", () => {
 });
 
 describe("Core integration access tokens", () => {
-  it("are forwarded only on the submission, status, and artifact routes", () => {
+  it("are forwarded on the run, artifact, and credit routes", () => {
+    expect(acceptsIntegrationCredential("GET", "/api/core/v1/credits/usage")).toBe(true);
+    expect(acceptsIntegrationCredential("POST", "/api/core/v1/credits/grants")).toBe(true);
+    expect(acceptsIntegrationCredential("POST", "/api/core/v1/credits/usage")).toBe(false);
+    expect(acceptsIntegrationCredential("GET", "/api/core/v1/credits/grants")).toBe(false);
     expect(acceptsIntegrationCredential("POST", "/api/core/v1/workflows/wf-1/runs")).toBe(true);
     expect(acceptsIntegrationCredential("GET", "/api/core/v1/pipelines/pipe-1")).toBe(true);
     expect(acceptsIntegrationCredential("GET", "/api/core/v1/cases/case-1/artifacts/art-1")).toBe(

@@ -174,6 +174,38 @@ class PipelineStageResult(Base):
     pipeline_run: Mapped[PipelineRun] = relationship(back_populates="stage_results")
 
 
+class CreditEntry(Base):
+    """Append-only Core credit ledger. Stage IDs outlive retention of pipeline records."""
+
+    __tablename__ = "credit_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "kind = 'grant' AND amount > 0 AND account_id IS NOT NULL"
+            " AND request_key IS NOT NULL AND pipeline_id IS NULL AND stage_index IS NULL"
+            " OR kind = 'extraction' AND amount < 0 AND request_key IS NULL"
+            " AND pipeline_id IS NOT NULL AND stage_index IS NOT NULL AND stage_index >= 0",
+            name="ck_credit_entries_source",
+        ),
+        UniqueConstraint(
+            "account_id", "request_key", name="uq_credit_entries_account_id_request_key"
+        ),
+        UniqueConstraint(
+            "pipeline_id", "stage_index", name="uq_credit_entries_pipeline_id_stage_index"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    pipeline_id: Mapped[str | None]
+    stage_index: Mapped[int | None]
+    request_key: Mapped[str | None] = mapped_column(String(128))
+    note: Mapped[str] = mapped_column(Text, default="")
+    actor_sub: Mapped[str]
+    created_at: Mapped[CreatedAt]
+
+
 class ApprovalTask(Base):
     """Four-Eyes (Maker-Checker) approval checkpoint with DB-level actor separation."""
 

@@ -16,6 +16,8 @@ const INTEGRATION_ROUTES: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "GET", path: /^\/api\/v1\/runs\/[^/]+$/ },
   { method: "POST", path: /^\/api\/core\/v1\/workflows\/[^/]+\/runs$/ },
   { method: "GET", path: /^\/api\/core\/v1\/pipelines\/[^/]+$/ },
+  { method: "GET", path: /^\/api\/core\/v1\/credits\/usage$/ },
+  { method: "POST", path: /^\/api\/core\/v1\/credits\/grants$/ },
   { method: "GET", path: /^\/api\/core\/v1\/cases\/[^/]+\/artifacts\/[^/]+$/ },
 ];
 

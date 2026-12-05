@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from repody_core.api import approvals, audit, cases, fraud, pipelines, platform, workflows
+from repody_core.api import approvals, audit, cases, credits, fraud, pipelines, platform, workflows
 from repody_core.infra import db
 from repody_core.schemas.errors import CoreError
 
@@ -82,6 +82,7 @@ def create_app() -> FastAPI:
         cases.router,
         pipelines.router,
         workflows.router,
+        credits.router,
         fraud.router,
         approvals.router,
         audit.router,
