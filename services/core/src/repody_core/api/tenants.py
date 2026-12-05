@@ -8,6 +8,7 @@ from repody_core.api.deps import StoreDep, require
 from repody_core.app import tenants
 from repody_core.app.tenants import TenantDirectory
 from repody_core.infra.auth import CoreUser
+from repody_core.schemas.audit import AuditEventResponse
 from repody_core.schemas.errors import CoreError
 from repody_core.schemas.tenants import (
     Tenant,
@@ -19,7 +20,7 @@ from repody_core.schemas.tenants import (
     TenantPage,
 )
 
-router = APIRouter(prefix="/admin/tenants", tags=["tenant administration"])
+router = APIRouter(prefix="/admin", tags=["tenant administration"])
 Admin = Annotated[CoreUser, require("clients:manage")]
 Account = Annotated[str, Path(pattern=r"^client-[a-z0-9][a-z0-9-]*$", max_length=64)]
 MemberId = Annotated[str, Path(pattern=r"^[A-Za-z0-9:_-]{1,128}$")]
@@ -37,7 +38,7 @@ def get_directory(request: Request) -> TenantDirectory:
 DirectoryDep = Annotated[TenantDirectory, Depends(get_directory)]
 
 
-@router.get("")
+@router.get("/tenants")
 async def list_tenants(
     _admin: Admin, directory: DirectoryDep, offset: Offset = 0, limit: Limit = 50
 ) -> TenantPage:
@@ -45,7 +46,7 @@ async def list_tenants(
     return await tenants.list_tenants(directory, offset=offset, limit=limit)
 
 
-@router.put("/{account_id}")
+@router.put("/tenants/{account_id}")
 async def ensure_tenant(
     account_id: Account, user: Admin, directory: DirectoryDep, store: StoreDep
 ) -> Tenant:
@@ -55,7 +56,7 @@ async def ensure_tenant(
     )
 
 
-@router.get("/{account_id}/members")
+@router.get("/tenants/{account_id}/members")
 async def list_members(
     account_id: Account,
     _admin: Admin,
@@ -67,7 +68,7 @@ async def list_members(
     return await tenants.list_members(directory, account_id=account_id, offset=offset, limit=limit)
 
 
-@router.post("/{account_id}/members", status_code=201)
+@router.post("/tenants/{account_id}/members", status_code=201)
 async def invite_member(
     account_id: Account,
     body: TenantMemberInvite,
@@ -83,7 +84,7 @@ async def invite_member(
     )
 
 
-@router.patch("/{account_id}/members/{user_id}")
+@router.patch("/tenants/{account_id}/members/{user_id}")
 async def change_member(
     account_id: Account,
     user_id: MemberId,
@@ -103,7 +104,7 @@ async def change_member(
     )
 
 
-@router.post("/{account_id}/members/{user_id}/password")
+@router.post("/tenants/{account_id}/members/{user_id}/password")
 async def reset_member_password(
     account_id: Account,
     user_id: MemberId,
@@ -119,7 +120,7 @@ async def reset_member_password(
     )
 
 
-@router.delete("/{account_id}/members/{user_id}", status_code=204)
+@router.delete("/tenants/{account_id}/members/{user_id}", status_code=204)
 async def remove_member(
     account_id: Account, user_id: MemberId, user: Admin, directory: DirectoryDep, store: StoreDep
 ) -> None:
@@ -127,3 +128,14 @@ async def remove_member(
     await tenants.remove_member(
         directory, store, account_id=account_id, user_id=user_id, actor_sub=user.subject
     )
+
+
+@router.get("/events")
+async def list_events(
+    _admin: Admin,
+    store: StoreDep,
+    account_id: Annotated[str | None, Query(max_length=64)] = None,
+    limit: Limit = 50,
+) -> list[AuditEventResponse]:
+    """Read the latest provisioning, onboarding, and grant events."""
+    return await store.list_audit_events(account_id=account_id, limit=limit, administrative=True)

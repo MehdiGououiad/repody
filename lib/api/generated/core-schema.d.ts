@@ -93,7 +93,7 @@ export interface paths {
         };
         /**
          * Get Actor
-         * @description Return the caller's subject and access to workflow authoring.
+         * @description Return the caller's subject and platform capabilities.
          */
         get: operations["get_actor_v1_platform_me_get"];
         put?: never;
@@ -561,6 +561,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description Read the latest provisioning, onboarding, and grant events.
+         */
+        get: operations["list_events_v1_admin_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/access-requests": {
         parameters: {
             query?: never;
@@ -1006,7 +1026,7 @@ export interface components {
         };
         /**
          * ActorResponse
-         * @description Authenticated caller and workflow permissions in Core.
+         * @description Authenticated caller and platform capabilities in Core.
          */
         ActorResponse: {
             /** Subject */
@@ -1016,6 +1036,11 @@ export interface components {
              * @default false
              */
             can_edit_workflows: boolean;
+            /**
+             * Can Manage Clients
+             * @default false
+             */
+            can_manage_clients: boolean;
         };
         /**
          * Agg
@@ -4297,6 +4322,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenantMemberCredential"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_events_v1_admin_events_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventResponse"][];
                 };
             };
             /** @description Validation Error */

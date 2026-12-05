@@ -130,33 +130,12 @@ The web app reads where it points at runtime:
 
 ## Admin area
 
-The legacy **Admin** page lets platform admins manage client companies: create a client
-(its Keycloak group), invite its users with a one-time password, change their role, disable or
-remove them, give credits, hand a workflow to a client, see this month's GPU spend, and read the
-audit log of every change. Keycloak stays the source of truth for users and passwords.
+The **Admin** page uses Core to manage tenants, tenant members, credit grants,
+and access requests. The sidebar link is available to platform administrators
+when the web service has `INTERNAL_CORE_API_URL` configured. Keycloak owns users,
+groups, and passwords. Core stores credit balances and administrative audit events.
 
-Repody reaches Keycloak as the `repody-admin` service account (client credentials). It holds only
-realm-management's `manage-users`, `view-users`, `query-users` and `query-groups`, and the
-`kc-admin-api` client scope Keycloak 26.8.2+ requires for the Admin API. Repody only ever gives a
-client role (viewer, operator, admin) and never edits a platform admin; Keycloak itself would let
-this account grant any realm role, so keep its secret like the others.
-
-| Variable                             | Default             | Purpose                                                                                                                                                                                                                                              |
-| ------------------------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET` | —                   | The `repody-admin` client's secret; without it, Admin shows credits and spend but cannot manage clients                                                                                                                                              |
-| `AUDIT_TENANCY`                      | `shared`            | `shared` (fails closed): several client companies; a user who is not a platform admin and not in exactly one `client-*` group gets no permission. `single`: one client company per installation (Core reads the same value as `REPODY_CORE_TENANCY`) |
-| `AUDIT_KEYCLOAK_ADMIN_CLIENT_ID`     | `repody-admin`      |                                                                                                                                                                                                                                                      |
-| `AUDIT_KEYCLOAK_INTERNAL_ISSUER`     | `AUDIT_OIDC_ISSUER` | The realm as the API reaches it, e.g. `http://keycloak:8080/realms/repody`                                                                                                                                                                           |
-| `AUDIT_CREDIT_LOW_BALANCE`           | `20`                | Admin flags a client below this; its users see a warning banner                                                                                                                                                                                      |
-| `AUDIT_GPU_DOLLARS_PER_HOUR`         | `1.10`              | For Admin's spend estimate (model time × this)                                                                                                                                                                                                       |
-
-**New installation:** the realm files create `repody-admin` with the secret
-`KEYCLOAK_ADMIN_CLIENT_SECRET` (VPS `.env`, `openssl rand -hex 32`). **A realm imported before
-1.5:** set `KEYCLOAK_ADMIN_CLIENT_SECRET` in `.env`, deploy, then run once on the server, from
-`/opt/repody`: `sh setup-admin-client.sh` (copied from `deploy/keycloak/`). It is safe to run
-again.
-
-### Core tenant directory
+### Tenant directory
 
 On a modular installation, platform admins can list tenant groups with
 `GET /v1/admin/tenants`, provision a tenant with `PUT /v1/admin/tenants/{account_id}`,
@@ -179,6 +158,7 @@ their role and password are set. If the invitation fails or its response is
 lost, find the member in the directory, reset their password, and enable them
 when ready. Invitation and reset responses are non-cacheable and show the
 temporary password once. Core records successful changes without logging credentials.
+The browser displays recent changes from `GET /v1/admin/events`.
 Disabling, removal, password resets, and role changes end Keycloak sessions.
 Previously issued access tokens verified offline can remain valid until expiry.
 
@@ -191,10 +171,14 @@ realm. Outside Compose, the corresponding Core settings are
 (default `repody-admin`) and `REPODY_CORE_KEYCLOAK_INTERNAL_ISSUER` (defaults to the OIDC
 issuer). The directory requires OIDC and this admin client. The service credential is
 configured on the Core API only among Repody application services in the modular stack.
+The service account needs Keycloak's `kc-admin-api` client scope and the
+`manage-users`, `view-users`, `query-users`, and `query-groups` realm-management
+roles. Use the bundled realm configuration or provision the equivalent service
+account in your external realm.
 
 ## Access requests
 
-In modular Compose the public `/api/v1/access-requests` URL routes to Core,
+The public `/api/v1/access-requests` URL routes to Core,
 including on a Fraud-only installation. Intake starts disabled. Use
 `REPODY_CORE_ACCESS_REQUESTS_ENABLED=true` with the existing widget's
 `TURNSTILE_SECRET` and set `REPODY_CORE_ACCESS_REQUEST_ORIGIN` to the exact
@@ -216,23 +200,6 @@ with the decision. When the user already belongs to the chosen tenant, Core
 preserves their role and password and returns their ID. If an interrupted
 approval leaves a member in Keycloak, retry with that tenant and use the
 member password endpoint to issue a new credential if needed.
-
-### Legacy access requests
-
-The site's contact form (repody.com) sends access requests to `POST /api/v1/access-requests`, the
-one API route open without a session. A platform admin approves them in Admin, Access requests:
-that creates the client (or reuses it), invites the person with a one-time password and gives
-starting credits. Each request needs a Cloudflare Turnstile token (when the secret is set) and the
-consent box; one network sends at most `AUDIT_ACCESS_REQUESTS_PER_HOUR` (a SHA-256 of its address
-is stored, never the address).
-
-| Variable                              | Default | Purpose                                                                                                                                                                           |
-| ------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUDIT_ACCESS_REQUESTS_ENABLED`       | `false` | Take requests at all (Repody's own installation, behind its site). Off: the route answers 404, so a client's installation opens no public form                                    |
-| `AUDIT_TURNSTILE_SECRET`              | —       | Turnstile's secret key (widget `repody-access-requests`, site key in `site/lib/site.ts`); unset: no anti-robot check, which production and staging refuse to start with           |
-| `AUDIT_ACCESS_REQUESTS_PER_HOUR`      | `5`     | Requests one network may send an hour (429 beyond). The network is Cloudflare's `CF-Connecting-IP`: meaningful only behind Cloudflare, since anyone can set that header elsewhere |
-| `AUDIT_ACCESS_REQUEST_RETENTION_DAYS` | `90`    | Declined requests are deleted after this (the maintenance cron); the site's privacy page says so                                                                                  |
-| `AUDIT_CORS_ORIGINS`                  | —       | Must list the site's origin (`https://repody.com`), or browsers refuse the form's request                                                                                         |
 
 ## Web app
 

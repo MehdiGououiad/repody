@@ -92,12 +92,14 @@ export function CommandPalette() {
   const canWriteWorkflow = useCanCreateWorkflow();
   const canReadWorkflows = useCan("workflow:read");
   const canReadRuns = useCan("run:read");
+  const canAdminister = useCan("clients:manage");
   const canCreateWorkflow = hasIdp && canWriteWorkflow;
 
   const extraItems: MainNavItem[] = [
     ...(showSwitcher ? HUB_NAV_ITEMS.filter((x) => x.href !== "/settings") : []),
     ...(hasFraud ? FRAUD_NAV_ITEMS.filter((x) => x.href !== "/settings") : []),
     ...(hasCore ? CASES_NAV_ITEMS.filter((x) => x.href === "/cases") : []),
+    ...(canAdminister ? idpNavItems.filter((x) => x.href === "/admin") : []),
   ];
   const seenHrefs = new Set<string>();
   const navItems: MainNavItem[] = [...(hasIdp ? idpNavItems : []), ...extraItems].filter(

@@ -1,5 +1,6 @@
 "use client";
 
+import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { toast } from "@ui-sdk/react/toast";
 import { useFormatter, useTranslations } from "next-intl";
@@ -21,9 +22,14 @@ import { Input } from "@/components/ui/input";
 import { confirmAction } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusGlyph } from "@/components/ui/status-glyph";
-import { $api } from "@/lib/api/browser";
+import {
+  type AccessRequest,
+  ADMIN_QUERY,
+  type ClientRole,
+  coreAdmin,
+  type TemporaryPassword,
+} from "@/lib/api/core-admin";
 import { errorMessage } from "@/lib/query/get-query-client";
-import type { AccessRequest, ClientRole, TemporaryPassword } from "@/lib/types";
 
 const SLUG_LENGTH = 50;
 
@@ -52,13 +58,33 @@ const GLYPH = { new: "waiting", approved: "passed", declined: "skipped" } as con
 
 export function RequestsSection() {
   const t = useTranslations("admin");
-  const requests = $api.useQuery("get", "/v1/admin/requests");
+  const requests = useInfiniteQuery({
+    queryKey: [ADMIN_QUERY, "requests"],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => coreAdmin.requests(pageParam),
+    getNextPageParam: (page) => page.next_offset,
+  });
   const [approving, setApproving] = useState<AccessRequest | null>(null);
   const [password, setPassword] = useState<TemporaryPassword | null>(null);
-  const waiting = (requests.data ?? []).filter((r) => r.status === "new");
+  const items = requests.data?.pages.flatMap((page) => page.items);
   return (
-    <Section title={t("requests")} count={waiting.length} hint={t("requestsHint")}>
-      <RequestList items={requests.data} empty={t("noRequests")} onApprove={setApproving} />
+    <Section title={t("requests")} hint={t("requestsHint")}>
+      {requests.error ? (
+        <p className="text-[13px] text-fail-ink">{errorMessage(requests.error, t("failed"))}</p>
+      ) : null}
+      {!requests.error || items ? (
+        <RequestList items={items} empty={t("noRequests")} onApprove={setApproving} />
+      ) : null}
+      {requests.hasNextPage ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={requests.isFetchingNextPage}
+          onClick={() => void requests.fetchNextPage()}
+        >
+          {t("loadMore")}
+        </Button>
+      ) : null}
       <ApproveDialog
         request={approving}
         onClose={() => setApproving(null)}
@@ -87,7 +113,7 @@ function RequestList({
     );
   return (
     <ul className="divide-y divide-line rounded-lg shadow-panel">
-      {items.slice(0, 30).map((request) => (
+      {items.map((request) => (
         <RequestRow key={request.id} request={request} onApprove={onApprove} />
       ))}
     </ul>
@@ -105,7 +131,8 @@ function RequestRow({
   const tCommon = useTranslations("common");
   const format = useFormatter();
   const refresh = useRefreshAdmin();
-  const decline = $api.useMutation("post", "/v1/admin/requests/{request_id}/decline", {
+  const decline = useMutation({
+    mutationFn: () => coreAdmin.decline(request.id),
     onSuccess: () => {
       toast.success(t("declined"));
       void refresh();
@@ -127,7 +154,7 @@ function RequestRow({
         </span>
         {request.sector ? <span className="text-xs text-ink-3">{request.sector}</span> : null}
         <span className="ms-auto text-xs text-ink-3 tabular-nums">
-          {format.dateTime(new Date(request.createdAt), {
+          {format.dateTime(new Date(request.created_at), {
             dateStyle: "medium",
             timeStyle: "short",
           })}
@@ -157,11 +184,7 @@ function RequestRow({
                 cancelLabel: tCommon("cancel"),
                 danger: true,
               });
-              if (yes)
-                decline.mutate({
-                  params: { path: { request_id: request.id } },
-                  body: { note: "" },
-                });
+              if (yes) decline.mutate();
             }}
           >
             {t("decline")}
@@ -170,7 +193,7 @@ function RequestRow({
       ) : (
         <p className="text-xs text-ink-3">
           {request.status === "approved"
-            ? t("approvedInto", { account: request.account ?? "" })
+            ? t("approvedInto", { account: request.account_id ?? "" })
             : t("declinedNote", { note: request.note || "—" })}
         </p>
       )}
@@ -191,11 +214,21 @@ function ApproveDialog({
   const tCommon = useTranslations("common");
   const refresh = useRefreshAdmin();
   const [error, setError] = useState<string | null>(null);
-  const approve = $api.useMutation("post", "/v1/admin/requests/{request_id}/approve", {
-    onSuccess: (result) => {
+  const approve = useMutation({
+    mutationFn: async ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: Parameters<typeof coreAdmin.approve>[1];
+    }) => {
+      const result = await coreAdmin.approve(id, body);
+      if (result.invited) onApproved(result.invited);
+      else toast.success(t("approvedInto", { account: result.request.account_id ?? "" }));
+    },
+    onSuccess: () => {
       void refresh();
       onClose();
-      onApproved(result.invited);
     },
     onError: (e) => setError(errorMessage(e, t("failed"))),
   });
@@ -219,7 +252,7 @@ function ApproveDialog({
               const form = new FormData(event.currentTarget);
               setError(null);
               approve.mutate({
-                params: { path: { request_id: request.id } },
+                id: request.id,
                 body: {
                   slug: formText(form, "slug"),
                   role: formText(form, "role", "admin") as ClientRole,

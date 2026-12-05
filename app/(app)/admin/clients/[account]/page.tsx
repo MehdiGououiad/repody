@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { ClientPage } from "@/components/admin/client-page";
-import { requirePermission } from "@/lib/api/server";
+import { requireAdmin } from "@/lib/api/admin-server";
 
 const ACCOUNT = /^client-[a-z0-9][a-z0-9-]*$/;
 
@@ -13,7 +13,7 @@ export default async function AdminClientPage({
 }: {
   params: Promise<{ account: string }>;
 }) {
-  await requirePermission("clients:manage");
+  await requireAdmin();
   const { account } = await params;
   if (!ACCOUNT.test(account)) notFound();
   return <ClientPage account={account} />;

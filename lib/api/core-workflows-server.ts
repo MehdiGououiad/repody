@@ -1,15 +1,14 @@
 import "server-only";
 
 import { cache } from "react";
-import { fetchCoreServer } from "@/lib/api/core-server";
-import type { components } from "@/lib/api/generated/core-schema";
+import { fetchCoreActor, fetchCoreServer } from "@/lib/api/core-server";
 import type { CoreWorkflow, CoreWorkflowSummary } from "@/lib/workflow/core-editor";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 
 export const coreWorkflowActor = cache(async () => {
   const entitlement = await fetchEntitlements();
   if (!entitlement.coreEnabled || !entitlement.modules.includes("idp")) return null;
-  return fetchCoreServer<components["schemas"]["ActorResponse"]>("/v1/platform/me");
+  return fetchCoreActor();
 });
 
 export function readCoreWorkflow(id: string) {

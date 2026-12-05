@@ -4,7 +4,7 @@ import { AccessProvider } from "@/components/auth/access-context";
 import { AccountProvider } from "@/components/auth/account-context";
 import { CreditsDialog } from "@/components/credits/credits-dialog";
 import { Overlays } from "@/components/ui/overlays";
-import { coreWorkflowActor } from "@/lib/api/core-workflows-server";
+import { fetchCoreActor } from "@/lib/api/core-server";
 import { fetchAccess } from "@/lib/api/server";
 import type { Account } from "@/lib/auth/account";
 import { creditsContact } from "@/lib/credits/contact";
@@ -33,15 +33,15 @@ export async function AppShell({
   const [t, entitlements] = await Promise.all([getTranslations("common"), fetchEntitlements()]);
   const hasIdp = hasModule(entitlements, "idp");
   const legacyIdp = hasLegacyIdp(entitlements);
-  const [access, coreActor] = hasIdp
-    ? await Promise.all([
-        fetchAccess(),
-        coreWorkflowActor().catch((error) => {
+  const [access, coreActor] = await Promise.all([
+    legacyIdp ? fetchAccess() : NO_IDP_ACCESS,
+    entitlements.coreEnabled
+      ? fetchCoreActor().catch((error) => {
           unstable_rethrow(error);
           return null;
-        }),
-      ])
-    : [NO_IDP_ACCESS, null];
+        })
+      : null,
+  ]);
 
   return (
     <AccountProvider value={account}>
@@ -49,7 +49,12 @@ export async function AppShell({
         <AccessProvider
           value={{
             ...access,
-            coreWorkflows: coreActor ? { canEdit: coreActor.can_edit_workflows } : undefined,
+            permissions: [
+              ...access.permissions.filter((permission) => permission !== "clients:manage"),
+              ...(coreActor?.can_manage_clients ? (["clients:manage"] as const) : []),
+            ],
+            coreWorkflows:
+              hasIdp && coreActor ? { canEdit: coreActor.can_edit_workflows } : undefined,
           }}
         >
           <a
