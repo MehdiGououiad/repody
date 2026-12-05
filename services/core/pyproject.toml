@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Repody Core Spine — cases, artifacts, durable pipelines, Four-Eyes approvals, and immutable audit trail"
 requires-python = ">=3.14"
 dependencies = [
-  "repody-common",
+  "repody-common[keycloak-admin]",
   "repody-rules",
   "fastapi>=0.162.3",
   "python-multipart>=0.0.33",

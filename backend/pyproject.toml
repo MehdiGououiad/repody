@@ -5,7 +5,7 @@ description = "Repody — document audit platform backend"
 requires-python = ">=3.14"
 dependencies = [
   # Shared task contracts and S3 adapter.
-  "repody-common[s3]",
+  "repody-common[keycloak-admin,s3]",
   # HTTP API
   "fastapi>=0.162.3",
   "uvicorn[standard]>=0.55.0",

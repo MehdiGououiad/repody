@@ -453,6 +453,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tenants
+         * @description List tenant groups in the configured identity realm.
+         */
+        get: operations["list_tenants_v1_admin_tenants_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tenants/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ensure Tenant
+         * @description Provision a tenant group if it does not already exist.
+         */
+        put: operations["ensure_tenant_v1_admin_tenants__account_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tenants/{account_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Members
+         * @description Read the members of a tenant group.
+         */
+        get: operations["list_members_v1_admin_tenants__account_id__members_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fraud/scans": {
         parameters: {
             query?: never;
@@ -2488,6 +2548,40 @@ export interface components {
             /** Stages */
             stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["IdpWorkflowStageRequest"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
         };
+        /** Tenant */
+        Tenant: {
+            /** Account Id */
+            account_id: string;
+        };
+        /** TenantMember */
+        TenantMember: {
+            /** Id */
+            id: string;
+            /** Email */
+            email: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Created At */
+            created_at: string | null;
+        };
+        /** TenantMemberPage */
+        TenantMemberPage: {
+            /** Members */
+            members: components["schemas"]["TenantMember"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** TenantPage */
+        TenantPage: {
+            /** Tenants */
+            tenants: components["schemas"]["Tenant"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
         /**
          * TextEquals
          * @description Both sides are the same once normalised (``scheme`` names the python-stdnum module of
@@ -3689,6 +3783,109 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tenants_v1_admin_tenants_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ensure_tenant_v1_admin_tenants__account_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tenant"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_members_v1_admin_tenants__account_id__members_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantMemberPage"];
+                };
             };
             /** @description Validation Error */
             422: {

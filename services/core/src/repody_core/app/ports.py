@@ -290,6 +290,10 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
 
     async def get_platform_counts(self, *, account: str | None) -> PlatformCounts: ...
 
+    async def audit_tenant_provisioning(
+        self, *, actor_sub: str, account_id: str, group_id: str, created: bool
+    ) -> None: ...
+
 
 class EventPublisher(Protocol):
     """Port for notifying the Hatchet durable orchestrator of external decisions."""

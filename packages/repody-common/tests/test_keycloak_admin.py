@@ -6,28 +6,22 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from repody.infra.keycloak_admin import KeycloakAdmin, KeycloakError
-from repody.settings import get_settings
+from repody_common.keycloak_admin import KeycloakAdmin, KeycloakError
 
 ISSUER = "http://keycloak:8080/realms/repody"
 ADMIN = "http://keycloak:8080/admin/realms/repody"
 
 
-@pytest.fixture
-def settings(monkeypatch: pytest.MonkeyPatch):
-    settings = get_settings()
-    monkeypatch.setattr(settings, "keycloak_internal_issuer", ISSUER)
-    monkeypatch.setattr(settings, "keycloak_admin_client_secret", SecretStr("s3cret"))
-    return settings
-
-
 def keycloak(handler) -> KeycloakAdmin:
-    kc = KeycloakAdmin()
-    kc._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    return kc
+    return KeycloakAdmin(
+        ISSUER,
+        client_id="repody-admin",
+        client_secret=SecretStr("test-client-credential"),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
 
 
-async def test_it_signs_in_once_and_creates_a_user(settings):
+async def test_it_signs_in_once_and_creates_a_user():
     seen: list[tuple[str, str]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -37,7 +31,7 @@ async def test_it_signs_in_once_and_creates_a_user(settings):
             assert form == {
                 "grant_type": "client_credentials",
                 "client_id": "repody-admin",
-                "client_secret": "s3cret",
+                "client_secret": "test-client-credential",
             }
             return httpx.Response(200, json={"access_token": "t", "expires_in": 300})
         assert request.headers["Authorization"] == "Bearer t"
@@ -58,7 +52,7 @@ async def test_it_signs_in_once_and_creates_a_user(settings):
     ]
 
 
-async def test_keycloak_errors_become_clear_statuses(settings):
+async def test_keycloak_errors_become_clear_statuses():
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/token"):
             return httpx.Response(200, json={"access_token": "t", "expires_in": 300})
@@ -73,7 +67,7 @@ async def test_keycloak_errors_become_clear_statuses(settings):
     assert broken.value.status == 502
 
 
-async def test_a_refused_admin_account_is_a_502(settings):
+async def test_a_refused_admin_account_is_a_502():
     kc = keycloak(lambda _request: httpx.Response(401, json={"error": "unauthorized_client"}))
     with pytest.raises(KeycloakError, match="refused"):
         await kc.groups("client-")

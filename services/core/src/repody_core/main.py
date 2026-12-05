@@ -6,9 +6,21 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from repody_core.api import approvals, audit, cases, credits, fraud, pipelines, platform, workflows
+from repody_common.keycloak_admin import KeycloakAdmin, KeycloakError
+from repody_core.api import (
+    approvals,
+    audit,
+    cases,
+    credits,
+    fraud,
+    pipelines,
+    platform,
+    tenants,
+    workflows,
+)
 from repody_core.infra import db
 from repody_core.schemas.errors import CoreError
+from repody_core.settings import get_settings
 
 MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
 
@@ -63,9 +75,22 @@ class BodyLimitMiddleware:
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
-    yield
-    await db.get_engine().dispose()
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    issuer = settings.keycloak_internal_issuer or settings.oidc_issuer
+    secret = settings.keycloak_admin_client_secret
+    directory = (
+        KeycloakAdmin(issuer, client_id=settings.keycloak_admin_client_id, client_secret=secret)
+        if settings.oidc_enabled and issuer and secret and secret.get_secret_value()
+        else None
+    )
+    app.state.tenant_directory = directory
+    try:
+        yield
+    finally:
+        if directory is not None:
+            await directory.close()
+        await db.get_engine().dispose()
 
 
 def create_app() -> FastAPI:
@@ -77,12 +102,17 @@ def create_app() -> FastAPI:
     async def core_error(_request: Request, exc: CoreError) -> JSONResponse:
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
+    @app.exception_handler(KeycloakError)
+    async def keycloak_error(_request: Request, exc: KeycloakError) -> JSONResponse:
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status)
+
     for router in (
         platform.router,
         cases.router,
         pipelines.router,
         workflows.router,
         credits.router,
+        tenants.router,
         fraud.router,
         approvals.router,
         audit.router,

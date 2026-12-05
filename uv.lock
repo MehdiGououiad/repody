@@ -2325,7 +2325,7 @@ dependencies = [
     { name = "pyjwt", extra = ["crypto"] },
     { name = "pypdfium2" },
     { name = "python-multipart" },
-    { name = "repody-common", extra = ["s3"] },
+    { name = "repody-common", extra = ["keycloak-admin", "s3"] },
     { name = "sentry-sdk", extra = ["fastapi"] },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "structlog" },
@@ -2370,7 +2370,7 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
     { name = "python-multipart", specifier = ">=0.0.33" },
-    { name = "repody-common", extras = ["s3"], editable = "packages/repody-common" },
+    { name = "repody-common", extras = ["keycloak-admin", "s3"], editable = "packages/repody-common" },
     { name = "sentry-sdk", extras = ["fastapi"], specifier = ">=2.74.0,<3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.9" },
     { name = "structlog", specifier = ">=26.1.0" },
@@ -2401,6 +2401,10 @@ db = [
     { name = "asyncpg" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
+keycloak-admin = [
+    { name = "httpx" },
+    { name = "structlog" },
+]
 s3 = [
     { name = "boto3" },
 ]
@@ -2409,11 +2413,13 @@ s3 = [
 requires-dist = [
     { name = "asyncpg", marker = "extra == 'db'", specifier = ">=0.32.0" },
     { name = "boto3", marker = "extra == 's3'", specifier = ">=1.44.16" },
+    { name = "httpx", marker = "extra == 'keycloak-admin'", specifier = ">=0.28.1" },
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'db'", specifier = ">=2.1.9" },
+    { name = "structlog", marker = "extra == 'keycloak-admin'", specifier = ">=26.1.0" },
 ]
-provides-extras = ["db", "s3"]
+provides-extras = ["db", "keycloak-admin", "s3"]
 
 [[package]]
 name = "repody-core"
@@ -2430,7 +2436,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-multipart" },
-    { name = "repody-common" },
+    { name = "repody-common", extra = ["keycloak-admin"] },
     { name = "repody-rules" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "structlog" },
@@ -2449,7 +2455,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pydantic-settings", specifier = ">=2.16.2" },
     { name = "python-multipart", specifier = ">=0.0.33" },
-    { name = "repody-common", editable = "packages/repody-common" },
+    { name = "repody-common", extras = ["keycloak-admin"], editable = "packages/repody-common" },
     { name = "repody-rules", editable = "packages/repody-rules" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.9" },
     { name = "structlog", specifier = ">=26.1.0" },
