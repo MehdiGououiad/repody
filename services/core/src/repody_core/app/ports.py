@@ -42,6 +42,7 @@ from repody_core.schemas.pipelines import (
     PipelineTaskInput,
     StageResultResponse,
 )
+from repody_core.schemas.tenants import MemberAuditAction
 from repody_core.schemas.workflows import (
     UpdateWorkflowDraft,
     WorkflowDraft,
@@ -292,6 +293,18 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
 
     async def audit_tenant_provisioning(
         self, *, actor_sub: str, account_id: str, group_id: str, created: bool
+    ) -> None: ...
+
+    async def lock_tenant_member(self, user_id: str) -> None: ...
+
+    async def audit_tenant_member_change(
+        self,
+        *,
+        actor_sub: str,
+        account_id: str,
+        user_id: str,
+        action: MemberAuditAction,
+        detail: dict[str, str | bool],
     ) -> None: ...
 
 

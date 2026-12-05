@@ -78,6 +78,9 @@ payloads, and Core and the agents restart at different moments.
 - Core can provision and list tenant groups and read their membership through the same
   Keycloak Admin REST client used by the legacy IDP API. Keycloak is the identity store.
   Core records provisioning requests in its audit ledger.
+- Core can invite, update, and remove tenant members and rotate temporary credentials.
+  Member changes check exact tenant group membership and effective Keycloak roles. Core
+  serializes concurrent changes to the same member and audits successful changes.
 - Fraud's outputs are unchanged. Core keeps them; Fraud's `fraud_analyses`, `fraud_findings`,
   `document_fingerprints` and `fraud_policies` tables go. Fraud's database is left in place for
   the owner to drop.

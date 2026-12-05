@@ -506,7 +506,55 @@ export interface paths {
          */
         get: operations["list_members_v1_admin_tenants__account_id__members_get"];
         put?: never;
+        /**
+         * Invite Member
+         * @description Invite a tenant member with a temporary credential.
+         */
+        post: operations["invite_member_v1_admin_tenants__account_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tenants/{account_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         post?: never;
+        /**
+         * Remove Member
+         * @description Disable a tenant member, end their Keycloak sessions, and remove their membership.
+         */
+        delete: operations["remove_member_v1_admin_tenants__account_id__members__user_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change Member
+         * @description Set a tenant member's application role or enabled state.
+         */
+        patch: operations["change_member_v1_admin_tenants__account_id__members__user_id__patch"];
+        trace?: never;
+    };
+    "/v1/admin/tenants/{account_id}/members/{user_id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Member Password
+         * @description Rotate a tenant member's temporary credential and end their Keycloak sessions.
+         */
+        post: operations["reset_member_password_v1_admin_tenants__account_id__members__user_id__password_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2567,6 +2615,45 @@ export interface components {
             enabled: boolean;
             /** Created At */
             created_at: string | null;
+            /** Role */
+            role: ("viewer" | "operator" | "admin") | null;
+        };
+        /** TenantMemberChange */
+        TenantMemberChange: {
+            /** Role */
+            role?: ("viewer" | "operator" | "admin") | null;
+            /** Enabled */
+            enabled?: boolean | null;
+        };
+        /** TenantMemberCredential */
+        TenantMemberCredential: {
+            user: components["schemas"]["TenantMember"];
+            /**
+             * Temporary Password
+             * @description Temporary credential returned only by this operation.
+             */
+            temporary_password: string;
+        };
+        /** TenantMemberInvite */
+        TenantMemberInvite: {
+            /** Email */
+            email: string;
+            /**
+             * First Name
+             * @default
+             */
+            first_name: string;
+            /**
+             * Last Name
+             * @default
+             */
+            last_name: string;
+            /**
+             * Role
+             * @default operator
+             * @enum {string}
+             */
+            role: "viewer" | "operator" | "admin";
         };
         /** TenantMemberPage */
         TenantMemberPage: {
@@ -3885,6 +3972,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenantMemberPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_member_v1_admin_tenants__account_id__members_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantMemberInvite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantMemberCredential"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_member_v1_admin_tenants__account_id__members__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_member_v1_admin_tenants__account_id__members__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantMemberChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantMember"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_member_password_v1_admin_tenants__account_id__members__user_id__password_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantMemberCredential"];
                 };
             };
             /** @description Validation Error */

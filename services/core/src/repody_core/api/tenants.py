@@ -2,18 +2,27 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 
 from repody_core.api.deps import StoreDep, require
 from repody_core.app import tenants
 from repody_core.app.tenants import TenantDirectory
 from repody_core.infra.auth import CoreUser
 from repody_core.schemas.errors import CoreError
-from repody_core.schemas.tenants import Tenant, TenantMemberPage, TenantPage
+from repody_core.schemas.tenants import (
+    Tenant,
+    TenantMember,
+    TenantMemberChange,
+    TenantMemberCredential,
+    TenantMemberInvite,
+    TenantMemberPage,
+    TenantPage,
+)
 
 router = APIRouter(prefix="/admin/tenants", tags=["tenant administration"])
 Admin = Annotated[CoreUser, require("clients:manage")]
 Account = Annotated[str, Path(pattern=r"^client-[a-z0-9][a-z0-9-]*$", max_length=64)]
+MemberId = Annotated[str, Path(pattern=r"^[A-Za-z0-9:_-]{1,128}$")]
 Offset = Annotated[int, Query(ge=0)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 
@@ -56,3 +65,65 @@ async def list_members(
 ) -> TenantMemberPage:
     """Read the members of a tenant group."""
     return await tenants.list_members(directory, account_id=account_id, offset=offset, limit=limit)
+
+
+@router.post("/{account_id}/members", status_code=201)
+async def invite_member(
+    account_id: Account,
+    body: TenantMemberInvite,
+    response: Response,
+    user: Admin,
+    directory: DirectoryDep,
+    store: StoreDep,
+) -> TenantMemberCredential:
+    """Invite a tenant member with a temporary credential."""
+    response.headers["Cache-Control"] = "no-store"
+    return await tenants.invite_member(
+        directory, store, account_id=account_id, actor_sub=user.subject, request=body
+    )
+
+
+@router.patch("/{account_id}/members/{user_id}")
+async def change_member(
+    account_id: Account,
+    user_id: MemberId,
+    body: TenantMemberChange,
+    user: Admin,
+    directory: DirectoryDep,
+    store: StoreDep,
+) -> TenantMember:
+    """Set a tenant member's application role or enabled state."""
+    return await tenants.change_member(
+        directory,
+        store,
+        account_id=account_id,
+        user_id=user_id,
+        actor_sub=user.subject,
+        request=body,
+    )
+
+
+@router.post("/{account_id}/members/{user_id}/password")
+async def reset_member_password(
+    account_id: Account,
+    user_id: MemberId,
+    response: Response,
+    user: Admin,
+    directory: DirectoryDep,
+    store: StoreDep,
+) -> TenantMemberCredential:
+    """Rotate a tenant member's temporary credential and end their Keycloak sessions."""
+    response.headers["Cache-Control"] = "no-store"
+    return await tenants.reset_member_password(
+        directory, store, account_id=account_id, user_id=user_id, actor_sub=user.subject
+    )
+
+
+@router.delete("/{account_id}/members/{user_id}", status_code=204)
+async def remove_member(
+    account_id: Account, user_id: MemberId, user: Admin, directory: DirectoryDep, store: StoreDep
+) -> None:
+    """Disable a tenant member, end their Keycloak sessions, and remove their membership."""
+    await tenants.remove_member(
+        directory, store, account_id=account_id, user_id=user_id, actor_sub=user.subject
+    )

@@ -166,6 +166,22 @@ and return `next_offset`. Provisioning is safe to retry and each successful
 request writes a Core audit event with the Keycloak group ID and whether it was
 created. Core reads membership from Keycloak.
 
+On `/v1/admin/tenants/{account_id}/members`, `POST` invites a member. Use
+`PATCH /{user_id}` to set the member's direct Repody role or enabled state,
+`POST /{user_id}/password` to rotate their temporary password, and
+`DELETE /{user_id}` to disable and remove them from the group. These actions
+require a platform administrator. Membership in multiple tenant groups,
+platform administrators, and service accounts require direct Keycloak
+administration.
+
+An invitation starts with a disabled group member and enables the member after
+their role and password are set. If the invitation fails or its response is
+lost, find the member in the directory, reset their password, and enable them
+when ready. Invitation and reset responses are non-cacheable and show the
+temporary password once. Core records successful changes without logging credentials.
+Disabling, removal, password resets, and role changes end Keycloak sessions.
+Previously issued access tokens verified offline can remain valid until expiry.
+
 Set `KEYCLOAK_ADMIN_CLIENT_SECRET` in modular Compose to configure the Core API.
 On a fresh bundled realm it also supplies the imported `repody-admin` client.
 For an existing realm, use the configured client's secret. Set
