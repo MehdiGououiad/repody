@@ -17,6 +17,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Next 16 blocks cross-origin HMR when UI is opened as 127.0.0.1 vs localhost.
   allowedDevOrigins,
+  logging: {
+    // OAuth callbacks include a short-lived authorization code in the URL.
+    incomingRequests: { ignore: [/^\/api\/auth\/callback(?:\/|\?|$)/] },
+  },
   experimental: {
     // Proxy buffers request bodies and truncates past this size (default 10mb). Multipart
     // run submissions carry several documents of up to AUDIT_MAX_UPLOAD_BYTES (25mb) each: keep
