@@ -2,7 +2,6 @@
 # Provisions isolated logical databases and least-privilege roles for the modular
 # Repody platform on first initialization of an empty Postgres data volume:
 #   - repody_core  (Core Spine: cases, pipelines, Four-Eyes approvals, audit chain)
-#   - repody_idp   (IDP Agent: document extraction & validation workflows)
 #   - hatchet      (Hatchet Lite durable workflow engine)
 #   - keycloak     (Optional Keycloak OIDC identity provider)
 set -eu
@@ -24,7 +23,6 @@ SQL
 }
 
 create_role_and_db "repody_core"  "${REPODY_CORE_DB_PASSWORD:?REPODY_CORE_DB_PASSWORD must be set}"   "repody_core"
-create_role_and_db "repody_idp"   "${REPODY_IDP_DB_PASSWORD:?REPODY_IDP_DB_PASSWORD must be set}"     "repody_idp"
 create_role_and_db "hatchet"      "${HATCHET_DB_PASSWORD:?HATCHET_DB_PASSWORD must be set}"           "hatchet"
 create_role_and_db "keycloak"     "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD must be set}"         "keycloak"
 

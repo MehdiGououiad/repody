@@ -316,16 +316,16 @@ if (existsSync(MODULES_COMPOSE)) {
       "compose config (modules: idp-only)",
       () =>
         modulesComposeCheck(["idp"], {
-          mustInclude: ["core-api", "idp-api", "idp-worker", "web"],
-          mustExclude: ["fraud-api", "fraud-worker", "fraud-migrate"],
+          mustInclude: ["core-api", "idp-worker", "web"],
+          mustExclude: ["idp-api", "idp-migrate", "fraud-api", "fraud-worker", "fraud-migrate"],
         }),
     ],
     [
       "compose config (modules: full platform)",
       () =>
         modulesComposeCheck(["idp", "fraud"], {
-          mustInclude: ["core-api", "idp-api", "fraud-worker", "web"],
-          mustExclude: ["fraud-api"],
+          mustInclude: ["core-api", "idp-worker", "fraud-worker", "web"],
+          mustExclude: ["idp-api", "idp-migrate", "fraud-api"],
         }),
     ],
   );

@@ -29,6 +29,16 @@ describe("entitlements", () => {
     expect(resolveHomeRoute(idpOnly, MANIFESTS)).toBe("/idp");
   });
 
+  test("a worker-only IDP install opens Core workflows", () => {
+    const state: EntitlementState = {
+      status: "active",
+      modules: ["idp"],
+      coreEnabled: true,
+      legacyIdpEnabled: false,
+    };
+    expect(resolveHomeRoute(state, MANIFESTS)).toBe("/workflows");
+  });
+
   test("multi-module license opens hub and enables switcher", () => {
     const duo: EntitlementState = { status: "active", modules: ["idp", "fraud"] };
     expect(showModuleSwitcher(duo)).toBe(true);

@@ -3,6 +3,7 @@
 import { createContext, use } from "react";
 import {
   hasCore,
+  hasLegacyIdp,
   hasModule,
   showModuleSwitcher,
   type EntitlementState,
@@ -27,6 +28,10 @@ export function useEntitlements(): EntitlementState {
 
 export function useHasModule(module: ModuleId): boolean {
   return hasModule(use(EntitlementContext), module);
+}
+
+export function useHasLegacyIdp(): boolean {
+  return hasLegacyIdp(use(EntitlementContext));
 }
 
 export function useShowModuleSwitcher(): boolean {

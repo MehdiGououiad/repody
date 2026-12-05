@@ -71,6 +71,7 @@ class CoreSettings(BaseSettings):
 
     # Hatchet orchestration
     hatchet_enabled: bool = False
+    allow_legacy_idp_stage: bool = True
     worker_concurrency: PositiveInt = 8
     approval_sla_hours: PositiveFloat = 72
 

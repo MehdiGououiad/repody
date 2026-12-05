@@ -10,7 +10,7 @@ import type { Account } from "@/lib/auth/account";
 import { creditsContact } from "@/lib/credits/contact";
 import type { Access } from "@/lib/types";
 import { EntitlementProvider } from "@/modules/core/entitlement-context";
-import { hasModule } from "@/modules/core/entitlements";
+import { hasLegacyIdp, hasModule } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 import { AppSidebar } from "./app-sidebar";
 import { CreditsBanner } from "./credits-banner";
@@ -32,6 +32,7 @@ export async function AppShell({
 }) {
   const [t, entitlements] = await Promise.all([getTranslations("common"), fetchEntitlements()]);
   const hasIdp = hasModule(entitlements, "idp");
+  const legacyIdp = hasLegacyIdp(entitlements);
   const [access, coreActor] = hasIdp
     ? await Promise.all([
         fetchAccess(),
@@ -61,7 +62,7 @@ export async function AppShell({
             <AppSidebar />
             <div className="flex min-w-0 flex-1 flex-col md:py-1.5 md:pe-1.5">
               <MobileNav />
-              {hasIdp ? <CreditsBanner access={access} /> : null}
+              {legacyIdp ? <CreditsBanner access={access} /> : null}
               <main
                 id="main-content"
                 className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain bg-panel md:rounded-lg md:shadow-panel"
@@ -72,7 +73,7 @@ export async function AppShell({
           </div>
           <GlobalShortcuts />
           <Overlays />
-          {hasIdp ? <CreditsDialog contact={creditsContact()} /> : null}
+          {legacyIdp ? <CreditsDialog contact={creditsContact()} /> : null}
         </AccessProvider>
       </EntitlementProvider>
     </AccountProvider>

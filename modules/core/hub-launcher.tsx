@@ -6,7 +6,7 @@ import { ArrowRight, Plus, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
-import { useCan } from "@/components/auth/access-context";
+import { useCan, useCanCreateWorkflow } from "@/components/auth/access-context";
 import { CardHeader, card } from "@/components/dashboard/insights";
 import { Page, Section } from "@/components/layout/page";
 import { AnimatedNumber } from "@/components/shared/animated-number";
@@ -18,6 +18,7 @@ import { reviewCount } from "@/lib/audits/review";
 import type { Dashboard } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useEntitlements, useHasCore, useHasModule } from "./entitlement-context";
+import { hasLegacyIdp, idpWorkspacePath } from "./entitlements";
 import {
   type CoreAuditChainVerification,
   type FraudAnalysesResponse,
@@ -135,7 +136,8 @@ export function HubLauncher() {
   const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
   const canReadMetrics = useCan("metrics:read");
-  const canWriteWorkflow = useCan("workflow:write");
+  const canWriteWorkflow = useCanCreateWorkflow();
+  const legacyIdp = hasLegacyIdp(entitlements);
   const canVerifyAudit = useCan("clients:manage");
   const t = useTranslations("workspaces");
   const format = useFormatter();
@@ -143,12 +145,12 @@ export function HubLauncher() {
   const [verifying, setVerifying] = useState(false);
   const [chainResult, setChainResult] = useState<CoreAuditChainVerification | null>(null);
 
-  const queryIdp = hasIdp && canReadMetrics;
+  const queryIdp = legacyIdp && canReadMetrics;
   const kpiCount = (queryIdp ? 2 : 0) + (hasFraud ? 2 : 0) + (hasCore ? 2 : 0);
   const { data: snapshot } = useQuery({
-    queryKey: ["hub", "snapshot", hasIdp, queryIdp, hasFraud, hasCore],
+    queryKey: ["hub", "snapshot", legacyIdp, queryIdp, hasFraud, hasCore],
     queryFn: () =>
-      fetchHubSnapshot({ idp: hasIdp, idpMetrics: queryIdp, fraud: hasFraud, core: hasCore }),
+      fetchHubSnapshot({ idp: legacyIdp, idpMetrics: queryIdp, fraud: hasFraud, core: hasCore }),
     refetchInterval: (query) => (query.state.status === "error" ? false : HUB_REFRESH_MS),
     retry: false,
   });
@@ -372,11 +374,13 @@ export function HubLauncher() {
               <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between">
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <StatusGlyph
-                      status={
-                        snapshot?.idp === undefined ? "waiting" : idpOnline ? "live" : "failed"
-                      }
-                    />
+                    {legacyIdp ? (
+                      <StatusGlyph
+                        status={
+                          snapshot?.idp === undefined ? "waiting" : idpOnline ? "live" : "failed"
+                        }
+                      />
+                    ) : null}
                     <h3 className="text-[14px] font-semibold text-ink">{t("idp")}</h3>
                     {snapshot?.idp && !idpOnline ? (
                       <span className="text-xs text-fail-ink">{t("hubLive.serviceOffline")}</span>
@@ -409,7 +413,11 @@ export function HubLauncher() {
                       <span>{t("hubLive.newWorkflow")}</span>
                     </Button>
                   ) : null}
-                  <Button variant="secondary" size="sm" render={<Link href="/dashboard" />}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    render={<Link href={idpWorkspacePath(entitlements)} />}
+                  >
                     <span>{t("openWorkspace")}</span>
                     <ArrowRight aria-hidden />
                   </Button>

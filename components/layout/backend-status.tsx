@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/popover";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { cn } from "@/lib/utils";
-import { useHasCore, useHasModule, useOidcEnabled } from "@/modules/core/entitlement-context";
+import { useHasCore, useHasLegacyIdp, useOidcEnabled } from "@/modules/core/entitlement-context";
 
 const REFRESH_MS = 30_000;
 
@@ -66,7 +66,7 @@ async function probeAll(specs: ServiceSpec[]): Promise<ServiceProbe[]> {
 /** Quiet sidebar footer health indicator that opens a live per-service liveness popover. */
 export function BackendStatus() {
   const t = useTranslations("shell.health");
-  const hasIdp = useHasModule("idp");
+  const hasIdp = useHasLegacyIdp();
   const hasCore = useHasCore();
   const oidcEnabled = useOidcEnabled();
 

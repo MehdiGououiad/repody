@@ -23,7 +23,3 @@ services:
     depends_on:
       model-fixture:
         condition: service_healthy
-  idp-api:
-    depends_on:
-      model-fixture:
-        condition: service_healthy

@@ -7,7 +7,7 @@ Single-page map for tech leads and new contributors. How-tos: [docs/README.md](.
 | Name                | Where                                       | Meaning                                                     |
 | ------------------- | ------------------------------------------- | ----------------------------------------------------------- |
 | **Repody**          | Product, repo, npm package, Helm release    | Public name everywhere                                      |
-| **`repody`**        | `backend/src/repody/`                       | IDP Agent (workflows, extraction, rules, runs, admin)       |
+| **`repody`**        | `backend/src/repody/`                       | Standalone IDP extraction worker and legacy hosted API      |
 | **`repody_core`**   | `services/core/src/repody_core/`            | Core Spine control plane (cases, pipelines, Four-Eyes, API) |
 | **`repody_fraud`**  | `services/fraud/src/repody_fraud/`          | Fraud Shield Hatchet worker (`pool=fraud`, no HTTP API)     |
 | **`repody_common`** | `packages/repody-common/src/repody_common/` | Shared contracts, OIDC, Ed25519 licensing, DB/S3 adapters   |
@@ -30,7 +30,35 @@ llama-server on a laptop ([docs/EXTRACTION.md](./docs/EXTRACTION.md)).
 | **Audit**          | A done run: its report, with an outcome of passed, warning or failed                                                           |
 | **Lifecycle**      | The states of a run, workflow or builder flow, and their one owner: [docs/LIFECYCLES.md](./docs/LIFECYCLES.md)                 |
 
-## Request lifecycle
+## Core workflow lifecycle
+
+Fresh [modular Compose installs](./docs/LOCAL.md#modular-compose-profiles-core--idp--fraud-shield)
+run Core plus the selected IDP and Fraud workers. Core owns cases, workflow versions, pipeline
+state, rules and approvals. Hatchet schedules each worker task. Workers read source artifacts
+and write results in object storage. Core records the result and any review decision.
+[ADR 015](./docs/adr/015-agents-keep-no-tables.md) describes the migration.
+
+```mermaid
+sequenceDiagram
+  participant Client as Browser or integration
+  participant Core as Repody Core
+  participant DB as Core Postgres
+  participant S3 as Object storage
+  participant Q as Hatchet
+  participant IDP as IDP worker
+
+  Client->>Core: Submit files to a published workflow
+  Core->>S3: Store source files
+  Core->>DB: Save case and queued pipeline
+  Core->>Q: Schedule pipeline
+  Q->>IDP: Extract a document
+  IDP->>S3: Read source and write extraction report
+  IDP-->>Core: Return report reference
+  Core->>DB: Apply rules and record the stage
+  Client->>Core: Read pipeline and reports
+```
+
+## Legacy hosted request lifecycle
 
 ```mermaid
 sequenceDiagram

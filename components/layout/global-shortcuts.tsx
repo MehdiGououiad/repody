@@ -22,6 +22,7 @@ import {
   useHasModule,
   useShowModuleSwitcher,
 } from "@/modules/core/entitlement-context";
+import { hasLegacyIdp } from "@/modules/core/entitlements";
 import { resolveActiveWorkspace } from "@/modules/core/manifests";
 import { CommandPalette, openCommandPalette } from "./command-palette";
 
@@ -57,6 +58,7 @@ export function GlobalShortcuts() {
   const goPending = useRef(0);
   const entitlements = useEntitlements();
   const hasIdp = useHasModule("idp");
+  const legacyIdp = hasLegacyIdp(entitlements);
   const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
   const showSwitcher = useShowModuleSwitcher();
@@ -75,7 +77,8 @@ export function GlobalShortcuts() {
 
   const availableGoLetters = [
     ...(showSwitcher ? ["H"] : []),
-    ...(hasIdp ? ["O", "C", "W", "R"] : []),
+    ...(legacyIdp ? ["O", "C", "R"] : []),
+    ...(hasIdp ? ["W"] : []),
     ...(hasFraud ? ["F"] : []),
     ...(hasCore ? ["P"] : []),
     "S",
@@ -113,10 +116,10 @@ export function GlobalShortcuts() {
     },
   });
 
-  const o = go("o", hasIdp);
-  const c = go("c", hasIdp);
+  const o = go("o", legacyIdp);
+  const c = go("c", legacyIdp);
   const w = go("w", hasIdp);
-  const r = go("r", hasIdp);
+  const r = go("r", legacyIdp);
   const h = go("h", showSwitcher);
   const f = go("f", hasFraud);
   const p = go("p", hasCore);

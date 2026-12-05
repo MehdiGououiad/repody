@@ -1,7 +1,7 @@
 import { getSessionCookie } from "better-auth/cookies";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { backendOrigin, coreOrigin } from "@/lib/api/backend-origin";
+import { backendOrigin, coreOrigin, legacyIdpConfigured } from "@/lib/api/backend-origin";
 import {
   acceptsIntegrationCredential,
   isPublicApi,
@@ -51,7 +51,7 @@ function withCookies(response: NextResponse, token: Token): NextResponse {
 
 type UpstreamTarget = { origin: string; upstreamPath: string } | "unconfigured" | null;
 
-const IDP_PAGES = ["/dashboard", "/operations", "/workflows", "/audits", "/admin"];
+const LEGACY_IDP_PAGES = ["/dashboard", "/operations", "/audits", "/admin"];
 
 function pageAt(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
@@ -62,7 +62,9 @@ function moduleForPath(path: string): ModuleId | null {
   if (
     path.startsWith("/api/idp/v1/") ||
     path.startsWith("/api/v1/") ||
-    IDP_PAGES.some((page) => pageAt(path, page))
+    pageAt(path, "/api/core/v1/workflows") ||
+    pageAt(path, "/workflows") ||
+    LEGACY_IDP_PAGES.some((page) => pageAt(path, page))
   ) {
     return "idp";
   }
@@ -74,11 +76,10 @@ function resolveUpstream(path: string): UpstreamTarget {
     const origin = coreOrigin();
     return origin ? { origin, upstreamPath: path.replace(/^\/api\/core/, "") } : "unconfigured";
   }
-  if (path.startsWith("/api/idp/v1/")) {
-    return { origin: backendOrigin(), upstreamPath: path.replace(/^\/api\/idp/, "") };
-  }
-  if (path.startsWith("/api/v1/")) {
-    return { origin: backendOrigin(), upstreamPath: path.replace(/^\/api/, "") };
+  if (path.startsWith("/api/idp/v1/") || path.startsWith("/api/v1/")) {
+    return legacyIdpConfigured()
+      ? { origin: backendOrigin(), upstreamPath: path.replace(/^\/api(?:\/idp)?/, "") }
+      : "unconfigured";
   }
   return null;
 }
@@ -125,7 +126,14 @@ function redirectToLogin(request: NextRequest): NextResponse {
 
 export default async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  const isProxiedApi = resolveUpstream(path) !== null;
+  const upstream = resolveUpstream(path);
+  if (
+    upstream === "unconfigured" ||
+    (!legacyIdpConfigured() && LEGACY_IDP_PAGES.some((page) => pageAt(path, page)))
+  ) {
+    return disabledModule();
+  }
+  const isProxiedApi = upstream !== null;
   const product = moduleForPath(path);
   if (product && (!isModuleInstalled(product) || !hasModule(await moduleAvailability(), product))) {
     return disabledModule();

@@ -15,10 +15,17 @@ import { StatusGlyph } from "@/components/ui/status-glyph";
 import { Tooltip } from "@/components/ui/tooltip";
 import { $api } from "@/lib/api/browser";
 import { reviewCount } from "@/lib/audits/review";
-import { CASES_NAV_ITEMS, FRAUD_NAV_ITEMS, HUB_NAV_ITEMS, isNavActive } from "@/lib/navigation";
+import {
+  CASES_NAV_ITEM,
+  CASES_NAV_ITEMS,
+  FRAUD_NAV_ITEMS,
+  HUB_NAV_ITEMS,
+  isNavActive,
+} from "@/lib/navigation";
 import { useBrand } from "@/lib/theme/brand-context";
 import { cn } from "@/lib/utils";
 import { useEntitlements, useHasCore, useHasModule } from "@/modules/core/entitlement-context";
+import { hasLegacyIdp } from "@/modules/core/entitlements";
 import { resolveActiveWorkspace } from "@/modules/core/manifests";
 import { useFraudSummary, usePlatformSummary } from "@/modules/core/platform-queries";
 import { WorkspaceSwitcher } from "@/modules/core/workspace-switcher";
@@ -87,14 +94,14 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   // dashboard page's HydrationBoundary, and a shared entry created here would keep the page's
   // streamed prefetch from hydrating (its Suspense query then fails on the server).
   const idpNavItems = useNavItems();
-  const navItems =
-    activeWorkspace === "fraud"
-      ? FRAUD_NAV_ITEMS
-      : activeWorkspace === "cases"
-        ? CASES_NAV_ITEMS
-        : activeWorkspace === "hub"
-          ? HUB_NAV_ITEMS
-          : idpNavItems;
+  const coreNativeIdp = hasIdp && !hasLegacyIdp(entitlements);
+  const navItemsByWorkspace = {
+    idp: coreNativeIdp ? [CASES_NAV_ITEM, ...idpNavItems] : idpNavItems,
+    cases: coreNativeIdp ? [CASES_NAV_ITEM, ...idpNavItems] : CASES_NAV_ITEMS,
+    hub: HUB_NAV_ITEMS,
+    fraud: FRAUD_NAV_ITEMS,
+  };
+  const navItems = navItemsByWorkspace[activeWorkspace];
 
   const canReadMetrics = useCan("metrics:read");
   const canWriteWorkflow = useCanCreateWorkflow();

@@ -1,5 +1,6 @@
 """Multi-module durable pipeline use cases and stage orchestration."""
 
+import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -16,10 +17,15 @@ from repody_common.contracts import (
     IdpExtractDocumentInput,
     IdpStageInput,
 )
+from repody_common.document_templates import field_key
 from repody_common.entitlements import EntitlementState, ModuleId
 from repody_common.ids import new_id
 from repody_common.ports import EntitlementProvider
-from repody_core.app.document_rules import evaluate_document_rules, validate_documents_stage
+from repody_core.app.document_rules import (
+    evaluate_document_rules,
+    read_extraction_report,
+    validate_documents_stage,
+)
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher, StageInvoker
 from repody_core.app.workflows import resolve_workflow_stage
 from repody_core.schemas.cases import CaseResponse
@@ -43,6 +49,7 @@ from repody_core.schemas.pipelines import (
     PublishedWorkflowStage,
     StartPipelineRequest,
 )
+from repody_rules import Document
 
 STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
     "idp": "idp",
@@ -431,7 +438,12 @@ async def execute_pipeline_stages(
             if idp_out.outcome == "warning" and not later_gate:
                 gate = FourEyesGateStage(stage_name="idp_review")
         elif isinstance(stage, (IdpDocumentsStage, PublishedWorkflowStage)):
-            result = await _extract_documents(
+            later_stages = stages[position + 1 :]
+            carry_fields = any(
+                isinstance(step, (FraudPostVerifyStage, FraudScanStage, FourEyesGateStage))
+                for step in later_stages
+            )
+            result, fields, contexts = await _extract_documents(
                 task_input,
                 stage,
                 artifacts,
@@ -439,12 +451,16 @@ async def execute_pipeline_stages(
                 stage_index=position,
                 stage_id=stage_id,
                 storage=storage,
+                carry_fields=carry_fields,
             )
             await persist_stage(result)
             idp_report_ids.extend(ref.artifact_id for ref in result.generated_artifacts)
             if result.status == "failed":
                 return finish("rejected")
-            later_gate = any(isinstance(s, FourEyesGateStage) for s in stages[position + 1 :])
+            if fields is not None:
+                _check_extracted_fields_size(fields, contexts)
+                extracted_data, document_context = fields, contexts
+            later_gate = any(isinstance(s, FourEyesGateStage) for s in later_stages)
             if result.requires_four_eyes and not later_gate:
                 gate = FourEyesGateStage(stage_name="idp_review")
         elif isinstance(stage, FraudPostVerifyStage):
@@ -533,6 +549,19 @@ async def execute_pipeline_stages(
     return finish("completed")
 
 
+def _check_extracted_fields_size(
+    fields: dict[str, Any], contexts: dict[str, IdpDocumentContext]
+) -> None:
+    handoff = json.dumps(
+        {
+            "fields": fields,
+            "context": {key: value.model_dump(mode="json") for key, value in contexts.items()},
+        }
+    ).encode()
+    if len(handoff) > MAX_TASK_PAYLOAD_BYTES:
+        raise CoreError(422, "The extracted fields exceed the 256 KiB task payload limit.")
+
+
 async def _extract_documents(
     task_input: PipelineTaskInput,
     stage: IdpDocumentsStage | PublishedWorkflowStage,
@@ -542,7 +571,8 @@ async def _extract_documents(
     stage_index: int,
     stage_id: str | None,
     storage: CaseArtifactStorage | None,
-) -> PipelineStageRecord:
+    carry_fields: bool,
+) -> tuple[PipelineStageRecord, dict[str, Any] | None, dict[str, IdpDocumentContext]]:
     case = task_input.case
     by_id = {artifact.artifact_id: artifact for artifact in artifacts}
     inputs = [
@@ -567,17 +597,38 @@ async def _extract_documents(
         "pages_processed": sum(r.pages_processed for r in results),
     }
     status = "warning" if any(item.requires_review for item in results) else "passed"
-    if stage.rules:
+    extracted: dict[str, Any] = {}
+    contexts: dict[str, IdpDocumentContext] = {}
+    rule_documents: list[Document] = []
+    if stage.rules or carry_fields or status == "warning":
         if storage is None:
-            raise RuntimeError("Storage is required for document rules.")
-        outcome, counts, rule_report = await evaluate_document_rules(
-            stage, reports, storage, case_id=case.case_id
-        )
-        output.update(rule_counts=counts, rule_report=rule_report.model_dump(mode="json"))
-        reports.append(rule_report)
-        if outcome != "passed":
-            status = outcome
-    return PipelineStageRecord(
+            raise RuntimeError("Storage is required to read extraction reports.")
+        for position, (entry, ref) in enumerate(zip(stage.documents, reports, strict=True), 1):
+            report = await read_extraction_report(storage, ref)
+            document_type = entry.template.document_type
+            # The ordinal keeps repeated templates distinct in approvals and downstream tasks.
+            name = field_key(document_type or entry.template.id) or "document"
+            key = f"{name}_{position}"
+            extracted[key] = report.fields
+            contexts[key] = IdpDocumentContext(
+                document_type=document_type or None,
+                locale=stage.locale,
+                second_read=report.meta.second_read,
+                unconfirmed_fields=sorted(report.meta.unconfirmed),
+            )
+            if stage.rules:
+                rule_documents.append(
+                    Document(id=entry.artifact_id, document_type=document_type, data=report.fields)
+                )
+        if stage.rules:
+            outcome, counts, rule_report = await evaluate_document_rules(
+                stage, rule_documents, storage, case_id=case.case_id
+            )
+            output.update(rule_counts=counts, rule_report=rule_report.model_dump(mode="json"))
+            reports.append(rule_report)
+            if outcome != "passed":
+                status = outcome
+    record = PipelineStageRecord(
         pipeline_id=task_input.pipeline_run_id or "",
         case_id=case.case_id,
         account_id=case.account_id,
@@ -588,3 +639,4 @@ async def _extract_documents(
         output=output,
         generated_artifacts=reports,
     )
+    return record, extracted if carry_fields or status == "warning" else None, contexts

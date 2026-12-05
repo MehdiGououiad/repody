@@ -8,6 +8,11 @@ function normalizeOrigin(raw: string | undefined): string | null {
   return trimmed ? trimmed.replace(/\/+$/, "") : null;
 }
 
+/** An empty internal origin explicitly disables the legacy IDP API. */
+export function legacyIdpConfigured(): boolean {
+  return process.env.INTERNAL_API_URL?.trim() !== "";
+}
+
 export function backendOrigin(): string {
   return (
     normalizeOrigin(process.env.INTERNAL_API_URL) ??

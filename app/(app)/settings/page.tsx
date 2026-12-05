@@ -4,7 +4,7 @@ import { AccessOverview } from "@/components/settings/access-overview";
 import { PlatformOverview, Rows } from "@/components/settings/platform-overview";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { fetchAccess, fetchPlatformConfig } from "@/lib/api/server";
-import { hasCore, hasModule, type LicenseStatus } from "@/modules/core/entitlements";
+import { hasCore, hasLegacyIdp, hasModule, type LicenseStatus } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 
 export async function generateMetadata() {
@@ -27,7 +27,7 @@ export default async function SettingsPage() {
   const hasIdp = hasModule(entitlements, "idp");
   const hasFraud = hasModule(entitlements, "fraud");
   const coreEnabled = hasCore(entitlements);
-  const access = hasIdp ? await fetchAccess() : null;
+  const access = hasLegacyIdp(entitlements) ? await fetchAccess() : null;
   const platform = access?.permissions.includes("metrics:read")
     ? await fetchPlatformConfig()
     : null;

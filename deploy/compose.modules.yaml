@@ -5,19 +5,16 @@
 #
 # Usage:
 #   # Fraud-only (Core Spine + Fraud Shield + Web; ZERO IDP containers):
-#   REPODY_ENABLED_MODULES=fraud INTERNAL_API_URL= \
-#     docker compose -f deploy/compose.modules.yaml --profile fraud up -d
+#   COMPOSE_PROFILES=fraud docker compose -f deploy/compose.modules.yaml up -d
 #
 #   # IDP-only (Core Spine + IDP Agent + Web; ZERO Fraud containers):
-#   REPODY_ENABLED_MODULES=idp \
-#     docker compose -f deploy/compose.modules.yaml --profile idp up -d
+#   COMPOSE_PROFILES=idp docker compose -f deploy/compose.modules.yaml up -d
 #
 #   # Full Platform (Core Spine + IDP Agent + Fraud Shield + Web):
-#   REPODY_ENABLED_MODULES=idp,fraud \
-#     docker compose -f deploy/compose.modules.yaml --profile idp --profile fraud up -d
+#   COMPOSE_PROFILES=idp,fraud docker compose -f deploy/compose.modules.yaml up -d
 #
 #   # Optional bundled Keycloak OIDC:
-#   docker compose -f deploy/compose.modules.yaml --profile fraud --profile oidc up -d
+#   OIDC_ENABLED=true COMPOSE_PROFILES=fraud,oidc docker compose -f deploy/compose.modules.yaml up -d
 #
 # Build images first:
 #   docker buildx bake -f docker-bake.hcl platform --load      # full platform
@@ -55,6 +52,7 @@ x-core-env: &core-env
   REPODY_CORE_LICENSE_TOKEN: ${REPODY_LICENSE_TOKEN:-}
   REPODY_CORE_LICENSE_PUBLIC_KEY_PEM: ${REPODY_LICENSE_PUBLIC_KEY_PEM:-}
   REPODY_CORE_HATCHET_ENABLED: ${HATCHET_ENABLED:-true}
+  REPODY_CORE_ALLOW_LEGACY_IDP_STAGE: "false"
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
   HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
   HATCHET_CLIENT_TLS_STRATEGY: none
@@ -62,7 +60,6 @@ x-core-env: &core-env
 x-idp-env: &idp-env
   AUDIT_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
   AUDIT_LOG_JSON: "true"
-  AUDIT_DATABASE_URL: postgresql+asyncpg://repody_idp:${REPODY_IDP_DB_PASSWORD:?set in .env}@postgres:5432/repody_idp
   AUDIT_S3_ENDPOINT_URL: http://seaweedfs:8333
   AUDIT_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   AUDIT_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
@@ -109,14 +106,14 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       POSTGRES_DB: postgres
       REPODY_CORE_DB_PASSWORD: ${REPODY_CORE_DB_PASSWORD:?set in .env}
-      REPODY_IDP_DB_PASSWORD: ${REPODY_IDP_DB_PASSWORD:?set in .env}
       HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD:?set in .env}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
     volumes:
       - ./postgres/init-module-dbs.sh:/docker-entrypoint-initdb.d/10-module-dbs.sh:ro
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-repody_admin} -d repody_core"]
+      test:
+        ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-repody_admin} -d repody_core"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -299,66 +296,14 @@ services:
 
   # ── IDP Agent Module (`--profile idp`) ─────────────────────────────────────────────────────
 
-  idp-migrate:
-    <<: *app-hardening
-    profiles: [idp]
-    image: ${REPODY_BACKEND_IMAGE:-repody-backend:dev}
-    pull_policy: ${REPODY_PULL_POLICY:-missing}
-    restart: "no"
-    command: ["alembic", "upgrade", "head"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      <<: *idp-env
-
-  idp-api:
-    <<: *app-hardening
-    profiles: [idp]
-    image: ${REPODY_BACKEND_IMAGE:-repody-backend:dev}
-    pull_policy: ${REPODY_PULL_POLICY:-missing}
-    command: ["uvicorn", "repody.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    depends_on:
-      idp-migrate:
-        condition: service_completed_successfully
-      hatchet-token:
-        condition: service_completed_successfully
-      seaweedfs:
-        condition: service_healthy
-    tmpfs:
-      - /tmp:size=256m
-    environment:
-      <<: *idp-env
-      HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
-    volumes:
-      - hatchet-token:/run/hatchet:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    expose:
-      - "8000"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/healthz/live', timeout=3)",
-        ]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-
   idp-worker:
     <<: *app-hardening
     profiles: [idp]
     image: ${REPODY_BACKEND_IMAGE:-repody-backend:dev}
     pull_policy: ${REPODY_PULL_POLICY:-missing}
-    command: ["python", "-m", "repody.worker"]
+    command: ["python", "-m", "repody.extraction_worker"]
     stop_grace_period: 13m # above AUDIT_RUN_TIMEOUT_MINUTES (12): a deploy lets a run finish
     depends_on:
-      idp-migrate:
-        condition: service_completed_successfully
       hatchet-token:
         condition: service_completed_successfully
       seaweedfs:
@@ -431,9 +376,6 @@ services:
     depends_on:
       core-api:
         condition: service_healthy
-      idp-api:
-        condition: service_healthy
-        required: false
       keycloak:
         condition: service_healthy
         required: false
@@ -449,7 +391,7 @@ services:
       AUTH_KEYCLOAK_INTERNAL_ISSUER: ${OIDC_INTERNAL_ISSUER:-http://keycloak:8080/realms/repody}
       REPODY_ENABLED_MODULES: ${REPODY_ENABLED_MODULES-${COMPOSE_PROFILES-idp,fraud}}
       INTERNAL_CORE_API_URL: http://core-api:8000
-      INTERNAL_API_URL: ${INTERNAL_API_URL-http://idp-api:8000}
+      INTERNAL_API_URL: ""
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/auth/ok"]
       interval: 15s

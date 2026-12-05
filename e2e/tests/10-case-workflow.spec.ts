@@ -90,17 +90,17 @@ test("launches a published Core workflow with a template for each uploaded file"
   expect(legacyRequests).toEqual([]);
 });
 
-test("authors, previews and publishes a Core workflow with the IDP API stopped", async ({
-  page,
-  request,
-}) => {
+test("authors, previews and publishes on the standalone IDP stack", async ({ page, request }) => {
   const legacyRequests: string[] = [];
   page.on("request", (event) => {
-    if (/^\/api\/v1\/(workflows|runs)(\/|$)/.test(new URL(event.url()).pathname)) {
+    if (/^\/api\/(idp\/)?v1\//.test(new URL(event.url()).pathname)) {
       legacyRequests.push(event.url());
     }
   });
   await page.goto(`${base}/workflows`);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "Pipelines & Approvals" }).click();
+  await nav.getByRole("link", { name: "Workflows" }).click();
   await page
     .getByRole("main")
     .getByRole("link", { name: /New workflow/ })

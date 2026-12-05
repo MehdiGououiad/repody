@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/select";
 import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { cn, shortId } from "@/lib/utils";
-import { useHasModule } from "@/modules/core/entitlement-context";
+import { useHasLegacyIdp, useHasModule } from "@/modules/core/entitlement-context";
 import {
   createApproval,
   createCase,
@@ -163,13 +163,13 @@ export function NewPipelineDrawer({
     queryFn: ({ signal }) => fetchPublishedWorkflows(signal),
     enabled: open && needsWorkflow,
   });
-  // The existing builder still saves into the IDP database.
+  const useLegacyCatalog = useHasLegacyIdp() && publishedQuery.data?.length === 0;
   const legacyQuery = useQuery({
     queryKey: ["case-legacy-workflows"],
     queryFn: ({ signal }) => fetchIdpWorkflows(signal),
-    enabled: open && needsWorkflow && publishedQuery.data?.length === 0,
+    enabled: open && needsWorkflow && useLegacyCatalog,
   });
-  const catalog = publishedQuery.data?.length === 0 ? legacyQuery : publishedQuery;
+  const catalog = useLegacyCatalog ? legacyQuery : publishedQuery;
   const workflows = catalog.data ?? [];
   const chosen =
     workflows.find((workflow) => workflow.id === workflowId) ??

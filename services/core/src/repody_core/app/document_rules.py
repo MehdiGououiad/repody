@@ -80,7 +80,9 @@ def _validate(definition: Definition) -> None:
         raise CoreError(422, f"{location}. {issue.message}")
 
 
-async def _read_report(storage: CaseArtifactStorage, ref: ArtifactRef) -> IdpDocumentExtraction:
+async def read_extraction_report(
+    storage: CaseArtifactStorage, ref: ArtifactRef
+) -> IdpDocumentExtraction:
     data = await storage.get(ref.storage_key, bucket=ref.bucket, max_bytes=MAX_IDP_REPORT_BYTES)
     if len(data) != ref.byte_size or hashlib.sha256(data).hexdigest() != ref.sha256:
         raise ValueError("The stored IDP report does not match its reference.")
@@ -100,21 +102,12 @@ def _outcome(results: list[RuleResult]) -> Literal["passed", "failed", "warning"
 
 async def evaluate_document_rules(
     stage: IdpExtractionStage,
-    reports: list[ArtifactRef],
+    documents: list[Document],
     storage: CaseArtifactStorage,
     *,
     case_id: str,
 ) -> tuple[Literal["passed", "failed", "warning"], dict[str, int], ArtifactRef]:
-    definition = _definition(stage)
-    documents = []
-    for entry, ref in zip(stage.documents, reports, strict=True):
-        report = await _read_report(storage, ref)
-        documents.append(
-            Document(
-                id=entry.artifact_id, document_type=entry.template.document_type, data=report.fields
-            )
-        )
-    results = evaluate(definition, documents)
+    results = evaluate(_definition(stage), documents)
     encoded = RuleReport(results=results).model_dump_json().encode()
     digest = hashlib.sha256(encoded).hexdigest()
     artifact_id = hashlib.sha256(f"{case_id}:{digest}".encode()).hexdigest()
