@@ -7,7 +7,13 @@ from fastapi import APIRouter
 from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
 from repody_core.app import pipelines as app_pipelines
 from repody_core.infra.auth import CoreUser
-from repody_core.schemas.pipelines import PipelineRunResponse, StartPipelineRequest
+from repody_core.schemas.errors import CoreError
+from repody_core.schemas.pipelines import (
+    IdpPipelineStage,
+    PipelineRunResponse,
+    StartPipelineRequest,
+)
+from repody_core.settings import get_settings
 
 router = APIRouter(tags=["pipelines"])
 
@@ -36,6 +42,10 @@ async def start_pipeline(
     user: Annotated[CoreUser, require("case:write")],
 ) -> PipelineRunResponse:
     """Start a durable cross-module pipeline for an existing case."""
+    if not get_settings().allow_legacy_idp_stage and any(
+        isinstance(stage, IdpPipelineStage) for stage in body.stages
+    ):
+        raise CoreError(422, "Use a published Core workflow or document templates for extraction.")
     return await app_pipelines.start_pipeline(
         store,
         dispatcher,

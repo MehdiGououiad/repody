@@ -5,7 +5,7 @@ import createFetchClient from "openapi-fetch";
 import createQueryClient from "openapi-react-query";
 import { cache } from "react";
 import { ApiError, apiErrorMessage } from "@/lib/api/api-error";
-import { backendOrigin } from "@/lib/api/backend-origin";
+import { backendOrigin, legacyIdpConfigured } from "@/lib/api/backend-origin";
 import type { paths } from "@/lib/api/generated/schema";
 import { verifySession } from "@/lib/auth/dal";
 import type { Access, Permission } from "@/lib/types";
@@ -67,12 +67,15 @@ export const fetchAudit = cache((id: string) =>
 export const fetchPlatformConfig = cache(() => data(serverFetch.GET("/v1/platform/config")));
 
 /** What the caller may do; no access when the API cannot say (the shell still renders). */
+const NO_ACCESS: Access = { roles: [], permissions: [], credits: null };
+
 export const fetchAccess = cache(async (): Promise<Access> => {
+  if (!legacyIdpConfigured()) return NO_ACCESS;
   try {
     return await data(serverFetch.GET("/v1/me"));
   } catch (error) {
     unstable_rethrow(error); // the sign-in redirect for a stale session
-    return { roles: [], permissions: [], credits: null };
+    return NO_ACCESS;
   }
 });
 

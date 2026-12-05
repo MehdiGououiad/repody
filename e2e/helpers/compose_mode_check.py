@@ -7,7 +7,6 @@ inference fixture by default. Supply --model-url to use a different inference en
 
 import argparse
 import io
-import json
 import os
 import secrets
 import shutil
@@ -75,78 +74,30 @@ def invoice() -> bytes:
         return file.getvalue()
 
 
-def setup_workflow(client: httpx.Client) -> str:
-    workflow = data(client.post(f"{IDP}/workflows", json={"name": "Compose test invoice"}), 201)
-    workflow_id = workflow["id"]
-    data(
-        client.put(
-            f"{IDP}/workflows/{workflow_id}",
-            json={
-                "name": "Compose test invoice",
-                "documents": [
-                    {
-                        "id": "invoice",
-                        "documentType": "Invoice",
-                        "schema": [
-                            {
-                                "id": "total",
-                                "name": "Total Amount",
-                                "templateType": "number",
-                                "description": "The total amount in EUR printed after Total amount",
-                            },
-                        ],
-                    }
-                ],
-                "rules": [],
-            },
-        ),
-        200,
-    )
-    data(client.post(f"{IDP}/workflows/{workflow_id}/deploy"), 200)
-    return workflow_id
-
-
 def check_entitlements(client: httpx.Client, active: tuple[str, ...]) -> None:
     assert data(client.get(f"{CORE}/platform/modules"), 200)["modules"] == list(active)
     expected_home = (
-        "/hub" if len(active) > 1 else {"idp": "/dashboard", "fraud": "/fraud"}[active[0]]
+        "/hub" if len(active) > 1 else {"idp": "/workflows", "fraud": "/fraud"}[active[0]]
     )
     res = client.get("/")
     assert res.is_redirect
     assert res.headers["location"].endswith(expected_home)
     for module, probe, page in (
-        ("idp", f"{IDP}/healthz", "/dashboard"),
+        ("idp", f"{CORE}/workflows", "/workflows"),
         ("fraud", f"{FRAUD}/analyses?limit=1", "/fraud"),
     ):
         expected = 200 if module in active else 404
         assert client.get(probe).status_code == expected
         assert client.get(page).status_code == expected
+    assert client.get(f"{IDP}/healthz").status_code == 404
+    assert client.get("/api/idp/v1/healthz").status_code == 404
+    assert client.get("/dashboard").status_code == 404
 
 
-def check_disabled_stage(client: httpx.Client, stage: dict[str, str]) -> None:
+def check_disabled_stage(client: httpx.Client, stage: dict[str, Any]) -> None:
     case = data(client.post(f"{CORE}/cases", json={}), 201)
     denied = client.post(f"{CORE}/cases/{case['id']}/pipelines", json={"stages": [stage]})
     assert denied.status_code == 403
-
-
-def check_idp(client: httpx.Client, pdf: bytes) -> None:
-    workflow_id = setup_workflow(client)
-    started = data(
-        client.post(
-            f"{IDP}/workflows/{workflow_id}/runs",
-            files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
-            data={"documents": "Invoice"},
-        ),
-        202,
-    )
-
-    def result() -> dict[str, Any] | None:
-        run = data(client.get(f"{IDP}/runs/{started['runId']}"), 200)
-        assert run["status"] != "failed"
-        return run if run["status"] == "done" else None
-
-    final = eventually(result, 360, "standalone IDP extraction")
-    assert "123.45" in json.dumps(final["result"])
 
 
 def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = False) -> None:
@@ -178,6 +129,9 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
         )
     ]
     url = f"{CORE}/cases/{case['id']}/pipelines"
+    legacy = client.post(url, json={"stages": [{"kind": "idp", "workflow_id": "legacy"}]})
+    assert legacy.status_code == 422
+    assert "published Core workflow" in legacy.json()["detail"]
     rejected = client.post(
         url,
         json={
@@ -236,7 +190,9 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
         }
     ]
     if with_fraud:
-        stages.append({"kind": "fraud_post_verify"})
+        stages.extend(
+            [{"kind": "fraud_post_verify", "document_type": "invoice"}, {"kind": "four_eyes_gate"}]
+        )
         started = data(client.post(url, json={"stages": stages}), 202)
     else:
         run_request = {
@@ -268,12 +224,38 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
         ]
     assert started["stages"][0]["workflow_version"] == 1
 
+    approved: set[int] = set()
+
     def finished() -> dict[str, Any] | None:
         run = data(client.get(f"{CORE}/pipelines/{started['id']}"), 200)
-        assert run["status"] not in {"failed", "rejected", "waiting_approval"}, run.get("error")
+        assert run["status"] not in {"failed", "rejected"}, run.get("error")
+        if with_fraud:
+            for position in (1, 2):
+                if position in approved:
+                    continue
+                path = f"{CORE}/approvals/{run['id']}:review:{position}"
+                response = client.get(path)
+                if response.status_code == 404:
+                    continue
+                snapshot = data(response, 200)["payload_snapshot"]
+                assert snapshot["extracted_data"] == {
+                    "receipt_1": {"Receipt Total": 123.45},
+                    "invoice_2": {"Invoice Total": 123.45},
+                }
+                approve(client, path)
+                approved.add(position)
+        else:
+            assert run["status"] != "waiting_approval"
         return run if run["status"] == "done" else None
 
     run = eventually(finished, 180, "per-document IDP extraction through Core")
+    if with_fraud:
+        assert 2 in approved
+        analyses = data(client.get(f"{FRAUD}/analyses"), 200)["items"]
+        [report] = [item for item in analyses if item["case_id"] == case["id"]]
+        assert report["mode"] == "post_verify"
+        assert report["document_type"] == "invoice"
+        assert report["findings_count"] == 0
     [stage, *remaining] = run["stage_results"]
     assert stage["stage_kind"] == "published_idp_workflow"
     assert [row["stage_kind"] for row in remaining] == (["fraud_post_verify"] if with_fraud else [])
@@ -392,58 +374,6 @@ def approve(client: httpx.Client, path: str) -> None:
     data(client.post(path + "/check", json=checker, headers={"X-Dev-User": "checker"}), 200)
 
 
-def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
-    workflow_id = setup_workflow(client)
-    case = data(
-        client.post(
-            f"{CORE}/cases/with-files",
-            data={"case": "{}"},
-            files={"files": (INVOICE_NAME, pdf, PDF_MIME_TYPE)},
-        ),
-        201,
-    )
-    run = data(
-        client.post(
-            f"{CORE}/cases/{case['id']}/pipelines",
-            json={
-                "stages": [
-                    {"kind": "idp", "workflow_id": workflow_id},
-                    {"kind": "fraud_post_verify", "document_type": "invoice"},
-                    {"kind": "four_eyes_gate"},
-                ]
-            },
-        ),
-        202,
-    )
-    run_id = run["id"]
-    seen: set[str] = set()
-
-    def finished() -> dict[str, Any] | None:
-        state = data(client.get(f"{CORE}/pipelines/{run_id}"), 200)
-        assert state["status"] not in {"rejected", "failed"}
-        # Fraud may insert a review at position 1 before the explicit gate at position 2.
-        for position in (1, 2):
-            approval = f"{run_id}:review:{position}"
-            if approval in seen:
-                continue
-            path = f"{CORE}/approvals/{approval}"
-            response = client.get(path)
-            if response.status_code == 404:
-                continue
-            assert "123.45" in json.dumps(data(response, 200)["payload_snapshot"])
-            approve(client, path)
-            seen.add(approval)
-        return state if state["status"] == "done" else None
-
-    assert eventually(finished, 420, "IDP to Fraud pipeline")["finished_at"]
-    assert f"{run_id}:review:2" in seen
-    reports = data(client.get(f"{FRAUD}/analyses"), 200)["items"]
-    matches = [report for report in reports if report["case_id"] == case["id"]]
-    assert [report["mode"] for report in matches] == ["post_verify"]
-    assert matches[0]["document_type"] == "invoice"
-    assert matches[0]["findings_count"] == 0
-
-
 def build_environment(image_tag: str, model_url: str | None) -> dict[str, str]:
     key = Ed25519PrivateKey.generate()
     private_pem = key.private_bytes(
@@ -470,7 +400,6 @@ def build_environment(image_tag: str, model_url: str | None) -> dict[str, str]:
             for name in (
                 "POSTGRES_PASSWORD",
                 "REPODY_CORE_DB_PASSWORD",
-                "REPODY_IDP_DB_PASSWORD",
                 "HATCHET_DB_PASSWORD",
                 "KEYCLOAK_DB_PASSWORD",
                 "S3_SECRET_KEY",
@@ -528,9 +457,8 @@ def run_edition(
                 [*base, "up", "-d", "--pull", "missing"], cwd=ROOT, env=env, check=False
             )
             if startup.returncode:
-                migrations = ["core-migrate", *(f"{module}-migrate" for module in active)]
                 result = subprocess.run(
-                    [*base, "logs", "--no-color", "--tail", "12", *migrations],
+                    [*base, "logs", "--no-color", "--tail", "12", "core-migrate"],
                     cwd=ROOT,
                     env=env,
                     check=False,
@@ -552,8 +480,30 @@ def run_edition(
             )
             for module in PROFILES:
                 assert (f"{module}-worker" in services) == (module in active)
-            assert ("idp-api" in services) == ("idp" in active)
-            assert "fraud-api" not in services
+            created = set(
+                subprocess.check_output(
+                    [*base, "ps", "--all", "--services"], cwd=ROOT, env=env, text=True
+                ).split()
+            )
+            assert created.isdisjoint({"idp-api", "idp-migrate", "fraud-api"})
+            legacy_state = subprocess.check_output(
+                [
+                    *base,
+                    "exec",
+                    "-T",
+                    "postgres",
+                    "sh",
+                    "-c",
+                    'psql -tA -U "$POSTGRES_USER" -d postgres -c "$1"',
+                    "sh",
+                    "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'repody_idp') "
+                    "OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'repody_idp')",
+                ],
+                cwd=ROOT,
+                env=env,
+                text=True,
+            )
+            assert legacy_state.strip() == "f"
             host, _, mapped_port = port.rpartition(":")
             if host != "127.0.0.1" or not mapped_port.isdecimal():
                 raise RuntimeError("Compose must publish the smoke test on IPv4 loopback.")
@@ -574,17 +524,18 @@ def run_edition(
                     subprocess.run([*base, *args], cwd=ROOT, env=env, check=True)
 
                 if active == ("fraud",):
-                    check_disabled_stage(client, {"kind": "idp", "workflow_id": "disabled"})
+                    check_disabled_stage(
+                        client,
+                        {
+                            "kind": "idp_workflow",
+                            "workflow_id": "disabled",
+                            "documents": [{"artifact_id": "disabled", "template_id": "disabled"}],
+                        },
+                    )
                     check_fraud(client, pdf, compose)
                 else:
                     if active == ("idp",):
                         check_disabled_stage(client, {"kind": "fraud_post_verify"})
-                        check_idp(client, pdf)
-                    else:
-                        check_pipeline(client, pdf)
-                    compose("stop", "idp-api", "idp-worker")
-                    base.extend(("-f", "e2e/helpers/compose-idp-extraction-worker.yaml"))
-                    compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "90", "idp-worker")
                     check_idp_documents(client, pdf, with_fraud="fraud" in active)
                     if browser:
                         node = shutil.which("node")
@@ -620,7 +571,7 @@ def run_edition(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image-tag", default="dev")
-    parser.add_argument("--browser", action="store_true", help="Check the case drawer in Chromium")
+    parser.add_argument("--browser", action="store_true", help="Check Core workflows in Chromium")
     parser.add_argument("--model-url", help="Inference endpoint reachable from Docker")
     parser.add_argument("--mode", choices=("idp", "fraud", "both"), action="append")
     args = parser.parse_args()

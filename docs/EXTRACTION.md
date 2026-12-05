@@ -64,8 +64,12 @@ the rule counts with the stage and attaches a versioned JSON rule report to the 
 reject rule ends the pipeline. An incomplete extraction or a rule that needs review opens a
 Four-Eyes task unless a later stage already supplies a gate.
 
-The full pipeline task input has a 256 KiB limit. Legacy API-key clients still submit to IDP.
-Core runs its own published workflows through the standalone extraction worker. See
+The full pipeline task input has a 256 KiB limit. Core reads verified extraction reports once
+when a rule, a following stage or an approval needs the fields. The fields and document context
+also have a 256 KiB limit when handed to another task. If that handoff is too large,
+the pipeline reports a size error and the original reports remain available on the case.
+Legacy API-key clients submit to IDP. Core runs its own published workflows through the
+standalone extraction worker. See
 [ADR 015](./adr/015-agents-keep-no-tables.md) and [Hatchet child spawning](https://docs.hatchet.run/v1/child-spawning).
 
 ### What you configure

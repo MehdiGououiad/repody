@@ -9,12 +9,13 @@ from repody_common.contracts import ArtifactRef, ExtractionMeta, IdpDocumentExtr
 from repody_core.app.document_rules import (
     RuleReport,
     evaluate_document_rules,
+    read_extraction_report,
     validate_documents_stage,
 )
 from repody_core.app.ports import CaseArtifactStorage
 from repody_core.schemas.errors import CoreError
 from repody_core.schemas.pipelines import IdpDocumentsStage
-from repody_rules import RULES_ENGINE_VERSION
+from repody_rules import RULES_ENGINE_VERSION, Document
 
 
 def stage_with_rule(*, action: str = "reject", field: str = "Total") -> IdpDocumentsStage:
@@ -80,8 +81,12 @@ async def test_document_rule_report_preserves_result_and_disposition(
     )
     stage = stage_with_rule(action=action)
     validate_documents_stage(stage)
+    verified = await read_extraction_report(core_storage, source_report)
     actual, counts, ref = await evaluate_document_rules(
-        stage, [source_report], core_storage, case_id="case"
+        stage,
+        [Document(id="source", document_type="Invoice", data=verified.fields)],
+        core_storage,
+        case_id="case",
     )
     assert (actual, counts) == (outcome, {rule_status: 1})
     report = RuleReport.model_validate_json(

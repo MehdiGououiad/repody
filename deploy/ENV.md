@@ -186,7 +186,7 @@ The web container's own environment (Next.js). Locally it comes from `.env.local
 | `AUTH_KEYCLOAK_ISSUER`                                                       | The realm as the browser reaches it                                                                           |
 | `AUTH_KEYCLOAK_INTERNAL_ISSUER`                                              | The realm as the web container reaches it (Compose: `http://keycloak:8080/realms/repody`)                     |
 | `AUDIT_OIDC_ENABLED`                                                         | `false`: no sign-in, the API's dev user (local only)                                                          |
-| `INTERNAL_API_URL` (or `BACKEND_URL`)                                        | Where `/api/v1/*` goes (Compose: `http://api:8000`); `BACKEND_URL` for `bun run ui` on a laptop               |
+| `INTERNAL_API_URL` (or `BACKEND_URL`)                                        | Legacy IDP origin. An empty `INTERNAL_API_URL` disables it.                                                   |
 | `INTERNAL_CORE_API_URL` (or `CORE_API_URL`)                                  | Where `/api/core/v1/*` goes (Core Spine, including Fraud scan/report routes; Compose: `http://core-api:8000`) |
 | `REPODY_ENABLED_MODULES`                                                     | Comma-separated installed product modules (`idp`, `fraud`, or `idp,fraud`)                                    |
 | `BUGSINK_DSN` / `BUGSINK_ENVIRONMENT`                                        | Server-side errors to Bugsink, and the environment they are tagged with                                       |
@@ -208,7 +208,8 @@ Core Spine reads `REPODY_CORE_*` through [`services/core/src/repody_core/setting
 | `REPODY_CORE_ENABLED_MODULES`                                      | `idp,fraud`                   | Deployed modules intersected with the offline Ed25519 license                             |
 | `REPODY_CORE_LICENSE_TOKEN` / `_LICENSE_PUBLIC_KEY_PEM`            | unset                         | Offline Ed25519 license JWT and public key PEM (secret)                                   |
 | `REPODY_CORE_OIDC_ENABLED` / `_ISSUER` / `_AUDIENCE` / `_JWKS_URL` | `false`                       | Keycloak JWT verification (`REPODY_CORE_TENANCY`, as `AUDIT_TENANCY`, scopes the tenants) |
-| `REPODY_CORE_HATCHET_ENABLED` / `_WORKER_CONCURRENCY`              | `true` / `8`                  | Durable pipeline scheduling and `pool=core` worker slots                                  |
+| `REPODY_CORE_ALLOW_LEGACY_IDP_STAGE`                               | `true`                        | Allow the legacy `idp` stage. Modular Compose sets this to `false`.                       |
+| `REPODY_CORE_HATCHET_ENABLED` / `_WORKER_CONCURRENCY`              | `false` / `8`                 | Durable pipeline scheduling and `pool=core` worker slots                                  |
 | `REPODY_CORE_APPROVAL_SLA_HOURS`                                   | `72`                          | Four-Eyes review SLA target                                                               |
 
 ## Fraud Shield (`FRAUD_*`)

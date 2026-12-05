@@ -70,6 +70,10 @@ payloads, and Core and the agents restart at different moments.
   new integration runs with a tenant-scoped Keycloak access token and the same
   published templates. Existing IDP workflow keys keep their legacy path until
   cutover. Core's `idp_workflow` stage works with the standalone extraction worker.
+- Fresh installs using `deploy/compose.modules.yaml` start the extraction worker directly.
+  Core owns workflow and run state, while the IDP worker uses Hatchet and object storage.
+  The modular profile does not start the legacy API or provision its database. The legacy
+  stage and API remain available in installations that still run the legacy backend.
 - Fraud's outputs are unchanged. Core keeps them; Fraud's `fraud_analyses`, `fraud_findings`,
   `document_fingerprints` and `fraud_policies` tables go. Fraud's database is left in place for
   the owner to drop.
@@ -79,8 +83,8 @@ payloads, and Core and the agents restart at different moments.
 - Core gives each stage a deterministic `stage_id` (`pipeline_run_id:index`) and records one result
   per stage (a unique key); a second result for the same stage is ignored.
 - A redelivered task (a worker lost mid-run) can run twice. Fraud is cheap and deterministic. IDP
-  reads its S3 extraction cache first, so a repeat costs no GPU pass, and the debit stays single
-  because Core charges once per recorded stage result.
+  reads its S3 extraction cache first and reuses a cached report. Credits still belong to the legacy
+  API. Core's metering will use a recorded stage result as the unit of charging.
 
 ### Review
 

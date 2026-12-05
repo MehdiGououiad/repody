@@ -30,6 +30,7 @@ import {
   useHasModule,
   useShowModuleSwitcher,
 } from "./entitlement-context";
+import { idpWorkspacePath } from "./entitlements";
 import { resolveActiveWorkspace, type WorkspaceId } from "./manifests";
 import { useFraudSummary, usePlatformSummary } from "./platform-queries";
 
@@ -113,7 +114,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
           </MenuItem>
           {hasIdp ? (
             <MenuItem
-              render={<Link href="/dashboard" onClick={onNavigate} />}
+              render={<Link href={idpWorkspacePath(entitlements)} onClick={onNavigate} />}
               className={cn(active === "idp" && "bg-selected")}
             >
               <FileSearch className="size-3.5 text-ink-3" aria-hidden />

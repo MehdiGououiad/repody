@@ -1,5 +1,6 @@
 """Tests for durable pipeline API gating, orchestration, and Hatchet child stubs."""
 
+import hashlib
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from unittest.mock import AsyncMock
@@ -13,6 +14,7 @@ from repody_common.contracts import (
     IDP_EXTRACT_DOCUMENT_TASK,
     ArtifactRef,
     CaseRef,
+    ExtractionMeta,
     FraudPostVerifyInput,
     FraudPostVerifyOutput,
     FraudPreCheckInput,
@@ -20,6 +22,7 @@ from repody_common.contracts import (
     FraudScanInput,
     FraudScanOutput,
     IdpDocumentContext,
+    IdpDocumentExtraction,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
     IdpStageInput,
@@ -28,6 +31,7 @@ from repody_common.contracts import (
 from repody_common.document_templates import DocumentDef
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
 from repody_core.app.pipelines import execute_pipeline_stages
+from repody_core.app.ports import CaseArtifactStorage
 from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
@@ -198,8 +202,8 @@ class _FakeStageInvoker:
         )
 
 
-async def test_per_document_extraction_persists_report_before_review(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_per_document_extraction_passes_verified_fields_to_review_and_fraud(
+    monkeypatch: pytest.MonkeyPatch, core_storage: CaseArtifactStorage
 ) -> None:
     source = ArtifactRef(
         artifact_id="source",
@@ -210,17 +214,25 @@ async def test_per_document_extraction_persists_report_before_review(
         mime_type="application/pdf",
         byte_size=128,
     )
+    encoded = (
+        IdpDocumentExtraction(fields={"amount": 120}, meta=ExtractionMeta(second_read="agreed"))
+        .model_dump_json()
+        .encode()
+    )
+    key = "idp-reports/source/report.json"
+    bucket = await core_storage.put(key, encoded, "application/json")
     report = ArtifactRef(
         artifact_id="report",
         module="idp",
         kind="json_report",
-        storage_key="idp-reports/source/report.json",
-        sha256="b" * 64,
+        storage_key=key,
+        bucket=bucket,
+        sha256=hashlib.sha256(encoded).hexdigest(),
         mime_type="application/json",
-        byte_size=128,
+        byte_size=len(encoded),
         source_artifact_id=source.artifact_id,
     )
-    template = DocumentDef(id="letter", markdown_extraction=True)
+    template = DocumentDef(id="letter", document_type="Letter", markdown_extraction=True)
     invoker = _FakeStageInvoker()
     extract = AsyncMock(
         return_value=[
@@ -233,10 +245,14 @@ async def test_per_document_extraction_persists_report_before_review(
     async def persist(result: PipelineStageRecord) -> None:
         records.append(result)
 
+    approvals: list[str | None] = []
+
     async def approve(request: PipelineApprovalRequest) -> PipelineApprovalState:
         assert records[0].generated_artifacts == [report]
-        assert request.stage_name == "idp_review"
-        assert request.initial_payload == {"idp_report_ids": ["report"]}
+        assert request.initial_payload is not None
+        assert request.initial_payload["idp_report_ids"] == ["report"]
+        assert request.initial_payload["extracted_data"] == {"letter_1": {"amount": 120}}
+        approvals.append(request.stage_name)
         return PipelineApprovalState(status="approved")
 
     result = await execute_pipeline_stages(
@@ -245,17 +261,26 @@ async def test_per_document_extraction_persists_report_before_review(
             case=CaseRef(case_id="case-1", account_id="account-1", artifacts=[source]),
             stages=[
                 IdpDocumentsStage(
-                    documents=[IdpDocumentAssignment(artifact_id="source", template=template)]
-                )
+                    documents=[IdpDocumentAssignment(artifact_id="source", template=template)],
+                    locale="en-GB",
+                ),
+                FraudPostVerifyStage(),
             ],
         ),
         invoker=invoker,
         wait_for_approval=approve,
         on_stage_result=persist,
+        storage=core_storage,
     )
 
     assert result["status"] == "completed"
     assert records[0].status == "warning"
+    assert approvals == ["idp_review", "fraud_post_verify"]
+    [verification] = invoker.post_verify_inputs
+    assert verification.extracted_data == {"letter_1": {"amount": 120}}
+    assert verification.document_context == {
+        "letter_1": IdpDocumentContext(document_type="Letter", locale="en-GB", second_read="agreed")
+    }
     extract.assert_awaited_once_with(
         [IdpExtractDocumentInput(account_id="account-1", source=source, template=template)],
         stage_id="pipe-1:0",

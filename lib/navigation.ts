@@ -49,14 +49,20 @@ export const FRAUD_NAV_ITEMS: MainNavItem[] = [
   { href: "/settings", labelKey: "settings", icon: Settings },
 ];
 
+export const CASES_NAV_ITEM: MainNavItem = {
+  href: "/cases",
+  labelKey: "cases",
+  icon: GitCompareArrows,
+};
+
 export const CASES_NAV_ITEMS: MainNavItem[] = [
-  { href: "/cases", labelKey: "cases", icon: GitCompareArrows },
+  CASES_NAV_ITEM,
   { href: "/hub", labelKey: "hub", icon: Layers },
   { href: "/settings", labelKey: "settings", icon: Settings },
 ];
 
 export const HUB_NAV_ITEMS: MainNavItem[] = [
   { href: "/hub", labelKey: "hub", icon: Layers },
-  { href: "/cases", labelKey: "cases", icon: GitCompareArrows },
+  CASES_NAV_ITEM,
   { href: "/settings", labelKey: "settings", icon: Settings },
 ];

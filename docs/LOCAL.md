@@ -50,9 +50,9 @@ These defaults are for a trusted laptop only: do not expose the Compose ports to
 
 ## Modular Compose profiles (Core + IDP + Fraud Shield)
 
-To run isolated product module combinations locally or on a single on-premises host with separate
-PostgreSQL databases (`repody_core`, `repody_idp`; Fraud keeps none), use
-[`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml) with Compose profiles:
+Use [`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml) to run IDP, Fraud or both
+on one host. Core owns the application database. IDP and Fraud run as separate Hatchet workers
+with access to object storage. They require no application database credentials.
 
 ```bash
 # 1. Build the module images you need with Buildx Bake:
@@ -88,20 +88,22 @@ The test creates a temporary dual-module license and an isolated Compose project
 It exercises both standalone modules and IDP-first orchestration through the actual web and
 service containers, then removes the fixture projects and volumes. It starts a deterministic
 inference fixture inside Docker for the IDP modes. Pass `--model-url` to exercise a specific
-inference endpoint instead. The IDP modes first exercise the existing run API.
-They then stop the legacy API and replace the worker with
-`python -m repody.extraction_worker`, with an unusable IDP database URL. Core must still
-run the published workflow, retrieve the document reports and evaluate its rules.
-The combined mode also sends the case to Fraud.
+inference endpoint instead. The checks start each edition from an empty volume and confirm
+that no legacy IDP API, migration container, database or role is created. IDP starts as
+`python -m repody.extraction_worker`. Core runs a published workflow, supplies document and
+rule reports, and rejects stage requests that would require the legacy IDP worker. The combined
+mode also verifies the IDP-to-Fraud pipeline and the extracted values in its Four-Eyes approval.
 
 The workflow builder saves and publishes new workflows in Core when the IDP module is
 enabled there. It can test a draft by running a Core case with one uploaded sample per
 template, and links to the resulting case. The case drawer launches a published version
-with explicit template assignments. Existing legacy workflows keep their editor and
-direct-run API, and users with legacy authoring access can still create a legacy workflow
-for an integration that needs its API key. The drawer uses the legacy catalog when no
-Core workflow is published for the case's account. New integrations can
+with explicit template assignments. An IDP-only install opens Workflows, with Pipelines &
+Approvals in the sidebar. Integrations
 [submit documents directly to Core](./EXTRACTION.md#run-a-published-workflow-from-an-integration).
+
+The original developer Compose stack and hosted VPS stack still serve the legacy workflow
+API and API-key clients. Use a separate Compose project for a fresh modular install alongside
+an existing installation. An existing modular volume keeps any old IDP database it contains.
 
 To exercise browser authoring and case launch, run `bunx playwright install chromium` once
 and then `bun run test:compose:modular --mode both --browser` after building the images.

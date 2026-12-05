@@ -7,6 +7,7 @@ export type EntitlementState = {
   modules: readonly ModuleId[];
   warning?: string | null;
   coreEnabled?: boolean;
+  legacyIdpEnabled?: boolean;
   oidcEnabled?: boolean;
 };
 
@@ -21,6 +22,14 @@ export function isOperational(state: EntitlementState): boolean {
 
 export function hasModule(state: EntitlementState, module: ModuleId): boolean {
   return isOperational(state) && state.modules.includes(module);
+}
+
+export function hasLegacyIdp(state: EntitlementState): boolean {
+  return state.legacyIdpEnabled !== false && hasModule(state, "idp");
+}
+
+export function idpWorkspacePath(state: EntitlementState, legacyPath = "/dashboard"): string {
+  return state.legacyIdpEnabled === false ? "/workflows" : legacyPath;
 }
 
 export function showModuleSwitcher(state: EntitlementState): boolean {
@@ -41,7 +50,9 @@ export function resolveHomeRoute(
 ): string {
   const active = manifests.filter((manifest) => hasModule(state, manifest.id));
   const [only] = active;
-  if (active.length === 1 && only) return only.basePath;
+  if (active.length === 1 && only) {
+    return only.id === "idp" ? idpWorkspacePath(state, only.basePath) : only.basePath;
+  }
   if (active.length >= 2) return "/hub";
   return "/settings";
 }

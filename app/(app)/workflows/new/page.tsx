@@ -1,5 +1,7 @@
 import dynamic from "next/dynamic";
+import { notFound, redirect } from "next/navigation";
 import { BuilderShellLoader } from "@/components/workflow/builder-shell-loader";
+import { legacyIdpConfigured } from "@/lib/api/backend-origin";
 import { coreWorkflowActor } from "@/lib/api/core-workflows-server";
 import { requirePermission } from "@/lib/api/server";
 import { newWorkflow } from "@/lib/workflow/new-items";
@@ -18,6 +20,8 @@ export default async function NewWorkflowPage({
   searchParams: Promise<{ owner?: string }>;
 }) {
   const { owner } = await searchParams;
+  const legacyIdp = legacyIdpConfigured();
+  if (!legacyIdp && owner === "idp") notFound();
   const actor = owner === "idp" ? null : await coreWorkflowActor();
   if (actor?.can_edit_workflows) {
     return (
@@ -27,6 +31,7 @@ export default async function NewWorkflowPage({
       />
     );
   }
+  if (!legacyIdp) redirect("/workflows");
   await requirePermission("workflow:write");
   return <NewWorkflowBuilder workflow={newWorkflow()} />;
 }
