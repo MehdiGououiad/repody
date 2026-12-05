@@ -49,9 +49,15 @@ test("launches a published Core workflow with a template for each uploaded file"
   await drawer.getByRole("button", { name: "Launch pipeline" }).click();
   await expect(drawer.getByRole("alert")).toHaveText(/Assign a template to each file/);
   await chooseStatement.press("Space");
-  await page.getByRole("option", { name: "Bank statement" }).click();
+  await page
+    .getByRole("listbox", { name: /Template for file 1/ })
+    .getByRole("option", { name: "Bank statement", exact: true })
+    .click();
   await chooseInvoice.press("Space");
-  await page.getByRole("option", { name: "Invoice" }).click();
+  await page
+    .getByRole("listbox", { name: /Template for file 2/ })
+    .getByRole("option", { name: "Invoice", exact: true })
+    .click();
   await drawer.getByRole("button", { name: "Launch pipeline" }).click();
   await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-/);
 

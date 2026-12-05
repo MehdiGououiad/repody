@@ -35,6 +35,20 @@ def detect_upload_mime(data: bytes) -> str:
     raise HTTPException(415, "Upload a PDF, PNG, JPEG, or WebP document.")
 
 
+async def read_case_uploads(files: list[UploadFile]) -> tuple[app_cases.SourceUpload, ...]:
+    remaining = MAX_CASE_BYTES
+    uploads = []
+    for file in files:
+        data = await file.read(remaining + 1)
+        remaining -= len(data)
+        if remaining < 0:
+            raise HTTPException(413, "Case documents exceed the 25 MB upload limit.")
+        uploads.append(
+            app_cases.SourceUpload(file.filename or "source", data, detect_upload_mime(data))
+        )
+    return tuple(uploads)
+
+
 @router.get("")
 async def list_cases(
     store: StoreDep,
@@ -130,22 +144,12 @@ async def upload_case(
         request = CreateCaseRequest.model_validate_json(case)
     except ValidationError as exc:
         raise HTTPException(422, "Invalid case metadata.") from exc
-    remaining = MAX_CASE_BYTES
-    uploads = []
-    for file in files:
-        data = await file.read(remaining + 1)
-        remaining -= len(data)
-        if remaining < 0:
-            raise HTTPException(413, "Case documents exceed the 25 MB upload limit.")
-        uploads.append(
-            app_cases.SourceUpload(file.filename or "source", data, detect_upload_mime(data))
-        )
     return await app_cases.create_case(
         store,
         actor_sub=user.subject,
         account_id=user.account,
         request=request,
-        uploads=tuple(uploads),
+        uploads=await read_case_uploads(files),
         storage=storage,
         is_platform_admin=user.is_platform_admin,
     )

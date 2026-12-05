@@ -100,7 +100,8 @@ template, and links to the resulting case. The case drawer launches a published 
 with explicit template assignments. Existing legacy workflows keep their editor and
 direct-run API, and users with legacy authoring access can still create a legacy workflow
 for an integration that needs its API key. The drawer uses the legacy catalog when no
-Core workflow is published for the case's account.
+Core workflow is published for the case's account. New integrations can
+[submit documents directly to Core](./EXTRACTION.md#run-a-published-workflow-from-an-integration).
 
 To exercise browser authoring and case launch, run `bunx playwright install chromium` once
 and then `bun run test:compose:modular --mode both --browser` after building the images.

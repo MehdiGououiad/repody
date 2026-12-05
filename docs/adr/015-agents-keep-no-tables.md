@@ -66,9 +66,10 @@ payloads, and Core and the agents restart at different moments.
   The browser creates new workflows in Core when Core serves IDP. It saves revisions,
   validates rules with Core, and tests drafts as cases before publishing. The case
   drawer launches a Core published version with explicit source assignments and uses
-  the legacy catalog when the account has no published Core workflow. Existing IDP
-  workflows, API keys, and direct runs retain their legacy paths until cutover.
-  Core's `idp_workflow` stage works with the standalone extraction worker.
+  the legacy catalog when the account has no published Core workflow. Core accepts
+  new integration runs with a tenant-scoped Keycloak access token and the same
+  published templates. Existing IDP workflow keys keep their legacy path until
+  cutover. Core's `idp_workflow` stage works with the standalone extraction worker.
 - Fraud's outputs are unchanged. Core keeps them; Fraud's `fraud_analyses`, `fraud_findings`,
   `document_fingerprints` and `fraud_policies` tables go. Fraud's database is left in place for
   the owner to drop.

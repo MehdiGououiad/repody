@@ -103,8 +103,9 @@ class PipelineRun(Base):
     __tablename__ = "pipeline_runs"
     __table_args__ = (
         Index(
-            "uq_pipeline_runs_account_idempotency",
+            "uq_pipeline_runs_account_kind_idempotency",
             text("COALESCE(account_id, '')"),
+            "kind",
             "idempotency_key",
             unique=True,
             postgresql_where=text("idempotency_key IS NOT NULL"),

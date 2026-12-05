@@ -1,6 +1,9 @@
 """Core workflow editing and publishing use cases."""
 
+from collections.abc import Iterable
+
 from repody_common.contracts import MAX_TASK_PAYLOAD_BYTES
+from repody_common.document_templates import DocumentDef
 from repody_core.app.document_rules import validate_workflow
 from repody_core.app.ports import WorkflowStore
 from repody_core.schemas.errors import ConflictError, CoreError, NotFoundError
@@ -83,6 +86,17 @@ async def publish_workflow(
     )
 
 
+def assigned_workflow_templates(
+    definition: WorkflowDefinition, template_ids: Iterable[str]
+) -> dict[str, DocumentDef]:
+    templates = {document.id: document for document in definition.documents}
+    if set(templates) != set(template_ids):
+        raise CoreError(
+            422, "Assign at least one source to each template in the published workflow."
+        )
+    return templates
+
+
 async def resolve_workflow_stage(
     store: WorkflowStore, stage: IdpWorkflowStageRequest, *, account: str | None
 ) -> PublishedWorkflowStage:
@@ -92,11 +106,9 @@ async def resolve_workflow_stage(
     if snapshot.account_id != account:
         raise NotFoundError("Workflow was not found for this case.")
     definition = snapshot.definition
-    templates = {document.id: document for document in definition.documents}
-    if set(templates) != {assignment.template_id for assignment in stage.documents}:
-        raise CoreError(
-            422, "Assign at least one source to each template in the published workflow."
-        )
+    templates = assigned_workflow_templates(
+        definition, (entry.template_id for entry in stage.documents)
+    )
     if len({entry.artifact_id for entry in stage.documents}) != len(stage.documents):
         raise CoreError(422, "Assign each source document only once per stage.")
     return PublishedWorkflowStage(

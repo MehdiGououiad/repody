@@ -137,11 +137,14 @@ class CoreStore(WorkflowStore, Protocol):
     async def find_pipeline_by_idempotency_key(
         self,
         *,
+        kind: PipelineKind,
         account: str | None,
         idempotency_key: str,
     ) -> PipelineRunResponse | None: ...
 
-    async def lock_fraud_submission(self, *, account: str | None, idempotency_key: str) -> None: ...
+    async def lock_pipeline_submission(
+        self, *, kind: PipelineKind, account: str | None, idempotency_key: str
+    ) -> None: ...
 
     async def pending_pipeline_dispatches(self, limit: int) -> list[tuple[str, dict[str, Any]]]: ...
 

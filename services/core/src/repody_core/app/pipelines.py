@@ -97,6 +97,19 @@ async def _validate_stages(
         raise CoreError(422, "Fraud inspection requires a source document.")
 
 
+async def find_pipeline_submission(
+    store: CoreStore, *, kind: PipelineKind, account: str | None, idempotency_key: str | None
+) -> PipelineRunResponse | None:
+    if idempotency_key is None:
+        return None
+    await store.lock_pipeline_submission(
+        kind=kind, account=account, idempotency_key=idempotency_key
+    )
+    return await store.find_pipeline_by_idempotency_key(
+        kind=kind, account=account, idempotency_key=idempotency_key
+    )
+
+
 async def start_pipeline(
     store: CoreStore,
     dispatcher: PipelineDispatcher,

@@ -1454,6 +1454,106 @@
         }
       }
     },
+    "/v1/workflows/{workflow_id}/runs": {
+      "post": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Start Workflow Run",
+        "description": "Upload documents and run an immutable workflow version in a new case.",
+        "operationId": "start_workflow_run_v1_workflows__workflow_id__runs_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workflow Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_start_workflow_run_v1_workflows__workflow_id__runs_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRunResponse"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The workflow has no published version."
+          },
+          "413": {
+            "description": "Uploaded files exceed the size limit."
+          },
+          "415": {
+            "description": "An uploaded file type is unsupported."
+          },
+          "422": {
+            "description": "Uploads do not match the workflow's document templates."
+          }
+        }
+      }
+    },
     "/v1/workflows/{workflow_id}/versions/{version}": {
       "get": {
         "tags": [
@@ -3582,6 +3682,62 @@
         ],
         "title": "AuditEventResponse",
         "description": "One entry in the SHA-256 hash-chained audit ledger."
+      },
+      "Body_start_workflow_run_v1_workflows__workflow_id__runs_post": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string",
+              "contentMediaType": "application/octet-stream"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Files"
+          },
+          "documents": {
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Documents",
+            "description": "One published template ID per uploaded file, in the same order."
+          },
+          "workflow_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Version"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files",
+          "documents"
+        ],
+        "title": "Body_start_workflow_run_v1_workflows__workflow_id__runs_post"
       },
       "Body_submit_fraud_scan_v1_fraud_scans_post": {
         "properties": {

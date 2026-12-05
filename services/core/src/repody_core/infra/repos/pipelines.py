@@ -170,6 +170,7 @@ class PipelinesRepoMixin(AuditRepoMixin):
     async def find_pipeline_by_idempotency_key(
         self,
         *,
+        kind: PipelineKind,
         account: str | None,
         idempotency_key: str,
     ) -> PipelineRunResponse | None:
@@ -177,6 +178,7 @@ class PipelinesRepoMixin(AuditRepoMixin):
             select(PipelineRun)
             .options(selectinload(PipelineRun.stage_results))
             .where(
+                PipelineRun.kind == kind,
                 PipelineRun.idempotency_key == idempotency_key,
                 PipelineRun.account_id == account
                 if account is not None
@@ -187,9 +189,12 @@ class PipelinesRepoMixin(AuditRepoMixin):
         run = await self._session.scalar(stmt)
         return pipeline_to_schema(run) if run else None
 
-    async def lock_fraud_submission(self, *, account: str | None, idempotency_key: str) -> None:
-        # Hold the per-key lock through the transaction that creates the case and pipeline.
-        lock_key = json.dumps(["repody_core_fraud_submission", account, idempotency_key])
+    async def lock_pipeline_submission(
+        self, *, kind: PipelineKind, account: str | None, idempotency_key: str
+    ) -> None:
+        # Preserve the existing Fraud lock namespace during a rolling update.
+        namespace = "fraud" if kind == "fraud_scan" else kind
+        lock_key = json.dumps([f"repody_core_{namespace}_submission", account, idempotency_key])
         await self._session.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": lock_key}
         )
