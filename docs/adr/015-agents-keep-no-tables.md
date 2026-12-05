@@ -63,18 +63,16 @@ payloads, and Core and the agents restart at different moments.
   Other work uses `idp.extract_document.v1`. The worker stores the fields and extraction metadata
   as JSON and returns the report reference, page count and review flag. Core verifies the report
   before rule evaluation and stores the versioned rule report separately.
-- The legacy `idp.extract_and_validate` task remains for callers still using IDP workflows.
-  The browser creates new workflows in Core when Core serves IDP. It saves revisions,
-  validates rules with Core, and tests drafts as cases before publishing. The case
-  drawer launches a Core published version with explicit source assignments and uses
-  the legacy catalog when the account has no published Core workflow. Core accepts
-  new integration runs with a tenant-scoped Keycloak access token and the same
-  published templates. Existing IDP workflow keys keep their legacy path until
-  cutover. Core's `idp_workflow` stage works with the standalone extraction worker.
+- The browser saves Core workflow revisions, validates rules with Core, and tests drafts
+  as cases before publishing. The case drawer launches a published version with explicit source
+  assignments. Core accepts integration runs with a tenant-scoped Keycloak access token and the
+  same published templates.
+- Core no longer submits or executes `idp.extract_and_validate`. Finish in-flight runs of
+  that task before upgrading. Their saved stage definitions and results remain readable.
 - Fresh installs using `deploy/compose.modules.yaml` start the extraction worker directly.
   Core owns workflow and run state, while the IDP worker uses Hatchet and object storage.
-  The modular profile does not start the legacy API or provision its database. The legacy
-  stage and API remain available in installations that still run the legacy backend.
+  Hosted installations that still run the original IDP API keep their direct workflow and
+  integration routes until the modular cutover.
 - Core can provision and list tenant groups and read their membership through the same
   Keycloak Admin REST client used by the legacy IDP API. Keycloak is the identity store.
   Core records provisioning requests in its audit ledger.

@@ -7,7 +7,6 @@ import type {
   CaseListResponse,
   CaseRecord,
   FourEyesDecision,
-  IdpWorkflowOption,
   PipelineRun,
   PipelineStageInput,
   PlatformSummary,
@@ -64,14 +63,6 @@ export function fetchWorkflowVersion(id: string, version: number, signal?: Abort
     `/api/core/v1/workflows/${encodeURIComponent(id)}/versions/${version}`,
     { signal },
   );
-}
-
-// Remove this lookup when the browser builder publishes to Core.
-export async function fetchIdpWorkflows(signal?: AbortSignal): Promise<IdpWorkflowOption[]> {
-  const data = await coreFetchJson<{ workflows?: IdpWorkflowOption[] }>("/api/v1/workflows", {
-    signal,
-  });
-  return Array.isArray(data.workflows) ? data.workflows : [];
 }
 
 export async function createCase(

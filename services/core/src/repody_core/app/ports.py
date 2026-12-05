@@ -15,8 +15,6 @@ from repody_common.contracts import (
     FraudSeverity,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
-    IdpStageInput,
-    IdpStageOutput,
 )
 from repody_core.schemas.access import AccessRequestInput, AccessRequestView, AccessStatus
 from repody_core.schemas.approvals import (
@@ -367,8 +365,6 @@ class PipelineDispatcher(Protocol):
 
 class StageInvoker(Protocol):
     """Port for invoking module tasks (IDP, Fraud Shield) from Core's orchestrator."""
-
-    async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput: ...
 
     async def extract_documents(
         self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None

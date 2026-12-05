@@ -14,8 +14,8 @@ from repody_rules import Rule
 PipelineKind = Literal["pipeline", "fraud_scan"]
 
 
-class IdpPipelineStage(BaseModel):
-    """Run an IDP extraction and validation workflow."""
+class RetiredIdpStage(BaseModel):
+    """Historical IDP stage stored by older Core versions."""
 
     kind: Literal["idp"] = "idp"
     workflow_id: str = Field(min_length=1)
@@ -110,8 +110,7 @@ class FourEyesGateStage(BaseModel):
 
 
 PipelineStage = Annotated[
-    IdpPipelineStage
-    | IdpDocumentsStage
+    IdpDocumentsStage
     | PublishedWorkflowStage
     | FraudPreCheckStage
     | FraudPostVerifyStage
@@ -121,9 +120,11 @@ PipelineStage = Annotated[
 ]
 
 
+RecordedPipelineStage = Annotated[RetiredIdpStage | PipelineStage, Field(discriminator="kind")]
+
+
 RequestedPipelineStage = Annotated[
-    IdpPipelineStage
-    | IdpDocumentsStage
+    IdpDocumentsStage
     | IdpWorkflowStageRequest
     | FraudPreCheckStage
     | FraudPostVerifyStage
@@ -162,7 +163,7 @@ class PipelineRunResponse(BaseModel):
     id: str
     case_id: str
     kind: PipelineKind = "pipeline"
-    stages: list[PipelineStage]
+    stages: list[RecordedPipelineStage]
     status: PipelineStatus
     hatchet_run_id: str | None
     error: str | None = None

@@ -29,11 +29,6 @@ from repody_common.contracts import (
     IdpCappedExtractDocumentInput,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
-    IdpStageInput,
-    IdpStageOutput,
-)
-from repody_common.contracts import (
-    IDP_STAGE_TASK as IDP_STAGE_TASK,
 )
 from repody_common.contracts import (
     PIPELINE_WORKFLOW as PIPELINE_WORKFLOW,
@@ -102,11 +97,6 @@ class HatchetStageInvoker:
     """Invoke remote IDP and Fraud Shield Hatchet tasks via official type-safe stubs."""
 
     def __init__(self, client: Hatchet) -> None:
-        self._idp_stub = client.stubs.task(
-            name=IDP_STAGE_TASK,
-            input_validator=IdpStageInput,
-            output_validator=IdpStageOutput,
-        )
         self._extract_stub = client.stubs.task(
             name=IDP_EXTRACT_DOCUMENT_TASK,
             input_validator=IdpExtractDocumentInput,
@@ -131,14 +121,6 @@ class HatchetStageInvoker:
             name=FRAUD_SCAN_TASK,
             input_validator=FraudScanInput,
             output_validator=FraudScanOutput,
-        )
-
-    async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput:
-        return await self._idp_stub.aio_run(
-            payload,
-            wait_for_result=True,
-            child_key=payload.stage_id,
-            desired_worker_labels=[DesiredWorkerLabel(key="pool", value="idp", required=True)],
         )
 
     async def extract_documents(

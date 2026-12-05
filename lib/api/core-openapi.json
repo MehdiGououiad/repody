@@ -7833,27 +7833,6 @@
         ],
         "title": "IdpDocumentsStage"
       },
-      "IdpPipelineStage": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "idp",
-            "title": "Kind",
-            "default": "idp"
-          },
-          "workflow_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Workflow Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "workflow_id"
-        ],
-        "title": "IdpPipelineStage",
-        "description": "Run an IDP extraction and validation workflow."
-      },
       "IdpWorkflowStageRequest": {
         "properties": {
           "kind": {
@@ -7959,7 +7938,7 @@
             "items": {
               "oneOf": [
                 {
-                  "$ref": "#/components/schemas/IdpPipelineStage"
+                  "$ref": "#/components/schemas/RetiredIdpStage"
                 },
                 {
                   "$ref": "#/components/schemas/IdpDocumentsStage-Output"
@@ -7987,7 +7966,7 @@
                   "fraud_post_verify": "#/components/schemas/FraudPostVerifyStage",
                   "fraud_pre_check": "#/components/schemas/FraudPreCheckStage",
                   "fraud_scan": "#/components/schemas/FraudScanStage",
-                  "idp": "#/components/schemas/IdpPipelineStage",
+                  "idp": "#/components/schemas/RetiredIdpStage",
                   "idp_documents": "#/components/schemas/IdpDocumentsStage-Output",
                   "published_idp_workflow": "#/components/schemas/PublishedWorkflowStage"
                 }
@@ -8252,6 +8231,27 @@
         ],
         "title": "PublishedWorkflowStage",
         "description": "Server-resolved snapshot of a published document workflow."
+      },
+      "RetiredIdpStage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "idp",
+            "title": "Kind",
+            "default": "idp"
+          },
+          "workflow_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Workflow Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workflow_id"
+        ],
+        "title": "RetiredIdpStage",
+        "description": "Historical IDP stage stored by older Core versions."
       },
       "Round-Input": {
         "properties": {
@@ -8848,9 +8848,6 @@
             "items": {
               "oneOf": [
                 {
-                  "$ref": "#/components/schemas/IdpPipelineStage"
-                },
-                {
                   "$ref": "#/components/schemas/IdpDocumentsStage-Input"
                 },
                 {
@@ -8876,7 +8873,6 @@
                   "fraud_post_verify": "#/components/schemas/FraudPostVerifyStage",
                   "fraud_pre_check": "#/components/schemas/FraudPreCheckStage",
                   "fraud_scan": "#/components/schemas/FraudScanStage",
-                  "idp": "#/components/schemas/IdpPipelineStage",
                   "idp_documents": "#/components/schemas/IdpDocumentsStage-Input",
                   "idp_workflow": "#/components/schemas/IdpWorkflowStageRequest"
                 }

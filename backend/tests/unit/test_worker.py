@@ -10,14 +10,13 @@ from hatchet_sdk.exceptions import NonRetryableException
 from repody_common.contracts import (
     IDP_CAPPED_EXTRACT_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
-    IDP_STAGE_TASK,
-    CaseRef,
-    IdpStageInput,
+    ArtifactRef,
+    IdpExtractDocumentInput,
 )
+from repody_common.document_templates import DocumentDef
 
-from repody import worker
+from repody import idp_tasks, worker
 from repody.app.errors import AppError
-from repody.app.stage import StageRunFailedError
 from repody.infra.queue import MAINTENANCE_WORKFLOW, RUN_WORKFLOW
 from repody.settings import Settings
 
@@ -64,14 +63,11 @@ def test_build_workflows_shares_account_concurrency_and_rate_limits() -> None:
     )
 
     workflows = worker.build_workflows(client, cfg)
-    assert len(workflows) == 5
+    assert len(workflows) == 4
     wf_names = [call.kwargs["name"] for call in client.workflow.call_args_list]
     assert wf_names == [RUN_WORKFLOW, MAINTENANCE_WORKFLOW]
 
     direct_opts = task_options[f"{RUN_WORKFLOW}.process"]
-    stage_opts = task_options[IDP_STAGE_TASK]
-    assert direct_opts["concurrency"] == stage_opts["concurrency"]
-    assert direct_opts["rate_limits"] == stage_opts["rate_limits"]
     assert direct_opts["concurrency"] == task_options[IDP_EXTRACT_DOCUMENT_TASK]["concurrency"]
     assert direct_opts["rate_limits"] == task_options[IDP_EXTRACT_DOCUMENT_TASK]["rate_limits"]
     assert direct_opts["concurrency"] == task_options[IDP_CAPPED_EXTRACT_TASK]["concurrency"]
@@ -79,56 +75,37 @@ def test_build_workflows_shares_account_concurrency_and_rate_limits() -> None:
     assert direct_opts["concurrency"][0].name == "repody-idp-per-client"
     assert direct_opts["concurrency"][0].is_tenant_scoped is True
     assert "!= ''" in direct_opts["concurrency"][0].expression
-    assert stage_opts["desired_worker_labels"] == [
+    assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["desired_worker_labels"] == [
         DesiredWorkerLabel(key="pool", value="idp", required=True)
     ]
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        AppError(402, "Insufficient credits"),
-        AppError(403, "Forbidden"),
-        AppError(404, "Not found"),
-        AppError(409, "Not deployed"),
-        AppError(413, "Too large"),
-        AppError(422, "Invalid"),
-        StageRunFailedError("Model failed"),
-    ],
-)
-async def test_extract_and_validate_marks_permanent_errors_non_retryable(
+@pytest.mark.parametrize("status_code", [402, 403, 404, 409, 413, 422, 503])
+async def test_document_extraction_classifies_retryable_errors(
     monkeypatch: pytest.MonkeyPatch,
-    error: Exception,
+    status_code: int,
 ) -> None:
     client, _, task_fns = _make_stub_hatchet()
     worker.build_workflows(client, Settings(oidc_enabled=False))
-    monkeypatch.setattr(worker, "execute_idp_stage", AsyncMock(side_effect=error))
-
-    payload = IdpStageInput(
-        case=CaseRef(case_id="c1", account_id="acc1"),
-        workflow_id="wf1",
-        artifacts=[],
+    error = AppError(status_code, "Document extraction failed")
+    monkeypatch.setattr(idp_tasks, "extract_source_document", AsyncMock(side_effect=error))
+    payload = IdpExtractDocumentInput(
+        account_id="acc1",
+        source=ArtifactRef(
+            artifact_id="source",
+            module="core",
+            kind="source_document",
+            storage_key="source.pdf",
+            sha256="0" * 64,
+            mime_type="application/pdf",
+            byte_size=100,
+        ),
+        template=DocumentDef(id="letter", document_type="Letter", markdown_extraction=True),
     )
-    with pytest.raises(NonRetryableException):
-        await task_fns[IDP_STAGE_TASK](payload, Mock())
-
-
-async def test_extract_and_validate_allows_retry_on_transient_503(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client, _, task_fns = _make_stub_hatchet()
-    worker.build_workflows(client, Settings(oidc_enabled=False))
-    monkeypatch.setattr(
-        worker,
-        "execute_idp_stage",
-        AsyncMock(side_effect=AppError(503, "Queue temporarily full")),
-    )
-
-    payload = IdpStageInput(
-        case=CaseRef(case_id="c1", account_id="acc1"),
-        workflow_id="wf1",
-        artifacts=[],
-    )
-    with pytest.raises(AppError) as exc_info:
-        await task_fns[IDP_STAGE_TASK](payload, Mock())
-    assert exc_info.value.status_code == 503
+    if status_code == 503:
+        with pytest.raises(AppError) as exc_info:
+            await task_fns[IDP_EXTRACT_DOCUMENT_TASK](payload, Mock())
+        assert exc_info.value is error
+    else:
+        with pytest.raises(NonRetryableException):
+            await task_fns[IDP_EXTRACT_DOCUMENT_TASK](payload, Mock())
