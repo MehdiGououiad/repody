@@ -1,15 +1,16 @@
 """The admin area: client companies, their users, credits, spend and the audit log."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import Field
+from repody_common.tenant_identity import CLIENT_ROLES as CLIENT_ROLES
+from repody_common.tenant_identity import ClientRole as ClientRole
+from repody_common.tenant_identity import Email as Email
 
 from repody.schemas.common import CamelModel, Name, Text
 from repody.schemas.credits import CreditKind
 
-ClientRole = Literal["viewer", "operator", "admin"]
-CLIENT_ROLES: tuple[ClientRole, ...] = ("viewer", "operator", "admin")
 AdminAction = Literal[
     "client.created",
     "client.disabled",
@@ -27,12 +28,6 @@ AdminAction = Literal[
 ]
 # What follows "client-" in a group name: lowercase letters, digits and dashes.
 CLIENT_SLUG = r"^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$"
-Email = Annotated[
-    str,
-    StringConstraints(
-        strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-    ),
-]
 
 
 class ClientCreate(CamelModel):

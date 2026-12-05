@@ -38,6 +38,7 @@ class KcUser:
     enabled: bool
     created_ms: int
     realm_roles: frozenset[str]
+    service_account: bool = False
 
 
 class KeycloakAdmin:
@@ -145,7 +146,7 @@ class KeycloakAdmin:
         return group
 
     async def _roles(self, user_id: str) -> frozenset[str]:
-        response = await self._request("GET", f"/users/{user_id}/role-mappings/realm")
+        response = await self._request("GET", f"/users/{user_id}/role-mappings/realm/composite")
         return frozenset(role["name"] for role in response.json())
 
     def _user(self, body: dict[str, Any], roles: frozenset[str]) -> KcUser:
@@ -157,6 +158,7 @@ class KeycloakAdmin:
             enabled=bool(body.get("enabled", True)),
             created_ms=int(body.get("createdTimestamp", 0)),
             realm_roles=roles,
+            service_account=bool(body.get("serviceAccountClientId")),
         )
 
     async def members(
@@ -190,19 +192,25 @@ class KeycloakAdmin:
         found = [u for u in response.json() if (u.get("email") or "").lower() == email.lower()]
         return await self.user(found[0]["id"]) if found else None
 
-    async def create_user(self, *, email: str, first_name: str, last_name: str) -> str:
+    async def create_user(
+        self, *, email: str, first_name: str, last_name: str, tenant: KcGroup | None = None
+    ) -> str:
+        payload = {
+            "username": email,
+            "email": email,
+            "firstName": first_name,
+            "lastName": last_name,
+            "enabled": tenant is None,
+            "emailVerified": tenant is None,
+            "requiredActions": ["UPDATE_PASSWORD"],
+        }
+        if tenant is not None:
+            # An interrupted invitation leaves a disabled account visible in the tenant.
+            payload["groups"] = [f"/{tenant.name}"]
         response = await self._request(
             "POST",
             "/users",
-            json={
-                "username": email,
-                "email": email,
-                "firstName": first_name,
-                "lastName": last_name,
-                "enabled": True,
-                "emailVerified": True,
-                "requiredActions": ["UPDATE_PASSWORD"],
-            },
+            json=payload,
         )
         return response.headers["Location"].rstrip("/").rsplit("/", 1)[-1]
 
@@ -216,6 +224,9 @@ class KeycloakAdmin:
     async def set_enabled(self, user_id: str, enabled: bool) -> None:
         await self._request("PUT", f"/users/{user_id}", json={"enabled": enabled})
 
+    async def logout(self, user_id: str) -> None:
+        await self._request("POST", f"/users/{user_id}/logout")
+
     async def join(self, user_id: str, group_id: str) -> None:
         await self._request("PUT", f"/users/{user_id}/groups/{group_id}")
 
@@ -227,26 +238,23 @@ class KeycloakAdmin:
         role is given: Keycloak itself would let this account grant any realm role."""
         if role not in managed:
             raise KeycloakError(403, f"Repody does not give the role {role}.")
-        current = await self._request("GET", f"/users/{user_id}/role-mappings/realm")
+        path = f"/users/{user_id}/role-mappings/realm"
+        mapped = (await self._request("GET", path)).json()
+        match = None
+        if not any(item["name"] == role for item in mapped):
+            available = await self._request("GET", f"{path}/available")
+            match = next((item for item in available.json() if item["name"] == role), None)
+            if match is None:
+                raise KeycloakError(403, f"Keycloak does not let Repody give the role {role}.")
         stale = [
             {"id": r["id"], "name": r["name"]}
-            for r in current.json()
+            for r in mapped
             if r["name"] in managed and r["name"] != role
         ]
         if stale:
-            await self._request("DELETE", f"/users/{user_id}/role-mappings/realm", json=stale)
-        if any(r["name"] == role for r in current.json()):
-            return
-        # The roles this account may give the user: reading a role by name needs view-realm.
-        available = await self._request("GET", f"/users/{user_id}/role-mappings/realm/available")
-        match = next((r for r in available.json() if r["name"] == role), None)
-        if match is None:
-            raise KeycloakError(403, f"Keycloak does not let Repody give the role {role}.")
-        await self._request(
-            "POST",
-            f"/users/{user_id}/role-mappings/realm",
-            json=[{"id": match["id"], "name": match["name"]}],
-        )
+            await self._request("DELETE", path, json=stale)
+        if match is not None:
+            await self._request("POST", path, json=[{"id": match["id"], "name": match["name"]}])
 
     async def close(self) -> None:
         await self._client.aclose()

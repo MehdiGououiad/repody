@@ -10,6 +10,7 @@ from repody_common.ids import new_id
 from repody_core.infra.models import ApprovalTask, AuditEvent, Case
 from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
 from repody_core.schemas.hashing import GENESIS_HASH, compute_event_hash
+from repody_core.schemas.tenants import MemberAuditAction
 
 
 class AuditRepoMixin:
@@ -77,6 +78,31 @@ class AuditRepoMixin:
             action="tenant.provisioned",
             resource_id=group_id,
             detail={"created": created},
+        )
+        await self._session.commit()
+
+    async def lock_tenant_member(self, user_id: str) -> None:
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"repody_core_tenant_member:{user_id}"},
+        )
+
+    async def audit_tenant_member_change(
+        self,
+        *,
+        actor_sub: str,
+        account_id: str,
+        user_id: str,
+        action: MemberAuditAction,
+        detail: dict[str, str | bool],
+    ) -> None:
+        await self._append_audit(
+            actor_sub=actor_sub,
+            account_id=account_id,
+            module="core",
+            action=action,
+            resource_id=user_id,
+            detail=detail,
         )
         await self._session.commit()
 
