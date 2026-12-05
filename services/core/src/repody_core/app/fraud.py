@@ -37,17 +37,6 @@ def _pipeline_to_scan_job(run: PipelineRunResponse) -> FraudScanJobResponse:
     )
 
 
-async def _lock_and_find_scan(
-    store: CoreStore, *, account: str | None, idempotency_key: str | None
-) -> PipelineRunResponse | None:
-    if idempotency_key is None:
-        return None
-    await store.lock_fraud_submission(account=account, idempotency_key=idempotency_key)
-    return await store.find_pipeline_by_idempotency_key(
-        account=account, idempotency_key=idempotency_key
-    )
-
-
 async def submit_fraud_scan(
     store: CoreStore,
     dispatcher: PipelineDispatcher,
@@ -76,7 +65,9 @@ async def submit_fraud_scan(
 
     clean_idem = (idempotency_key or "").strip() or None
     scan_account = case.account_id if case is not None else account_id
-    existing = await _lock_and_find_scan(store, account=scan_account, idempotency_key=clean_idem)
+    existing = await app_pipelines.find_pipeline_submission(
+        store, kind="fraud_scan", account=scan_account, idempotency_key=clean_idem
+    )
     if existing is not None:
         return _pipeline_to_scan_job(existing)
 

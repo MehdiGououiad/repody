@@ -376,6 +376,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workflows/{workflow_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Workflow Run
+         * @description Upload documents and run an immutable workflow version in a new case.
+         */
+        post: operations["start_workflow_run_v1_workflows__workflow_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workflows/{workflow_id}/versions/{version}": {
         parameters: {
             query?: never;
@@ -1031,6 +1051,20 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** Body_start_workflow_run_v1_workflows__workflow_id__runs_post */
+        Body_start_workflow_run_v1_workflows__workflow_id__runs_post: {
+            /** Files */
+            files: string[];
+            /**
+             * Documents
+             * @description One published template ID per uploaded file, in the same order.
+             */
+            documents: string[];
+            /** Workflow Version */
+            workflow_version?: number | null;
+            /** External Ref */
+            external_ref?: string | null;
         };
         /** Body_submit_fraud_scan_v1_fraud_scans_post */
         Body_submit_fraud_scan_v1_fraud_scans_post: {
@@ -3373,6 +3407,64 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    start_workflow_run_v1_workflows__workflow_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_start_workflow_run_v1_workflows__workflow_id__runs_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRunResponse"];
+                };
+            };
+            /** @description The workflow has no published version. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Uploaded files exceed the size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An uploaded file type is unsupported. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Uploads do not match the workflow's document templates. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { backendOrigin, coreOrigin } from "@/lib/api/backend-origin";
 import {
-  acceptsWorkflowKey,
+  acceptsIntegrationCredential,
   isPublicApi,
   isPublicPage,
   safeCallbackUrl,
@@ -136,8 +136,11 @@ export default async function proxy(request: NextRequest) {
   if (isPublicApi(path)) {
     return isProxiedApi ? toBackend(request) : NextResponse.next();
   }
-  if (acceptsWorkflowKey(request.method, path) && request.headers.get("authorization")?.trim()) {
-    return toBackend(request); // the caller's workflow API key, checked by the API
+  if (
+    acceptsIntegrationCredential(request.method, path) &&
+    request.headers.get("authorization")?.trim()
+  ) {
+    return toBackend(request); // The upstream API authenticates the caller's credential.
   }
 
   // Signed in means a session whose Keycloak token is still valid (or was just refreshed).

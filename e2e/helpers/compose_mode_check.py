@@ -237,7 +237,35 @@ def check_idp_documents(client: httpx.Client, pdf: bytes, *, with_fraud: bool = 
     ]
     if with_fraud:
         stages.append({"kind": "fraud_post_verify"})
-    started = data(client.post(url, json={"stages": stages}), 202)
+        started = data(client.post(url, json={"stages": stages}), 202)
+    else:
+        run_request = {
+            "files": [
+                ("files", (f"{name}.pdf", pdf, PDF_MIME_TYPE)) for name in ("receipt", "invoice")
+            ],
+            "data": {"documents": ["receipt", "invoice"], "workflow_version": "1"},
+            "headers": {"Idempotency-Key": "published-invoice-direct-run"},
+        }
+        accepted = client.post(workflow + "/runs", **run_request)
+        started = data(accepted, 202)
+        assert (
+            accepted.url.join(accepted.headers["Location"]).path
+            == f"{CORE}/pipelines/{started['id']}"
+        )
+        retried = data(client.post(workflow + "/runs", **run_request), 202)
+        assert (retried["id"], retried["case_id"]) == (started["id"], started["case_id"])
+        case = data(client.get(f"{CORE}/cases/{started['case_id']}"), 200)
+        source_ids = [
+            artifact["id"]
+            for artifact in sorted(case["artifacts"], key=lambda item: item["position"])
+        ]
+        for entry, artifact_id in zip(entries, source_ids, strict=True):
+            entry["artifact_id"] = artifact_id
+        url = f"{CORE}/cases/{case['id']}/pipelines"
+        stages[0]["documents"] = [
+            {"artifact_id": entry["artifact_id"], "template_id": entry["template"]["id"]}
+            for entry in entries
+        ]
     assert started["stages"][0]["workflow_version"] == 1
 
     def finished() -> dict[str, Any] | None:

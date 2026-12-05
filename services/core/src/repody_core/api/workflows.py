@@ -2,14 +2,19 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Header, Query, Response, UploadFile
+from pydantic import Field
 
 from repody_common.contracts import MAX_TASK_PAYLOAD_BYTES
-from repody_core.api.deps import EntitlementDep, StoreDep, require
+from repody_core.api.cases import MAX_CASE_BYTES, MAX_CASE_FILES, read_case_uploads
+from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
+from repody_core.app import workflow_runs
 from repody_core.app import workflows as app_workflows
 from repody_core.app.document_rules import describe_workflow_rules
 from repody_core.infra.auth import CoreUser
+from repody_core.infra.storage import S3CaseStorage, get_case_storage
 from repody_core.schemas.errors import ForbiddenError
+from repody_core.schemas.pipelines import PipelineRunResponse
 from repody_core.schemas.workflows import (
     DuplicateWorkflowRequest,
     PublishWorkflowRequest,
@@ -115,6 +120,60 @@ async def publish_workflow(
         account=user.account,
         actor_sub=user.subject,
     )
+
+
+@router.post(
+    "/{workflow_id}/runs",
+    status_code=202,
+    responses={
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+        409: {"description": "The workflow has no published version."},
+        413: {"description": "Uploaded files exceed the size limit."},
+        415: {"description": "An uploaded file type is unsupported."},
+        422: {"description": "Uploads do not match the workflow's document templates."},
+    },
+    max_body_size=MAX_CASE_BYTES + 64 * 1024,  # NOSONAR(S930)
+)
+async def start_workflow_run(
+    workflow_id: str,
+    response: Response,
+    user: Writer,
+    store: StoreDep,
+    dispatcher: DispatcherDep,
+    entitlements: EntitlementDep,
+    storage: Annotated[S3CaseStorage, Depends(get_case_storage)],
+    files: Annotated[list[UploadFile], File(min_length=1, max_length=MAX_CASE_FILES)],
+    documents: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=64)]],
+        Form(
+            min_length=1,
+            max_length=MAX_CASE_FILES,
+            description="One published template ID per uploaded file, in the same order.",
+        ),
+    ],
+    workflow_version: Annotated[int | None, Form(ge=1)] = None,
+    external_ref: Annotated[str | None, Form(max_length=255)] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None,
+) -> PipelineRunResponse:
+    """Upload documents and run an immutable workflow version in a new case."""
+    run = await workflow_runs.submit_workflow_run(
+        store,
+        dispatcher,
+        entitlements,
+        storage,
+        workflow_id=workflow_id,
+        actor_sub=user.subject,
+        account_id=user.account,
+        uploads=await read_case_uploads(files),
+        template_ids=documents,
+        workflow_version=workflow_version,
+        external_ref=external_ref,
+        idempotency_key=idempotency_key,
+        is_platform_admin=user.is_platform_admin,
+    )
+    # A relative reference also works when the web proxy prefixes Core's paths.
+    response.headers["Location"] = f"../../pipelines/{run.id}"
+    return run
 
 
 @router.get("/{workflow_id}/versions/{version}")

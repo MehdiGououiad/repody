@@ -64,8 +64,8 @@ the rule counts with the stage and attaches a versioned JSON rule report to the 
 reject rule ends the pipeline. An incomplete extraction or a rule that needs review opens a
 Four-Eyes task unless a later stage already supplies a gate.
 
-The full pipeline task input has a 256 KiB limit. The original builder continues to use the
-`idp` stage and the legacy IDP workflow API while its screens and API keys move to Core. See
+The full pipeline task input has a 256 KiB limit. Legacy API-key clients still submit to IDP.
+Core runs its own published workflows through the standalone extraction worker. See
 [ADR 015](./adr/015-agents-keep-no-tables.md) and [Hatchet child spawning](https://docs.hatchet.run/v1/child-spawning).
 
 ### What you configure
@@ -164,3 +164,40 @@ Follow the [NuExtract3 guide](https://github.com/numindai/nuextract) - do not ha
 | Wrong JSON                  | llama-server started with `--jinja`                                                                                                |
 | Truncated output            | Reduce schema size or set page cap                                                                                                 |
 | Digits wrong / extra zeros  | Prefer the Q8_0 GGUF; `verbatim-string` + length/location in description                                                           |
+
+## Run a published workflow from an integration
+
+Send `POST /api/core/v1/workflows/{workflow_id}/runs` with a Keycloak bearer
+access token. The caller needs Core's `case:write` permission and access to
+the workflow's tenant. For unattended integrations, use the client credentials
+grant with an account-scoped service account that has the `operator` role.
+The token audience must match Core's configured audience. In shared mode the
+token also needs the account's `client-*` group. See the
+[Keycloak service account configuration](https://www.keycloak.org/docs/latest/server_admin/index.html#_service_accounts).
+
+The request is multipart. Send one `documents` field per `files` field, in the
+same order. A document field contains the template ID from the published
+definition. Every template needs at least one file. The total file limit is
+25 MiB across up to 20 files. Core accepts PDF, PNG, JPEG, and WebP images.
+
+```bash
+curl --fail-with-body "$REPODY_URL/api/core/v1/workflows/$WORKFLOW_ID/runs" \
+  -H "Authorization: Bearer $REPODY_ACCESS_TOKEN" \
+  -H "Idempotency-Key: invoice-batch-1042" \
+  -F "workflow_version=1" \
+  -F "external_ref=invoice-batch-1042" \
+  -F "files=@invoice.pdf" -F "documents=invoice"
+```
+
+Pin `workflow_version` for reproducible runs. Omitting it selects the latest
+published version. With an idempotency key, retry the same submission using the
+same identity, workflow, and key. Core returns the original case and pipeline
+IDs. Use a fresh key for a new submission.
+
+Core returns `202 Accepted` and a `Location` header for pipeline status. Poll
+`GET /api/core/v1/pipelines/{pipeline_id}` with the same access token. The
+completed stage links to document and rule reports. Download them from
+`GET /api/core/v1/cases/{case_id}/artifacts/{artifact_id}`. These reads require
+Core's `case:read` permission on the case's tenant.
+
+Existing workflow API keys continue to use the legacy IDP run endpoints.

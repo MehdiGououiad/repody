@@ -9,15 +9,18 @@ export const PUBLIC_API_PREFIXES = [
   "/api/v1/access-requests",
 ] as const;
 
-/** The API calls a workflow API key may make without a session: start a run of its workflow,
- * then read that run (status, then the audit report). The API checks the key itself. */
-const WORKFLOW_KEY_ROUTES: ReadonlyArray<{ method: string; path: RegExp }> = [
+/** Integration endpoints accept a caller credential without a browser session.
+ * IDP checks legacy workflow keys and Core checks Keycloak access tokens and tenant scope. */
+const INTEGRATION_ROUTES: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "POST", path: /^\/api\/v1\/workflows\/[^/]+\/runs$/ },
   { method: "GET", path: /^\/api\/v1\/runs\/[^/]+$/ },
+  { method: "POST", path: /^\/api\/core\/v1\/workflows\/[^/]+\/runs$/ },
+  { method: "GET", path: /^\/api\/core\/v1\/pipelines\/[^/]+$/ },
+  { method: "GET", path: /^\/api\/core\/v1\/cases\/[^/]+\/artifacts\/[^/]+$/ },
 ];
 
-export function acceptsWorkflowKey(method: string, path: string): boolean {
-  return WORKFLOW_KEY_ROUTES.some((route) => route.method === method && route.path.test(path));
+export function acceptsIntegrationCredential(method: string, path: string): boolean {
+  return INTEGRATION_ROUTES.some((route) => route.method === method && route.path.test(path));
 }
 
 export function isPublicPage(path: string): boolean {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { initials } from "@/lib/auth/account";
-import { acceptsWorkflowKey, safeCallbackUrl } from "@/lib/auth/public-paths";
+import { acceptsIntegrationCredential, safeCallbackUrl } from "@/lib/auth/public-paths";
 
 describe("initials", () => {
   it("use the name, else the email", () => {
@@ -11,13 +11,31 @@ describe("initials", () => {
 
 describe("workflow API keys", () => {
   it("start a run and read it, and nothing else", () => {
-    expect(acceptsWorkflowKey("POST", "/api/v1/workflows/wf-1/runs")).toBe(true);
-    expect(acceptsWorkflowKey("GET", "/api/v1/runs/run-1")).toBe(true);
-    expect(acceptsWorkflowKey("GET", "/api/v1/workflows/wf-1/runs")).toBe(false);
-    expect(acceptsWorkflowKey("DELETE", "/api/v1/runs/run-1")).toBe(false);
-    expect(acceptsWorkflowKey("GET", "/api/v1/runs/run-1/extra")).toBe(false);
-    expect(acceptsWorkflowKey("GET", "/api/v1/audits/run-1")).toBe(false);
-    expect(acceptsWorkflowKey("GET", "/api/v1/workflows")).toBe(false);
+    expect(acceptsIntegrationCredential("POST", "/api/v1/workflows/wf-1/runs")).toBe(true);
+    expect(acceptsIntegrationCredential("GET", "/api/v1/runs/run-1")).toBe(true);
+    expect(acceptsIntegrationCredential("GET", "/api/v1/workflows/wf-1/runs")).toBe(false);
+    expect(acceptsIntegrationCredential("DELETE", "/api/v1/runs/run-1")).toBe(false);
+    expect(acceptsIntegrationCredential("GET", "/api/v1/runs/run-1/extra")).toBe(false);
+    expect(acceptsIntegrationCredential("GET", "/api/v1/audits/run-1")).toBe(false);
+    expect(acceptsIntegrationCredential("GET", "/api/v1/workflows")).toBe(false);
+  });
+});
+
+describe("Core integration access tokens", () => {
+  it("are forwarded only on the submission, status, and artifact routes", () => {
+    expect(acceptsIntegrationCredential("POST", "/api/core/v1/workflows/wf-1/runs")).toBe(true);
+    expect(acceptsIntegrationCredential("GET", "/api/core/v1/pipelines/pipe-1")).toBe(true);
+    expect(acceptsIntegrationCredential("GET", "/api/core/v1/cases/case-1/artifacts/art-1")).toBe(
+      true,
+    );
+    expect(acceptsIntegrationCredential("POST", "/api/core/v1/workflows/wf-1/publish")).toBe(false);
+    expect(acceptsIntegrationCredential("POST", "/api/core/v1/pipelines/pipe-1/cancel")).toBe(
+      false,
+    );
+    expect(acceptsIntegrationCredential("GET", "/api/core/v1/cases/case-1")).toBe(false);
+    expect(
+      acceptsIntegrationCredential("GET", "/api/core/v1/cases/case-1/artifacts/art-1/extra"),
+    ).toBe(false);
   });
 });
 
