@@ -1,8 +1,8 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
-const base = process.env.E2E_CORE_WORKFLOW_WEB_URL;
-test.skip(!base, "Run against the isolated Core + IDP Compose fixture.");
+const base = process.env.E2E_COMPOSE_WEB_URL;
+test.skip(!base || process.env.E2E_COMPOSE_MODE === "fraud", "Requires the IDP Compose worker.");
 
 test("launches a published Core workflow with a template for each uploaded file", async ({
   page,

@@ -51,10 +51,10 @@ bun run test:compose:modular
 ```
 
 The test creates a temporary dual-module license and an isolated Compose project per mode.
-It exercises both standalone modules and IDP-first orchestration through the actual web and
-service containers, then removes the fixture projects and volumes. It starts a deterministic
-inference fixture inside Docker for the IDP modes. Pass `--model-url` to exercise a specific
-inference endpoint instead. The checks start each edition from an empty volume and confirm
+It exercises Core with neither worker, each standalone module, and IDP-first orchestration
+through the actual web and service containers, then removes the fixture projects and volumes.
+The IDP modes use a deterministic inference fixture inside Docker. Pass `--model-url` to use
+a specific inference endpoint. The checks start each edition from an empty volume and confirm
 that no legacy IDP API, migration container, database or role is created. IDP starts as
 `python -m repody.extraction_worker`. Core runs a published workflow, supplies document and
 rule reports, and rejects stage requests that would require the legacy IDP worker. The combined
@@ -70,8 +70,10 @@ Approvals in the sidebar. Integrations
 The original hosted VPS still serves direct IDP workflow and API-key clients until its Core cutover.
 For a fresh local install alongside another stack, use a separate Compose project and host ports.
 
-To exercise browser authoring and case launch, run `bunx playwright install chromium` once
-and then `bun run test:compose:modular --mode both --browser` after building the images.
+To exercise workflow authoring, file assignment, Fraud findings, and Four-Eyes review in
+Chromium, run `bunx playwright install chromium` once, then `bun run test:platform` after
+building the images. The review uses distinct local actor identities. To run only the
+combined profile with browser coverage, pass `--mode both`.
 
 On a modular installation with Keycloak configured, the **Admin** page uses
 Core for tenant provisioning, member management, credits, access requests, and

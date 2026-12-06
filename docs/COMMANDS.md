@@ -65,9 +65,8 @@ Details: [DEVELOPMENT.md](./DEVELOPMENT.md#tests).
 | `bun run test:integration`     | Backend integration tests only                                                   |
 | `bun run test:live`            | Backend tests against a running stack                                            |
 | `bun run test:e2e`             | Playwright specs against configured endpoints                                    |
-| `bun run test:e2e:modular`     | Playwright modular platform E2E (in-memory Core + Fraud)                         |
 | `bun run test:e2e:smoke`       | Playwright: sign-in and navigation                                               |
-| `bun run test:compose:modular` | IDP-only, Fraud-only, and combined Compose smoke tests with an inference fixture |
+| `bun run test:compose:modular` | Core alone, either worker, and both workers in Compose with an inference fixture |
 | `bun run test:platform`        | Isolated Compose and Chromium tests for the module profiles                      |
 
 ## Images, deploy and security
