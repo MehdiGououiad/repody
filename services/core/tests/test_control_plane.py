@@ -40,6 +40,9 @@ async def test_fraud_scan_submission_is_idempotent_and_serves_stage_results_and_
 
     pdf_bytes = b"%PDF-1.7\n1 0 obj <<>> endobj\n%%EOF\n"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        no_document = await client.post("/v1/fraud/scans", data={"extracted_data": '{"total":100}'})
+        assert no_document.status_code == 422
+        assert (await client.get("/v1/cases")).json()["total"] == 0
         first = await client.post(
             "/v1/fraud/scans",
             headers={"X-Dev-User": "alice", "Idempotency-Key": "idem-scan-1"},
@@ -150,15 +153,15 @@ async def test_pipeline_cancel_and_case_pipeline_list(
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         case_res = await client.post(
-            "/v1/cases",
-            json={"input_payload": {"extracted_data": {"subtotal": "10", "total": "20"}}},
+            "/v1/cases/with-files",
+            data={"case": "{}"},
+            files=[("files", ("source.pdf", b"%PDF-1.7\n%%EOF\n", "application/pdf"))],
         )
+        assert case_res.status_code == 201
         case_id = case_res.json()["id"]
-        started = await client.post(
-            f"/v1/cases/{case_id}/pipelines",
-            json={"stages": [{"kind": "fraud_scan"}]},
-        )
+        started = await client.post("/v1/fraud/scans", data={"case_id": case_id})
         assert started.status_code == 202
+        assert started.json()["case_id"] == case_id
         pipe_id = started.json()["id"]
 
         listed = await client.get(f"/v1/cases/{case_id}/pipelines")

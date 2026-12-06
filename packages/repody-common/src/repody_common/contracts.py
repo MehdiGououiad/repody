@@ -3,12 +3,20 @@
 from datetime import datetime
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, JsonValue, model_validator
+
+from repody_common.document_templates import DocumentDef
+from repody_common.models import CamelModel
 
 CONTRACT_VERSION = "1.0"
 
 PIPELINE_WORKFLOW = "pipeline-execute"
+# Legacy IDP task retained until backend/ retirement (PR 5).
 IDP_STAGE_TASK = "idp.extract_and_validate"
+IDP_EXTRACT_DOCUMENT_TASK = "idp.extract_document.v1"
+IDP_CAPPED_EXTRACT_TASK = "idp.extract_document.v2"
+MAX_TASK_PAYLOAD_BYTES = 256 * 1024
+MAX_IDP_REPORT_BYTES = 2 * 1024 * 1024
 FRAUD_PRE_CHECK_TASK = "fraud.pre_check"
 FRAUD_POST_VERIFY_TASK = "fraud.post_verify"
 FRAUD_SCAN_TASK = "fraud.scan_case"
@@ -88,15 +96,13 @@ class FraudPreCheckInput(BaseModel):
     stage_id: str | None = None
 
 
-class FraudPreCheckOutput(BaseModel):
-    """Deterministic Tier-1 PDF, signature, and template-reuse result."""
+class _FraudReportBase(BaseModel):
+    """Common forensic report fields returned by Fraud Shield tasks."""
 
     contract_version: str = CONTRACT_VERSION
     analysis_id: str
     risk_score: int = Field(ge=0, le=100)
     severity: FraudSeverity
-    short_circuit_recommended: bool = False
-    # Added in December 2026 (ADR 015): an older Fraud worker leaves it out, read as False.
     requires_four_eyes: bool = False
     incomplete_page_coverage: bool = False
     document_type: str = "generic"
@@ -108,8 +114,79 @@ class FraudPreCheckOutput(BaseModel):
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
 
 
+class FraudPreCheckOutput(_FraudReportBase):
+    """Deterministic Tier-1 PDF, signature, and template-reuse result."""
+
+    short_circuit_recommended: bool = False
+
+
+SecondRead = Literal["agreed", "disagreed", "failed"]
+
+
+class ExtractionMeta(CamelModel):
+    extraction_ms: int = 0
+    fields_extracted: int = 0
+    pages_rendered: int = 0
+    pages_sent: int = 0
+    raw_text: str | None = Field(default=None, description="The model's JSON answer.")
+    markdown_text: str | None = None
+    error: str | None = Field(
+        default=None, description="Why extraction failed or its answer was unusable."
+    )
+    second_read: SecondRead | None = Field(
+        default=None,
+        description="The check read of the document at another size (AUDIT_SECOND_READ): its "
+        "fields all agreed with the first read, some did not (``unconfirmed``), or it could not "
+        "be read. None: no second read.",
+    )
+    unconfirmed: dict[str, Any] = Field(
+        default_factory=dict,
+        description="The fields the two reads disagree on, with the second read's value (the "
+        "report shows the first). They are flagged, and the run needs review.",
+    )
+
+
+class IdpExtractDocumentInput(BaseModel):
+    """The exact template and source of a single, database-independent extraction."""
+
+    account_id: str | None = None
+    source: ArtifactRef
+    template: DocumentDef
+
+    @model_validator(mode="after")
+    def validate_task_input(self) -> Self:
+        if self.source.kind != "source_document":
+            raise ValueError("Extraction requires a source document.")
+        if not self.template.wants_extraction:
+            raise ValueError("The document template must request fields or Markdown.")
+        if len(self.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
+            raise ValueError("The document task exceeds the 256 KiB payload limit.")
+        return self
+
+
+class IdpCappedExtractDocumentInput(IdpExtractDocumentInput):
+    """Extraction with a required page limit for a Core credit reservation."""
+
+    page_limit: int = Field(ge=1, le=200)
+
+
+class IdpDocumentExtraction(BaseModel):
+    """The persisted JSON report referenced by the extraction task's result."""
+
+    fields: dict[str, JsonValue]
+    meta: ExtractionMeta
+
+
+class IdpExtractDocumentOutput(BaseModel):
+    """Extraction results are stored as an artifact, keeping the Hatchet payload small."""
+
+    report: ArtifactRef
+    pages_processed: int = Field(ge=0)
+    requires_review: bool
+
+
 class IdpStageInput(BaseModel):
-    """Input to ``idp.extract_and_validate``."""
+    """Legacy input to ``idp.extract_and_validate`` (kept until backend/ retirement)."""
 
     contract_version: str = CONTRACT_VERSION
     case: CaseRef
@@ -123,12 +200,12 @@ class IdpDocumentContext(BaseModel):
 
     document_type: str | None = None
     locale: str | None = None
-    second_read: Literal["agreed", "disagreed", "failed"] | None = None
+    second_read: SecondRead | None = None
     unconfirmed_fields: list[str] = Field(default_factory=list)
 
 
 class IdpStageOutput(BaseModel):
-    """Structured extraction and rule-evaluation summary returned to core."""
+    """Legacy structured extraction summary (kept until backend/ retirement)."""
 
     contract_version: str = CONTRACT_VERSION
     idp_run_id: str
@@ -152,22 +229,8 @@ class FraudPostVerifyInput(BaseModel):
     stage_id: str | None = None
 
 
-class FraudPostVerifyOutput(BaseModel):
+class FraudPostVerifyOutput(_FraudReportBase):
     """Post-extraction verification and visual tampering localization output."""
-
-    contract_version: str = CONTRACT_VERSION
-    analysis_id: str
-    risk_score: int = Field(ge=0, le=100)
-    severity: FraudSeverity
-    requires_four_eyes: bool
-    incomplete_page_coverage: bool = False
-    document_type: str = "generic"
-    policy_version: str | None = None
-    decision_band: str | None = None
-    score_breakdown: dict[str, Any] | None = None
-    source_filenames: list[str] = Field(default_factory=list)
-    findings: list[FraudFinding] = Field(default_factory=list)
-    generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
 
 
 class FraudScanInput(BaseModel):
@@ -183,23 +246,10 @@ class FraudScanInput(BaseModel):
     stage_id: str | None = None
 
 
-class FraudScanOutput(BaseModel):
+class FraudScanOutput(_FraudReportBase):
     """Full single-pass Fraud Shield report returned to Core."""
 
-    contract_version: str = CONTRACT_VERSION
-    analysis_id: str
-    risk_score: int = Field(ge=0, le=100)
-    severity: FraudSeverity
     short_circuit_recommended: bool = False
-    requires_four_eyes: bool = False
-    incomplete_page_coverage: bool = False
-    document_type: str = "generic"
-    policy_version: str | None = None
-    decision_band: str | None = None
-    score_breakdown: dict[str, Any] | None = None
-    source_filenames: list[str] = Field(default_factory=list)
-    findings: list[FraudFinding] = Field(default_factory=list)
-    generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
 
 
 class FourEyesApprovalEvent(BaseModel):

@@ -20,9 +20,88 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from repody_common.contracts import ArtifactKind, FraudSeverity, ModuleSource
 from repody_core.infra.db import Base, CreatedAt, UpdatedAt, UtcDateTime
+from repody_core.schemas.access import AccessStatus
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import CaseStatus, PipelineStatus
 from repody_core.schemas.pipelines import PipelineKind
+
+
+class AccessRequest(Base):
+    __tablename__ = "access_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('new', 'provisioning', 'approved', 'declined')",
+            name="ck_access_requests_valid_status",
+        ),
+        Index(
+            "ix_access_requests_pending_email",
+            "email",
+            unique=True,
+            postgresql_where=text("status IN ('new', 'provisioning')"),
+        ),
+        Index("ix_access_requests_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(254))
+    company: Mapped[str] = mapped_column(String(200))
+    sector: Mapped[str] = mapped_column(String(100))
+    message: Mapped[str] = mapped_column(Text)
+    locale: Mapped[str] = mapped_column(String(2))
+    status: Mapped[AccessStatus] = mapped_column(String(16))
+    note: Mapped[str] = mapped_column(Text)
+    account_id: Mapped[str | None]
+    decided_by: Mapped[str | None]
+    provisioning_started_at: Mapped[UtcDateTime | None] = mapped_column(nullable=True)
+    created_at: Mapped[CreatedAt]
+    decided_at: Mapped[UtcDateTime | None]
+
+
+class TenantMemberOp(Base):
+    """Short lease preventing concurrent Keycloak mutations on one user without holding DB locks."""
+
+    __tablename__ = "tenant_member_ops"
+
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    expires_at: Mapped[UtcDateTime]
+
+
+class AccessRequestWindow(Base):
+    __tablename__ = "access_request_windows"
+    __table_args__ = (Index("ix_access_request_windows_started", "started_at"),)
+
+    network_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    started_at: Mapped[UtcDateTime] = mapped_column(primary_key=True)
+    accepted: Mapped[int]
+
+
+class Workflow(Base):
+    __tablename__ = "workflows"
+    __table_args__ = (Index("ix_workflows_account_updated", "account_id", "updated_at"),)
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[str | None]
+    name: Mapped[str] = mapped_column(String(200))
+    draft: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    revision: Mapped[int] = mapped_column(Integer)
+    published_version: Mapped[int | None]
+    archived_at: Mapped[UtcDateTime | None]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
+
+
+class WorkflowVersion(Base):
+    __tablename__ = "workflow_versions"
+
+    workflow_id: Mapped[str] = mapped_column(
+        ForeignKey("workflows.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(primary_key=True)
+    source_revision: Mapped[int]
+    name: Mapped[str] = mapped_column(String(200))
+    definition: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    published_at: Mapped[UtcDateTime]
 
 
 class Case(Base):
@@ -75,8 +154,9 @@ class PipelineRun(Base):
     __tablename__ = "pipeline_runs"
     __table_args__ = (
         Index(
-            "uq_pipeline_runs_account_idempotency",
+            "uq_pipeline_runs_account_kind_idempotency",
             text("COALESCE(account_id, '')"),
+            "kind",
             "idempotency_key",
             unique=True,
             postgresql_where=text("idempotency_key IS NOT NULL"),
@@ -145,6 +225,53 @@ class PipelineStageResult(Base):
     pipeline_run: Mapped[PipelineRun] = relationship(back_populates="stage_results")
 
 
+class CreditEntry(Base):
+    """Append-only Core credit ledger. Stage IDs outlive retention of pipeline records."""
+
+    __tablename__ = "credit_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "kind = 'grant' AND amount > 0 AND account_id IS NOT NULL"
+            " AND request_key IS NOT NULL AND pipeline_id IS NULL AND stage_index IS NULL"
+            " OR kind = 'extraction' AND amount < 0 AND request_key IS NULL"
+            " AND pipeline_id IS NOT NULL AND stage_index IS NOT NULL AND stage_index >= 0",
+            name="ck_credit_entries_source",
+        ),
+        UniqueConstraint(
+            "account_id", "request_key", name="uq_credit_entries_account_id_request_key"
+        ),
+        UniqueConstraint(
+            "pipeline_id", "stage_index", name="uq_credit_entries_pipeline_id_stage_index"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    pipeline_id: Mapped[str | None]
+    stage_index: Mapped[int | None]
+    request_key: Mapped[str | None] = mapped_column(String(128))
+    note: Mapped[str] = mapped_column(Text, default="")
+    actor_sub: Mapped[str]
+    created_at: Mapped[CreatedAt]
+
+
+class CreditReservation(Base):
+    """An active per-stage hold. It is removed when the stage or pipeline settles."""
+
+    __tablename__ = "credit_reservations"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_credit_reservations_amount_positive"),)
+
+    pipeline_id: Mapped[str] = mapped_column(
+        ForeignKey("pipeline_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    stage_index: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(128), index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    started: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
 class ApprovalTask(Base):
     """Four-Eyes (Maker-Checker) approval checkpoint with DB-level actor separation."""
 
@@ -201,12 +328,17 @@ class FieldOverride(Base):
 
 
 class AuditEvent(Base):
-    """Append-only SHA-256 hash-chained regulatory audit ledger."""
+    """Append-only per-account SHA-256 hash-chained regulatory audit ledger."""
 
     __tablename__ = "audit_events"
-    __table_args__ = (Index("ix_audit_events_created", "created_at"),)
+    __table_args__ = (
+        UniqueConstraint("chain_key", "chain_seq", name="uq_audit_events_chain_key_chain_seq"),
+        Index("ix_audit_events_created", "created_at"),
+    )
 
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False), unique=True)
+    chain_key: Mapped[str] = mapped_column(String(128))
+    chain_seq: Mapped[int] = mapped_column(BigInteger)
     id: Mapped[str] = mapped_column(primary_key=True)
     actor_sub: Mapped[str]
     account_id: Mapped[str | None] = mapped_column(index=True)
@@ -216,4 +348,19 @@ class AuditEvent(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     prev_hash: Mapped[str]
     event_hash: Mapped[str]
+    created_at: Mapped[CreatedAt]
+
+
+class AuditCheckpoint(Base):
+    """Periodic cryptographic checkpoint for external anchoring of per-account audit chains."""
+
+    __tablename__ = "audit_checkpoints"
+    __table_args__ = (
+        UniqueConstraint("chain_key", "up_to_seq", name="uq_audit_checkpoints_chain_key_up_to_seq"),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    chain_key: Mapped[str] = mapped_column(String(128), index=True)
+    up_to_seq: Mapped[int] = mapped_column(BigInteger)
+    tip_hash: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[CreatedAt]

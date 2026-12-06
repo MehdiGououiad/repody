@@ -4,6 +4,8 @@ from functools import lru_cache
 from typing import Annotated, Any, Self, get_args
 
 from pydantic import (
+    AnyHttpUrl,
+    Field,
     NonNegativeInt,
     PositiveFloat,
     PositiveInt,
@@ -27,6 +29,8 @@ class CoreSettings(BaseSettings):
     )
 
     deployment_environment: str = "development"
+    log_json: bool = False
+    debug: bool = False
     # No credentials in the default: every deployment sets REPODY_CORE_DATABASE_URL.
     database_url: SecretStr = SecretStr("postgresql+asyncpg://localhost:5432/repody_core")
     db_pool_size: PositiveInt = 10
@@ -54,6 +58,18 @@ class CoreSettings(BaseSettings):
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None
+    keycloak_internal_issuer: str | None = None
+    keycloak_admin_client_id: str = "repody-admin"
+    keycloak_admin_client_secret: SecretStr | None = None
+    access_requests_enabled: bool = False
+    access_request_origin: AnyHttpUrl = Field(
+        default_factory=lambda: AnyHttpUrl("https://repody.com")
+    )
+    access_request_turnstile_secret: SecretStr | None = None
+    access_request_turnstile_action: str | None = None
+    access_requests_per_hour: PositiveInt = 5
+    access_request_retention_days: PositiveInt = 90
+    access_request_trust_cf_ip: bool = False
 
     # Offline Ed25519 license
     license_token: SecretStr | None = None
@@ -71,7 +87,10 @@ class CoreSettings(BaseSettings):
 
     # Hatchet orchestration
     hatchet_enabled: bool = False
+    credits_enforced: bool = False
+    credit_page_limit: Annotated[int, Field(ge=1, le=200)] = 20
     worker_concurrency: PositiveInt = 8
+    max_concurrent_pipelines_per_account: PositiveInt = 4
     approval_sla_hours: PositiveFloat = 72
 
     @model_validator(mode="after")
@@ -83,6 +102,20 @@ class CoreSettings(BaseSettings):
                 raise ValueError("REPODY_CORE_OIDC_ENABLED must be true in production and staging.")
             if not self.oidc_audience:
                 raise ValueError("REPODY_CORE_OIDC_AUDIENCE is required in production and staging.")
+            if self.access_requests_enabled and (
+                self.access_request_turnstile_secret is None
+                or not self.access_request_turnstile_secret.get_secret_value()
+            ):
+                raise ValueError("Public access requests require a Turnstile secret.")
+        if self.access_request_origin.path not in (None, "/") or any(
+            (
+                self.access_request_origin.query,
+                self.access_request_origin.fragment,
+                self.access_request_origin.username,
+                self.access_request_origin.password,
+            )
+        ):
+            raise ValueError("REPODY_CORE_ACCESS_REQUEST_ORIGIN must be an origin.")
         return self
 
 

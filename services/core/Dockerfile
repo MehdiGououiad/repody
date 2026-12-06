@@ -3,7 +3,7 @@
 # (role chosen by container command).
 #   docker buildx bake -f docker-bake.hcl core --load
 
-FROM python:3.14.10-slim@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b AS runtime-base
+FROM python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime-base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -15,7 +15,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH"
 
 # Upgrade Debian security packages and drop base-image pip (vendored msgpack/setuptools).
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ARG APT_SECURITY_EPOCH=2026-12-06
+RUN : "${APT_SECURITY_EPOCH}" \
+    && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/python3.14/site-packages/pip \
       /usr/local/lib/python3.14/site-packages/pip-*.dist-info \
@@ -39,13 +41,16 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --frozen --no-dev --no-install-workspace --no-build --package repody-core
 
-# Layer 2: install repody-common and repody-core as non-editable wheels into /opt/venv.
+# Layer 2: install the workspace packages as non-editable wheels into /opt/venv.
 COPY packages/repody-common/pyproject.toml ./packages/repody-common/pyproject.toml
 COPY packages/repody-common/src/ ./packages/repody-common/src/
+COPY packages/repody-rules/pyproject.toml ./packages/repody-rules/pyproject.toml
+COPY packages/repody-rules/src/ ./packages/repody-rules/src/
 COPY services/core/pyproject.toml ./services/core/pyproject.toml
 COPY services/core/src/ ./services/core/src/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv build --wheel --out-dir /tmp/wheels packages/repody-common \
+    && uv build --wheel --out-dir /tmp/wheels packages/repody-rules \
     && uv build --wheel --out-dir /tmp/wheels services/core \
     && uv pip install --python /opt/venv/bin/python --no-deps --no-build /tmp/wheels/*.whl \
     && rm -rf /tmp/wheels

@@ -1,9 +1,10 @@
 """Repody's rules engine: typed, deterministic checks on extracted document fields.
 
-Pure: no I/O, no database, no web framework. The IDP worker evaluates rules in a pipeline;
-Core validates a definition on save and re-checks a maker's correction with the same version.
+The package has no I/O. It validates workflow definitions and evaluates the same rules against
+extracted or corrected fields.
 """
 
+from repody_rules.catalog import Catalog, TemplateTypeInfo, catalog
 from repody_rules.describe import describe
 from repody_rules.evaluate import evaluate
 from repody_rules.model import (
@@ -24,14 +25,17 @@ RULES_ENGINE_VERSION = "2.0.0"
 
 __all__ = [
     "RULES_ENGINE_VERSION",
+    "Catalog",
     "Definition",
     "Document",
     "Issue",
     "Predicate",
     "Rule",
     "RuleResult",
+    "TemplateTypeInfo",
     "Tolerance",
     "Value",
+    "catalog",
     "describe",
     "evaluate",
     "field_key",

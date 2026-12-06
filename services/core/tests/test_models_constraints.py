@@ -22,7 +22,8 @@ def test_core_tables_exist_without_idp_coupling() -> None:
         "approval_tasks",
         "field_overrides",
         "audit_events",
+        "workflows",
+        "workflow_versions",
     }.issubset(table_names)
     assert "documents" not in table_names
     assert "usage_entries" not in table_names
-    assert "workflows" not in table_names

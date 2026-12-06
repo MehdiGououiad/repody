@@ -260,9 +260,9 @@ async def verify_stored_audit_chain(
     *,
     batch_size: int = _AUDIT_VERIFY_BATCH_SIZE,
 ) -> AuditChainVerificationResponse:
-    """Verify the entire SHA-256 hash chain stored in ``audit_events`` in bounded batches."""
+    """Verify every per-account (and platform) SHA-256 hash chain stored in ``audit_events``."""
     after_seq = 0
-    expected_prev = GENESIS_HASH
+    expected_prev_by_chain: dict[str, str] = {}
     checked_total = 0
 
     while True:
@@ -271,8 +271,10 @@ async def verify_stored_audit_chain(
         )
         if not events:
             break
-        items = [
-            AuditChainItem(
+        for event in events:
+            chain_key = event.chain_key
+            expected_prev = expected_prev_by_chain.get(chain_key, GENESIS_HASH)
+            item = AuditChainItem(
                 id=event.id,
                 actor_sub=event.actor_sub,
                 account_id=event.account_id,
@@ -284,17 +286,15 @@ async def verify_stored_audit_chain(
                 prev_hash=event.prev_hash,
                 event_hash=event.event_hash,
             )
-            for event in events
-        ]
-        valid, checked, broken_id = verify_audit_chain(items, initial_prev_hash=expected_prev)
-        checked_total += checked
-        if not valid:
-            return AuditChainVerificationResponse(
-                valid=False,
-                checked_count=checked_total,
-                first_broken_id=broken_id,
-            )
-        expected_prev = events[-1].event_hash
+            valid, checked, broken_id = verify_audit_chain([item], initial_prev_hash=expected_prev)
+            checked_total += checked
+            if not valid:
+                return AuditChainVerificationResponse(
+                    valid=False,
+                    checked_count=checked_total,
+                    first_broken_id=broken_id,
+                )
+            expected_prev_by_chain[chain_key] = event.event_hash
         after_seq = events[-1].seq
         if len(events) < batch_size:
             break

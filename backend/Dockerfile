@@ -2,7 +2,7 @@
 # One backend image for api + workers (role chosen by the container command).
 #   docker buildx bake -f docker-bake.hcl backend --load      (context: the repository root)
 
-FROM python:3.14.10-slim@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b AS runtime-base
+FROM python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime-base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -15,7 +15,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # Upgrade Debian security packages, then drop the base-image pip (vendored msgpack and setuptools).
 # Every dependency ships a wheel (asyncpg, pypdfium2, Pillow, ...): no system libraries needed.
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ARG APT_SECURITY_EPOCH=2026-12-06
+RUN : "${APT_SECURITY_EPOCH}" \
+    && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/python3.14/site-packages/pip \
       /usr/local/lib/python3.14/site-packages/pip-*.dist-info \

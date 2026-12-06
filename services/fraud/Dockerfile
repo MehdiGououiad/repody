@@ -3,7 +3,7 @@
 #
 #   docker buildx bake -f docker-bake.hcl fraud --load
 
-FROM python:3.14.10-slim@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b AS runtime-base
+FROM python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime-base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -18,7 +18,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Upgrade Debian security packages, install jemalloc (it returns parsing memory to the OS where
 # glibc arenas keep it), then drop base-image pip (vendored msgpack/setuptools). pypdfium2 and
 # Pillow ship their own native libraries.
-RUN apt-get update \
+ARG APT_SECURITY_EPOCH=2026-12-06
+RUN : "${APT_SECURITY_EPOCH}" \
+    && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       libjemalloc2 \

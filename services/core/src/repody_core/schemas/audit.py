@@ -12,6 +12,8 @@ class AuditEventResponse(BaseModel):
     """One entry in the SHA-256 hash-chained audit ledger."""
 
     seq: int
+    chain_key: str = "__platform__"
+    chain_seq: int = 0
     id: str
     actor_sub: str
     account_id: str | None
@@ -48,9 +50,11 @@ class PlatformModulesResponse(BaseModel):
 
 
 class ActorResponse(BaseModel):
-    """Authenticated caller subject recorded by Core approval and audit APIs."""
+    """Authenticated caller and platform capabilities in Core."""
 
     subject: str
+    can_edit_workflows: bool = False
+    can_manage_clients: bool = False
 
 
 class PlatformCounts(BaseModel):

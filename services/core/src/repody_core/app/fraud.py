@@ -4,11 +4,17 @@ from typing import Any
 
 from repody_common.contracts import FraudSeverity
 from repody_common.ports import EntitlementProvider
+from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_core.app import cases as app_cases
 from repody_core.app import pipelines as app_pipelines
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
 from repody_core.schemas.cases import CreateCaseRequest
-from repody_core.schemas.errors import CoreError, ForbiddenError, NotFoundError
+from repody_core.schemas.errors import (
+    CoreError,
+    DuplicatePipelineSubmissionError,
+    ForbiddenError,
+    NotFoundError,
+)
 from repody_core.schemas.fraud import (
     FraudAnalysisDetail,
     FraudAnalysisListResponse,
@@ -37,6 +43,31 @@ def _pipeline_to_scan_job(run: PipelineRunResponse) -> FraudScanJobResponse:
     )
 
 
+async def _create_scan_case(
+    store: CoreStore,
+    storage: CaseArtifactStorage,
+    *,
+    actor_sub: str,
+    account_id: str | None,
+    uploads: tuple[app_cases.SourceUpload, ...],
+    extracted_data: dict[str, Any] | None,
+    external_ref: str | None,
+    is_platform_admin: bool,
+) -> Any:
+    payload: dict[str, Any] = {"extracted_data": extracted_data} if extracted_data else {}
+    return await app_cases.create_case(
+        store,
+        actor_sub=actor_sub,
+        account_id=account_id,
+        request=CreateCaseRequest(external_ref=external_ref, input_payload=payload),
+        uploads=uploads,
+        storage=storage,
+        is_platform_admin=is_platform_admin,
+        commit=False,
+        record_audit=False,
+    )
+
+
 async def submit_fraud_scan(
     store: CoreStore,
     dispatcher: PipelineDispatcher,
@@ -56,50 +87,60 @@ async def submit_fraud_scan(
     """Submit a Fraud Shield scan as a one-stage Core pipeline (ADR 014)."""
     if not entitlements.current().has_module("fraud"):
         raise ForbiddenError("Module 'fraud' is not enabled and licensed for this installation.")
-    if not uploads and not extracted_data:
-        raise CoreError(422, "Provide at least one document file or extracted_data JSON.")
+    if not uploads and case_id is None:
+        raise CoreError(422, "Provide a document file or a case with a source document.")
 
-    clean_idem = idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
-    if clean_idem is not None:
-        existing = await store.find_pipeline_by_idempotency_key(
-            account=account_id, idempotency_key=clean_idem
-        )
-        if existing is not None:
-            return _pipeline_to_scan_job(existing)
+    case = (
+        await app_cases.get_case(store, case_id=case_id, account_id=account_id)
+        if case_id is not None and not uploads
+        else None
+    )
+    clean_idem = (idempotency_key or "").strip() or None
+    scan_account = case.account_id if case is not None else account_id
+    existing = await app_pipelines.find_pipeline_submission(
+        store, kind="fraud_scan", account=scan_account, idempotency_key=clean_idem
+    )
+    if existing is not None:
+        return _pipeline_to_scan_job(existing)
 
-    if case_id is not None and not uploads:
-        case = await app_cases.get_case(store, case_id=case_id, account_id=account_id)
-    else:
-        payload: dict[str, Any] = {}
-        if extracted_data:
-            payload["extracted_data"] = extracted_data
-        case = await app_cases.create_case(
+    created_new_case = case is None
+    if case is None:
+        case = await _create_scan_case(
             store,
+            storage,
             actor_sub=actor_sub,
             account_id=account_id,
-            request=CreateCaseRequest(
-                external_ref=case_id,
-                input_payload=payload,
-            ),
             uploads=uploads,
-            storage=storage,
+            extracted_data=extracted_data,
+            external_ref=case_id,
             is_platform_admin=is_platform_admin,
         )
 
-    run = await app_pipelines.start_pipeline(
-        store,
-        dispatcher,
-        entitlements,
-        case_id=case.id,
-        actor_sub=actor_sub,
-        account_id=account_id,
-        request=StartPipelineRequest(
-            stages=[FraudScanStage(document_type=document_type, locale=locale)]
-        ),
-        kind="fraud_scan",
-        idempotency_key=clean_idem,
-        is_platform_admin=is_platform_admin,
-    )
+    try:
+        run, task_input = await app_pipelines.prepare_pipeline(
+            store,
+            entitlements,
+            case_id=case.id,
+            actor_sub=actor_sub,
+            account_id=account_id,
+            request=StartPipelineRequest(
+                stages=[FraudScanStage(document_type=document_type, locale=locale)]
+            ),
+            kind="fraud_scan",
+            idempotency_key=clean_idem,
+            is_platform_admin=is_platform_admin,
+            record_case_created_audit=created_new_case,
+            case_artifact_count=len(case.artifacts),
+        )
+    except DuplicatePipelineSubmissionError as exc:
+        if uploads:
+            await app_cases.cleanup_source_uploads(storage, case)
+        return _pipeline_to_scan_job(exc.existing)
+    except Exception:
+        if uploads:
+            await app_cases.cleanup_source_uploads(storage, case)
+        raise
+    run = await app_pipelines.dispatch_prepared_pipeline(store, dispatcher, run, task_input)
     return _pipeline_to_scan_job(run)
 
 
@@ -163,6 +204,10 @@ async def get_fraud_artifact_bytes(
                 bucket=target.bucket,
                 max_bytes=app_cases.MAX_ARTIFACT_READ_BYTES,
             )
+        except ObjectNotFoundError as exc:
+            raise NotFoundError(f"Artifact {artifact_id} was not found in storage.") from exc
+        except ObjectAccessDeniedError as exc:
+            raise ForbiddenError("Artifact storage access denied.") from exc
         except ValueError as exc:
             raise CoreError(400, str(exc)) from exc
         return data, target.mime_type

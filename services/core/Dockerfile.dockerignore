@@ -5,6 +5,8 @@
 !uv.lock
 !packages/repody-common/pyproject.toml
 !packages/repody-common/src/**
+!packages/repody-rules/pyproject.toml
+!packages/repody-rules/src/**
 !services/core/pyproject.toml
 !services/core/alembic.ini
 !services/core/alembic/**

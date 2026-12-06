@@ -1,5 +1,10 @@
 """Domain errors mapped to HTTP status codes in the API layer."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from repody_core.schemas.pipelines import PipelineRunResponse
+
 
 class CoreError(Exception):
     """Base error with HTTP status code and safe user-facing detail."""
@@ -46,3 +51,11 @@ class FourEyesViolationError(CoreError):
         detail: str = "Four-eyes violation: the Checker must be a different user than the Maker.",
     ) -> None:
         super().__init__(403, detail)
+
+
+class DuplicatePipelineSubmissionError(Exception):
+    """Raised when a concurrent submission already won the unique idempotency key."""
+
+    def __init__(self, existing: "PipelineRunResponse") -> None:
+        super().__init__(f"Duplicate pipeline submission: {existing.id}")
+        self.existing = existing

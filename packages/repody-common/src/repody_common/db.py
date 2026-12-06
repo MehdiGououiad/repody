@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any
 
-from sqlalchemy import DateTime, Enum, MetaData, String, event, func
+from sqlalchemy import DateTime, Enum, MetaData, String, event, func, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -48,13 +48,18 @@ def make_async_engine(
     max_overflow: int,
     on_connect: Callable[[Any, Any], None] | None = None,
 ) -> AsyncEngine:
-    """Create a UTC-configured async SQLAlchemy engine with optional connection hooks."""
+    """Create a UTC-configured async SQLAlchemy engine safe behind transaction poolers."""
     engine = create_async_engine(
         database_url,
         pool_size=pool_size,
         max_overflow=max_overflow,
         pool_pre_ping=True,
-        connect_args={"server_settings": {"timezone": "UTC"}},
+        pool_recycle=1800,
+        connect_args={
+            "statement_cache_size": 0,
+            "prepared_statement_cache_size": 0,
+            "server_settings": {"timezone": "UTC"},
+        },
     )
     if on_connect is not None:
         event.listen(engine.sync_engine, "connect", on_connect)
@@ -64,3 +69,26 @@ def make_async_engine(
 def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     """Create the standard async session factory with ``expire_on_commit=False``."""
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def set_local_tenant(
+    session: AsyncSession,
+    *,
+    tenant_id: str | None,
+    is_platform_admin: bool = False,
+) -> None:
+    """Bind transaction-local RLS context variables (``SET LOCAL`` via ``set_config(..., true)``).
+
+    Must be called inside an open transaction on Postgres. Safe when called repeatedly in the
+    same transaction; automatically cleared on COMMIT or ROLLBACK.
+    """
+    await session.execute(
+        text(
+            "SELECT set_config('app.tenant_id', :tenant_id, true), "
+            "set_config('app.is_platform_admin', :is_admin, true)"
+        ),
+        {
+            "tenant_id": tenant_id or "",
+            "is_admin": "true" if is_platform_admin else "false",
+        },
+    )

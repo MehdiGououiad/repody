@@ -16,9 +16,8 @@ from fastapi import (
 )
 
 from repody_common.contracts import FraudSeverity
-from repody_core.api.cases import MAX_CASE_BYTES, MAX_CASE_FILES, detect_upload_mime
+from repody_core.api.cases import MAX_CASE_BYTES, MAX_CASE_FILES, read_case_uploads
 from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
-from repody_core.app import cases as app_cases
 from repody_core.app import fraud as app_fraud
 from repody_core.infra.auth import CoreUser
 from repody_core.infra.storage import S3CaseStorage, get_case_storage
@@ -52,7 +51,7 @@ def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
     responses={
         413: {"description": "Uploaded files exceed the size limit."},
         415: {"description": "An uploaded file type is unsupported."},
-        422: {"description": "Neither files nor valid extracted_data JSON were supplied."},
+        422: {"description": "A source document is required, or the scan input is invalid."},
     },
     max_body_size=MAX_CASE_BYTES + 64 * 1024,  # NOSONAR(S930)
 )
@@ -70,20 +69,9 @@ async def submit_fraud_scan(
     locale: Annotated[str | None, Form(max_length=35)] = None,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None,
 ) -> FraudScanJobResponse:
-    """Accept documents and/or extracted fields and run a single-stage Fraud Shield pipeline."""
+    """Scan uploaded documents or reuse source documents already attached to a case."""
     parsed_extracted = _parse_extracted_json(extracted_data)
-    remaining = MAX_CASE_BYTES
-    uploads: list[app_cases.SourceUpload] = []
-    for file in files or []:
-        data = await file.read(remaining + 1)
-        remaining -= len(data)
-        if remaining < 0:
-            raise HTTPException(413, "Scan documents exceed the 25 MB upload limit.")
-        if not data:
-            raise HTTPException(422, f"{file.filename or 'file'} is empty.")
-        uploads.append(
-            app_cases.SourceUpload(file.filename or "source", data, detect_upload_mime(data))
-        )
+    uploads = await read_case_uploads(files or [])
 
     job = await app_fraud.submit_fraud_scan(
         store,
@@ -92,7 +80,7 @@ async def submit_fraud_scan(
         storage,
         actor_sub=user.subject,
         account_id=user.account,
-        uploads=tuple(uploads),
+        uploads=uploads,
         extracted_data=parsed_extracted,
         case_id=case_id.strip() if case_id and case_id.strip() else None,
         document_type=document_type,

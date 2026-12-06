@@ -4,16 +4,21 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import Text, case, cast, func, or_, select, update
+from sqlalchemy import Text, case, cast, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
 from repody_core.infra.models import Artifact, Case, PipelineRun, PipelineStageResult
-from repody_core.infra.repos.audit import AuditRepoMixin
+from repody_core.infra.repos.credits import CreditsRepoMixin
 from repody_core.schemas.cases import CaseStatus, PipelineStatus
-from repody_core.schemas.errors import ConflictError, NotFoundError
+from repody_core.schemas.errors import (
+    ConflictError,
+    DuplicatePipelineSubmissionError,
+    NotFoundError,
+)
 from repody_core.schemas.fraud import (
     SEVERITY_KEYS,
     FraudAnalysisDetail,
@@ -24,15 +29,16 @@ from repody_core.schemas.fraud import (
 from repody_core.schemas.pipelines import (
     PipelineKind,
     PipelineRunResponse,
-    PipelineStage,
     PipelineStageRecord,
     PipelineTaskInput,
+    RecordedPipelineStage,
     StageResultResponse,
 )
 
-_STAGES_ADAPTER: TypeAdapter[list[PipelineStage]] = TypeAdapter(list[PipelineStage])
+_STAGES_ADAPTER: TypeAdapter[list[RecordedPipelineStage]] = TypeAdapter(list[RecordedPipelineStage])
 _FRAUD_STAGE_KINDS = ("fraud_scan", "fraud_pre_check", "fraud_post_verify")
 _TERMINAL_PIPELINE_STATUSES = frozenset({"done", "rejected", "failed", "cancelled"})
+_TERMINAL_STATE_ERROR = "Pipeline already reached a terminal state."
 _STAGE_KIND_TO_MODE: dict[str, FraudAnalysisMode] = {
     "fraud_scan": "standalone",
     "fraud_pre_check": "pre_check",
@@ -122,7 +128,7 @@ def _stage_row_to_fraud_detail(row: PipelineStageResult) -> FraudAnalysisDetail:
     )
 
 
-class PipelinesRepoMixin(AuditRepoMixin):
+class PipelinesRepoMixin(CreditsRepoMixin):
     _session: AsyncSession
 
     async def create_pipeline_run(
@@ -136,6 +142,9 @@ class PipelinesRepoMixin(AuditRepoMixin):
         dispatch_input: PipelineTaskInput,
         kind: PipelineKind = "pipeline",
         idempotency_key: str | None = None,
+        credit_holds: dict[int, int] | None = None,
+        record_case_created_audit: bool = False,
+        case_artifact_count: int = 0,
     ) -> PipelineRunResponse:
         now = datetime.now(UTC)
         run = PipelineRun(
@@ -154,21 +163,49 @@ class PipelinesRepoMixin(AuditRepoMixin):
             finished_at=None,
             stage_results=[],
         )
+        # Global lock hierarchy: 1) credit_admission -> 2) row locks -> 3) audit_chain.
+        # Reserve credits BEFORE touching the audit chain so concurrent submissions never deadlock.
         self._session.add(run)
-        await self._append_audit(
-            actor_sub=actor_sub,
-            account_id=account_id,
-            module="core",
-            action="pipeline.started",
-            resource_id=pipeline_id,
-            detail={"case_id": case_id, "kind": kind, "stage_count": len(stages)},
-        )
-        await self._session.commit()
+        try:
+            await self._session.flush()
+            if credit_holds and account_id is not None:
+                await self._reserve_credits(pipeline_id, account_id, credit_holds)
+            if record_case_created_audit:
+                await self._append_audit(
+                    actor_sub=actor_sub,
+                    account_id=account_id,
+                    module="core",
+                    action="case.created",
+                    resource_id=case_id,
+                    detail={"artifact_count": case_artifact_count},
+                )
+            await self._append_audit(
+                actor_sub=actor_sub,
+                account_id=account_id,
+                module="core",
+                action="pipeline.started",
+                resource_id=pipeline_id,
+                detail={"case_id": case_id, "kind": kind, "stage_count": len(stages)},
+            )
+            await self._session.commit()
+        except IntegrityError:
+            await self._session.rollback()
+            if idempotency_key is not None:
+                existing = await self.find_pipeline_by_idempotency_key(
+                    kind=kind, account=account_id, idempotency_key=idempotency_key
+                )
+                if existing is not None:
+                    raise DuplicatePipelineSubmissionError(existing) from None
+            raise
+        except Exception:
+            await self._session.rollback()
+            raise
         return pipeline_to_schema(run)
 
     async def find_pipeline_by_idempotency_key(
         self,
         *,
+        kind: PipelineKind,
         account: str | None,
         idempotency_key: str,
     ) -> PipelineRunResponse | None:
@@ -176,6 +213,7 @@ class PipelinesRepoMixin(AuditRepoMixin):
             select(PipelineRun)
             .options(selectinload(PipelineRun.stage_results))
             .where(
+                PipelineRun.kind == kind,
                 PipelineRun.idempotency_key == idempotency_key,
                 PipelineRun.account_id == account
                 if account is not None
@@ -203,18 +241,20 @@ class PipelinesRepoMixin(AuditRepoMixin):
 
     async def record_dispatch_failure(self, pipeline_id: str, *, max_attempts: int) -> int:
         """Count a failed dispatch; at ``max_attempts`` the run fails. Returns the attempts."""
-        attempts = await self._session.scalar(
-            update(PipelineRun)
-            .where(PipelineRun.id == pipeline_id)
-            .values(dispatch_attempts=PipelineRun.dispatch_attempts + 1)
-            .returning(PipelineRun.dispatch_attempts)
+        run = await self._session.get(
+            PipelineRun, pipeline_id, with_for_update=True, populate_existing=True
         )
-        await self._session.commit()
-        if attempts is not None and attempts >= max_attempts:
-            await self.set_pipeline_status(
-                pipeline_id, "failed", error="The pipeline could not be started."
+        if run is None or run.status != "queued" or run.hatchet_run_id is not None:
+            await self._session.commit()
+            return 0
+        run.dispatch_attempts += 1
+        attempts = run.dispatch_attempts
+        if attempts >= max_attempts:
+            await self._update_pipeline_status(
+                run, "failed", error="The pipeline could not be started."
             )
-        return attempts or 0
+        await self._session.commit()
+        return attempts
 
     async def set_pipeline_hatchet_run(
         self,
@@ -226,11 +266,14 @@ class PipelinesRepoMixin(AuditRepoMixin):
             select(PipelineRun)
             .options(selectinload(PipelineRun.stage_results))
             .where(PipelineRun.id == pipeline_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if run is None:
             raise NotFoundError(f"Pipeline {pipeline_id} was not found.")
-        run.hatchet_run_id = hatchet_run_id
-        run.dispatch_input = None
+        if run.status not in ("failed", "cancelled") and run.hatchet_run_id is None:
+            run.hatchet_run_id = hatchet_run_id
+            run.dispatch_input = None
         await self._session.commit()
         return pipeline_to_schema(run)
 
@@ -239,16 +282,38 @@ class PipelinesRepoMixin(AuditRepoMixin):
         pipeline_id: str,
         status: PipelineStatus,
         *,
+        hatchet_run_id: str | None = None,
         error: str | None = None,
         latest_approval_id: str | None = None,
     ) -> None:
-        run = await self._session.get(PipelineRun, pipeline_id, with_for_update=True)
+        run = await self._session.get(
+            PipelineRun, pipeline_id, with_for_update=True, populate_existing=True
+        )
         if run is None:
             raise NotFoundError(f"Pipeline {pipeline_id} was not found.")
         if run.finished_at is not None:
             if run.status == status:
+                await self._session.commit()
                 return
-            raise ConflictError("Pipeline already reached a terminal state.")
+            raise ConflictError(_TERMINAL_STATE_ERROR)
+        if hatchet_run_id:
+            if run.hatchet_run_id not in (None, hatchet_run_id):
+                raise ConflictError("Another Hatchet run owns this pipeline.")
+            run.hatchet_run_id = hatchet_run_id
+            run.dispatch_input = None
+        await self._update_pipeline_status(
+            run, status, error=error, latest_approval_id=latest_approval_id
+        )
+        await self._session.commit()
+
+    async def _update_pipeline_status(
+        self,
+        run: PipelineRun,
+        status: PipelineStatus,
+        *,
+        error: str | None = None,
+        latest_approval_id: str | None = None,
+    ) -> None:
         now = datetime.now(UTC)
         run.status = status
         if error is not None:
@@ -258,6 +323,7 @@ class PipelinesRepoMixin(AuditRepoMixin):
         if status in _TERMINAL_PIPELINE_STATUSES:
             run.finished_at = now
             run.dispatch_input = None
+            await self._finish_credit_reservations(run)
 
         parent_case = await self._session.get(Case, run.case_id)
         if parent_case is not None:
@@ -273,51 +339,57 @@ class PipelinesRepoMixin(AuditRepoMixin):
             if next_case_status is not None:
                 parent_case.status = next_case_status
                 parent_case.updated_at = now
-        await self._session.commit()
 
     async def record_stage_result(
         self,
         record: PipelineStageRecord,
     ) -> StageResultResponse:
+        run = await self._session.get(
+            PipelineRun, record.pipeline_id, with_for_update=True, populate_existing=True
+        )
+        if run is None:
+            raise NotFoundError(f"Pipeline {record.pipeline_id} was not found.")
+        if run.case_id != record.case_id or run.account_id != record.account_id:
+            raise ConflictError("The stage result does not belong to this pipeline's case.")
         existing = await self._session.scalar(
             select(PipelineStageResult).where(
                 PipelineStageResult.pipeline_run_id == record.pipeline_id,
                 PipelineStageResult.stage_index == record.stage_index,
             )
         )
+        if existing is not None:
+            await self._session.commit()
+            return stage_result_to_schema(existing)
+        if run.finished_at is not None:
+            raise ConflictError(_TERMINAL_STATE_ERROR)
+        if record.generated_artifacts:
+            # Serialize artifact positions across independent runs of one case.
+            await self._session.get(Case, run.case_id, with_for_update={"key_share": True})
         now = datetime.now(UTC)
-        if existing is None:
-            row = PipelineStageResult(
-                id=new_id("stg"),
-                pipeline_run_id=record.pipeline_id,
-                case_id=record.case_id,
-                account_id=record.account_id,
-                stage_index=record.stage_index,
-                stage_kind=record.stage_kind,
-                status=record.status,
-                analysis_id=record.analysis_id,
-                risk_score=record.risk_score,
-                severity=record.severity,
-                requires_four_eyes=record.requires_four_eyes,
-                short_circuit_recommended=record.short_circuit_recommended,
-                output=record.output,
-                created_at=now,
-            )
-            self._session.add(row)
-        else:
-            row = existing
-            row.status = record.status
-            row.analysis_id = record.analysis_id
-            row.risk_score = record.risk_score
-            row.severity = record.severity
-            row.requires_four_eyes = record.requires_four_eyes
-            row.short_circuit_recommended = record.short_circuit_recommended
-            row.output = record.output
+        row = PipelineStageResult(
+            id=new_id("stg"),
+            pipeline_run_id=record.pipeline_id,
+            case_id=record.case_id,
+            account_id=record.account_id,
+            stage_index=record.stage_index,
+            stage_kind=record.stage_kind,
+            status=record.status,
+            analysis_id=record.analysis_id,
+            risk_score=record.risk_score,
+            severity=record.severity,
+            requires_four_eyes=record.requires_four_eyes,
+            short_circuit_recommended=record.short_circuit_recommended,
+            output=record.output,
+            created_at=now,
+        )
+        self._session.add(row)
+        if record.stage_kind in {"idp_documents", "published_idp_workflow"}:
+            await self._settle_credit_stage(run, record.stage_index, record.metered_pages)
 
         if record.generated_artifacts:
             existing_ids = set(
                 await self._session.scalars(
-                    select(Artifact.id).where(Artifact.case_id == record.case_id)
+                    select(Artifact.id).where(Artifact.case_id == run.case_id)
                 )
             )
             next_pos = len(existing_ids)
@@ -358,7 +430,8 @@ class PipelinesRepoMixin(AuditRepoMixin):
             select(PipelineRun)
             .options(selectinload(PipelineRun.stage_results))
             .where(PipelineRun.id == pipeline_id)
-            .with_for_update()
+            .with_for_update(of=PipelineRun)
+            .execution_options(populate_existing=True)
         )
         if account is not None:
             stmt = stmt.join(Case, Case.id == PipelineRun.case_id).where(Case.account_id == account)
@@ -367,11 +440,10 @@ class PipelinesRepoMixin(AuditRepoMixin):
             raise NotFoundError(f"Pipeline {pipeline_id} was not found.")
         if run.finished_at is not None:
             if run.status == "cancelled":
+                await self._session.commit()
                 return pipeline_to_schema(run)
-            raise ConflictError("Pipeline already reached a terminal state.")
-        run.status = "cancelled"
-        run.dispatch_input = None
-        run.finished_at = datetime.now(UTC)
+            raise ConflictError(_TERMINAL_STATE_ERROR)
+        await self._update_pipeline_status(run, "cancelled")
         await self._append_audit(
             actor_sub=actor_sub,
             account_id=run.account_id,
