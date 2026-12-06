@@ -24,7 +24,7 @@ Production and staging run on one VPS with Docker Compose ([deploy/vps/README.md
 
 ```powershell
 tailscale ssh deploy@repody-vps "docker logs --since 30m repody-api-1"
-tailscale ssh deploy@repody-vps "docker logs --since 30m repody-staging-worker-1"
+tailscale ssh deploy@repody-vps "docker logs --since 30m repody-staging-core-worker-1"
 ```
 
 Grafana (Loki) and Bugsink on the server hold older logs and the errors ([deploy/vps/README.md](./deploy/vps/README.md#logs)).

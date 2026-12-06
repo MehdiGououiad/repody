@@ -251,7 +251,7 @@ by hand from the staging directory:
 ```bash
 export TESTER_CLIENT_SECRET=$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-)
 docker compose --env-file .env --env-file release.env -f compose.yaml -f compose.modular-staging.yaml \
-  exec -T -e TESTER_CLIENT_SECRET worker python - --core < tools/smoke_test.py
+  exec -T -e TESTER_CLIENT_SECRET idp-worker python - --core < tools/smoke_test.py
 ```
 
 ## Releasing
@@ -280,11 +280,11 @@ Tags → v1.6.2_) with that version and the target `production`.
 
 ## Staging
 
-The [modular staging overlay](compose.modular-staging.yaml) adds Core and Fraud to the existing
-IDP stack. IDP, Keycloak and Hatchet keep their existing database and shared storage. The new
-Core database has a separate role on a staging-only pgvector service. Fraud runs as a
-worker. The deploy verifies and pins the Core and Fraud image digests, checks both migrations,
-and retains pre-deploy database dumps for the modular service separately.
+The [modular staging overlay](compose.modular-staging.yaml) routes the web app through Core.
+Core owns the application database and Hatchet orchestration. The standalone IDP and Fraud
+workers use the existing Hatchet and object storage services. The deploy verifies the image
+digests, applies Core's migrations, and takes separate dumps of the application and shared
+Postgres services. Compose 2.24.4 or later is required for the overlay.
 
 Before the first modular staging deployment:
 
@@ -294,12 +294,17 @@ Before the first modular staging deployment:
    `sh tools/setup-tester-client.sh` before enabling the overlay.
 2. Set the GitHub **staging** environment variable `REPODY_MODULAR_STAGING` to `true` after the
    staging settings are in place.
-3. Run the normal staging deployment. Confirm both modules appear after sign-in. In a test
+3. Let existing IDP runs finish, then run the normal staging deployment. The cutover checks the
+   old queue before stopping the API and checks it again after the API has stopped accepting
+   submissions. The deployment removes the old API, worker, and migration containers when their
+   queue is empty. It retains the database and storage volumes.
+4. Confirm both modules appear after sign-in. In a test
    client group, start an IDP-first Case, approve with separate operator and checker accounts,
    and confirm a user outside the client group cannot read that company's cases and evidence.
 
-Set the staging variable to `false` to deploy the base stack on the next staging release.
-The module database volume is retained for re-enabling or restoring staging.
+To roll staging back to the original services, set the staging variable to `false` and deploy the
+base stack. It opens the previous IDP database. The Core database volume stays available for
+restore or a later modular deployment.
 
 Staging is a second, separate copy of the stack on the same server. It runs every commit merged
 to `master` a few minutes after the merge, so production only ever gets what has already run

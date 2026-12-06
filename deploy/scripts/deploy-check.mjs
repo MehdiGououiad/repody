@@ -145,7 +145,7 @@ function modulesComposeCheck(profiles, { files = [], mustInclude = [], mustExclu
 const PYTHON = process.platform === "win32" ? "python" : "python3";
 
 /** The stack as the deploy renders it, through the gate deploy.yml runs before starting it. */
-function stackGate(extraFiles = []) {
+function stackGate(extraFiles = [], gateArgs = []) {
   const files = ["deploy/vps/compose.yaml", ...extraFiles];
   const config = run(
     "docker",
@@ -153,7 +153,9 @@ function stackGate(extraFiles = []) {
     undefined,
     stackEnv(),
   );
-  return config.status === 0 ? run(PYTHON, ["deploy/vps/check_compose.py"], config.stdout) : config;
+  return config.status === 0
+    ? run(PYTHON, ["deploy/vps/check_compose.py", ...gateArgs], config.stdout)
+    : config;
 }
 
 /** The gate itself refuses a stack that reaches outside (a privileged service, the host's paths). */
@@ -291,7 +293,7 @@ const steps = [
   ["the deploy's gate passes the VPS stack (check_compose.py)", stackGate],
   [
     "VPS modular staging Compose isolation",
-    () => stackGate(["deploy/vps/compose.modular-staging.yaml"]),
+    () => stackGate(["deploy/vps/compose.modular-staging.yaml"], ["--core-only"]),
   ],
   ["the deploy's gate refuses an escaping stack", gateRefuses],
   ["docs links and commands", () => run("node", ["deploy/scripts/check-command-docs.mjs"])],

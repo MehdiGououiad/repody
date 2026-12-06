@@ -150,13 +150,19 @@ jobs:
       - name: Check the Compose manifests for stack isolation
         run: |
           if [[ ! -f deploy/vps/check_compose.py ]]; then exit 0; fi
+          if [[ "$MODULAR_STAGING" == true && ! -f deploy/vps/retire-staging-idp.sh ]]; then
+            echo "::error::Use this release's deploy workflow for the older modular manifest."
+            exit 1
+          fi
           fixture="$(mktemp)"
           trap 'rm -f "$fixture"' EXIT
           awk '/^[A-Z][A-Z0-9_]*=/ { print ($0 ~ /=$/) ? $0 "fixture-value" : $0 }' deploy/vps/env.example > "$fixture"
           files=(-f deploy/vps/compose.yaml)
           if [[ "$MODULAR_STAGING" == true ]]; then files+=(-f deploy/vps/compose.modular-staging.yaml); fi
+          gate_args=()
+          if [[ "$MODULAR_STAGING" == true ]]; then gate_args+=(--core-only); fi
           docker compose "${files[@]}" --env-file "$fixture" --env-file release.env config --format json \
-            | python3 deploy/vps/check_compose.py
+            | python3 deploy/vps/check_compose.py "${gate_args[@]}"
 
       - name: Join the tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
@@ -219,7 +225,7 @@ jobs:
           fi
           # The server's tools, as this release has them (deploy/vps/README.md, "Tools").
           remote "mkdir -p ${DIR}/tools && chmod 700 ${DIR}/tools"
-          for tool in deploy/keycloak/setup-admin-client.sh deploy/keycloak/setup-tester-client.sh deploy/keycloak/setup-realm-audit.sh deploy/vps/smoke_test.py deploy/vps/backup.sh deploy/vps/recreate_changed_configs.py; do
+          for tool in deploy/keycloak/setup-admin-client.sh deploy/keycloak/setup-tester-client.sh deploy/keycloak/setup-realm-audit.sh deploy/vps/smoke_test.py deploy/vps/backup.sh deploy/vps/recreate_changed_configs.py deploy/vps/retire-staging-idp.sh; do
             [ -f "${tool}" ] && remote "cat > ${DIR}/tools/${tool##*/}" < "${tool}"
           done
           remote "cat > ${DIR}/release.env" < release.env
@@ -235,7 +241,7 @@ jobs:
           migrations=(migrate)
           if [[ "$MODULAR_STAGING" == true ]]; then
             databases+=(module-postgres)
-            migrations+=(core-migrate)
+            migrations=(core-migrate)
           fi
           remote "cd ${DIR} && ${compose} up -d --wait --wait-timeout 300 ${databases[*]}"
           for job in "${migrations[@]}"; do
@@ -248,6 +254,11 @@ jobs:
             echo "${job}: done"
           done
 
+          if [[ "$MODULAR_STAGING" == true ]]; then
+            remote "cd ${DIR} && bash tools/retire-staging-idp.sh ${compose}"
+          elif [[ "$TARGET" == staging ]] && grep -q '^  idp-worker:' deploy/vps/compose.yaml; then
+            remote "cd ${DIR} && ${compose} --profile standalone-idp rm --force --stop idp-worker"
+          fi
           if ! remote "cd ${DIR} && ${compose} up -d --wait --wait-timeout 600 --remove-orphans"; then
             remote "cd ${DIR} && ${compose} ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'" || true
             echo "::error::a service did not turn healthy: read its logs on the server (deploy/vps/README.md#logs)"
@@ -256,7 +267,9 @@ jobs:
           # A config whose content alone changed does not recreate its service (Compose hashes
           # the service definition, not the config's content): recreate those services.
           if [ -f deploy/vps/recreate_changed_configs.py ]; then
-            remote "cd ${DIR} && python3 tools/recreate_changed_configs.py"
+            config_mode=
+            if [[ "$MODULAR_STAGING" == true ]]; then config_mode=--modular-staging; fi
+            remote "cd ${DIR} && python3 tools/recreate_changed_configs.py ${config_mode}"
           fi
           remote "cd ${DIR} && ${compose} ps --format 'table {{.Service}}\t{{.Status}}'"
 
@@ -281,7 +294,10 @@ jobs:
           grep -q REPODY_BACKEND_IMAGE deploy/vps/compose.yaml && for target in "${targets[@]}"; do
             want="$(grep "^REPODY_${target^^}_IMAGE=" release.env | cut -d= -f2-)"
             case "$target" in
-              backend) services=(api worker migrate) ;;
+              backend)
+                if [[ "$MODULAR_STAGING" == true ]]; then services=(idp-worker)
+                else services=(api worker migrate); fi
+                ;;
               core) services=(core-api core-worker core-migrate) ;;
               fraud) services=(fraud-worker) ;;
               *) services=("$target") ;;
@@ -292,11 +308,15 @@ jobs:
             done
           done
           [ "${running}" = "REPODY_VERSION=${VERSION}" ] || fail "the server runs '${running}', not ${VERSION}"
-          migrate="$(remote "cd ${DIR} && ${compose} ps -a migrate --format '{{.ExitCode}}'")"
+          migration=migrate
+          if [[ "$MODULAR_STAGING" == true ]]; then
+            migration=core-migrate
+            retired="$(remote "cd ${DIR} && ${compose} --profile retired-idp ps -a -q api worker migrate")"
+            [ -z "$retired" ] || fail "retired IDP containers remain in modular staging"
+          fi
+          migrate="$(remote "cd ${DIR} && ${compose} ps -a ${migration} --format '{{.ExitCode}}'")"
           [ "${migrate}" = "0" ] || fail "the migrations exited with ${migrate}"
           if [[ "$MODULAR_STAGING" == true ]]; then
-            migrate="$(remote "cd ${DIR} && ${compose} ps -a core-migrate --format '{{.ExitCode}}'")"
-            [ "${migrate}" = "0" ] || fail "core migration exited with ${migrate}"
             remote "cd ${DIR} && ${compose} exec -T core-api python -c \"import json, urllib.request; d = json.load(urllib.request.urlopen('http://127.0.0.1:8000/v1/platform/modules', timeout=5)); assert set(d['modules']) == {'idp', 'fraud'}, 'Both staging modules must be licensed and enabled'\""
           fi
 
@@ -308,10 +328,14 @@ jobs:
             sleep 10
           done
           get -fsS --max-time 10 -o /dev/null "${app}${health_path}" || fail "${app}${health_path} does not answer"
+          if [[ "$MODULAR_STAGING" == true ]]; then
+            retired_status="$(get -sS --max-time 10 -o /dev/null -w '%{http_code}' "${app}/api/v1/healthz")"
+            [ "$retired_status" = 404 ] || fail "the retired IDP route responds with ${retired_status}"
+          fi
 
           signin="$(get -fsS --max-time 15 -X POST "${app}/api/auth/sign-in/social" \
             -H 'content-type: application/json' -H "origin: ${app}" \
-            -d '{"provider":"keycloak","callbackURL":"/dashboard","disableRedirect":true}')"
+            -d '{"provider":"keycloak","callbackURL":"/","disableRedirect":true}')"
           [[ "${signin}" == *'/protocol/openid-connect/auth'* ]] || fail "sign-in returns no Keycloak URL"
 
           headers="$(get -fsS --max-time 10 -D - -o /dev/null "${app}/login" | tr -d '\r')"
@@ -346,7 +370,7 @@ jobs:
           smoke_mode=
           if [[ "$MODULAR_STAGING" == true ]]; then
             compose+=" -f compose.modular-staging.yaml"
-            service=worker
+            service=idp-worker
             smoke_mode=--core
           fi
           if ! remote "grep -q '^TESTER_CLIENT_SECRET=.' ${DIR}/.env"; then
@@ -377,7 +401,7 @@ jobs:
           services="migrate api worker web keycloak"
           if [[ "$MODULAR_STAGING" == true ]]; then
             compose+=" -f compose.modular-staging.yaml"
-            services+=" core-migrate core-api core-worker fraud-worker"
+            services="core-migrate core-api core-worker idp-worker fraud-worker web keycloak"
           fi
           tailscale ssh "deploy@${HOST}" "cd ${DIR} && ${compose} ps -a \
             && ${compose} logs --no-color --tail 80 ${services}" || true

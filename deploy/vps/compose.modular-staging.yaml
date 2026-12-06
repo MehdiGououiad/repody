@@ -1,5 +1,5 @@
 ﻿# Opt-in VPS staging add-on. Apply with the base compose.yaml.
-# The staging IDP, Keycloak, and Hatchet keep their existing Postgres and storage.
+# Keycloak, Hatchet, and object storage retain their existing volumes.
 x-modular-app: &modular-app
   restart: unless-stopped
   cap_drop: [ALL]
@@ -172,20 +172,23 @@ services:
       resources:
         limits: { cpus: "2.0", memory: 1536M }
 
+  migrate:
+    profiles: [retired-idp]
   api:
-    environment:
-      AUDIT_S3_SOURCE_BUCKETS: fraud-artifacts
-
+    profiles: [retired-idp]
   worker:
-    environment:
-      AUDIT_S3_SOURCE_BUCKETS: fraud-artifacts
+    profiles: [retired-idp]
+  idp-worker:
+    profiles: !reset []
 
   web:
-    depends_on:
+    depends_on: !override
       core-api: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
     environment:
       REPODY_ENABLED_MODULES: idp,fraud
       INTERNAL_CORE_API_URL: http://core-api:8000
+      INTERNAL_API_URL: ""
 
 volumes:
   module-postgres-data:

@@ -46,10 +46,9 @@ x-backend: &backend
   tmpfs:
     - /tmp
 
-x-backend-env: &backend-env
+x-idp-env: &idp-env
   AUDIT_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
   AUDIT_LOG_JSON: "true"
-  AUDIT_DATABASE_URL: postgresql+asyncpg://repody:${POSTGRES_PASSWORD:?}@postgres:5432/repody
   # Hatchet Lite on the stack network. The API and the worker also read its token from the file
   # the hatchet-token service writes (migrate runs before it, and needs none).
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
@@ -75,13 +74,6 @@ x-backend-env: &backend-env
   # is refused when the run starts, not on the GPU. 30 A4 pages take ~82k tokens, 20 A3 ~109k.
   AUDIT_INFERENCE_CONTEXT_TOKENS: "131072"
   AUDIT_MAX_PAGES_PER_DOCUMENT: "99"
-  # The demo for invited clients: each client company (Keycloak group client-<name>) pays its
-  # runs with credits a platform admin grants in the admin area. 1 credit = 1 page, plus
-  # 8 per run for the GPU's start and idle time: 200 credits cost about $1 of Modal GPU at most
-  # (deploy/ENV.md, "Credits").
-  AUDIT_CREDITS_ENFORCED: "true"
-  AUDIT_CREDIT_RUN_FEE: "8"
-  AUDIT_MAX_PAGES_PER_RUN: "30"
   AUDIT_RUNS_PER_MINUTE_PER_CLIENT: "10"
   # Requests in flight to the model, per process: the vLLM server takes 4 at once (MAX_INPUTS).
   AUDIT_INFERENCE_CONCURRENCY: "4"
@@ -94,6 +86,43 @@ x-backend-env: &backend-env
   SENTRY_DSN: ${BUGSINK_DSN:-}
   # Errors are tagged with the release that raised them (the SDK reads SENTRY_RELEASE).
   SENTRY_RELEASE: ${REPODY_VERSION:?}
+
+x-backend-env: &backend-env
+  <<: *idp-env
+  AUDIT_DATABASE_URL: postgresql+asyncpg://repody:${POSTGRES_PASSWORD:?}@postgres:5432/repody
+  AUDIT_CREDITS_ENFORCED: "true"
+  AUDIT_CREDIT_RUN_FEE: "8"
+  AUDIT_MAX_PAGES_PER_RUN: "30"
+
+x-idp-worker: &idp-worker
+  <<: *backend
+  volumes:
+    - hatchet-token:/run/hatchet:ro
+  healthcheck:
+    test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)
+    interval: 15s
+    timeout: 5s
+    retries: 6
+    start_period: 30s
+  stop_grace_period: 13m # above AUDIT_RUN_TIMEOUT_MINUTES (12)
+  deploy:
+    resources:
+      limits: { memory: 1536M }
+
+x-idp-worker-env: &idp-worker-env
+  AUDIT_WORKER_CONCURRENCY: ${AUDIT_WORKER_CONCURRENCY:-4}
+  HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
+  HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
+
+x-idp-worker-deps: &idp-worker-deps
+  hatchet-token:
+    condition: service_completed_successfully
+  seaweedfs:
+    condition: service_healthy
 
 services:
   postgres:
@@ -347,38 +376,26 @@ services:
   # The Hatchet worker: up to AUDIT_WORKER_CONCURRENCY runs at once (their model calls share the
   # 4 slots above), and the maintenance cron. Scale it with replicas.
   worker:
-    <<: *backend
+    <<: *idp-worker
     command: ["python", "-m", "repody.worker"]
     depends_on:
+      <<: *idp-worker-deps
       migrate:
         condition: service_completed_successfully
-      hatchet-token:
-        condition: service_completed_successfully
-      seaweedfs:
-        condition: service_healthy
     environment:
-      <<: *backend-env
-      AUDIT_WORKER_CONCURRENCY: ${AUDIT_WORKER_CONCURRENCY:-4}
-      HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
+      <<: [*backend-env, *idp-worker-env]
       OTEL_SERVICE_NAME: repody-worker
-      HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
-    volumes:
-      - hatchet-token:/run/hatchet:ro
-    healthcheck:
-      # The SDK's /health: 503 once the worker's listener stops answering.
-      test:
-        - CMD
-        - python
-        - -c
-        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)
-      interval: 15s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
-    stop_grace_period: 13m # above AUDIT_RUN_TIMEOUT_MINUTES (12): a deploy lets a run finish
-    deploy:
-      resources:
-        limits: { memory: 1536M }
+
+  # The modular overlay enables extraction without the original API or database.
+  idp-worker:
+    <<: *idp-worker
+    profiles: [standalone-idp]
+    command: ["python", "-m", "repody.extraction_worker"]
+    depends_on: *idp-worker-deps
+    environment:
+      <<: [*idp-env, *idp-worker-env]
+      AUDIT_S3_SOURCE_BUCKETS: fraud-artifacts
+      OTEL_SERVICE_NAME: repody-idp-worker
 
   # The only way in: an outbound connection to Cloudflare. Public hostnames and the services they
   # reach are set on the tunnel in Cloudflare (deploy/vps/README.md, "Cloudflare Tunnel").
