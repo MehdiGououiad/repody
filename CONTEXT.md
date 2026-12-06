@@ -32,7 +32,7 @@ llama-server on a laptop ([docs/EXTRACTION.md](./docs/EXTRACTION.md)).
 
 ## Core workflow lifecycle
 
-Fresh [modular Compose installs](./docs/LOCAL.md#modular-compose-profiles-core--idp--fraud-shield)
+Fresh [modular Compose installs](./docs/LOCAL.md#choose-modules)
 run Core plus the selected IDP and Fraud workers. Core owns cases, workflow versions, pipeline
 state, rules and approvals. Hatchet schedules each worker task. Workers read source artifacts
 and write results in object storage. Core records the result and any review decision.

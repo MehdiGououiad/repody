@@ -33,7 +33,8 @@ const requested = (process.env.COMPOSE_PROFILES ?? "idp,fraud")
   .map((name) => name.trim());
 const enabled = modules.filter((name) => requested.includes(name));
 const project = process.env.COMPOSE_PROJECT_NAME || "repody-local";
-const envFile = path.resolve(ROOT, process.env.REPODY_LOCAL_ENV_FILE || ".env.platform.local");
+const localEnvName = ".env.platform.local";
+const envFile = path.resolve(ROOT, process.env.REPODY_LOCAL_ENV_FILE || localEnvName);
 const llamaPaths = path.join(ROOT, "deploy/llamacpp/paths.local.env");
 const dev = command === "dev";
 
@@ -79,6 +80,7 @@ const keycloakPort = settings.KEYCLOAK_PORT || "8080";
 const webUrl = `http://localhost:${webPort}`;
 const issuer = `http://localhost:${keycloakPort}/realms/repody`;
 const repository = settings.REPODY_IMAGE_REGISTRY?.replace(/\/$/, "") || "";
+const imagePrefix = repository ? `${repository}/` : "";
 const tag = settings.REPODY_IMAGE_TAG || "dev";
 const modelUrl = settings.AUDIT_INFERENCE_BASE_URL;
 const withHostModel =
@@ -94,7 +96,7 @@ const composeEnv = {
   ...Object.fromEntries(
     images.map((name) => [
       `REPODY_${name.toUpperCase()}_IMAGE`,
-      `${repository ? `${repository}/` : ""}repody-${name}:${tag}`,
+      `${imagePrefix}repody-${name}:${tag}`,
     ]),
   ),
   COMPOSE_PROFILES: [...enabled, "oidc"].join(","),
@@ -135,13 +137,35 @@ function compose(...args) {
 
 function ensureEnv() {
   if (fs.existsSync(envFile)) return;
-  run(
-    resolveExecutable("uv"),
-    ["run", "--locked", "python", "deploy/scripts/local-platform-env.py", envFile],
-    {
-      inherit: true,
-    },
-  );
+  const directory = fs.mkdtempSync(path.join(path.dirname(envFile), ".env.platform.tmp-"));
+  const generated = path.join(directory, localEnvName);
+  try {
+    const result = run(
+      resolveExecutable("uv"),
+      [
+        "run",
+        "--locked",
+        "--project",
+        ROOT,
+        "python",
+        path.join(ROOT, "deploy/scripts/local-platform-env.py"),
+      ],
+      { cwd: directory, inherit: true, allowFail: true },
+    );
+    if (result.status !== 0) throw new Error("Could not generate local Compose credentials.");
+    try {
+      // Publish the complete private file without replacing credentials from another setup.
+      fs.linkSync(generated, envFile);
+    } catch (error) {
+      if (error.code !== "EEXIST" || !fs.statSync(envFile, { throwIfNoEntry: false })?.isFile()) {
+        throw error;
+      }
+      return;
+    }
+  } finally {
+    fs.rmSync(generated, { force: true });
+    fs.rmdirSync(directory);
+  }
   console.log(`Created ${path.relative(ROOT, envFile)}`);
 }
 
@@ -159,7 +183,8 @@ function buildImages() {
     if (command === "setup" && !flags["no-pull"]) compose("pull", "--policy", "missing");
     return;
   }
-  const target = enabled.length === 2 ? "platform" : enabled[0] === "fraud" ? "fraud-only" : "idp";
+  const singleModuleTargets = { idp: "idp", fraud: "fraud-only" };
+  const target = enabled.length === 2 ? "platform" : singleModuleTargets[enabled[0]];
   const env = {
     REPODY_IMAGE_REGISTRY: "",
     REPODY_IMAGE_TAG: tag,
