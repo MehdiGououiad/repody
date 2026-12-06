@@ -228,15 +228,15 @@ Installations running the original IDP API use these settings until they move to
 
 | Variable                              | Default        | Purpose                                                            |
 | ------------------------------------- | -------------- | ------------------------------------------------------------------ |
-| `AUDIT_KEYCLOAK_INTERNAL_ISSUER`       | —              | Keycloak realm URL reachable from the API container.                |
-| `AUDIT_KEYCLOAK_ADMIN_CLIENT_ID`       | `repody-admin` | Service account client for tenant and member administration.       |
-| `AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET`   | —              | Service account secret for tenant and member administration.       |
-| `AUDIT_ACCESS_REQUESTS_ENABLED`        | `false`        | Enable the public access-request route on the IDP API.             |
-| `AUDIT_TURNSTILE_SECRET`               | —              | Verify Turnstile challenges. Required for hosted public intake.    |
-| `AUDIT_ACCESS_REQUESTS_PER_HOUR`       | `5`            | Maximum public access requests from one network in an hour.        |
-| `AUDIT_ACCESS_REQUEST_RETENTION_DAYS`  | `90`           | Days to keep declined access requests.                             |
-| `AUDIT_CREDIT_LOW_BALANCE`             | `20`           | Balance below which the original IDP API reports a credit warning. |
-| `AUDIT_GPU_DOLLARS_PER_HOUR`           | `1.10`         | USD per GPU-hour for the original IDP API's spend estimate.        |
+| `AUDIT_KEYCLOAK_INTERNAL_ISSUER`      | —              | Keycloak realm URL reachable from the API container.               |
+| `AUDIT_KEYCLOAK_ADMIN_CLIENT_ID`      | `repody-admin` | Service account client for tenant and member administration.       |
+| `AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET`  | —              | Service account secret for tenant and member administration.       |
+| `AUDIT_ACCESS_REQUESTS_ENABLED`       | `false`        | Enable the public access-request route on the IDP API.             |
+| `AUDIT_TURNSTILE_SECRET`              | —              | Verify Turnstile challenges. Required for hosted public intake.    |
+| `AUDIT_ACCESS_REQUESTS_PER_HOUR`      | `5`            | Maximum public access requests from one network in an hour.        |
+| `AUDIT_ACCESS_REQUEST_RETENTION_DAYS` | `90`           | Days to keep declined access requests.                             |
+| `AUDIT_CREDIT_LOW_BALANCE`            | `20`           | Balance below which the original IDP API reports a credit warning. |
+| `AUDIT_GPU_DOLLARS_PER_HOUR`          | `1.10`         | USD per GPU-hour for the original IDP API's spend estimate.        |
 
 ## Core Spine (`REPODY_CORE_*`)
 
