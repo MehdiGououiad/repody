@@ -6,13 +6,15 @@ from repody_common.keycloak import InvalidTokenError as InvalidTokenError
 from repody_common.keycloak import verify_keycloak_identity
 from repody_core.settings import get_settings
 
+_CREDITS_READ = "credits:read"
+
 CORE_PERMISSIONS: dict[str, frozenset[str]] = {
     "viewer": frozenset({"case:read", "approval:read", "audit:read"}),
     "operator": frozenset(
         {
             "case:read",
             "case:write",
-            "credits:read",
+            _CREDITS_READ,
             "approval:read",
             "approval:make",
             "audit:read",
@@ -31,7 +33,7 @@ CORE_PERMISSIONS: dict[str, frozenset[str]] = {
             "case:read",
             "case:write",
             "workflow:delete",
-            "credits:read",
+            _CREDITS_READ,
             "approval:read",
             "approval:make",
             "approval:check",
@@ -43,7 +45,7 @@ CORE_PERMISSIONS: dict[str, frozenset[str]] = {
             "case:read",
             "case:write",
             "workflow:delete",
-            "credits:read",
+            _CREDITS_READ,
             "approval:read",
             "approval:make",
             "approval:check",

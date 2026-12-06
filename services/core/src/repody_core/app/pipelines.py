@@ -137,6 +137,39 @@ async def start_pipeline(
     return await dispatch_prepared_pipeline(store, dispatcher, run, task_input)
 
 
+def _assert_client_source_uploads(
+    case: CaseResponse, stages: list[PipelineStage], *, is_platform_admin: bool
+) -> None:
+    if is_platform_admin or not any(stage.kind in STAGE_REQUIRED_MODULE for stage in stages):
+        return
+    if any(
+        artifact.kind == "source_document"
+        and (artifact.module != "core" or not artifact.storage_key.startswith(f"cases/{case.id}/"))
+        for artifact in case.artifacts
+    ):
+        raise ForbiddenError("Client pipeline sources must be uploaded to this case.")
+
+
+async def _resolve_requested_stages(
+    store: CoreStore,
+    request: StartPipelineRequest,
+    *,
+    account_id: str | None,
+    state: EntitlementState,
+) -> list[PipelineStage]:
+    stages: list[PipelineStage] = []
+    for requested in request.stages:
+        if isinstance(requested, IdpWorkflowStageRequest):
+            if not state.has_module("idp"):
+                raise ForbiddenError(
+                    "Module 'idp' is not enabled and licensed for this installation."
+                )
+            stages.append(await resolve_workflow_stage(store, requested, account=account_id))
+        else:
+            stages.append(requested)
+    return stages
+
+
 async def prepare_pipeline(
     store: CoreStore,
     entitlements: EntitlementProvider,
@@ -157,30 +190,11 @@ async def prepare_pipeline(
         raise NotFoundError(f"Case {case_id} was not found.")
 
     state = entitlements.current()
-    stages: list[PipelineStage] = []
-    for requested in request.stages:
-        if isinstance(requested, IdpWorkflowStageRequest):
-            if not state.has_module("idp"):
-                raise ForbiddenError(
-                    "Module 'idp' is not enabled and licensed for this installation."
-                )
-            stages.append(await resolve_workflow_stage(store, requested, account=case.account_id))
-        else:
-            stages.append(requested)
+    stages = await _resolve_requested_stages(
+        store, request, account_id=case.account_id, state=state
+    )
     await _validate_stages(store, case, stages, state)
-    if (
-        not is_platform_admin
-        and any(stage.kind in STAGE_REQUIRED_MODULE for stage in stages)
-        and any(
-            artifact.kind == "source_document"
-            and (
-                artifact.module != "core"
-                or not artifact.storage_key.startswith(f"cases/{case.id}/")
-            )
-            for artifact in case.artifacts
-        )
-    ):
-        raise ForbiddenError("Client pipeline sources must be uploaded to this case.")
+    _assert_client_source_uploads(case, stages, is_platform_admin=is_platform_admin)
 
     case_ref = CaseRef(
         case_id=case.id,
@@ -603,15 +617,57 @@ async def _run_idp_extractions(
     return await invoker.extract_documents(inputs, stage_id=stage_id)
 
 
-async def build_idp_stage_record(
+async def _read_stage_reports_and_rules(
     payload: FinalizeIdpStageInput,
+    reports: list[ArtifactRef],
     *,
     storage: CaseArtifactStorage | None,
-) -> tuple[PipelineStageRecord, FinalizeIdpStageOutput]:
-    """Read IDP reports from S3, evaluate Core rules, and build the durable stage record."""
+    initial_status: str,
+    output: dict[str, Any],
+) -> tuple[str, dict[str, Any], dict[str, IdpDocumentContext]]:
     stage = payload.stage
-    results = payload.extraction_results
-    documents = []
+    if not (stage.rules or payload.carry_fields or initial_status == "warning"):
+        return initial_status, {}, {}
+    if storage is None:
+        raise RuntimeError("Storage is required to read extraction reports.")
+
+    extracted: dict[str, Any] = {}
+    contexts: dict[str, IdpDocumentContext] = {}
+    rule_documents: list[Document] = []
+    for position, (entry, ref) in enumerate(zip(stage.documents, reports, strict=True), 1):
+        report = await read_extraction_report(storage, ref)
+        document_type = entry.template.document_type
+        # The ordinal keeps repeated templates distinct in approvals and downstream tasks.
+        name = field_key(document_type or entry.template.id) or "document"
+        key = f"{name}_{position}"
+        extracted[key] = report.fields
+        contexts[key] = IdpDocumentContext(
+            document_type=document_type or None,
+            locale=stage.locale,
+            second_read=report.meta.second_read,
+            unconfirmed_fields=sorted(report.meta.unconfirmed),
+        )
+        if stage.rules:
+            rule_documents.append(
+                Document(id=entry.artifact_id, document_type=document_type, data=report.fields)
+            )
+    status = initial_status
+    if stage.rules:
+        outcome, counts, rule_report = await evaluate_document_rules(
+            stage, rule_documents, storage, case_id=payload.case_id
+        )
+        output.update(rule_counts=counts, rule_report=rule_report.model_dump(mode="json"))
+        reports.append(rule_report)
+        if outcome != "passed":
+            status = outcome
+    return status, extracted, contexts
+
+
+def _validate_idp_reports(
+    stage: IdpDocumentsStage | PublishedWorkflowStage,
+    results: list[IdpExtractDocumentOutput],
+) -> list[dict[str, Any]]:
+    documents: list[dict[str, Any]] = []
     for entry, result in zip(stage.documents, results, strict=True):
         if (
             result.report.source_artifact_id != entry.artifact_id
@@ -620,44 +676,28 @@ async def build_idp_stage_record(
         ):
             raise ValueError("IDP returned a report for a different source.")
         documents.append({"template_id": entry.template.id, **result.model_dump(mode="json")})
+    return documents
+
+
+async def build_idp_stage_record(
+    payload: FinalizeIdpStageInput,
+    *,
+    storage: CaseArtifactStorage | None,
+) -> tuple[PipelineStageRecord, FinalizeIdpStageOutput]:
+    """Read IDP reports from S3, evaluate Core rules, and build the durable stage record."""
+    stage = payload.stage
+    results = payload.extraction_results
+    documents = _validate_idp_reports(stage, results)
     reports = [result.report for result in results]
     pages_processed = sum(result.pages_processed for result in results)
     output: dict[str, Any] = {
         "documents": documents,
         "pages_processed": pages_processed,
     }
-    status = "warning" if any(item.requires_review for item in results) else "passed"
-    extracted: dict[str, Any] = {}
-    contexts: dict[str, IdpDocumentContext] = {}
-    rule_documents: list[Document] = []
-    if stage.rules or payload.carry_fields or status == "warning":
-        if storage is None:
-            raise RuntimeError("Storage is required to read extraction reports.")
-        for position, (entry, ref) in enumerate(zip(stage.documents, reports, strict=True), 1):
-            report = await read_extraction_report(storage, ref)
-            document_type = entry.template.document_type
-            # The ordinal keeps repeated templates distinct in approvals and downstream tasks.
-            name = field_key(document_type or entry.template.id) or "document"
-            key = f"{name}_{position}"
-            extracted[key] = report.fields
-            contexts[key] = IdpDocumentContext(
-                document_type=document_type or None,
-                locale=stage.locale,
-                second_read=report.meta.second_read,
-                unconfirmed_fields=sorted(report.meta.unconfirmed),
-            )
-            if stage.rules:
-                rule_documents.append(
-                    Document(id=entry.artifact_id, document_type=document_type, data=report.fields)
-                )
-        if stage.rules:
-            outcome, counts, rule_report = await evaluate_document_rules(
-                stage, rule_documents, storage, case_id=payload.case_id
-            )
-            output.update(rule_counts=counts, rule_report=rule_report.model_dump(mode="json"))
-            reports.append(rule_report)
-            if outcome != "passed":
-                status = outcome
+    initial_status = "warning" if any(item.requires_review for item in results) else "passed"
+    status, extracted, contexts = await _read_stage_reports_and_rules(
+        payload, reports, storage=storage, initial_status=initial_status, output=output
+    )
     handoff_fields = extracted if payload.carry_fields or status == "warning" else None
     if handoff_fields is not None:
         _check_extracted_fields_size(handoff_fields, contexts)

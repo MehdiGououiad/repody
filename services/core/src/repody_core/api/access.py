@@ -51,6 +51,11 @@ def _client_ip(request: Request, *, trust_cf: bool) -> str | None:
 @router.post(
     "/access-requests",
     status_code=202,
+    responses={
+        400: {"description": "Anti-robot Turnstile verification failed."},
+        404: {"description": "Access intake is disabled."},
+        429: {"description": "Hourly intake limit exceeded for this network."},
+    },
     # FastAPI limits the body before verifying the challenge.
     max_body_size=32 * 1024,  # NOSONAR(S930)
 )

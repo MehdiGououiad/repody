@@ -43,6 +43,31 @@ def _pipeline_to_scan_job(run: PipelineRunResponse) -> FraudScanJobResponse:
     )
 
 
+async def _create_scan_case(
+    store: CoreStore,
+    storage: CaseArtifactStorage,
+    *,
+    actor_sub: str,
+    account_id: str | None,
+    uploads: tuple[app_cases.SourceUpload, ...],
+    extracted_data: dict[str, Any] | None,
+    external_ref: str | None,
+    is_platform_admin: bool,
+) -> Any:
+    payload: dict[str, Any] = {"extracted_data": extracted_data} if extracted_data else {}
+    return await app_cases.create_case(
+        store,
+        actor_sub=actor_sub,
+        account_id=account_id,
+        request=CreateCaseRequest(external_ref=external_ref, input_payload=payload),
+        uploads=uploads,
+        storage=storage,
+        is_platform_admin=is_platform_admin,
+        commit=False,
+        record_audit=False,
+    )
+
+
 async def submit_fraud_scan(
     store: CoreStore,
     dispatcher: PipelineDispatcher,
@@ -65,10 +90,11 @@ async def submit_fraud_scan(
     if not uploads and case_id is None:
         raise CoreError(422, "Provide a document file or a case with a source document.")
 
-    case = None
-    if case_id is not None and not uploads:
-        case = await app_cases.get_case(store, case_id=case_id, account_id=account_id)
-
+    case = (
+        await app_cases.get_case(store, case_id=case_id, account_id=account_id)
+        if case_id is not None and not uploads
+        else None
+    )
     clean_idem = (idempotency_key or "").strip() or None
     scan_account = case.account_id if case is not None else account_id
     existing = await app_pipelines.find_pipeline_submission(
@@ -79,22 +105,15 @@ async def submit_fraud_scan(
 
     created_new_case = case is None
     if case is None:
-        payload: dict[str, Any] = {}
-        if extracted_data:
-            payload["extracted_data"] = extracted_data
-        case = await app_cases.create_case(
+        case = await _create_scan_case(
             store,
+            storage,
             actor_sub=actor_sub,
             account_id=account_id,
-            request=CreateCaseRequest(
-                external_ref=case_id,
-                input_payload=payload,
-            ),
             uploads=uploads,
-            storage=storage,
+            extracted_data=extracted_data,
+            external_ref=case_id,
             is_platform_admin=is_platform_admin,
-            commit=False,
-            record_audit=False,
         )
 
     try:

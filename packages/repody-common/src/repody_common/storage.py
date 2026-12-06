@@ -38,6 +38,18 @@ class ObjectAccessDeniedError(PermissionError):
     """Object storage rejected access to the requested object."""
 
 
+def _read_limited_body(response: dict[str, Any], max_bytes: int | None) -> bytes:
+    with closing(response["Body"]) as body:
+        if max_bytes is None:
+            return body.read()
+        if (response.get("ContentLength") or 0) > max_bytes:
+            raise ObjectTooLargeError("Artifact exceeds the read limit.")
+        data = body.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise ObjectTooLargeError("Artifact exceeds the read limit.")
+        return data
+
+
 class S3ObjectStore:
     """Thread-safe boto3 S3 wrapper running blocking calls in ``asyncio.to_thread``."""
 
@@ -159,15 +171,7 @@ class S3ObjectStore:
                 if code in ACCESS_DENIED_CODES:
                     raise ObjectAccessDeniedError("Artifact object access denied.") from exc
                 raise
-            with closing(response["Body"]) as body:
-                if max_bytes is None:
-                    return body.read()
-                if (response.get("ContentLength") or 0) > max_bytes:
-                    raise ObjectTooLargeError("Artifact exceeds the read limit.")
-                data = body.read(max_bytes + 1)
-                if len(data) > max_bytes:
-                    raise ObjectTooLargeError("Artifact exceeds the read limit.")
-                return data
+            return _read_limited_body(response, max_bytes)
 
         return await asyncio.to_thread(_get)
 

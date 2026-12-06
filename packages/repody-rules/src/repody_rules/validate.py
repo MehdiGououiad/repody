@@ -5,6 +5,7 @@ operators or literals that do not fit the types they read.
 """
 
 from collections.abc import Iterator
+from typing import Any
 
 from repody_rules.describe import describe
 from repody_rules.model import (
@@ -340,8 +341,7 @@ def _predicate(node: Predicate, scope: Scope, path: str, depth: int = 0) -> Iter
             yield from _typed(b, DATE_TYPES, "date", scope, f"{path}.right", depth + 1)
 
 
-def validate_definition(definition: Definition) -> list[Issue]:
-    """Every problem that keeps the definition from being saved; empty when it can be."""
+def _validate_definition_header(definition: Definition) -> list[Issue]:
     issues: list[Issue] = []
     if definition.locale:
         try:
@@ -376,19 +376,29 @@ def validate_definition(definition: Definition) -> list[Issue]:
                     message=f"Schema fields may be nested at most {MAX_SCHEMA_DEPTH} levels deep.",
                 )
             )
+    return issues
+
+
+def _validate_rule_issues(rule: Any, schema: Schema) -> list[Issue]:
+    # Names resolve against every document, as in 1.0 (evaluation reads only appliesTo's).
+    scope = Scope(schema, list(schema.documents))
+    found: list[Found] = []
+    if not rule.conditions:
+        found.append(("conditions", "no_conditions", "Add at least one condition."))
+    if rule.each and field_key(rule.each) not in schema.documents:
+        found.append(("each", "unknown_document", f"No document is a {rule.each}."))
+    for doc_id in rule.applies_to:
+        if doc_id not in schema.ids:
+            found.append(("appliesTo", "unknown_document", f"No document has id {doc_id}."))
+    for i, condition in enumerate(rule.conditions):
+        found += _predicate(condition, scope, f"conditions[{i}]")
+    return [Issue(rule_id=rule.id, path=p, code=c, message=m) for p, c, m in found]
+
+
+def validate_definition(definition: Definition) -> list[Issue]:
+    """Every problem that keeps the definition from being saved; empty when it can be."""
+    issues = _validate_definition_header(definition)
     schema = Schema.of(definition)
     for rule in definition.rules:
-        # Names resolve against every document, as in 1.0 (evaluation reads only appliesTo's).
-        scope = Scope(schema, list(schema.documents))
-        found: list[Found] = []
-        if not rule.conditions:
-            found.append(("conditions", "no_conditions", "Add at least one condition."))
-        if rule.each and field_key(rule.each) not in schema.documents:
-            found.append(("each", "unknown_document", f"No document is a {rule.each}."))
-        for doc_id in rule.applies_to:
-            if doc_id not in schema.ids:
-                found.append(("appliesTo", "unknown_document", f"No document has id {doc_id}."))
-        for i, condition in enumerate(rule.conditions):
-            found += _predicate(condition, scope, f"conditions[{i}]")
-        issues += (Issue(rule_id=rule.id, path=p, code=c, message=m) for p, c, m in found)
+        issues.extend(_validate_rule_issues(rule, schema))
     return issues

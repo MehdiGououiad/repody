@@ -38,6 +38,7 @@ from repody_core.schemas.pipelines import (
 _STAGES_ADAPTER: TypeAdapter[list[RecordedPipelineStage]] = TypeAdapter(list[RecordedPipelineStage])
 _FRAUD_STAGE_KINDS = ("fraud_scan", "fraud_pre_check", "fraud_post_verify")
 _TERMINAL_PIPELINE_STATUSES = frozenset({"done", "rejected", "failed", "cancelled"})
+_TERMINAL_STATE_ERROR = "Pipeline already reached a terminal state."
 _STAGE_KIND_TO_MODE: dict[str, FraudAnalysisMode] = {
     "fraud_scan": "standalone",
     "fraud_pre_check": "pre_check",
@@ -294,7 +295,7 @@ class PipelinesRepoMixin(CreditsRepoMixin):
             if run.status == status:
                 await self._session.commit()
                 return
-            raise ConflictError("Pipeline already reached a terminal state.")
+            raise ConflictError(_TERMINAL_STATE_ERROR)
         if hatchet_run_id:
             if run.hatchet_run_id not in (None, hatchet_run_id):
                 raise ConflictError("Another Hatchet run owns this pipeline.")
@@ -360,7 +361,7 @@ class PipelinesRepoMixin(CreditsRepoMixin):
             await self._session.commit()
             return stage_result_to_schema(existing)
         if run.finished_at is not None:
-            raise ConflictError("Pipeline already reached a terminal state.")
+            raise ConflictError(_TERMINAL_STATE_ERROR)
         if record.generated_artifacts:
             # Serialize artifact positions across independent runs of one case.
             await self._session.get(Case, run.case_id, with_for_update={"key_share": True})
@@ -441,7 +442,7 @@ class PipelinesRepoMixin(CreditsRepoMixin):
             if run.status == "cancelled":
                 await self._session.commit()
                 return pipeline_to_schema(run)
-            raise ConflictError("Pipeline already reached a terminal state.")
+            raise ConflictError(_TERMINAL_STATE_ERROR)
         await self._update_pipeline_status(run, "cancelled")
         await self._append_audit(
             actor_sub=actor_sub,
