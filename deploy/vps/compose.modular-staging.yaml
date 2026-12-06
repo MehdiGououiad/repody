@@ -128,7 +128,10 @@ services:
       core-migrate: { condition: service_completed_successfully }
       hatchet-token: { condition: service_completed_successfully }
       seaweedfs: { condition: service_healthy }
-    environment: *core-env
+    environment:
+      <<: *core-env
+      REPODY_CORE_KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/realms/repody
+      REPODY_CORE_KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?}
     volumes: [hatchet-token:/run/hatchet:ro]
     healthcheck: *api-health
     deploy:

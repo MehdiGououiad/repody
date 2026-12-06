@@ -174,6 +174,10 @@ jobs:
           # directory or variable stops here instead of recreating the other stack.
           named="$(remote "grep '^COMPOSE_PROJECT_NAME=' ${DIR}/.env | cut -d= -f2-" || true)"
           [ "${named:-repody}" = "${PROJECT}" ] || { echo "::error::${DIR}/.env is project '${named:-repody}', not ${PROJECT}"; exit 1; }
+          if [[ "$MODULAR_STAGING" == true ]] && ! remote "grep -q '^TESTER_CLIENT_SECRET=.' ${DIR}/.env"; then
+            echo "::error::Modular staging needs its tester account before deploying. See the VPS tools guide."
+            exit 1
+          fi
           echo "${TARGET}: ${DIR}, project ${PROJECT}"
 
       - name: Back up the databases
@@ -297,16 +301,18 @@ jobs:
           fi
 
           app="https://${APP_HOST}"
+          health_path=/api/v1/healthz
+          if [[ "$MODULAR_STAGING" == true ]]; then health_path=/api/core/v1/healthz; fi
           for _ in $(seq 1 12); do
-            get -fsS --max-time 10 -o /dev/null "${app}/api/v1/healthz" && break
+            get -fsS --max-time 10 -o /dev/null "${app}${health_path}" && break
             sleep 10
           done
-          get -fsS --max-time 10 -o /dev/null "${app}/api/v1/healthz" || fail "${app}/api/v1/healthz does not answer"
+          get -fsS --max-time 10 -o /dev/null "${app}${health_path}" || fail "${app}${health_path} does not answer"
 
           signin="$(get -fsS --max-time 15 -X POST "${app}/api/auth/sign-in/social" \
             -H 'content-type: application/json' -H "origin: ${app}" \
             -d '{"provider":"keycloak","callbackURL":"/dashboard","disableRedirect":true}')"
-          [[ "${signin}" == *'/protocol/openid-connect/auth'* ]] || fail "sign-in returns no Keycloak URL: ${signin:0:200}"
+          [[ "${signin}" == *'/protocol/openid-connect/auth'* ]] || fail "sign-in returns no Keycloak URL"
 
           headers="$(get -fsS --max-time 10 -D - -o /dev/null "${app}/login" | tr -d '\r')"
           grep -qi '^strict-transport-security:' <<<"${headers}" || fail "no HSTS header"
@@ -330,19 +336,30 @@ jobs:
           fi
           echo "release ${VERSION} on ${TARGET}: running, migrated, answering, signing in, headers and CORS in place"
 
-      # One real run as the stack's tester account (deploy/keycloak/setup-tester-client.sh), when
-      # it has one: a document through extraction on the GPU, its credits, and its isolation.
+      # One real extraction with the tester account. Modular staging also verifies Core and Fraud.
       - name: Smoke test
         timeout-minutes: 20
         run: |
           remote() { tailscale ssh "deploy@${HOST}" "$@"; }
+          compose="docker compose -p ${PROJECT} --env-file .env --env-file release.env -f compose.yaml"
+          service=api
+          smoke_mode=
+          if [[ "$MODULAR_STAGING" == true ]]; then
+            compose+=" -f compose.modular-staging.yaml"
+            service=worker
+            smoke_mode=--core
+          fi
           if ! remote "grep -q '^TESTER_CLIENT_SECRET=.' ${DIR}/.env"; then
+            if [[ "$MODULAR_STAGING" == true ]]; then
+              echo "::error::Modular staging smoke test requires the tester account."
+              exit 1
+            fi
             echo "::notice::${TARGET} has no tester account: no smoke test (deploy/vps/README.md, \"Tools\")"
             exit 0
           fi
           # The secret goes through the environment, never a command line (visible in ps).
           remote "cd ${DIR} && export TESTER_CLIENT_SECRET=\$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-) \
-            && docker compose -p ${PROJECT} --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET api python - < tools/smoke_test.py" \
+            && ${compose} exec -T -e TESTER_CLIENT_SECRET ${service} python - ${smoke_mode} < tools/smoke_test.py" \
             | grep -v '^{'
 
       # Every deploy of either stack pulls a new set of images and nothing else removes old

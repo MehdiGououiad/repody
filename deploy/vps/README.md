@@ -239,8 +239,20 @@ export TESTER_CLIENT_SECRET=$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-)
 docker compose --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET api python - < tools/smoke_test.py
 ```
 
-The test company (`client-repody-test`) shows in Admin like any client: its credits are topped up
-automatically when low (100 at a time), and its runs count in the GPU spend.
+The test company (`client-repody-test`) appears in Admin. The original API test tops up its own
+credits when low. Modular staging records the extraction charge in Core's ledger.
+
+On modular staging, the deploy requires the tester account and probes Core's public health
+route. The smoke test reuses a published fixture workflow and submits one invoice through
+the web integration route. It downloads the IDP report, checks the tenant credit ledger,
+then runs Fraud on the same case and reads the result from Core. To run this staging check
+by hand from the staging directory:
+
+```bash
+export TESTER_CLIENT_SECRET=$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-)
+docker compose --env-file .env --env-file release.env -f compose.yaml -f compose.modular-staging.yaml \
+  exec -T -e TESTER_CLIENT_SECRET worker python - --core < tools/smoke_test.py
+```
 
 ## Releasing
 
@@ -270,15 +282,16 @@ Tags → v1.6.2_) with that version and the target `production`.
 
 The [modular staging overlay](compose.modular-staging.yaml) adds Core and Fraud to the existing
 IDP stack. IDP, Keycloak and Hatchet keep their existing database and shared storage. The new
-Core and Fraud logical databases have separate roles on a staging-only pgvector service and
-volume. The deploy verifies and pins the Core and Fraud image digests, checks both migrations,
+Core database has a separate role on a staging-only pgvector service. Fraud runs as a
+worker. The deploy verifies and pins the Core and Fraud image digests, checks both migrations,
 and retains pre-deploy database dumps for the modular service separately.
 
 Before the first modular staging deployment:
 
 1. Prepare the optional modular staging settings in [env.example](env.example) in staging's
    protected environment file. Use a license that grants IDP and Fraud. The staging deploy
-   writes the pinned image settings to the release file.
+   writes the pinned image settings to the release file. Configure the tester account with
+   `sh tools/setup-tester-client.sh` before enabling the overlay.
 2. Set the GitHub **staging** environment variable `REPODY_MODULAR_STAGING` to `true` after the
    staging settings are in place.
 3. Run the normal staging deployment. Confirm both modules appear after sign-in. In a test
