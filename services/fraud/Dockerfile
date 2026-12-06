@@ -18,7 +18,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Upgrade Debian security packages, install jemalloc (it returns parsing memory to the OS where
 # glibc arenas keep it), then drop base-image pip (vendored msgpack/setuptools). pypdfium2 and
 # Pillow ship their own native libraries.
-RUN apt-get update \
+ARG APT_SECURITY_EPOCH=2026-12-06
+RUN : "${APT_SECURITY_EPOCH}" \
+    && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       libjemalloc2 \
