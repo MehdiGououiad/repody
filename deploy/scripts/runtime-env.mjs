@@ -36,10 +36,10 @@ export function uvBackend(args, { dev = false } = {}) {
   ];
 }
 
-/** spawnSync from the repo root; exits with the child's status unless `allowFail`. */
+/** Run from the repo root by default and exit with the child's status unless `allowFail`. */
 export function run(cmd, args, opts = {}) {
   const result = spawnSync(cmd, args, {
-    cwd: ROOT,
+    cwd: opts.cwd ?? ROOT,
     encoding: "utf8",
     stdio: opts.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
     shell: false,
