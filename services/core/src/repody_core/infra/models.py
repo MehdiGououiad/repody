@@ -20,9 +20,49 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from repody_common.contracts import ArtifactKind, FraudSeverity, ModuleSource
 from repody_core.infra.db import Base, CreatedAt, UpdatedAt, UtcDateTime
+from repody_core.schemas.access import AccessStatus
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import CaseStatus, PipelineStatus
 from repody_core.schemas.pipelines import PipelineKind
+
+
+class AccessRequest(Base):
+    __tablename__ = "access_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('new', 'approved', 'declined')", name="ck_access_requests_valid_status"
+        ),
+        Index(
+            "ix_access_requests_pending_email",
+            "email",
+            unique=True,
+            postgresql_where=text("status = 'new'"),
+        ),
+        Index("ix_access_requests_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(254))
+    company: Mapped[str] = mapped_column(String(200))
+    sector: Mapped[str] = mapped_column(String(100))
+    message: Mapped[str] = mapped_column(Text)
+    locale: Mapped[str] = mapped_column(String(2))
+    status: Mapped[AccessStatus] = mapped_column(String(10))
+    note: Mapped[str] = mapped_column(Text)
+    account_id: Mapped[str | None]
+    decided_by: Mapped[str | None]
+    created_at: Mapped[CreatedAt]
+    decided_at: Mapped[UtcDateTime | None]
+
+
+class AccessRequestWindow(Base):
+    __tablename__ = "access_request_windows"
+    __table_args__ = (Index("ix_access_request_windows_started", "started_at"),)
+
+    network_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    started_at: Mapped[UtcDateTime] = mapped_column(primary_key=True)
+    accepted: Mapped[int]
 
 
 class Workflow(Base):

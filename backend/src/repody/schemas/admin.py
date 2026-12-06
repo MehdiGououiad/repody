@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import Field
 from repody_common.tenant_identity import CLIENT_ROLES as CLIENT_ROLES
+from repody_common.tenant_identity import CLIENT_SLUG as CLIENT_SLUG
 from repody_common.tenant_identity import ClientRole as ClientRole
 from repody_common.tenant_identity import Email as Email
 
@@ -26,8 +27,6 @@ AdminAction = Literal[
     "request.approved",
     "request.declined",
 ]
-# What follows "client-" in a group name: lowercase letters, digits and dashes.
-CLIENT_SLUG = r"^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$"
 
 
 class ClientCreate(CamelModel):

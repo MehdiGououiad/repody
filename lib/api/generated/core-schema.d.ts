@@ -561,6 +561,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit
+         * @description Accept the public contact form when access intake is enabled.
+         */
+        post: operations["submit_v1_access_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Requests
+         * @description Read access requests for platform administrators.
+         */
+        get: operations["list_requests_v1_admin_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve
+         * @description Approve the request and record the starting grant in Core.
+         */
+        post: operations["approve_v1_admin_requests__request_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/requests/{request_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline
+         * @description Decline a request without provisioning a member.
+         */
+        post: operations["decline_v1_admin_requests__request_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fraud/scans": {
         parameters: {
             query?: never;
@@ -808,6 +888,86 @@ export interface components {
             kind: "abs";
             /** Value */
             value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+        };
+        /** AccessApproval */
+        AccessApproval: {
+            request: components["schemas"]["AccessRequestView"];
+            /** User Id */
+            user_id: string;
+            invited?: components["schemas"]["TenantMemberCredential"] | null;
+        };
+        /**
+         * AccessRequestInput
+         * @description The existing public contact form's wire contract.
+         */
+        AccessRequestInput: {
+            /** Name */
+            name: string;
+            /** Email */
+            email: string;
+            /** Company */
+            company: string;
+            /**
+             * Sector
+             * @default
+             */
+            sector: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Locale
+             * @default fr
+             * @enum {string}
+             */
+            locale: "fr" | "en";
+            /**
+             * Consent
+             * @constant
+             */
+            consent: true;
+            /**
+             * Turnstiletoken
+             * @default
+             */
+            turnstileToken: string;
+        };
+        /** AccessRequestView */
+        AccessRequestView: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Email */
+            email: string;
+            /** Company */
+            company: string;
+            /** Sector */
+            sector: string;
+            /** Message */
+            message: string;
+            /** Locale */
+            locale: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "approved" | "declined";
+            /** Note */
+            note: string;
+            /** Account Id */
+            account_id: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
         };
         /** AccountUsage */
         AccountUsage: {
@@ -1060,6 +1220,22 @@ export interface components {
             updated_at: string;
             /** Overrides */
             overrides?: components["schemas"]["FieldOverrideResponse"][];
+        };
+        /** ApproveAccessRequest */
+        ApproveAccessRequest: {
+            /** Slug */
+            slug: string;
+            /**
+             * Role
+             * @default admin
+             * @enum {string}
+             */
+            role: "viewer" | "operator" | "admin";
+            /**
+             * Credits
+             * @default 200
+             */
+            credits: number;
         };
         /**
          * Arithmetic
@@ -1643,6 +1819,14 @@ export interface components {
              * @default 0
              */
             years: number;
+        };
+        /** DeclineAccessRequest */
+        DeclineAccessRequest: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** DocumentDef */
         "DocumentDef-Input": {
@@ -4113,6 +4297,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenantMemberCredential"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_v1_access_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessRequestInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_requests_v1_admin_requests_get: {
+        parameters: {
+            query?: {
+                status?: ("new" | "approved" | "declined") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_v1_admin_requests__request_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessApproval"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_v1_admin_requests__request_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclineAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestView"];
                 };
             };
             /** @description Validation Error */

@@ -81,6 +81,8 @@ payloads, and Core and the agents restart at different moments.
 - Core can invite, update, and remove tenant members and rotate temporary credentials.
   Member changes check exact tenant group membership and effective Keycloak roles. Core
   serializes concurrent changes to the same member and audits successful changes.
+- Core owns public access intake in modular Compose. It validates the existing Turnstile
+  challenge and stores request decisions and starting credit grants in its database.
 - Fraud's outputs are unchanged. Core keeps them; Fraud's `fraud_analyses`, `fraud_findings`,
   `document_fingerprints` and `fraud_policies` tables go. Fraud's database is left in place for
   the owner to drop.

@@ -194,6 +194,31 @@ configured on the Core API only among Repody application services in the modular
 
 ## Access requests
 
+In modular Compose the public `/api/v1/access-requests` URL routes to Core,
+including on a Fraud-only installation. Intake starts disabled. Use
+`REPODY_CORE_ACCESS_REQUESTS_ENABLED=true` with the existing widget's
+`TURNSTILE_SECRET` and set `REPODY_CORE_ACCESS_REQUEST_ORIGIN` to the exact
+site origin (default `https://repody.com`). If the widget sends an action, set
+`REPODY_CORE_ACCESS_REQUEST_TURNSTILE_ACTION` to require that value.
+Hosted Core requires a widget secret when intake is enabled.
+
+`REPODY_CORE_ACCESS_REQUESTS_PER_HOUR` defaults to 5 successful challenges per
+network per clock hour. The API stores keyed digests and groups IPv6 visitors
+by /64. Enable `REPODY_CORE_ACCESS_REQUEST_TRUST_CF_IP` only when the proxy is
+reachable exclusively through trusted Cloudflare ingress. Otherwise the API
+uses the immediate connection address. Core's worker deletes expired rate
+windows daily and removes declined requests after
+`REPODY_CORE_ACCESS_REQUEST_RETENTION_DAYS` (default 90).
+
+Core platform admins list requests and decide them at `/v1/admin/requests`.
+Approval provisions a member when needed and commits the starting credits
+with the decision. When the user already belongs to the chosen tenant, Core
+preserves their role and password and returns their ID. If an interrupted
+approval leaves a member in Keycloak, retry with that tenant and use the
+member password endpoint to issue a new credential if needed.
+
+### Legacy access requests
+
 The site's contact form (repody.com) sends access requests to `POST /api/v1/access-requests`, the
 one API route open without a session. A platform admin approves them in Admin, Access requests:
 that creates the client (or reuses it), invites the person with a one-time password and gives
