@@ -889,6 +889,430 @@
         }
       }
     },
+    "/v1/workflows": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "List Workflows",
+        "operationId": "list_workflows_v1_workflows_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowSummary"
+                  },
+                  "title": "Response List Workflows V1 Workflows Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Create Workflow",
+        "operationId": "create_workflow_v1_workflows_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workflows/{workflow_id}": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Get Workflow",
+        "operationId": "get_workflow_v1_workflows__workflow_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workflow Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workflows/{workflow_id}/draft": {
+      "put": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Update Workflow",
+        "operationId": "update_workflow_v1_workflows__workflow_id__draft_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workflow Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkflowDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workflows/{workflow_id}/publish": {
+      "post": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Publish Workflow",
+        "operationId": "publish_workflow_v1_workflows__workflow_id__publish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workflow Id"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishWorkflowRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowVersionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workflows/{workflow_id}/versions/{version}": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Get Workflow Version",
+        "operationId": "get_workflow_version_v1_workflows__workflow_id__versions__version__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workflow Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version"
+            }
+          },
+          {
+            "name": "x-dev-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowVersionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/fraud/scans": {
       "post": {
         "tags": [
@@ -5429,12 +5853,6 @@
       },
       "IdpDocumentsStage-Input": {
         "properties": {
-          "kind": {
-            "type": "string",
-            "const": "idp_documents",
-            "title": "Kind",
-            "default": "idp_documents"
-          },
           "documents": {
             "items": {
               "$ref": "#/components/schemas/IdpDocumentAssignment-Input"
@@ -5475,6 +5893,12 @@
               }
             ],
             "title": "Timezone"
+          },
+          "kind": {
+            "type": "string",
+            "const": "idp_documents",
+            "title": "Kind",
+            "default": "idp_documents"
           }
         },
         "additionalProperties": false,
@@ -5482,17 +5906,10 @@
         "required": [
           "documents"
         ],
-        "title": "IdpDocumentsStage",
-        "description": "Extract each assigned source through IDP without creating a second run."
+        "title": "IdpDocumentsStage"
       },
       "IdpDocumentsStage-Output": {
         "properties": {
-          "kind": {
-            "type": "string",
-            "const": "idp_documents",
-            "title": "Kind",
-            "default": "idp_documents"
-          },
           "documents": {
             "items": {
               "$ref": "#/components/schemas/IdpDocumentAssignment-Output"
@@ -5533,6 +5950,12 @@
               }
             ],
             "title": "Timezone"
+          },
+          "kind": {
+            "type": "string",
+            "const": "idp_documents",
+            "title": "Kind",
+            "default": "idp_documents"
           }
         },
         "additionalProperties": false,
@@ -5540,8 +5963,7 @@
         "required": [
           "documents"
         ],
-        "title": "IdpDocumentsStage",
-        "description": "Extract each assigned source through IDP without creating a second run."
+        "title": "IdpDocumentsStage"
       },
       "IdpPipelineStage": {
         "properties": {
@@ -5563,6 +5985,50 @@
         ],
         "title": "IdpPipelineStage",
         "description": "Run an IDP extraction and validation workflow."
+      },
+      "IdpWorkflowStageRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "idp_workflow",
+            "title": "Kind",
+            "default": "idp_workflow"
+          },
+          "workflow_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Workflow Id"
+          },
+          "workflow_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Version"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowSourceAssignment"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workflow_id",
+          "documents"
+        ],
+        "title": "IdpWorkflowStageRequest",
+        "description": "Start the selected version of a saved workflow with explicit source assignments."
       },
       "LiteralValue": {
         "properties": {
@@ -5631,6 +6097,9 @@
                   "$ref": "#/components/schemas/IdpDocumentsStage-Output"
                 },
                 {
+                  "$ref": "#/components/schemas/PublishedWorkflowStage"
+                },
+                {
                   "$ref": "#/components/schemas/FraudPreCheckStage"
                 },
                 {
@@ -5651,7 +6120,8 @@
                   "fraud_pre_check": "#/components/schemas/FraudPreCheckStage",
                   "fraud_scan": "#/components/schemas/FraudScanStage",
                   "idp": "#/components/schemas/IdpPipelineStage",
-                  "idp_documents": "#/components/schemas/IdpDocumentsStage-Output"
+                  "idp_documents": "#/components/schemas/IdpDocumentsStage-Output",
+                  "published_idp_workflow": "#/components/schemas/PublishedWorkflowStage"
                 }
               }
             },
@@ -5831,6 +6301,89 @@
         ],
         "title": "PlatformSummaryResponse",
         "description": "Operational summary counts and verified offline license status."
+      },
+      "PublishWorkflowRequest": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "title": "PublishWorkflowRequest"
+      },
+      "PublishedWorkflowStage": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/IdpDocumentAssignment-Output"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Documents"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule-Output"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Rules"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 35
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "kind": {
+            "type": "string",
+            "const": "published_idp_workflow",
+            "title": "Kind",
+            "default": "published_idp_workflow"
+          },
+          "workflow_id": {
+            "type": "string",
+            "title": "Workflow Id"
+          },
+          "workflow_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Workflow Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "documents",
+          "workflow_id",
+          "workflow_version"
+        ],
+        "title": "PublishedWorkflowStage",
+        "description": "Server-resolved snapshot of a published document workflow."
       },
       "Round-Input": {
         "properties": {
@@ -6433,6 +6986,9 @@
                   "$ref": "#/components/schemas/IdpDocumentsStage-Input"
                 },
                 {
+                  "$ref": "#/components/schemas/IdpWorkflowStageRequest"
+                },
+                {
                   "$ref": "#/components/schemas/FraudPreCheckStage"
                 },
                 {
@@ -6453,7 +7009,8 @@
                   "fraud_pre_check": "#/components/schemas/FraudPreCheckStage",
                   "fraud_scan": "#/components/schemas/FraudScanStage",
                   "idp": "#/components/schemas/IdpPipelineStage",
-                  "idp_documents": "#/components/schemas/IdpDocumentsStage-Input"
+                  "idp_documents": "#/components/schemas/IdpDocumentsStage-Input",
+                  "idp_workflow": "#/components/schemas/IdpWorkflowStageRequest"
                 }
               }
             },
@@ -6840,6 +7397,30 @@
         "title": "Tolerance",
         "description": "How far apart two numbers may be and still be equal: ``abs``, ``rel`` (of the larger\nmagnitude), or both (the wider wins)."
       },
+      "UpdateWorkflowDraft": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/WorkflowDefinition-Input"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "expected_revision"
+        ],
+        "title": "UpdateWorkflowDraft"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -7173,6 +7754,274 @@
         ],
         "title": "Within",
         "description": "Two dates at most ``amount`` ``unit``s apart, in either order."
+      },
+      "WorkflowDefinition-Input": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentDef-Input"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Documents"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule-Input"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Rules"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 35
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "type": "object",
+        "title": "WorkflowDefinition"
+      },
+      "WorkflowDefinition-Output": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentDef-Output"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Documents"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule-Output"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Rules"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 35
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "type": "object",
+        "title": "WorkflowDefinition"
+      },
+      "WorkflowDraft": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/WorkflowDefinition-Input"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "WorkflowDraft"
+      },
+      "WorkflowResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "published_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Version"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/WorkflowDefinition-Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "published_version",
+          "updated_at",
+          "definition"
+        ],
+        "title": "WorkflowResponse"
+      },
+      "WorkflowSourceAssignment": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artifact Id"
+          },
+          "template_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Template Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "template_id"
+        ],
+        "title": "WorkflowSourceAssignment"
+      },
+      "WorkflowSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "published_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Version"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "published_version",
+          "updated_at"
+        ],
+        "title": "WorkflowSummary"
+      },
+      "WorkflowVersionResponse": {
+        "properties": {
+          "workflow_id": {
+            "type": "string",
+            "title": "Workflow Id"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "source_revision": {
+            "type": "integer",
+            "title": "Source Revision"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/WorkflowDefinition-Output"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workflow_id",
+          "account_id",
+          "version",
+          "source_revision",
+          "name",
+          "definition",
+          "published_at"
+        ],
+        "title": "WorkflowVersionResponse"
       }
     },
     "securitySchemes": {

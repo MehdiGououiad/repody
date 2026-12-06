@@ -14,6 +14,21 @@ The standalone IDP workflow stores the model answer as `extraction.rawText` or
 
 ## Extract documents from a Core case
 
+For reusable workflows, create a draft with `POST /api/core/v1/workflows`. The definition holds
+`documents`, `rules`, and optional `locale` and `timezone`. Save a draft with
+`PUT /api/core/v1/workflows/{workflow_id}/draft`. Include the latest `revision` as
+`expected_revision` when saving or publishing. Publish with
+`POST /api/core/v1/workflows/{workflow_id}/publish` to create an immutable version. An edit to the
+draft leaves the published version available to run. Read any published version at
+`GET /api/core/v1/workflows/{workflow_id}/versions/{version}`.
+
+After uploading the sources to a Core case, create its pipeline with an `idp_workflow` stage.
+Pass `workflow_id` and an explicit `artifact_id` and `template_id` assignment for every template.
+When `workflow_version` is omitted, Core selects the latest published version. Core resolves and
+saves that version before dispatch, so later edits and publishes cannot change a queued run.
+
+### Inline extraction
+
 Upload sources to `POST /api/core/v1/cases/with-files`. Send `POST /api/core/v1/cases/{case_id}/pipelines`
 with an `idp_documents` stage and an explicit source and template for each document.
 
@@ -49,8 +64,8 @@ the rule counts with the stage and attaches a versioned JSON rule report to the 
 reject rule ends the pipeline. An incomplete extraction or a rule that needs review opens a
 Four-Eyes task unless a later stage already supplies a gate.
 
-The full pipeline task input has a 256 KiB limit. The `idp` stage with a `workflow_id` still
-serves saved IDP workflows while their definitions move to Core. See
+The full pipeline task input has a 256 KiB limit. The original builder continues to use the
+`idp` stage and the legacy IDP workflow API while its screens and API keys move to Core. See
 [ADR 015](./adr/015-agents-keep-no-tables.md) and [Hatchet child spawning](https://docs.hatchet.run/v1/child-spawning).
 
 ### What you configure

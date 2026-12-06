@@ -25,6 +25,33 @@ from repody_core.schemas.cases import CaseStatus, PipelineStatus
 from repody_core.schemas.pipelines import PipelineKind
 
 
+class Workflow(Base):
+    __tablename__ = "workflows"
+    __table_args__ = (Index("ix_workflows_account_updated", "account_id", "updated_at"),)
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[str | None]
+    name: Mapped[str] = mapped_column(String(200))
+    draft: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    revision: Mapped[int] = mapped_column(Integer)
+    published_version: Mapped[int | None]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
+
+
+class WorkflowVersion(Base):
+    __tablename__ = "workflow_versions"
+
+    workflow_id: Mapped[str] = mapped_column(
+        ForeignKey("workflows.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(primary_key=True)
+    source_revision: Mapped[int]
+    name: Mapped[str] = mapped_column(String(200))
+    definition: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    published_at: Mapped[UtcDateTime]
+
+
 class Case(Base):
     """Domain-agnostic unit of work (documents, pure JSON payloads, or external refs)."""
 

@@ -272,6 +272,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Workflows */
+        get: operations["list_workflows_v1_workflows_get"];
+        put?: never;
+        /** Create Workflow */
+        post: operations["create_workflow_v1_workflows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workflow */
+        get: operations["get_workflow_v1_workflows__workflow_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Workflow */
+        put: operations["update_workflow_v1_workflows__workflow_id__draft_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Workflow */
+        post: operations["publish_workflow_v1_workflows__workflow_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workflow Version */
+        get: operations["get_workflow_version_v1_workflows__workflow_id__versions__version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fraud/scans": {
         parameters: {
             query?: never;
@@ -1774,16 +1860,8 @@ export interface components {
             artifact_id: string;
             template: components["schemas"]["DocumentDef-Output"];
         };
-        /**
-         * IdpDocumentsStage
-         * @description Extract each assigned source through IDP without creating a second run.
-         */
+        /** IdpDocumentsStage */
         "IdpDocumentsStage-Input": {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "idp_documents";
             /** Documents */
             documents: components["schemas"]["IdpDocumentAssignment-Input"][];
             /** Rules */
@@ -1792,17 +1870,14 @@ export interface components {
             locale?: string | null;
             /** Timezone */
             timezone?: string | null;
-        };
-        /**
-         * IdpDocumentsStage
-         * @description Extract each assigned source through IDP without creating a second run.
-         */
-        "IdpDocumentsStage-Output": {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             kind: "idp_documents";
+        };
+        /** IdpDocumentsStage */
+        "IdpDocumentsStage-Output": {
             /** Documents */
             documents: components["schemas"]["IdpDocumentAssignment-Output"][];
             /** Rules */
@@ -1811,6 +1886,11 @@ export interface components {
             locale?: string | null;
             /** Timezone */
             timezone?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "idp_documents";
         };
         /**
          * IdpPipelineStage
@@ -1824,6 +1904,23 @@ export interface components {
             kind: "idp";
             /** Workflow Id */
             workflow_id: string;
+        };
+        /**
+         * IdpWorkflowStageRequest
+         * @description Start the selected version of a saved workflow with explicit source assignments.
+         */
+        IdpWorkflowStageRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "idp_workflow";
+            /** Workflow Id */
+            workflow_id: string;
+            /** Workflow Version */
+            workflow_version?: number | null;
+            /** Documents */
+            documents: components["schemas"]["WorkflowSourceAssignment"][];
         };
         /**
          * LiteralValue
@@ -1871,7 +1968,7 @@ export interface components {
              */
             kind: "pipeline" | "fraud_scan";
             /** Stages */
-            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
             /**
              * Status
              * @enum {string}
@@ -1951,6 +2048,34 @@ export interface components {
              * @enum {string}
              */
             license_status: "active" | "grace" | "expired" | "invalid" | "unconfigured";
+        };
+        /** PublishWorkflowRequest */
+        PublishWorkflowRequest: {
+            /** Expected Revision */
+            expected_revision: number;
+        };
+        /**
+         * PublishedWorkflowStage
+         * @description Server-resolved snapshot of a published document workflow.
+         */
+        PublishedWorkflowStage: {
+            /** Documents */
+            documents: components["schemas"]["IdpDocumentAssignment-Output"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Output"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "published_idp_workflow";
+            /** Workflow Id */
+            workflow_id: string;
+            /** Workflow Version */
+            workflow_version: number;
         };
         /** Round */
         "Round-Input": {
@@ -2175,7 +2300,7 @@ export interface components {
          */
         StartPipelineRequest: {
             /** Stages */
-            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["IdpWorkflowStageRequest"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
         };
         /**
          * TextEquals
@@ -2263,6 +2388,14 @@ export interface components {
             /** Rel */
             rel?: string | null;
         };
+        /** UpdateWorkflowDraft */
+        UpdateWorkflowDraft: {
+            /** Name */
+            name: string;
+            definition?: components["schemas"]["WorkflowDefinition-Input"];
+            /** Expected Revision */
+            expected_revision: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -2331,6 +2464,93 @@ export interface components {
              * @enum {string}
              */
             unit: "days" | "months" | "years";
+        };
+        /** WorkflowDefinition */
+        "WorkflowDefinition-Input": {
+            /** Documents */
+            documents?: components["schemas"]["DocumentDef-Input"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Input"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+        };
+        /** WorkflowDefinition */
+        "WorkflowDefinition-Output": {
+            /** Documents */
+            documents?: components["schemas"]["DocumentDef-Output"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Output"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+        };
+        /** WorkflowDraft */
+        WorkflowDraft: {
+            /** Name */
+            name: string;
+            definition?: components["schemas"]["WorkflowDefinition-Input"];
+        };
+        /** WorkflowResponse */
+        WorkflowResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
+            /** Published Version */
+            published_version: number | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            definition: components["schemas"]["WorkflowDefinition-Output"];
+        };
+        /** WorkflowSourceAssignment */
+        WorkflowSourceAssignment: {
+            /** Artifact Id */
+            artifact_id: string;
+            /** Template Id */
+            template_id: string;
+        };
+        /** WorkflowSummary */
+        WorkflowSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
+            /** Published Version */
+            published_version: number | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** WorkflowVersionResponse */
+        WorkflowVersionResponse: {
+            /** Workflow Id */
+            workflow_id: string;
+            /** Account Id */
+            account_id: string | null;
+            /** Version */
+            version: number;
+            /** Source Revision */
+            source_revision: number;
+            /** Name */
+            name: string;
+            definition: components["schemas"]["WorkflowDefinition-Output"];
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
         };
     };
     responses: never;
@@ -2802,6 +3022,216 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PipelineRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workflows_v1_workflows_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_workflow_v1_workflows_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_v1_workflows__workflow_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_workflow_v1_workflows__workflow_id__draft_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkflowDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_workflow_v1_workflows__workflow_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishWorkflowRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowVersionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_version_v1_workflows__workflow_id__versions__version__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowVersionResponse"];
                 };
             };
             /** @description Validation Error */
