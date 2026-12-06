@@ -55,7 +55,6 @@
     "llamacpp:verify": "node deploy/scripts/llama-serve.mjs verify",
     "llamacpp:download": "node deploy/scripts/llama-serve.mjs download",
     "test:e2e": "playwright test",
-    "test:e2e:modular": "node scripts/run-modular-e2e.mjs",
     "test:e2e:smoke": "playwright test e2e/tests/00-auth.spec.ts e2e/tests/01-navigation.spec.ts",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",

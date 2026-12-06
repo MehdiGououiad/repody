@@ -30,6 +30,7 @@ from repody_common.entitlements import LicenseClaims, sign_license_token
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = ("idp", "fraud")
+MODES = {"core": (), "fraud": ("fraud",), "idp": ("idp",), "both": PROFILES}
 INVOICE_NAME = "invoice.pdf"
 PDF_MIME_TYPE = "application/pdf"
 CORE = "/api/core/v1"
@@ -76,8 +77,8 @@ def invoice() -> bytes:
 
 def check_entitlements(client: httpx.Client, active: tuple[str, ...]) -> None:
     assert data(client.get(f"{CORE}/platform/modules"), 200)["modules"] == list(active)
-    expected_home = (
-        "/hub" if len(active) > 1 else {"idp": "/workflows", "fraud": "/fraud"}[active[0]]
+    expected_home = {(): "/settings", ("idp",): "/workflows", ("fraud",): "/fraud"}.get(
+        active, "/hub"
     )
     res = client.get("/")
     assert res.is_redirect
@@ -608,7 +609,7 @@ def run_edition(
                 def compose(*args: str) -> None:
                     subprocess.run([*base, *args], cwd=ROOT, env=env, check=True)
 
-                if active == ("fraud",):
+                if "idp" not in active:
                     check_disabled_stage(
                         client,
                         {
@@ -617,36 +618,42 @@ def run_edition(
                             "documents": [{"artifact_id": "disabled", "template_id": "disabled"}],
                         },
                     )
+                if "fraud" not in active:
+                    check_disabled_stage(client, {"kind": "fraud_post_verify"})
+
+                if active == ("fraud",):
                     check_fraud(client, pdf, compose)
-                else:
-                    if active == ("idp",):
-                        check_disabled_stage(client, {"kind": "fraud_post_verify"})
+                elif "idp" in active:
                     check_idp_documents(client, pdf, with_fraud="fraud" in active)
-                    if browser:
-                        node = shutil.which("node")
-                        playwright = ROOT / "node_modules" / "@playwright" / "test" / "cli.js"
-                        if node is None or not playwright.is_file():
-                            raise RuntimeError(
-                                "Install Node.js and the workspace packages for the browser test."
-                            )
-                        subprocess.run(
-                            [
-                                node,
-                                str(playwright),
-                                "test",
-                                "--config",
-                                "e2e/helpers/modular.playwright.config.mjs",
-                                "--reporter",
-                                "list",
-                                "--output",
-                                str(Path(temp) / "browser"),
-                                "e2e/tests/10-case-workflow.spec.ts",
-                            ],
-                            cwd=ROOT,
-                            env={**os.environ, "E2E_CORE_WORKFLOW_WEB_URL": str(endpoint)},
-                            check=True,
+
+                if browser and active:
+                    node = shutil.which("node")
+                    playwright = ROOT / "node_modules" / "@playwright" / "test" / "cli.js"
+                    if node is None or not playwright.is_file():
+                        raise RuntimeError(
+                            "Install Node.js and the workspace packages for the browser test."
                         )
-                print("PASS", "+".join(active), flush=True)
+                    subprocess.run(
+                        [
+                            node,
+                            str(playwright),
+                            "test",
+                            "--config",
+                            "e2e/helpers/modular.playwright.config.mjs",
+                            "--output",
+                            str(Path(temp) / "browser"),
+                            "e2e/tests/09-modular-platform.spec.ts",
+                            "e2e/tests/10-case-workflow.spec.ts",
+                        ],
+                        cwd=ROOT,
+                        env={
+                            **os.environ,
+                            "E2E_COMPOSE_WEB_URL": str(endpoint),
+                            "E2E_COMPOSE_MODE": "both" if active == PROFILES else active[0],
+                        },
+                        check=True,
+                    )
+                print("PASS", "+".join(active) or "Core only", flush=True)
         finally:
             subprocess.run(
                 [*base, "down", "--volumes", "--timeout", "15"], cwd=ROOT, env=env, check=True
@@ -656,16 +663,16 @@ def run_edition(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image-tag", default="dev")
-    parser.add_argument("--browser", action="store_true", help="Check Core workflows in Chromium")
+    parser.add_argument(
+        "--browser", action="store_true", help="Check platform workflows in Chromium"
+    )
     parser.add_argument("--model-url", help="Inference endpoint reachable from Docker")
-    parser.add_argument("--mode", choices=("idp", "fraud", "both"), action="append")
+    parser.add_argument("--mode", choices=MODES, action="append")
     args = parser.parse_args()
     configuration = build_environment(args.image_tag, args.model_url)
     pdf = invoice()
-    for mode in args.mode or ("fraud", "idp", "both"):
-        run_edition(
-            PROFILES if mode == "both" else (mode,), pdf, configuration, browser=args.browser
-        )
+    for mode in args.mode or MODES:
+        run_edition(MODES[mode], pdf, configuration, browser=args.browser)
 
 
 if __name__ == "__main__":
