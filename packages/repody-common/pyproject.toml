@@ -7,6 +7,15 @@ dependencies = ["pydantic>=2.14.3", "pyjwt[crypto]>=2.15.1"]
 
 [project.optional-dependencies]
 db = ["sqlalchemy[asyncio]>=2.1.9", "asyncpg>=0.32.0"]
+keycloak-admin = ["httpx>=0.28.1", "structlog>=26.1.0"]
+observability = ["structlog>=26.1.0", "sentry-sdk[fastapi]>=2.74.0,<3"]
+otel = [
+  "hatchet-sdk[otel]>=1.46.0,<2",
+  "opentelemetry-distro>=0.66b2",
+  "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+  "opentelemetry-instrumentation-fastapi>=0.66b2",
+  "opentelemetry-instrumentation-httpx>=0.66b2",
+]
 s3 = ["boto3>=1.44.16"]
 
 [build-system]

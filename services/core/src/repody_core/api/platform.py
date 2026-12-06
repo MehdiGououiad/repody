@@ -19,9 +19,16 @@ from repody_core.schemas.audit import (
     PlatformSummaryResponse,
 )
 from repody_core.settings import get_settings
+from repody_rules import Catalog, catalog
 
 log = structlog.get_logger(__name__)
 router = APIRouter(tags=["platform"])
+
+
+@router.get("/catalog")
+async def get_catalog() -> Catalog:
+    """Return the NuExtract field type taxonomy and rule operators for workflow authoring."""
+    return catalog()
 
 
 @router.get("/healthz/live")
@@ -70,8 +77,12 @@ async def get_entitlements(provider: EntitlementDep) -> EntitlementState:
 
 @router.get("/platform/me")
 async def get_actor(user: Annotated[CoreUser, require("case:read")]) -> ActorResponse:
-    """Return the same actor subject the approval API records."""
-    return ActorResponse(subject=user.subject)
+    """Return the caller's subject and platform capabilities."""
+    return ActorResponse(
+        subject=user.subject,
+        can_edit_workflows=user.can("case:write"),
+        can_manage_clients=user.can("clients:manage"),
+    )
 
 
 @router.get("/platform/summary")

@@ -28,8 +28,36 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
-def get_store(session: SessionDep) -> CoreStore:
-    """Return the configured ``CoreStore`` implementation."""
+def optional_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    x_dev_user: Annotated[str | None, Header()] = None,
+) -> CoreUser | None:
+    """Resolve the caller; ``X-Dev-User`` is honored only when OIDC is disabled."""
+    settings = get_settings()
+    if not settings.oidc_enabled:
+        if x_dev_user and x_dev_user.strip():
+            return CoreUser(subject=x_dev_user.strip(), roles=DEV_USER.roles)
+        return DEV_USER
+    if credentials is None:
+        return None
+    try:
+        return user_from_token(credentials.credentials)
+    except InvalidTokenError:
+        return None
+
+
+OptionalUser = Annotated[CoreUser | None, Depends(optional_user)]
+
+
+def get_store(session: SessionDep, user: OptionalUser) -> CoreStore:
+    """Return the configured ``CoreStore`` bound to the caller's Postgres RLS context."""
+    if user is None:
+        # Unauthenticated callers fail closed on every tenant-scoped RLS table.
+        db.bind_rls_context(session, tenant_id=None, is_platform_admin=False)
+    else:
+        # In single-tenant mode, user.account is None (the installation owns one client).
+        is_unscoped = user.is_platform_admin or user.account is None
+        db.bind_rls_context(session, tenant_id=user.account, is_platform_admin=is_unscoped)
     return SqlCoreStore(session)
 
 
@@ -60,27 +88,6 @@ def get_entitlement_provider() -> EntitlementProvider:
 
 
 EntitlementDep = Annotated[EntitlementProvider, Depends(get_entitlement_provider)]
-
-
-def optional_user(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-    x_dev_user: Annotated[str | None, Header()] = None,
-) -> CoreUser | None:
-    """Resolve the caller; ``X-Dev-User`` is honored only when OIDC is disabled."""
-    settings = get_settings()
-    if not settings.oidc_enabled:
-        if x_dev_user and x_dev_user.strip():
-            return CoreUser(subject=x_dev_user.strip(), roles=DEV_USER.roles)
-        return DEV_USER
-    if credentials is None:
-        return None
-    try:
-        return user_from_token(credentials.credentials)
-    except InvalidTokenError:
-        return None
-
-
-OptionalUser = Annotated[CoreUser | None, Depends(optional_user)]
 
 
 def require(permission: str):

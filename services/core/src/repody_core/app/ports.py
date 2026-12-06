@@ -13,9 +13,10 @@ from repody_common.contracts import (
     FraudScanInput,
     FraudScanOutput,
     FraudSeverity,
-    IdpStageInput,
-    IdpStageOutput,
+    IdpExtractDocumentInput,
+    IdpExtractDocumentOutput,
 )
+from repody_core.schemas.access import AccessRequestInput, AccessRequestView, AccessStatus
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
     ApprovalStatus,
@@ -31,6 +32,7 @@ from repody_core.schemas.cases import (
     CreateCaseRequest,
     PipelineStatus,
 )
+from repody_core.schemas.credits import AccountUsage, CreditGrant, CreditGrantRequest
 from repody_core.schemas.fraud import FraudAnalysisDetail, FraudAnalysisListResponse
 from repody_core.schemas.pipelines import (
     PipelineKind,
@@ -39,9 +41,97 @@ from repody_core.schemas.pipelines import (
     PipelineTaskInput,
     StageResultResponse,
 )
+from repody_core.schemas.tenants import MemberAuditAction
+from repody_core.schemas.workflows import (
+    UpdateWorkflowDraft,
+    WorkflowDraft,
+    WorkflowResponse,
+    WorkflowSummary,
+    WorkflowVersionResponse,
+)
 
 
-class CoreStore(Protocol):
+class WorkflowStore(Protocol):
+    async def create_workflow(
+        self, draft: WorkflowDraft, *, account: str | None, actor_sub: str
+    ) -> WorkflowResponse: ...
+
+    async def get_workflow(self, workflow_id: str, *, account: str | None) -> WorkflowResponse: ...
+
+    async def list_workflows(
+        self,
+        *,
+        account: str | None,
+        limit: int,
+        offset: int,
+        published_only: bool = False,
+        for_new_case: bool = False,
+    ) -> list[WorkflowSummary]: ...
+
+    async def archive_workflow(
+        self, workflow_id: str, *, account: str | None, actor_sub: str
+    ) -> None: ...
+
+    async def update_workflow(
+        self, workflow_id: str, draft: UpdateWorkflowDraft, *, account: str | None, actor_sub: str
+    ) -> WorkflowResponse: ...
+
+    async def publish_workflow(
+        self, workflow_id: str, *, expected_revision: int, account: str | None, actor_sub: str
+    ) -> WorkflowVersionResponse: ...
+
+    async def get_workflow_version(
+        self,
+        workflow_id: str,
+        *,
+        version: int | None,
+        account: str | None,
+        include_archived: bool = False,
+    ) -> WorkflowVersionResponse: ...
+
+
+class CreditStore(Protocol):
+    async def grant_credits(
+        self, grant: CreditGrantRequest, *, request_key: str, actor_sub: str
+    ) -> CreditGrant: ...
+
+    async def list_credit_usage(
+        self, *, account_id: str | None, include_all: bool, limit: int, offset: int
+    ) -> list[AccountUsage]: ...
+
+
+class CoreStore(CreditStore, WorkflowStore, Protocol):
+    async def consume_access_request_quota(
+        self, *, network_key: str, hourly_limit: int
+    ) -> int | None: ...
+
+    async def record_access_request(self, body: AccessRequestInput) -> None: ...
+
+    async def list_access_requests(
+        self, *, status: AccessStatus | None, limit: int, offset: int
+    ) -> list[AccessRequestView]: ...
+
+    async def claim_access_request_for_approval(
+        self, request_id: str, *, lease_seconds: int = 120
+    ) -> AccessRequestView: ...
+
+    async def release_access_request_claim(self, request_id: str) -> None: ...
+
+    async def approve_access_request(
+        self,
+        request_id: str,
+        *,
+        account_id: str,
+        actor_sub: str,
+        user_id: str,
+        credits: int,
+        invited: bool,
+    ) -> AccessRequestView: ...
+
+    async def decline_access_request(
+        self, request_id: str, *, actor_sub: str, note: str
+    ) -> AccessRequestView: ...
+
     """Persistence port for ``repody_core`` cases, pipelines, approvals, and audit chain."""
 
     async def create_case(
@@ -50,6 +140,8 @@ class CoreStore(Protocol):
         case_id: str,
         actor_sub: str,
         request: CreateCaseRequest,
+        commit: bool = True,
+        record_audit: bool = True,
     ) -> CaseResponse: ...
 
     async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None: ...
@@ -83,11 +175,15 @@ class CoreStore(Protocol):
         dispatch_input: PipelineTaskInput,
         kind: PipelineKind = "pipeline",
         idempotency_key: str | None = None,
+        credit_holds: dict[int, int] | None = None,
+        record_case_created_audit: bool = False,
+        case_artifact_count: int = 0,
     ) -> PipelineRunResponse: ...
 
     async def find_pipeline_by_idempotency_key(
         self,
         *,
+        kind: PipelineKind,
         account: str | None,
         idempotency_key: str,
     ) -> PipelineRunResponse | None: ...
@@ -108,6 +204,7 @@ class CoreStore(Protocol):
         pipeline_id: str,
         status: PipelineStatus,
         *,
+        hatchet_run_id: str | None = None,
         error: str | None = None,
         latest_approval_id: str | None = None,
     ) -> None: ...
@@ -219,9 +316,30 @@ class CoreStore(Protocol):
         case_id: str | None = None,
         after_seq: int = 0,
         limit: int = 200,
+        administrative: bool = False,
     ) -> list[AuditEventResponse]: ...
 
     async def get_platform_counts(self, *, account: str | None) -> PlatformCounts: ...
+
+    async def audit_tenant_provisioning(
+        self, *, actor_sub: str, account_id: str, group_id: str, created: bool
+    ) -> None: ...
+
+    async def acquire_tenant_member_lease(
+        self, user_id: str, *, lease_seconds: int = 30
+    ) -> None: ...
+
+    async def release_tenant_member_lease(self, user_id: str) -> None: ...
+
+    async def audit_tenant_member_change(
+        self,
+        *,
+        actor_sub: str,
+        account_id: str,
+        user_id: str,
+        action: MemberAuditAction,
+        detail: dict[str, str | bool],
+    ) -> None: ...
 
 
 class EventPublisher(Protocol):
@@ -257,7 +375,9 @@ class PipelineDispatcher(Protocol):
 class StageInvoker(Protocol):
     """Port for invoking module tasks (IDP, Fraud Shield) from Core's orchestrator."""
 
-    async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput: ...
+    async def extract_documents(
+        self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
+    ) -> list[IdpExtractDocumentOutput]: ...
 
     async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput: ...
 

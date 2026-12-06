@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/v1/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Catalog
+         * @description Return the NuExtract field type taxonomy and rule operators for workflow authoring.
+         */
+        get: operations["get_catalog_v1_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/healthz/live": {
         parameters: {
             query?: never;
@@ -93,7 +113,7 @@ export interface paths {
         };
         /**
          * Get Actor
-         * @description Return the same actor subject the approval API records.
+         * @description Return the caller's subject and platform capabilities.
          */
         get: operations["get_actor_v1_platform_me_get"];
         put?: never;
@@ -272,6 +292,395 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Workflows */
+        get: operations["list_workflows_v1_workflows_get"];
+        put?: never;
+        /** Create Workflow */
+        post: operations["create_workflow_v1_workflows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/check-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Rules */
+        post: operations["check_rules_v1_workflows_check_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workflow */
+        get: operations["get_workflow_v1_workflows__workflow_id__get"];
+        put?: never;
+        post?: never;
+        /** Archive Workflow */
+        delete: operations["archive_workflow_v1_workflows__workflow_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Workflow */
+        put: operations["update_workflow_v1_workflows__workflow_id__draft_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Duplicate Workflow */
+        post: operations["duplicate_workflow_v1_workflows__workflow_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Workflow */
+        post: operations["publish_workflow_v1_workflows__workflow_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Workflow Run
+         * @description Upload documents and run an immutable workflow version in a new case.
+         */
+        post: operations["start_workflow_run_v1_workflows__workflow_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workflow Version */
+        get: operations["get_workflow_version_v1_workflows__workflow_id__versions__version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/credits/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Credit Usage
+         * @description List account balances and the extraction pages charged by Core.
+         */
+        get: operations["get_credit_usage_v1_credits_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/credits/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Grant Credits
+         * @description Grant credits and return the original receipt on a matching retry.
+         */
+        post: operations["grant_credits_v1_credits_grants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tenants
+         * @description List tenant groups in the configured identity realm.
+         */
+        get: operations["list_tenants_v1_admin_tenants_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tenants/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ensure Tenant
+         * @description Provision a tenant group if it does not already exist.
+         */
+        put: operations["ensure_tenant_v1_admin_tenants__account_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tenants/{account_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Members
+         * @description Read the members of a tenant group.
+         */
+        get: operations["list_members_v1_admin_tenants__account_id__members_get"];
+        put?: never;
+        /**
+         * Invite Member
+         * @description Invite a tenant member with a temporary credential.
+         */
+        post: operations["invite_member_v1_admin_tenants__account_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tenants/{account_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Member
+         * @description Disable a tenant member, end their Keycloak sessions, and remove their membership.
+         */
+        delete: operations["remove_member_v1_admin_tenants__account_id__members__user_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change Member
+         * @description Set a tenant member's application role or enabled state.
+         */
+        patch: operations["change_member_v1_admin_tenants__account_id__members__user_id__patch"];
+        trace?: never;
+    };
+    "/v1/admin/tenants/{account_id}/members/{user_id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Member Password
+         * @description Rotate a tenant member's temporary credential and end their Keycloak sessions.
+         */
+        post: operations["reset_member_password_v1_admin_tenants__account_id__members__user_id__password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description Read the latest provisioning, onboarding, and grant events.
+         */
+        get: operations["list_events_v1_admin_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit
+         * @description Accept the public contact form when access intake is enabled.
+         */
+        post: operations["submit_v1_access_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Requests
+         * @description Read access requests for platform administrators.
+         */
+        get: operations["list_requests_v1_admin_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve
+         * @description Approve the request and record the starting grant in Core.
+         */
+        post: operations["approve_v1_admin_requests__request_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/requests/{request_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline
+         * @description Decline a request without provisioning a member.
+         */
+        post: operations["decline_v1_admin_requests__request_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fraud/scans": {
         parameters: {
             query?: never;
@@ -283,7 +692,7 @@ export interface paths {
         put?: never;
         /**
          * Submit Fraud Scan
-         * @description Accept documents and/or extracted fields and run a single-stage Fraud Shield pipeline.
+         * @description Scan uploaded documents or reuse source documents already attached to a case.
          */
         post: operations["submit_fraud_scan_v1_fraud_scans_post"];
         delete?: never;
@@ -500,13 +909,305 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Abs */
+        "Abs-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "abs";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+        };
+        /** Abs */
+        "Abs-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "abs";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+        };
+        /** AccessApproval */
+        AccessApproval: {
+            request: components["schemas"]["AccessRequestView"];
+            /** User Id */
+            user_id: string;
+            invited?: components["schemas"]["TenantMemberCredential"] | null;
+        };
+        /**
+         * AccessRequestInput
+         * @description The existing public contact form's wire contract.
+         */
+        AccessRequestInput: {
+            /** Name */
+            name: string;
+            /** Email */
+            email: string;
+            /** Company */
+            company: string;
+            /**
+             * Sector
+             * @default
+             */
+            sector: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Locale
+             * @default fr
+             * @enum {string}
+             */
+            locale: "fr" | "en";
+            /**
+             * Consent
+             * @constant
+             */
+            consent: true;
+            /**
+             * Turnstiletoken
+             * @default
+             */
+            turnstileToken: string;
+        };
+        /** AccessRequestView */
+        AccessRequestView: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Email */
+            email: string;
+            /** Company */
+            company: string;
+            /** Sector */
+            sector: string;
+            /** Message */
+            message: string;
+            /** Locale */
+            locale: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "provisioning" | "approved" | "declined";
+            /** Note */
+            note: string;
+            /** Account Id */
+            account_id: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+        };
+        /** AccountUsage */
+        AccountUsage: {
+            /** Account Id */
+            account_id: string | null;
+            /**
+             * Balance
+             * @default 0
+             */
+            balance: number;
+            /**
+             * Held
+             * @default 0
+             */
+            held: number;
+            /**
+             * Available
+             * @default 0
+             */
+            available: number;
+            /**
+             * Credits Granted
+             * @default 0
+             */
+            credits_granted: number;
+            /**
+             * Pages Charged
+             * @default 0
+             */
+            pages_charged: number;
+            /**
+             * Extraction Stages
+             * @default 0
+             */
+            extraction_stages: number;
+        };
         /**
          * ActorResponse
-         * @description Authenticated caller subject recorded by Core approval and audit APIs.
+         * @description Authenticated caller and platform capabilities in Core.
          */
         ActorResponse: {
             /** Subject */
             subject: string;
+            /**
+             * Can Edit Workflows
+             * @default false
+             */
+            can_edit_workflows: boolean;
+            /**
+             * Can Manage Clients
+             * @default false
+             */
+            can_manage_clients: boolean;
+        };
+        /**
+         * Agg
+         * @description sum, min or max of a column, or count of rows, over the rows ``where`` holds.
+         */
+        "Agg-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "agg";
+            /**
+             * Fn
+             * @enum {string}
+             */
+            fn: "sum" | "min" | "max" | "count";
+            /** Table */
+            table: string;
+            /**
+             * Column
+             * @default
+             */
+            column: string;
+            /** Where */
+            where?: (components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"]) | null;
+        };
+        /**
+         * Agg
+         * @description sum, min or max of a column, or count of rows, over the rows ``where`` holds.
+         */
+        "Agg-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "agg";
+            /**
+             * Fn
+             * @enum {string}
+             */
+            fn: "sum" | "min" | "max" | "count";
+            /** Table */
+            table: string;
+            /**
+             * Column
+             * @default
+             */
+            column: string;
+            /** Where */
+            where?: (components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"]) | null;
+        };
+        /**
+         * Aggregate
+         * @description Sum or count an object-array field's rows, filtered by text a column contains (1.0).
+         */
+        Aggregate: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "aggregate";
+            /**
+             * Fn
+             * @default sum_rows
+             * @enum {string}
+             */
+            fn: "sum_rows" | "sum_rows_where" | "count_rows_where";
+            /**
+             * Table
+             * @default
+             */
+            table: string;
+            /**
+             * Column
+             * @default
+             */
+            column: string;
+            /**
+             * Filtercolumn
+             * @default
+             */
+            filterColumn: string;
+            /**
+             * Filtercontains
+             * @default
+             */
+            filterContains: string;
+        };
+        /** All */
+        "All-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "all";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Predicates */
+            predicates: (components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"])[];
+        };
+        /** All */
+        "All-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "all";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Predicates */
+            predicates: (components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"])[];
+        };
+        /** AnyOf */
+        "AnyOf-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "any";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Predicates */
+            predicates: (components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"])[];
+        };
+        /** AnyOf */
+        "AnyOf-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "any";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Predicates */
+            predicates: (components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"])[];
         };
         /**
          * ApprovalListResponse
@@ -564,6 +1265,41 @@ export interface components {
             updated_at: string;
             /** Overrides */
             overrides?: components["schemas"]["FieldOverrideResponse"][];
+        };
+        /** ApproveAccessRequest */
+        ApproveAccessRequest: {
+            /** Slug */
+            slug: string;
+            /**
+             * Role
+             * @default admin
+             * @enum {string}
+             */
+            role: "viewer" | "operator" | "admin";
+            /**
+             * Credits
+             * @default 200
+             */
+            credits: number;
+        };
+        /**
+         * Arithmetic
+         * @description ``left op right`` on two number fields (the 1.0 form; ``calc`` is the general one).
+         */
+        Arithmetic: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "arithmetic";
+            /**
+             * Op
+             * @default +
+             * @enum {string}
+             */
+            op: "+" | "-" | "*" | "/";
+            left?: components["schemas"]["FieldRef"];
+            right?: components["schemas"]["FieldRef"];
         };
         /**
          * ArtifactCreate
@@ -694,6 +1430,16 @@ export interface components {
         AuditEventResponse: {
             /** Seq */
             seq: number;
+            /**
+             * Chain Key
+             * @default __platform__
+             */
+            chain_key: string;
+            /**
+             * Chain Seq
+             * @default 0
+             */
+            chain_seq: number;
             /** Id */
             id: string;
             /** Actor Sub */
@@ -720,6 +1466,20 @@ export interface components {
              */
             created_at: string;
         };
+        /** Body_start_workflow_run_v1_workflows__workflow_id__runs_post */
+        Body_start_workflow_run_v1_workflows__workflow_id__runs_post: {
+            /** Files */
+            files: string[];
+            /**
+             * Documents
+             * @description One published template ID per uploaded file, in the same order.
+             */
+            documents: string[];
+            /** Workflow Version */
+            workflow_version?: number | null;
+            /** External Ref */
+            external_ref?: string | null;
+        };
         /** Body_submit_fraud_scan_v1_fraud_scans_post */
         Body_submit_fraud_scan_v1_fraud_scans_post: {
             /** Files */
@@ -742,6 +1502,42 @@ export interface components {
             case: string;
             /** Files */
             files: string[];
+        };
+        /**
+         * Calc
+         * @description ``args[0] op args[1] op …`` from left to right.
+         */
+        "Calc-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "calc";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "+" | "-" | "*" | "/";
+            /** Args */
+            args: (components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"])[];
+        };
+        /**
+         * Calc
+         * @description ``args[0] op args[1] op …`` from left to right.
+         */
+        "Calc-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "calc";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "+" | "-" | "*" | "/";
+            /** Args */
+            args: (components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"])[];
         };
         /**
          * CaseListResponse
@@ -827,6 +1623,34 @@ export interface components {
             approval_status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker") | null;
         };
         /**
+         * Catalog
+         * @description Field types and rule operators offered by the workflow builder.
+         */
+        Catalog: {
+            /** Templatetypes */
+            templateTypes: components["schemas"]["TemplateTypeInfo"][];
+            /** Defaulttype */
+            defaultType: string;
+            /** Numbertypes */
+            numberTypes: string[];
+            /** Orderedtypes */
+            orderedTypes: string[];
+            /** Tabletype */
+            tableType: string;
+            /**
+             * Operatorsbytype
+             * @description Operators each type takes (lists as `<type>-list`); other types: the default's.
+             */
+            operatorsByType: {
+                [key: string]: ("==" | "!=" | ">" | ">=" | "<" | "<=" | "IN" | "NOT_IN" | "EXISTS" | "IS_EMPTY")[];
+            };
+            /**
+             * Presenceoperators
+             * @description Operators with no right-hand side.
+             */
+            presenceOperators: ("==" | "!=" | ">" | ">=" | "<" | "<=" | "IN" | "NOT_IN" | "EXISTS" | "IS_EMPTY")[];
+        };
+        /**
          * CheckerDecisionRequest
          * @description Independent Checker decision (must be a distinct actor from Maker).
          */
@@ -843,6 +1667,69 @@ export interface components {
             note: string;
             /** Expected Updated At */
             expected_updated_at?: string | null;
+        };
+        /**
+         * Column
+         * @description A cell of the row being checked (``for_each_row``, ``agg.where``), or of the row before.
+         */
+        Column: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "column";
+            /** Column */
+            column: string;
+            /**
+             * Row
+             * @default current
+             * @enum {string}
+             */
+            row: "current" | "previous";
+        };
+        /**
+         * Condition
+         * @description ``left operator right``. ``tolerance`` applies when both sides are numbers.
+         */
+        "Condition-Input": {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left?: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /**
+             * Operator
+             * @default ==
+             * @enum {string}
+             */
+            operator: "==" | "!=" | ">" | ">=" | "<" | "<=" | "IN" | "NOT_IN" | "EXISTS" | "IS_EMPTY";
+            /** Right */
+            right?: (components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"]) | null;
+            tolerance?: components["schemas"]["Tolerance-Input"] | null;
+        };
+        /**
+         * Condition
+         * @description ``left operator right``. ``tolerance`` applies when both sides are numbers.
+         */
+        "Condition-Output": {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left?: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /**
+             * Operator
+             * @default ==
+             * @enum {string}
+             */
+            operator: "==" | "!=" | ">" | ">=" | "<" | "<=" | "IN" | "NOT_IN" | "EXISTS" | "IS_EMPTY";
+            /** Right */
+            right?: (components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"]) | null;
+            tolerance?: components["schemas"]["Tolerance-Output"] | null;
         };
         /**
          * CoreHealthResponse
@@ -891,6 +1778,193 @@ export interface components {
             };
             /** Artifacts */
             artifacts?: components["schemas"]["ArtifactCreate"][];
+        };
+        /** CreditGrant */
+        CreditGrant: {
+            /** Account Id */
+            account_id: string;
+            /** Amount */
+            amount: number;
+            /** Note */
+            note: string;
+            /** Id */
+            id: string;
+            /** Actor Sub */
+            actor_sub: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** CreditGrantRequest */
+        CreditGrantRequest: {
+            /** Account Id */
+            account_id: string;
+            /** Amount */
+            amount: number;
+            /** Note */
+            note: string;
+        };
+        /** CreditUsage */
+        CreditUsage: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountUsage"][];
+        };
+        /**
+         * DateDiff
+         * @description Whole ``unit``s from ``start`` to ``end`` (negative when ``end`` is earlier).
+         */
+        "DateDiff-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "date_diff";
+            /**
+             * Unit
+             * @default days
+             * @enum {string}
+             */
+            unit: "days" | "months" | "years";
+            /** Start */
+            start: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /** End */
+            end: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+        };
+        /**
+         * DateDiff
+         * @description Whole ``unit``s from ``start`` to ``end`` (negative when ``end`` is earlier).
+         */
+        "DateDiff-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "date_diff";
+            /**
+             * Unit
+             * @default days
+             * @enum {string}
+             */
+            unit: "days" | "months" | "years";
+            /** Start */
+            start: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /** End */
+            end: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+        };
+        /** DateShift */
+        "DateShift-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "date_shift";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /**
+             * Days
+             * @default 0
+             */
+            days: number;
+            /**
+             * Months
+             * @default 0
+             */
+            months: number;
+            /**
+             * Years
+             * @default 0
+             */
+            years: number;
+        };
+        /** DateShift */
+        "DateShift-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "date_shift";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /**
+             * Days
+             * @default 0
+             */
+            days: number;
+            /**
+             * Months
+             * @default 0
+             */
+            months: number;
+            /**
+             * Years
+             * @default 0
+             */
+            years: number;
+        };
+        /** DeclineAccessRequest */
+        DeclineAccessRequest: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** DocumentDef */
+        "DocumentDef-Input": {
+            /** Id */
+            id: string;
+            /**
+             * Documenttype
+             * @default
+             */
+            documentType: string;
+            /** Schema */
+            schema?: components["schemas"]["SchemaField-Input"][];
+            /**
+             * Extractioninstructions
+             * @default
+             */
+            extractionInstructions: string;
+            /**
+             * Markdownextraction
+             * @description Transcribe the document to Markdown when it has no fields.
+             * @default false
+             */
+            markdownExtraction: boolean;
+            /** Extractioniclexamples */
+            extractionIclExamples?: components["schemas"]["IclExample"][];
+        };
+        /** DocumentDef */
+        "DocumentDef-Output": {
+            /** Id */
+            id: string;
+            /**
+             * Documenttype
+             * @default
+             */
+            documentType: string;
+            /** Schema */
+            schema: components["schemas"]["SchemaField-Output"][];
+            /**
+             * Extractioninstructions
+             * @default
+             */
+            extractionInstructions: string;
+            /**
+             * Markdownextraction
+             * @description Transcribe the document to Markdown when it has no fields.
+             * @default false
+             */
+            markdownExtraction: boolean;
+            /** Extractioniclexamples */
+            extractionIclExamples: components["schemas"]["IclExample"][];
+        };
+        /** DuplicateWorkflowRequest */
+        DuplicateWorkflowRequest: {
+            /** Name */
+            name: string;
         };
         /**
          * EntitlementState
@@ -954,6 +2028,62 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * FieldRef
+         * @description A schema field: ``total``, ``invoice.total`` or, nested, ``invoice.address.city``.
+         */
+        FieldRef: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "field";
+            /**
+             * Field
+             * @default
+             */
+            field: string;
+        };
+        /**
+         * ForEachRow
+         * @description ``predicate`` holds on every row of ``table``; each failing row is reported.
+         */
+        "ForEachRow-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "for_each_row";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Table */
+            table: string;
+            /** Predicate */
+            predicate: components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"];
+        };
+        /**
+         * ForEachRow
+         * @description ``predicate`` holds on every row of ``table``; each failing row is reported.
+         */
+        "ForEachRow-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "for_each_row";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Table */
+            table: string;
+            /** Predicate */
+            predicate: components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"];
         };
         /**
          * FourEyesGateStage
@@ -1264,17 +2394,98 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
-         * IdpPipelineStage
-         * @description Run an IDP extraction and validation workflow.
+         * IclExample
+         * @description An in-context example for Repody VLM: input text and the JSON it should produce.
          */
-        IdpPipelineStage: {
+        IclExample: {
+            /** Input */
+            input: string;
+            /** Output */
+            output: string;
+        };
+        /**
+         * IdpDocumentAssignment
+         * @description Explicitly assign a source on this case to an extraction template.
+         */
+        "IdpDocumentAssignment-Input": {
+            /** Artifact Id */
+            artifact_id: string;
+            template: components["schemas"]["DocumentDef-Input"];
+        };
+        /**
+         * IdpDocumentAssignment
+         * @description Explicitly assign a source on this case to an extraction template.
+         */
+        "IdpDocumentAssignment-Output": {
+            /** Artifact Id */
+            artifact_id: string;
+            template: components["schemas"]["DocumentDef-Output"];
+        };
+        /** IdpDocumentsStage */
+        "IdpDocumentsStage-Input": {
+            /** Documents */
+            documents: components["schemas"]["IdpDocumentAssignment-Input"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Input"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            kind: "idp";
+            kind: "idp_documents";
+        };
+        /** IdpDocumentsStage */
+        "IdpDocumentsStage-Output": {
+            /** Documents */
+            documents: components["schemas"]["IdpDocumentAssignment-Output"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Output"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "idp_documents";
+        };
+        /**
+         * IdpWorkflowStageRequest
+         * @description Start the selected version of a saved workflow with explicit source assignments.
+         */
+        IdpWorkflowStageRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "idp_workflow";
             /** Workflow Id */
             workflow_id: string;
+            /** Workflow Version */
+            workflow_version?: number | null;
+            /** Documents */
+            documents: components["schemas"]["WorkflowSourceAssignment"][];
+        };
+        /**
+         * LiteralValue
+         * @description Text typed by the user, read as the type of what it is compared with (a number in
+         *     ``calc``).
+         */
+        LiteralValue: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "literal";
+            /**
+             * Value
+             * @default
+             */
+            value: string;
         };
         /**
          * MakerSubmitRequest
@@ -1305,7 +2516,7 @@ export interface components {
              */
             kind: "pipeline" | "fraud_scan";
             /** Stages */
-            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["RetiredIdpStage"] | components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
             /**
              * Status
              * @enum {string}
@@ -1386,6 +2597,225 @@ export interface components {
              */
             license_status: "active" | "grace" | "expired" | "invalid" | "unconfigured";
         };
+        /** PublishWorkflowRequest */
+        PublishWorkflowRequest: {
+            /** Expected Revision */
+            expected_revision: number;
+        };
+        /**
+         * PublishedWorkflowStage
+         * @description Server-resolved snapshot of a published document workflow.
+         */
+        PublishedWorkflowStage: {
+            /** Documents */
+            documents: components["schemas"]["IdpDocumentAssignment-Output"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Output"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "published_idp_workflow";
+            /** Workflow Id */
+            workflow_id: string;
+            /** Workflow Version */
+            workflow_version: number;
+        };
+        /**
+         * RetiredIdpStage
+         * @description Historical IDP stage stored by older Core versions.
+         */
+        RetiredIdpStage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "idp";
+            /** Workflow Id */
+            workflow_id: string;
+        };
+        /** Round */
+        "Round-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "round";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /**
+             * Places
+             * @default 2
+             */
+            places: number;
+            /**
+             * Mode
+             * @default ROUND_HALF_EVEN
+             * @enum {string}
+             */
+            mode: "ROUND_HALF_EVEN" | "ROUND_HALF_UP" | "ROUND_HALF_DOWN" | "ROUND_UP" | "ROUND_DOWN" | "ROUND_CEILING" | "ROUND_FLOOR";
+        };
+        /** Round */
+        "Round-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "round";
+            /** Value */
+            value: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /**
+             * Places
+             * @default 2
+             */
+            places: number;
+            /**
+             * Mode
+             * @default ROUND_HALF_EVEN
+             * @enum {string}
+             */
+            mode: "ROUND_HALF_EVEN" | "ROUND_HALF_UP" | "ROUND_HALF_DOWN" | "ROUND_UP" | "ROUND_DOWN" | "ROUND_CEILING" | "ROUND_FLOOR";
+        };
+        /**
+         * Rule
+         * @description A rule passes when every predicate holds on the documents it applies to.
+         *
+         *     ``each`` names a document type the rule checks once per uploaded document of that type
+         *     (``each payslip``); an intra-document rule is checked per document without it.
+         */
+        "Rule-Input": {
+            /** Id */
+            id: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Scope
+             * @default intra
+             * @enum {string}
+             */
+            scope: "intra" | "cross";
+            /** Appliesto */
+            appliesTo?: string[];
+            /**
+             * Severity
+             * @default reject
+             * @enum {string}
+             */
+            severity: "reject" | "flag";
+            /** Conditions */
+            conditions?: (components["schemas"]["Condition-Input"] | components["schemas"]["All-Input"] | components["schemas"]["AnyOf-Input"] | components["schemas"]["ForEachRow-Input"] | components["schemas"]["TextEquals-Input"] | components["schemas"]["Within-Input"])[];
+            /** Version */
+            version?: number | null;
+            tolerance?: components["schemas"]["Tolerance-Input"] | null;
+            /** Each */
+            each?: string | null;
+        };
+        /**
+         * Rule
+         * @description A rule passes when every predicate holds on the documents it applies to.
+         *
+         *     ``each`` names a document type the rule checks once per uploaded document of that type
+         *     (``each payslip``); an intra-document rule is checked per document without it.
+         */
+        "Rule-Output": {
+            /** Id */
+            id: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Scope
+             * @default intra
+             * @enum {string}
+             */
+            scope: "intra" | "cross";
+            /** Appliesto */
+            appliesTo?: string[];
+            /**
+             * Severity
+             * @default reject
+             * @enum {string}
+             */
+            severity: "reject" | "flag";
+            /** Conditions */
+            conditions?: (components["schemas"]["Condition-Output"] | components["schemas"]["All-Output"] | components["schemas"]["AnyOf-Output"] | components["schemas"]["ForEachRow-Output"] | components["schemas"]["TextEquals-Output"] | components["schemas"]["Within-Output"])[];
+            /** Version */
+            version?: number | null;
+            tolerance?: components["schemas"]["Tolerance-Output"] | null;
+            /** Each */
+            each?: string | null;
+        };
+        /**
+         * SchemaField
+         * @description One field of the Repody VLM template.
+         *
+         *     ``template_type`` is a leaf type (``verbatim-string``, ``number``, …),
+         *     ``<leaf>-list``, ``enum`` / ``multi-enum`` (with ``enum_values``) or ``object`` /
+         *     ``object-array`` (with ``children``).
+         */
+        "SchemaField-Input": {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Templatetype
+             * @default verbatim-string
+             */
+            templateType: string;
+            /** Enumvalues */
+            enumValues?: string[];
+            /** Children */
+            children?: components["schemas"]["SchemaField-Input"][];
+        };
+        /**
+         * SchemaField
+         * @description One field of the Repody VLM template.
+         *
+         *     ``template_type`` is a leaf type (``verbatim-string``, ``number``, …),
+         *     ``<leaf>-list``, ``enum`` / ``multi-enum`` (with ``enum_values``) or ``object`` /
+         *     ``object-array`` (with ``children``).
+         */
+        "SchemaField-Output": {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Templatetype
+             * @default verbatim-string
+             */
+            templateType: string;
+            /** Enumvalues */
+            enumValues: string[];
+            /** Children */
+            children: components["schemas"]["SchemaField-Output"][];
+        };
         /**
          * StageResultResponse
          * @description Persisted output of one completed pipeline stage.
@@ -1431,7 +2861,186 @@ export interface components {
          */
         StartPipelineRequest: {
             /** Stages */
-            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["IdpWorkflowStageRequest"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+        };
+        /** TemplateTypeInfo */
+        TemplateTypeInfo: {
+            /** Value */
+            value: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "common" | "structure" | "advanced";
+            /** Listable */
+            listable: boolean;
+        };
+        /** Tenant */
+        Tenant: {
+            /** Account Id */
+            account_id: string;
+        };
+        /** TenantMember */
+        TenantMember: {
+            /** Id */
+            id: string;
+            /** Email */
+            email: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Created At */
+            created_at: string | null;
+            /** Role */
+            role: ("viewer" | "operator" | "admin") | null;
+        };
+        /** TenantMemberChange */
+        TenantMemberChange: {
+            /** Role */
+            role?: ("viewer" | "operator" | "admin") | null;
+            /** Enabled */
+            enabled?: boolean | null;
+        };
+        /** TenantMemberCredential */
+        TenantMemberCredential: {
+            user: components["schemas"]["TenantMember"];
+            /**
+             * Temporary Password
+             * @description Temporary credential returned only by this operation.
+             */
+            temporary_password: string;
+        };
+        /** TenantMemberInvite */
+        TenantMemberInvite: {
+            /** Email */
+            email: string;
+            /**
+             * First Name
+             * @default
+             */
+            first_name: string;
+            /**
+             * Last Name
+             * @default
+             */
+            last_name: string;
+            /**
+             * Role
+             * @default operator
+             * @enum {string}
+             */
+            role: "viewer" | "operator" | "admin";
+        };
+        /** TenantMemberPage */
+        TenantMemberPage: {
+            /** Members */
+            members: components["schemas"]["TenantMember"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** TenantPage */
+        TenantPage: {
+            /** Tenants */
+            tenants: components["schemas"]["Tenant"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /**
+         * TextEquals
+         * @description Both sides are the same once normalised (``scheme`` names the python-stdnum module of
+         *     the ``id`` normaliser, e.g. ``fr.siren``).
+         */
+        "TextEquals-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "text_equals";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /** Right */
+            right: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /**
+             * Normaliser
+             * @default text
+             * @enum {string}
+             */
+            normaliser: "text" | "amount" | "iban" | "bic" | "vat" | "id" | "name" | "date";
+            /**
+             * Scheme
+             * @default
+             */
+            scheme: string;
+        };
+        /**
+         * TextEquals
+         * @description Both sides are the same once normalised (``scheme`` names the python-stdnum module of
+         *     the ``id`` normaliser, e.g. ``fr.siren``).
+         */
+        "TextEquals-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "text_equals";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /** Right */
+            right: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /**
+             * Normaliser
+             * @default text
+             * @enum {string}
+             */
+            normaliser: "text" | "amount" | "iban" | "bic" | "vat" | "id" | "name" | "date";
+            /**
+             * Scheme
+             * @default
+             */
+            scheme: string;
+        };
+        /**
+         * Tolerance
+         * @description How far apart two numbers may be and still be equal: ``abs``, ``rel`` (of the larger
+         *     magnitude), or both (the wider wins).
+         */
+        "Tolerance-Input": {
+            /** Abs */
+            abs?: number | string | null;
+            /** Rel */
+            rel?: number | string | null;
+        };
+        /**
+         * Tolerance
+         * @description How far apart two numbers may be and still be equal: ``abs``, ``rel`` (of the larger
+         *     magnitude), or both (the wider wins).
+         */
+        "Tolerance-Output": {
+            /** Abs */
+            abs?: string | null;
+            /** Rel */
+            rel?: string | null;
+        };
+        /** UpdateWorkflowDraft */
+        UpdateWorkflowDraft: {
+            /** Name */
+            name: string;
+            definition?: components["schemas"]["WorkflowDefinition-Input"];
+            /** Expected Revision */
+            expected_revision: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -1446,6 +3055,169 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /**
+         * Within
+         * @description Two dates at most ``amount`` ``unit``s apart, in either order.
+         */
+        "Within-Input": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "within";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /** Right */
+            right: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Input"] | components["schemas"]["Abs-Input"] | components["schemas"]["Round-Input"] | components["schemas"]["Agg-Input"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Input"] | components["schemas"]["DateShift-Input"];
+            /** Amount */
+            amount: number;
+            /**
+             * Unit
+             * @default days
+             * @enum {string}
+             */
+            unit: "days" | "months" | "years";
+        };
+        /**
+         * Within
+         * @description Two dates at most ``amount`` ``unit``s apart, in either order.
+         */
+        "Within-Output": {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "within";
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Left */
+            left: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /** Right */
+            right: components["schemas"]["FieldRef"] | components["schemas"]["LiteralValue"] | components["schemas"]["Arithmetic"] | components["schemas"]["Aggregate"] | components["schemas"]["Calc-Output"] | components["schemas"]["Abs-Output"] | components["schemas"]["Round-Output"] | components["schemas"]["Agg-Output"] | components["schemas"]["Column"] | components["schemas"]["DateDiff-Output"] | components["schemas"]["DateShift-Output"];
+            /** Amount */
+            amount: number;
+            /**
+             * Unit
+             * @default days
+             * @enum {string}
+             */
+            unit: "days" | "months" | "years";
+        };
+        /** WorkflowDefinition */
+        "WorkflowDefinition-Input": {
+            /** Documents */
+            documents?: components["schemas"]["DocumentDef-Input"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Input"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+        };
+        /** WorkflowDefinition */
+        "WorkflowDefinition-Output": {
+            /** Documents */
+            documents?: components["schemas"]["DocumentDef-Output"][];
+            /** Rules */
+            rules?: components["schemas"]["Rule-Output"][];
+            /** Locale */
+            locale?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+        };
+        /** WorkflowDraft */
+        WorkflowDraft: {
+            /** Name */
+            name: string;
+            definition?: components["schemas"]["WorkflowDefinition-Input"];
+        };
+        /** WorkflowResponse */
+        WorkflowResponse: {
+            /** Id */
+            id: string;
+            /** Account Id */
+            account_id?: string | null;
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
+            /** Published Version */
+            published_version: number | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            definition: components["schemas"]["WorkflowDefinition-Output"];
+        };
+        /** WorkflowRuleCheck */
+        WorkflowRuleCheck: {
+            /** Ruleid */
+            ruleId: string;
+            /** Issues */
+            issues: string[];
+            /** Checks */
+            checks: string[];
+        };
+        /** WorkflowRuleChecks */
+        WorkflowRuleChecks: {
+            /** Rules */
+            rules: components["schemas"]["WorkflowRuleCheck"][];
+            /** Definitionissues */
+            definitionIssues?: string[];
+        };
+        /** WorkflowSourceAssignment */
+        WorkflowSourceAssignment: {
+            /** Artifact Id */
+            artifact_id: string;
+            /** Template Id */
+            template_id: string;
+        };
+        /** WorkflowSummary */
+        WorkflowSummary: {
+            /** Id */
+            id: string;
+            /** Account Id */
+            account_id?: string | null;
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
+            /** Published Version */
+            published_version: number | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** WorkflowVersionResponse */
+        WorkflowVersionResponse: {
+            /** Workflow Id */
+            workflow_id: string;
+            /** Account Id */
+            account_id: string | null;
+            /** Version */
+            version: number;
+            /** Source Revision */
+            source_revision: number;
+            /** Name */
+            name: string;
+            definition: components["schemas"]["WorkflowDefinition-Output"];
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1455,6 +3227,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_catalog_v1_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
     live_v1_healthz_live_get: {
         parameters: {
             query?: never;
@@ -1852,6 +3644,13 @@ export interface operations {
                     "application/json": components["schemas"]["PipelineRunResponse"];
                 };
             };
+            /** @description The account cannot reserve credits for extraction. */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1929,6 +3728,887 @@ export interface operations {
             };
         };
     };
+    list_workflows_v1_workflows_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                published_only?: boolean;
+                /** @description Only workflows for the account a new case would use. */
+                for_new_case?: boolean;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_workflow_v1_workflows_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_rules_v1_workflows_check_rules_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowDefinition-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRuleChecks"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_v1_workflows__workflow_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_workflow_v1_workflows__workflow_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_workflow_v1_workflows__workflow_id__draft_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkflowDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    duplicate_workflow_v1_workflows__workflow_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateWorkflowRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_workflow_v1_workflows__workflow_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishWorkflowRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowVersionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_workflow_run_v1_workflows__workflow_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_start_workflow_run_v1_workflows__workflow_id__runs_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRunResponse"];
+                };
+            };
+            /** @description The account cannot reserve credits for extraction. */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The workflow has no published version. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Uploaded files exceed the size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An uploaded file type is unsupported. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Uploads do not match the workflow's document templates. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_workflow_version_v1_workflows__workflow_id__versions__version__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                workflow_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowVersionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_credit_usage_v1_credits_usage_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditUsage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    grant_credits_v1_credits_grants_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditGrant"];
+                };
+            };
+            /** @description The idempotency key belongs to a different grant. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tenants_v1_admin_tenants_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ensure_tenant_v1_admin_tenants__account_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tenant"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_members_v1_admin_tenants__account_id__members_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantMemberPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_member_v1_admin_tenants__account_id__members_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantMemberInvite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantMemberCredential"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_member_v1_admin_tenants__account_id__members__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_member_v1_admin_tenants__account_id__members__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantMemberChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantMember"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_member_password_v1_admin_tenants__account_id__members__user_id__password_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantMemberCredential"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_events_v1_admin_events_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_v1_access_requests_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessRequestInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_requests_v1_admin_requests_get: {
+        parameters: {
+            query?: {
+                status?: ("new" | "provisioning" | "approved" | "declined") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_v1_admin_requests__request_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessApproval"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_v1_admin_requests__request_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-dev-user"?: string | null;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclineAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     submit_fraud_scan_v1_fraud_scans_post: {
         parameters: {
             query?: never;
@@ -1968,7 +4648,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Neither files nor valid extracted_data JSON were supplied. */
+            /** @description A source document is required, or the scan input is invalid. */
             422: {
                 headers: {
                     [name: string]: unknown;

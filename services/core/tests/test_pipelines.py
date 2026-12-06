@@ -1,7 +1,9 @@
 """Tests for durable pipeline API gating, orchestration, and Hatchet child stubs."""
 
+import hashlib
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from hatchet_sdk import DesiredWorkerLabel
@@ -9,7 +11,11 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
 from repody_common.contracts import (
+    IDP_CAPPED_EXTRACT_TASK,
+    IDP_EXTRACT_DOCUMENT_TASK,
+    ArtifactRef,
     CaseRef,
+    ExtractionMeta,
     FraudPostVerifyInput,
     FraudPostVerifyOutput,
     FraudPreCheckInput,
@@ -17,28 +23,33 @@ from repody_common.contracts import (
     FraudScanInput,
     FraudScanOutput,
     IdpDocumentContext,
-    IdpStageInput,
-    IdpStageOutput,
+    IdpDocumentExtraction,
+    IdpExtractDocumentInput,
+    IdpExtractDocumentOutput,
 )
+from repody_common.document_templates import DocumentDef
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
 from repody_core.app.pipelines import execute_pipeline_stages
+from repody_core.app.ports import CaseArtifactStorage
 from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
     FRAUD_POST_VERIFY_TASK,
     FRAUD_PRE_CHECK_TASK,
     FRAUD_SCAN_TASK,
-    IDP_STAGE_TASK,
     HatchetStageInvoker,
 )
 from repody_core.main import create_app
+from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.pipelines import (
     FourEyesGateStage,
     FraudPostVerifyStage,
     FraudPreCheckStage,
-    IdpPipelineStage,
+    IdpDocumentAssignment,
+    IdpDocumentsStage,
     PipelineApprovalRequest,
     PipelineApprovalState,
+    PipelineStageRecord,
     PipelineTaskInput,
 )
 from repody_core.settings import get_settings
@@ -98,11 +109,31 @@ async def test_pipeline_api_enforces_entitlements_and_audits(
         assert "fraud" in denied.json()["detail"].lower()
         assert core_gateway.dispatched == []
 
+        retired = await client.post(
+            f"/v1/cases/{case_id}/pipelines",
+            headers={"X-Dev-User": "alice-maker"},
+            json={"stages": [{"kind": "idp", "workflow_id": "wf-invoices"}]},
+        )
+        assert retired.status_code == 422
+        assert core_gateway.dispatched == []
+
         # Licensed IDP stage dispatches cleanly and records hash-chained audit event.
         started = await client.post(
             f"/v1/cases/{case_id}/pipelines",
             headers={"X-Dev-User": "alice-maker"},
-            json={"stages": [{"kind": "idp", "workflow_id": "wf-invoices"}]},
+            json={
+                "stages": [
+                    {
+                        "kind": "idp_documents",
+                        "documents": [
+                            {
+                                "artifact_id": case_res.json()["artifacts"][0]["id"],
+                                "template": _TEMPLATE.model_dump(mode="json"),
+                            }
+                        ],
+                    }
+                ]
+            },
         )
         assert started.status_code == 202
         body = started.json()
@@ -124,6 +155,40 @@ async def test_pipeline_api_enforces_entitlements_and_audits(
         assert verify_res.json()["valid"] is True
 
 
+async def test_retired_idp_stage_remains_readable_in_pipeline_history(core_store: Any) -> None:
+    case = await core_store.create_case(
+        case_id="case-legacy", actor_sub="maker", request=CreateCaseRequest()
+    )
+    stage = {"kind": "idp", "workflow_id": "wf-existing"}
+    await core_store.create_pipeline_run(
+        pipeline_id="pipe-legacy",
+        case_id=case.id,
+        stages=[stage],
+        actor_sub="maker",
+        account_id=None,
+        dispatch_input=PipelineTaskInput(case=CaseRef(case_id=case.id)),
+    )
+    stored = await core_store.get_pipeline_run("pipe-legacy", account=None)
+    assert stored is not None
+    assert stored.model_dump(mode="json")["stages"] == [stage]
+
+
+_SOURCE = ArtifactRef(
+    artifact_id="source",
+    module="core",
+    kind="source_document",
+    storage_key="source.pdf",
+    sha256="a" * 64,
+    mime_type="application/pdf",
+    byte_size=128,
+)
+_TEMPLATE = DocumentDef(id="invoice", document_type="Invoice", markdown_extraction=True)
+_EXTRACTION_STAGE = IdpDocumentsStage(
+    documents=[IdpDocumentAssignment(artifact_id=_SOURCE.artifact_id, template=_TEMPLATE)],
+    locale="en-GB",
+)
+
+
 class _FakeStageInvoker:
     def __init__(
         self,
@@ -131,14 +196,14 @@ class _FakeStageInvoker:
         critical_pre_check: bool = False,
         pre_check_needs_review: bool = False,
         post_verify_reuses_pre_check: bool = False,
-        idp_outcome: Literal["passed", "warning", "failed"] = "passed",
+        extraction: IdpExtractDocumentOutput | None = None,
     ) -> None:
         self.calls: list[str] = []
         self.post_verify_inputs: list[FraudPostVerifyInput] = []
         self._critical = critical_pre_check
         self._pre_review = pre_check_needs_review
         self._reuse = post_verify_reuses_pre_check
-        self._idp_outcome: Literal["passed", "warning", "failed"] = idp_outcome
+        self._extraction = extraction
 
     async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
         self.calls.append("fraud_pre_check")
@@ -150,19 +215,12 @@ class _FakeStageInvoker:
             requires_four_eyes=self._pre_review,
         )
 
-    async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput:
-        self.calls.append("idp")
-        return IdpStageOutput(
-            idp_run_id="run-idp-1",
-            outcome=self._idp_outcome,
-            extracted_data={"Invoice": {"total": 100}},
-            document_context={
-                "Invoice": IdpDocumentContext(
-                    document_type="Invoice", locale="en-GB", second_read="agreed"
-                )
-            },
-            pages_processed=1,
-        )
+    async def extract_documents(
+        self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
+    ) -> list[IdpExtractDocumentOutput]:
+        self.calls.append("idp_documents")
+        assert self._extraction is not None
+        return [self._extraction]
 
     async def run_fraud_post_verify(self, payload: FraudPostVerifyInput) -> FraudPostVerifyOutput:
         self.calls.append("fraud_post_verify")
@@ -184,6 +242,115 @@ class _FakeStageInvoker:
         )
 
 
+async def _stored_extraction(
+    storage: CaseArtifactStorage, *, requires_review: bool = False
+) -> IdpExtractDocumentOutput:
+    report = IdpDocumentExtraction(fields={"total": 100}, meta=ExtractionMeta(second_read="agreed"))
+    encoded = report.model_dump_json().encode()
+    key = "idp-reports/source/report.json"
+    bucket = await storage.put(key, encoded, "application/json")
+    return IdpExtractDocumentOutput(
+        report=ArtifactRef(
+            artifact_id="report",
+            module="idp",
+            kind="json_report",
+            storage_key=key,
+            bucket=bucket,
+            sha256=hashlib.sha256(encoded).hexdigest(),
+            mime_type="application/json",
+            byte_size=len(encoded),
+            source_artifact_id=_SOURCE.artifact_id,
+        ),
+        pages_processed=1,
+        requires_review=requires_review,
+    )
+
+
+async def test_per_document_extraction_passes_verified_fields_to_review_and_fraud(
+    monkeypatch: pytest.MonkeyPatch, core_storage: CaseArtifactStorage
+) -> None:
+    source = ArtifactRef(
+        artifact_id="source",
+        module="core",
+        kind="source_document",
+        storage_key="cases/case-1/0/example.pdf",
+        sha256="a" * 64,
+        mime_type="application/pdf",
+        byte_size=128,
+    )
+    encoded = (
+        IdpDocumentExtraction(fields={"amount": 120}, meta=ExtractionMeta(second_read="agreed"))
+        .model_dump_json()
+        .encode()
+    )
+    key = "idp-reports/source/report.json"
+    bucket = await core_storage.put(key, encoded, "application/json")
+    report = ArtifactRef(
+        artifact_id="report",
+        module="idp",
+        kind="json_report",
+        storage_key=key,
+        bucket=bucket,
+        sha256=hashlib.sha256(encoded).hexdigest(),
+        mime_type="application/json",
+        byte_size=len(encoded),
+        source_artifact_id=source.artifact_id,
+    )
+    template = DocumentDef(id="letter", document_type="Letter", markdown_extraction=True)
+    invoker = _FakeStageInvoker()
+    extract = AsyncMock(
+        return_value=[
+            IdpExtractDocumentOutput(report=report, pages_processed=1, requires_review=True)
+        ]
+    )
+    monkeypatch.setattr(invoker, "extract_documents", extract)
+    records: list[PipelineStageRecord] = []
+
+    async def persist(result: PipelineStageRecord) -> None:
+        records.append(result)
+
+    approvals: list[str | None] = []
+
+    async def approve(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        assert records[0].generated_artifacts == [report]
+        assert request.initial_payload is not None
+        assert request.initial_payload["idp_report_ids"] == ["report"]
+        assert request.initial_payload["extracted_data"] == {"letter_1": {"amount": 120}}
+        approvals.append(request.stage_name)
+        return PipelineApprovalState(status="approved")
+
+    result = await execute_pipeline_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-1",
+            case=CaseRef(case_id="case-1", account_id="account-1", artifacts=[source]),
+            stages=[
+                IdpDocumentsStage(
+                    documents=[IdpDocumentAssignment(artifact_id="source", template=template)],
+                    locale="en-GB",
+                ),
+                FraudPostVerifyStage(),
+            ],
+        ),
+        invoker=invoker,
+        wait_for_approval=approve,
+        on_stage_result=persist,
+        storage=core_storage,
+    )
+
+    assert result["status"] == "completed"
+    assert records[0].status == "warning"
+    assert approvals == ["idp_review", "fraud_post_verify"]
+    [verification] = invoker.post_verify_inputs
+    assert verification.extracted_data == {"letter_1": {"amount": 120}}
+    assert verification.document_context == {
+        "letter_1": IdpDocumentContext(document_type="Letter", locale="en-GB", second_read="agreed")
+    }
+    extract.assert_awaited_once_with(
+        [IdpExtractDocumentInput(account_id="account-1", source=source, template=template)],
+        stage_id="pipe-1:0",
+    )
+
+
 async def test_execute_pipeline_short_circuits_on_critical_fraud() -> None:
     invoker = _FakeStageInvoker(critical_pre_check=True)
     waits: list[str] = []
@@ -195,10 +362,10 @@ async def test_execute_pipeline_short_circuits_on_critical_fraud() -> None:
     result = await execute_pipeline_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-1",
-            case=CaseRef(case_id="case-1"),
+            case=CaseRef(case_id="case-1", artifacts=[_SOURCE]),
             stages=[
                 FraudPreCheckStage(short_circuit_on_critical=True),
-                IdpPipelineStage(workflow_id="wf-1"),
+                _EXTRACTION_STAGE,
                 FraudPostVerifyStage(),
                 FourEyesGateStage(approval_id="apr-1"),
             ],
@@ -211,8 +378,10 @@ async def test_execute_pipeline_short_circuits_on_critical_fraud() -> None:
     assert waits == []
 
 
-async def test_execute_pipeline_chains_data_across_all_stages() -> None:
-    invoker = _FakeStageInvoker(critical_pre_check=False)
+async def test_execute_pipeline_chains_data_across_all_stages(
+    core_storage: CaseArtifactStorage,
+) -> None:
+    invoker = _FakeStageInvoker(extraction=await _stored_extraction(core_storage))
     waits: list[str] = []
 
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
@@ -222,24 +391,27 @@ async def test_execute_pipeline_chains_data_across_all_stages() -> None:
     result = await execute_pipeline_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-2",
-            case=CaseRef(case_id="case-2"),
+            case=CaseRef(case_id="case-2", artifacts=[_SOURCE]),
             stages=[
                 FraudPreCheckStage(),
-                IdpPipelineStage(workflow_id="wf-1"),
+                _EXTRACTION_STAGE,
                 FraudPostVerifyStage(),
                 FourEyesGateStage(approval_id="apr-2"),
             ],
         ),
         invoker=invoker,
         wait_for_approval=wait_for_approval,
+        storage=core_storage,
     )
     assert result["status"] == "completed"
-    assert invoker.calls == ["fraud_pre_check", "idp", "fraud_post_verify"]
+    assert invoker.calls == ["fraud_pre_check", "idp_documents", "fraud_post_verify"]
     assert waits == ["pipe-2:review:2", "apr-2"]
     assert invoker.post_verify_inputs[0].pre_check_analysis_id == "frd-pre-1"
-    assert invoker.post_verify_inputs[0].extracted_data == {"Invoice": {"total": 100}}
+    assert invoker.post_verify_inputs[0].extracted_data == {"invoice_1": {"total": 100}}
     assert invoker.post_verify_inputs[0].document_context == {
-        "Invoice": IdpDocumentContext(document_type="Invoice", locale="en-GB", second_read="agreed")
+        "invoice_1": IdpDocumentContext(
+            document_type="Invoice", locale="en-GB", second_read="agreed"
+        )
     }
 
 
@@ -253,8 +425,8 @@ async def test_only_approval_can_advance_to_next_stage(status: str) -> None:
     result = await execute_pipeline_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-3",
-            case=CaseRef(case_id="case-3"),
-            stages=[FourEyesGateStage(), IdpPipelineStage(workflow_id="wf-1")],
+            case=CaseRef(case_id="case-3", artifacts=[_SOURCE]),
+            stages=[FourEyesGateStage(), _EXTRACTION_STAGE],
         ),
         invoker=invoker,
         wait_for_approval=wait_for_approval,
@@ -278,8 +450,6 @@ class _FakeStub:
     ) -> Any:
         assert wait_for_result is True
         self.calls.append((payload, desired_worker_labels, child_key))
-        if self.name == IDP_STAGE_TASK:
-            return IdpStageOutput(idp_run_id="run-1", outcome="passed")
         if self.name == FRAUD_PRE_CHECK_TASK:
             return FraudPreCheckOutput(analysis_id="pre-1", risk_score=0, severity="clean")
         if self.name == FRAUD_SCAN_TASK:
@@ -290,6 +460,41 @@ class _FakeStub:
             severity="clean",
             requires_four_eyes=False,
         )
+
+    def create_bulk_run_item(
+        self,
+        *,
+        input: IdpExtractDocumentInput,
+        child_key: str,
+        desired_worker_labels: list[DesiredWorkerLabel],
+    ) -> tuple[IdpExtractDocumentInput, list[DesiredWorkerLabel], str]:
+        return input, desired_worker_labels, child_key
+
+    async def aio_run_many(
+        self,
+        items: list[tuple[IdpExtractDocumentInput, list[DesiredWorkerLabel], str]],
+        *,
+        return_exceptions: bool = False,
+    ) -> list[Any]:
+        assert return_exceptions is True
+        self.calls.extend(items)
+        return [
+            IdpExtractDocumentOutput(
+                report=ArtifactRef(
+                    artifact_id=f"rep-{idx}",
+                    module="idp",
+                    kind="json_report",
+                    storage_key=f"idp/{idx}.json",
+                    sha256="b" * 64,
+                    mime_type="application/json",
+                    byte_size=2,
+                    source_artifact_id=item[0].source.artifact_id,
+                ),
+                pages_processed=1,
+                requires_review=False,
+            )
+            for idx, item in enumerate(items)
+        ]
 
 
 class _FakeStubsClient:
@@ -315,8 +520,8 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     await invoker.run_fraud_pre_check(
         FraudPreCheckInput(case=case, artifacts=[], stage_id="pipe:0")
     )
-    await invoker.run_idp(
-        IdpStageInput(case=case, workflow_id="wf-1", artifacts=[], stage_id="pipe:1")
+    await invoker.extract_documents(
+        [IdpExtractDocumentInput(source=_SOURCE, template=_TEMPLATE)], stage_id="pipe:1"
     )
     await invoker.run_fraud_post_verify(
         FraudPostVerifyInput(case=case, artifacts=[], stage_id="pipe:2")
@@ -324,12 +529,13 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     await invoker.run_fraud_scan(FraudScanInput(case=case, artifacts=[], stage_id="pipe:3"))
 
     assert set(fake.stubs.registered) == {
-        IDP_STAGE_TASK,
+        IDP_CAPPED_EXTRACT_TASK,
+        IDP_EXTRACT_DOCUMENT_TASK,
         FRAUD_PRE_CHECK_TASK,
         FRAUD_POST_VERIFY_TASK,
         FRAUD_SCAN_TASK,
     }
-    assert fake.stubs.registered[IDP_STAGE_TASK].calls[0][1] == [
+    assert fake.stubs.registered[IDP_EXTRACT_DOCUMENT_TASK].calls[0][1] == [
         DesiredWorkerLabel(key="pool", value="idp", required=True),
     ]
     assert fake.stubs.registered[FRAUD_PRE_CHECK_TASK].calls[0][1] == [
@@ -343,7 +549,7 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
     ]
 
     assert fake.stubs.registered[FRAUD_PRE_CHECK_TASK].calls[0][2] == "pipe:0"
-    assert fake.stubs.registered[IDP_STAGE_TASK].calls[0][2] == "pipe:1"
+    assert fake.stubs.registered[IDP_EXTRACT_DOCUMENT_TASK].calls[0][2] == "pipe:1:source"
     assert fake.stubs.registered[FRAUD_POST_VERIFY_TASK].calls[0][2] == "pipe:2"
     assert fake.stubs.registered[FRAUD_SCAN_TASK].calls[0][2] == "pipe:3"
 
@@ -441,8 +647,13 @@ async def test_approval_wait_times_out_at_the_deadline() -> None:
     ]
 
 
-async def test_a_pre_check_that_needs_review_opens_a_gate_before_extraction() -> None:
-    invoker = _FakeStageInvoker(pre_check_needs_review=True)
+async def test_a_pre_check_that_needs_review_opens_a_gate_before_extraction(
+    core_storage: CaseArtifactStorage,
+) -> None:
+    invoker = _FakeStageInvoker(
+        pre_check_needs_review=True,
+        extraction=await _stored_extraction(core_storage),
+    )
     waits: list[str] = []
 
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
@@ -452,19 +663,26 @@ async def test_a_pre_check_that_needs_review_opens_a_gate_before_extraction() ->
     result = await execute_pipeline_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-pre",
-            case=CaseRef(case_id="case-pre"),
-            stages=[FraudPreCheckStage(), IdpPipelineStage(workflow_id="wf-1")],
+            case=CaseRef(case_id="case-pre", artifacts=[_SOURCE]),
+            stages=[FraudPreCheckStage(), _EXTRACTION_STAGE],
         ),
         invoker=invoker,
         wait_for_approval=wait_for_approval,
+        storage=core_storage,
     )
     assert result["status"] == "completed"
     assert waits == ["pipe-pre:review:0"]
-    assert invoker.calls == ["fraud_pre_check", "idp"]
+    assert invoker.calls == ["fraud_pre_check", "idp_documents"]
 
 
-async def test_one_review_when_post_verify_returns_the_pre_check_analysis() -> None:
-    invoker = _FakeStageInvoker(pre_check_needs_review=True, post_verify_reuses_pre_check=True)
+async def test_one_review_when_post_verify_returns_the_pre_check_analysis(
+    core_storage: CaseArtifactStorage,
+) -> None:
+    invoker = _FakeStageInvoker(
+        pre_check_needs_review=True,
+        post_verify_reuses_pre_check=True,
+        extraction=await _stored_extraction(core_storage),
+    )
     waits: list[str] = []
 
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
@@ -474,21 +692,26 @@ async def test_one_review_when_post_verify_returns_the_pre_check_analysis() -> N
     await execute_pipeline_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-once",
-            case=CaseRef(case_id="case-once"),
+            case=CaseRef(case_id="case-once", artifacts=[_SOURCE]),
             stages=[
                 FraudPreCheckStage(),
-                IdpPipelineStage(workflow_id="wf-1"),
+                _EXTRACTION_STAGE,
                 FraudPostVerifyStage(),
             ],
         ),
         invoker=invoker,
         wait_for_approval=wait_for_approval,
+        storage=core_storage,
     )
     assert waits == ["pipe-once:review:0"]
 
 
-async def test_an_idp_warning_is_reviewed_before_the_run_can_finish() -> None:
-    invoker = _FakeStageInvoker(idp_outcome="warning")
+async def test_an_idp_warning_is_reviewed_before_the_run_can_finish(
+    core_storage: CaseArtifactStorage,
+) -> None:
+    invoker = _FakeStageInvoker(
+        extraction=await _stored_extraction(core_storage, requires_review=True),
+    )
     waits: list[str] = []
 
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
@@ -498,18 +721,23 @@ async def test_an_idp_warning_is_reviewed_before_the_run_can_finish() -> None:
     result = await execute_pipeline_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-warn",
-            case=CaseRef(case_id="case-warn"),
-            stages=[IdpPipelineStage(workflow_id="wf-1")],
+            case=CaseRef(case_id="case-warn", artifacts=[_SOURCE]),
+            stages=[_EXTRACTION_STAGE],
         ),
         invoker=invoker,
         wait_for_approval=wait_for_approval,
+        storage=core_storage,
     )
     assert waits == ["pipe-warn:review:0"]
     assert result["status"] == "completed"
 
 
-async def test_an_idp_warning_is_reviewed_once_at_a_later_explicit_gate() -> None:
-    invoker = _FakeStageInvoker(idp_outcome="warning")
+async def test_an_idp_warning_is_reviewed_once_at_a_later_explicit_gate(
+    core_storage: CaseArtifactStorage,
+) -> None:
+    invoker = _FakeStageInvoker(
+        extraction=await _stored_extraction(core_storage, requires_review=True),
+    )
     waits: list[str] = []
 
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
@@ -519,17 +747,22 @@ async def test_an_idp_warning_is_reviewed_once_at_a_later_explicit_gate() -> Non
     await execute_pipeline_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-warn2",
-            case=CaseRef(case_id="case-warn2"),
-            stages=[IdpPipelineStage(workflow_id="wf-1"), FourEyesGateStage(approval_id="apr-9")],
+            case=CaseRef(case_id="case-warn2", artifacts=[_SOURCE]),
+            stages=[_EXTRACTION_STAGE, FourEyesGateStage(approval_id="apr-9")],
         ),
         invoker=invoker,
         wait_for_approval=wait_for_approval,
+        storage=core_storage,
     )
     assert waits == ["apr-9"]
 
 
-async def test_a_rejected_idp_warning_ends_the_run_rejected() -> None:
-    invoker = _FakeStageInvoker(idp_outcome="warning")
+async def test_a_rejected_idp_warning_ends_the_run_rejected(
+    core_storage: CaseArtifactStorage,
+) -> None:
+    invoker = _FakeStageInvoker(
+        extraction=await _stored_extraction(core_storage, requires_review=True),
+    )
 
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
         return PipelineApprovalState(status="rejected")
@@ -537,11 +770,12 @@ async def test_a_rejected_idp_warning_ends_the_run_rejected() -> None:
     result = await execute_pipeline_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-warn3",
-            case=CaseRef(case_id="case-warn3"),
-            stages=[IdpPipelineStage(workflow_id="wf-1"), FraudPostVerifyStage()],
+            case=CaseRef(case_id="case-warn3", artifacts=[_SOURCE]),
+            stages=[_EXTRACTION_STAGE, FraudPostVerifyStage()],
         ),
         invoker=invoker,
         wait_for_approval=wait_for_approval,
+        storage=core_storage,
     )
     assert result["status"] == "rejected"
-    assert invoker.calls == ["idp"]
+    assert invoker.calls == ["idp_documents"]

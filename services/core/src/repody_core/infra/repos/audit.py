@@ -1,26 +1,32 @@
 """Hash-chained regulatory audit ledger and platform counts repository mixin."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ids import new_id
-from repody_core.infra.models import ApprovalTask, AuditEvent, Case
+from repody_core.infra.models import ApprovalTask, AuditEvent, Case, TenantMemberOp
 from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
+from repody_core.schemas.errors import ConflictError
 from repody_core.schemas.hashing import GENESIS_HASH, compute_event_hash
+from repody_core.schemas.tenants import MemberAuditAction
+
+PLATFORM_AUDIT_CHAIN_KEY = "__platform__"
 
 
 class AuditRepoMixin:
     _session: AsyncSession
 
-    async def _lock_audit_chain(self) -> None:
-        """Serialize hash-chain appends on PostgreSQL so concurrent writers cannot fork."""
+    async def _lock_audit_chain(self, chain_key: str) -> None:
+        """Serialize hash-chain appends per account (or platform) so concurrent writers never fork."""
         bind = self._session.get_bind()
         if bind is not None and bind.dialect.name == "postgresql":
             await self._session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext('repody_core_audit_events'))")
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"repody_core_audit_chain:{chain_key}"},
             )
 
     async def _append_audit(
@@ -33,12 +39,18 @@ class AuditRepoMixin:
         resource_id: str,
         detail: dict[str, Any],
     ) -> AuditEvent:
-        await self._lock_audit_chain()
-        prev_hash = (
-            await self._session.scalar(
-                select(AuditEvent.event_hash).order_by(AuditEvent.seq.desc()).limit(1)
+        chain_key = account_id or PLATFORM_AUDIT_CHAIN_KEY
+        await self._lock_audit_chain(chain_key)
+        prev = (
+            await self._session.execute(
+                select(AuditEvent.event_hash, AuditEvent.chain_seq)
+                .where(AuditEvent.chain_key == chain_key)
+                .order_by(AuditEvent.chain_seq.desc())
+                .limit(1)
             )
-        ) or GENESIS_HASH
+        ).first()
+        prev_hash = prev[0] if prev is not None else GENESIS_HASH
+        next_chain_seq = (int(prev[1]) if prev is not None else 0) + 1
         event_id = new_id("evt")
         now = datetime.now(UTC)
         event_hash = compute_event_hash(
@@ -54,6 +66,8 @@ class AuditRepoMixin:
         )
         row = AuditEvent(
             id=event_id,
+            chain_key=chain_key,
+            chain_seq=next_chain_seq,
             actor_sub=actor_sub,
             account_id=account_id,
             module=module,
@@ -67,6 +81,60 @@ class AuditRepoMixin:
         self._session.add(row)
         return row
 
+    async def audit_tenant_provisioning(
+        self, *, actor_sub: str, account_id: str, group_id: str, created: bool
+    ) -> None:
+        await self._append_audit(
+            actor_sub=actor_sub,
+            account_id=account_id,
+            module="core",
+            action="tenant.provisioned",
+            resource_id=group_id,
+            detail={"created": created},
+        )
+        await self._session.commit()
+
+    async def acquire_tenant_member_lease(self, user_id: str, *, lease_seconds: int = 30) -> None:
+        """Acquire a short DB lease row and commit immediately so no lock is held during HTTP."""
+        now = datetime.now(UTC)
+        expires_at = now + timedelta(seconds=lease_seconds)
+        claimed = await self._session.scalar(
+            insert(TenantMemberOp)
+            .values(user_id=user_id, expires_at=expires_at)
+            .on_conflict_do_update(
+                index_elements=[TenantMemberOp.user_id],
+                set_={"expires_at": expires_at},
+                where=TenantMemberOp.expires_at < now,
+            )
+            .returning(TenantMemberOp.user_id)
+        )
+        await self._session.commit()
+        if claimed is None:
+            raise ConflictError("Another operation is already in progress for this member.")
+
+    async def release_tenant_member_lease(self, user_id: str) -> None:
+        await self._session.execute(delete(TenantMemberOp).where(TenantMemberOp.user_id == user_id))
+        await self._session.commit()
+
+    async def audit_tenant_member_change(
+        self,
+        *,
+        actor_sub: str,
+        account_id: str,
+        user_id: str,
+        action: MemberAuditAction,
+        detail: dict[str, str | bool],
+    ) -> None:
+        await self._append_audit(
+            actor_sub=actor_sub,
+            account_id=account_id,
+            module="core",
+            action=action,
+            resource_id=user_id,
+            detail=detail,
+        )
+        await self._session.commit()
+
     async def list_audit_events(
         self,
         *,
@@ -74,8 +142,19 @@ class AuditRepoMixin:
         case_id: str | None = None,
         after_seq: int = 0,
         limit: int = 200,
+        administrative: bool = False,
     ) -> list[AuditEventResponse]:
-        stmt = select(AuditEvent).order_by(AuditEvent.seq.asc()).limit(limit)
+        stmt = select(AuditEvent).limit(limit)
+        if administrative:
+            stmt = stmt.where(
+                or_(
+                    AuditEvent.action.startswith("tenant."),
+                    AuditEvent.action.startswith("access."),
+                    AuditEvent.action == "credits.granted",
+                )
+            ).order_by(AuditEvent.seq.desc())
+        else:
+            stmt = stmt.order_by(AuditEvent.seq.asc())
         if after_seq > 0:
             stmt = stmt.where(AuditEvent.seq > after_seq)
         if account_id is not None:
@@ -91,6 +170,8 @@ class AuditRepoMixin:
         return [
             AuditEventResponse(
                 seq=row.seq,
+                chain_key=row.chain_key,
+                chain_seq=row.chain_seq,
                 id=row.id,
                 actor_sub=row.actor_sub,
                 account_id=row.account_id,

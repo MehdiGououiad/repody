@@ -13,7 +13,10 @@ from repody_common.contracts import (
     FraudPostVerifyInput,
     FraudPostVerifyOutput,
     FraudPreCheckInput,
+    IdpCappedExtractDocumentInput,
+    IdpExtractDocumentInput,
 )
+from repody_common.document_templates import DocumentDef, SchemaField
 from repody_common.ids import new_id
 
 
@@ -26,6 +29,35 @@ def test_case_ref_supports_zero_document_payloads() -> None:
     assert case.case_id.startswith("case-")
     assert case.artifacts == []
     assert case.input_payload["transfer_ref"] == "TX-99"
+
+
+def test_document_extraction_bounds_its_hatchet_input() -> None:
+    source = ArtifactRef(
+        artifact_id=new_id("art"),
+        module="core",
+        kind="source_document",
+        storage_key="cases/1/source.pdf",
+        sha256="a" * 64,
+        mime_type="application/pdf",
+        byte_size=128,
+    )
+    template = DocumentDef(id="invoice", schema=[SchemaField(name="Total")])
+    task = IdpExtractDocumentInput(source=source, template=template)
+    assert IdpExtractDocumentInput.model_validate_json(task.model_dump_json()) == task
+
+    with pytest.raises(ValidationError, match="page_limit"):
+        IdpCappedExtractDocumentInput.model_validate_json(task.model_dump_json())
+    capped = IdpCappedExtractDocumentInput(source=source, template=template, page_limit=2)
+    assert IdpCappedExtractDocumentInput.model_validate_json(capped.model_dump_json()) == capped
+
+    large_template = DocumentDef(
+        id="invoice",
+        schema=[
+            SchemaField(name=f"Field {index}", description="x" * 20_000) for index in range(14)
+        ],
+    )
+    with pytest.raises(ValidationError, match="256 KiB"):
+        IdpExtractDocumentInput(source=source, template=large_template)
 
 
 @pytest.mark.parametrize("decision", ["approved", "rejected", "returned_to_maker"])

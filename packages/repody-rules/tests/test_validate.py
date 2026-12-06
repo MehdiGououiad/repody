@@ -333,3 +333,36 @@ def test_accepts_datetime_literals_in_within_and_datediff():
             definition([rule({**within, "right": lit("not-a-date")})], DOCS)
         )
     )
+
+
+def test_rejects_date_vs_time_equality_trailing_commas_and_unknown_applies_to():
+    from repody_rules import catalog
+
+    docs = {
+        "Invoice": [
+            {"name": "issued", "templateType": "date"},
+            {"name": "clock", "templateType": "time"},
+            {"name": "amount", "templateType": "number"},
+        ]
+    }
+    for op in ("==", "!="):
+        found = validate_definition(
+            definition([rule(cond(field("issued"), op, field("clock")))], docs)
+        )
+        assert [(i.code, i.path) for i in found] == [("type_mismatch", "conditions[0]")]
+
+    # Trailing comma in IN/NOT_IN literal does not trigger false bad_literal
+    assert (
+        validate_definition(definition([rule(cond(field("amount"), "IN", lit("10, 20,")))], docs))
+        == []
+    )
+    # Unknown applies_to document id is flagged
+    bad_applies = validate_definition(
+        definition([rule(cond(field("amount"), ">", lit("0")), appliesTo=["missing-doc"])], docs)
+    )
+    assert [(i.code, i.path) for i in bad_applies] == [("unknown_document", "appliesTo")]
+
+    cat = catalog().model_dump(by_alias=True)
+    assert cat["defaultType"] == "verbatim-string"
+    assert cat["tableType"] == "object-array"
+    assert "number" in cat["operatorsByType"]

@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 import jwt
 
-_CLIENT_PREFIX = "client-"
+CLIENT_GROUP_PREFIX = "client-"
 
 # "shared": several client companies on one installation; every identity but a platform admin
 # must belong to exactly one client group, or it gets no role (fail closed). "single": one client
@@ -117,7 +117,11 @@ def verify_keycloak_identity(
         else ()
     )
     clients = sorted(
-        {name for name in groups if name.startswith(_CLIENT_PREFIX) and name != _CLIENT_PREFIX}
+        {
+            name
+            for name in groups
+            if name.startswith(CLIENT_GROUP_PREFIX) and name != CLIENT_GROUP_PREFIX
+        }
     )
     # A platform admin's scope is the whole platform: a client group does not narrow it.
     if "platform_admin" in roles:

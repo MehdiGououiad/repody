@@ -62,6 +62,8 @@ class CasesRepoMixin(AuditRepoMixin):
         case_id: str,
         actor_sub: str,
         request: CreateCaseRequest,
+        commit: bool = True,
+        record_audit: bool = True,
     ) -> CaseResponse:
         now = datetime.now(UTC)
         case = Case(
@@ -93,15 +95,19 @@ class CasesRepoMixin(AuditRepoMixin):
             ],
         )
         self._session.add(case)
-        await self._append_audit(
-            actor_sub=actor_sub,
-            account_id=request.account_id,
-            module="core",
-            action="case.created",
-            resource_id=case_id,
-            detail={"artifact_count": len(request.artifacts)},
-        )
-        await self._session.commit()
+        if record_audit:
+            await self._append_audit(
+                actor_sub=actor_sub,
+                account_id=request.account_id,
+                module="core",
+                action="case.created",
+                resource_id=case_id,
+                detail={"artifact_count": len(request.artifacts)},
+            )
+        if commit:
+            await self._session.commit()
+        else:
+            await self._session.flush()
         return case_to_schema(case)
 
     async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None:

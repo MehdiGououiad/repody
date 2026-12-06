@@ -7,7 +7,10 @@ from fastapi import APIRouter
 from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
 from repody_core.app import pipelines as app_pipelines
 from repody_core.infra.auth import CoreUser
-from repody_core.schemas.pipelines import PipelineRunResponse, StartPipelineRequest
+from repody_core.schemas.pipelines import (
+    PipelineRunResponse,
+    StartPipelineRequest,
+)
 
 router = APIRouter(tags=["pipelines"])
 
@@ -26,7 +29,11 @@ async def list_case_pipelines(
     )
 
 
-@router.post("/cases/{case_id}/pipelines", status_code=202)
+@router.post(
+    "/cases/{case_id}/pipelines",
+    status_code=202,
+    responses={402: {"description": "The account cannot reserve credits for extraction."}},
+)
 async def start_pipeline(
     case_id: str,
     body: StartPipelineRequest,

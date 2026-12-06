@@ -7,6 +7,7 @@ import structlog
 
 from repody_common.entitlements import LicenseStatus
 from repody_common.ids import new_id
+from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_core.app.ports import CaseArtifactStorage, CoreStore
 from repody_core.schemas.audit import PlatformSummaryResponse
 from repody_core.schemas.cases import (
@@ -81,6 +82,8 @@ async def create_case(
     uploads: tuple[SourceUpload, ...] = (),
     storage: CaseArtifactStorage | None = None,
     is_platform_admin: bool = False,
+    commit: bool = True,
+    record_audit: bool = True,
 ) -> CaseResponse:
     """Create a case with optional artifacts, JSON payload, or both."""
     if not is_platform_admin and request.artifacts:
@@ -104,11 +107,19 @@ async def create_case(
             case_id=case_id,
             actor_sub=actor_sub,
             request=scoped_request,
+            commit=commit,
+            record_audit=record_audit,
         )
     except Exception:
         if storage is not None and uploaded_keys:
             await _cleanup_stored_keys(storage, case_id, uploaded_keys)
         raise
+
+
+async def cleanup_source_uploads(storage: CaseArtifactStorage, case: CaseResponse) -> None:
+    """Remove objects stored for a new case when its transaction could not finish."""
+    keys = [a.storage_key for a in case.artifacts if a.kind == "source_document"]
+    await _cleanup_stored_keys(storage, case.id, keys)
 
 
 async def get_case(store: CoreStore, *, case_id: str, account_id: str | None) -> CaseResponse:
@@ -137,6 +148,10 @@ async def get_case_artifact_bytes(
             bucket=artifact.bucket,
             max_bytes=MAX_ARTIFACT_READ_BYTES,
         )
+    except ObjectNotFoundError as exc:
+        raise NotFoundError(f"Artifact {artifact_id} was not found in storage.") from exc
+    except ObjectAccessDeniedError as exc:
+        raise ForbiddenError("Artifact storage access denied.") from exc
     except ValueError as exc:
         raise CoreError(400, str(exc)) from exc
     return data, artifact.mime_type

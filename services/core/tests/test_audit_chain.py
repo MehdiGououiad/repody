@@ -105,15 +105,41 @@ async def test_stored_audit_chain_verifies_across_multiple_batches(
     assert valid_res.checked_count == 5
     assert valid_res.first_broken_id is None
 
-    # Tamper with the 4th event (in batch 2) and confirm streaming verification catches it.
+    # The append-only trigger must block direct UPDATE/DELETE mutations.
     fourth_id = await db_session.scalar(
         text("SELECT id FROM audit_events ORDER BY seq OFFSET 3 LIMIT 1")
     )
+    from sqlalchemy.exc import DBAPIError
+
+    with pytest.raises(DBAPIError, match="audit_events is append-only"):
+        await db_session.execute(
+            text("""UPDATE audit_events SET detail = '{"tampered": true}' WHERE id = :id"""),
+            {"id": fourth_id},
+        )
+    await db_session.rollback()
+
+    with pytest.raises(DBAPIError, match="audit_events is append-only"):
+        await db_session.execute(
+            text("DELETE FROM audit_events WHERE id = :id"),
+            {"id": fourth_id},
+        )
+    await db_session.rollback()
+
+    # Even if a superuser bypasses the trigger and tampers with a row, streaming verification catches it.
     await db_session.execute(
-        text("""UPDATE audit_events SET detail = '{"tampered": true}' WHERE id = :id"""),
-        {"id": fourth_id},
+        text("ALTER TABLE audit_events DISABLE TRIGGER trg_audit_events_append_only")
     )
-    await db_session.commit()
+    try:
+        await db_session.execute(
+            text("""UPDATE audit_events SET detail = '{"tampered": true}' WHERE id = :id"""),
+            {"id": fourth_id},
+        )
+        await db_session.commit()
+    finally:
+        await db_session.execute(
+            text("ALTER TABLE audit_events ENABLE TRIGGER trg_audit_events_append_only")
+        )
+        await db_session.commit()
 
     broken_res = await verify_stored_audit_chain(core_store, batch_size=2)
     assert broken_res.valid is False

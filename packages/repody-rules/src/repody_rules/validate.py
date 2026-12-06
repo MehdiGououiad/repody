@@ -245,9 +245,15 @@ def _operator_message(operator: str, kind: str) -> str:
 
 
 def _literals(node: Condition, kind: str | None, path: str) -> Found | None:
-    sides = [s for s in (node.left, node.right) if isinstance(s, LiteralValue)]
-    for side in sides:
-        parts = side.value.split(",") if node.operator in ("IN", "NOT_IN") else [side.value]
+    for side, is_right in ((node.left, False), (node.right, True)):
+        if not isinstance(side, LiteralValue):
+            continue
+        if is_right and node.operator in ("IN", "NOT_IN"):
+            parts = [part.strip() for part in side.value.split(",") if part.strip()]
+            if not parts:
+                return path, "bad_literal", f"{side.value!r} is not a {kind} value."
+        else:
+            parts = [side.value]
         try:
             for part in parts:
                 literal(part, kind)
@@ -271,10 +277,19 @@ def _condition(node: Condition, scope: Scope, path: str, depth: int = 0) -> Iter
     if (
         problem is None
         and not unary
-        and node.operator in _ORDERING_OPERATORS
         and left_type is not None
         and right_type is not None
-        and _type_family(left_type) != _type_family(right_type)
+        and (
+            (
+                node.operator in _ORDERING_OPERATORS
+                and _type_family(left_type) != _type_family(right_type)
+            )
+            or (
+                node.operator in ("==", "!=")
+                and bool({left_type, right_type} & DATE_TYPES)
+                and "time" in {left_type, right_type}
+            )
+        )
     ):
         problem = (
             path,
@@ -370,6 +385,9 @@ def validate_definition(definition: Definition) -> list[Issue]:
             found.append(("conditions", "no_conditions", "Add at least one condition."))
         if rule.each and field_key(rule.each) not in schema.documents:
             found.append(("each", "unknown_document", f"No document is a {rule.each}."))
+        for doc_id in rule.applies_to:
+            if doc_id not in schema.ids:
+                found.append(("appliesTo", "unknown_document", f"No document has id {doc_id}."))
         for i, condition in enumerate(rule.conditions):
             found += _predicate(condition, scope, f"conditions[{i}]")
         issues += (Issue(rule_id=rule.id, path=p, code=c, message=m) for p, c, m in found)

@@ -1,7 +1,7 @@
 """Unit tests for the shared S3ObjectStore adapter."""
 
 import io
-from typing import Any
+from typing import Any, BinaryIO
 
 import pytest
 from botocore.exceptions import ClientError
@@ -26,6 +26,10 @@ class _FakeS3Client:
         self.create_calls: list[dict[str, Any]] = []
         self.fail_create_with_owned = False
         self.last_body: _FakeBody | None = None
+        self.reported_length: int | None = None
+        self.delete_batches: list[list[str]] = []
+        self.upload_content_type: str | None = None
+        self.denied_key: str | None = None
 
     def head_bucket(self, **kwargs: Any) -> None:
         bucket = str(kwargs["Bucket"])
@@ -47,12 +51,38 @@ class _FakeS3Client:
             raise ClientError({"Error": {"Code": "NoSuchBucket"}}, "PutObject")
         self.objects[(bucket, key)] = bytes(kwargs["Body"])
 
+    def upload_fileobj(
+        self,
+        file: BinaryIO,
+        bucket: str,
+        key: str,
+        **kwargs: dict[str, str],
+    ) -> None:
+        self.objects[(bucket, key)] = file.read()
+        self.upload_content_type = kwargs["ExtraArgs"]["ContentType"]
+
+    def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
+        bucket = str(kwargs["Bucket"])
+        keys = [obj["Key"] for obj in kwargs["Delete"]["Objects"]]
+        self.delete_batches.append(keys)
+        errors = []
+        for key in keys:
+            if key == self.denied_key:
+                errors.append({"Key": key, "Code": "AccessDenied"})
+            else:
+                self.objects.pop((bucket, key), None)
+        return {"Errors": errors}
+
     def get_object(self, **kwargs: Any) -> dict[str, Any]:
         bucket = str(kwargs["Bucket"])
         key = str(kwargs["Key"])
+        if key == self.denied_key:
+            raise ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+        if (bucket, key) not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
         data = self.objects[(bucket, key)]
         self.last_body = _FakeBody(data)
-        return {"Body": self.last_body, "ContentLength": len(data)}
+        return {"Body": self.last_body, "ContentLength": self.reported_length}
 
 
 def _make_store(
@@ -99,7 +129,47 @@ async def test_put_bytes_creates_missing_bucket_and_get_enforces_limits(
 
     with pytest.raises(ValueError, match="non-negative"):
         await store.get_bytes("doc.bin", max_bytes=-1)
-    with pytest.raises(ValueError, match="read limit"):
+    fake.reported_length = 6
+    with pytest.raises(storage_mod.ObjectTooLargeError, match="read limit"):
         await store.get_bytes("doc.bin", max_bytes=5)
-    with pytest.raises(ValueError, match="not configured"):
+    assert fake.last_body.closed_flag
+    with pytest.raises(storage_mod.ObjectBucketNotAllowedError, match="not configured"):
         await store.get_bytes("doc.bin", bucket="unauthorized")
+
+
+async def test_managed_upload_and_inaccurate_content_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, fake = _make_store(monkeypatch)
+    await store.put_file("doc.pdf", io.BytesIO(b"pdf"), "application/pdf")
+    assert fake.upload_content_type == "application/pdf"
+    assert await store.get_bytes("doc.pdf", max_bytes=3) == b"pdf"
+
+    fake.reported_length = 1
+    with pytest.raises(storage_mod.ObjectTooLargeError, match="read limit"):
+        await store.get_bytes("doc.pdf", max_bytes=2)
+    assert fake.last_body is not None
+    assert fake.last_body.closed_flag
+
+
+async def test_delete_keys_batches_and_returns_per_key_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, fake = _make_store(monkeypatch)
+    fake.denied_key = "doc-2"
+    keys = [f"doc-{i}" for i in range(1001)]
+
+    assert await store.delete_keys([]) == []
+    assert await store.delete_keys(keys) == [{"Key": "doc-2", "Code": "AccessDenied"}]
+    assert fake.delete_batches == [keys[:1000], keys[1000:]]
+
+
+async def test_get_bytes_maps_missing_and_access_denied_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, fake = _make_store(monkeypatch)
+    fake.denied_key = "secret.pdf"
+    with pytest.raises(storage_mod.ObjectNotFoundError):
+        await store.get_bytes("missing.pdf")
+    with pytest.raises(storage_mod.ObjectAccessDeniedError):
+        await store.get_bytes("secret.pdf")

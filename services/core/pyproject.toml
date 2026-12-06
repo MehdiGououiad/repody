@@ -4,8 +4,9 @@ version = "0.1.0"
 description = "Repody Core Spine — cases, artifacts, durable pipelines, Four-Eyes approvals, and immutable audit trail"
 requires-python = ">=3.14"
 dependencies = [
-  "repody-common",
-  "fastapi>=0.162.3",
+  "repody-common[db,keycloak-admin,observability,s3]",
+  "repody-rules",
+  "fastapi>=0.165.0",
   "python-multipart>=0.0.33",
   "uvicorn[standard]>=0.55.0",
   "pydantic>=2.14.3",
@@ -17,11 +18,14 @@ dependencies = [
   "jcs>=0.2.1",
   "structlog>=26.1.0",
   "httpx>=0.28.1",
-  "boto3>=1.44.16",
 ]
+
+[project.optional-dependencies]
+otel = ["repody-common[otel]"]
 
 [tool.uv.sources]
 repody-common = { workspace = true }
+repody-rules = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
