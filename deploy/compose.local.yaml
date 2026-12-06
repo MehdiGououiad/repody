@@ -1,0 +1,14 @@
+# Loopback ports and the developer realm for the local Compose command.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+  core-api:
+    ports:
+      - "127.0.0.1:${CORE_PORT:-8000}:8000"
+  keycloak:
+    environment:
+      AUTH_KEYCLOAK_CLIENT_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?}
+      REPODY_APP_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+    volumes:
+      - ./keycloak/realm-repody.json:/opt/keycloak/data/import/realm-repody.json:ro

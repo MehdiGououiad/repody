@@ -39,14 +39,7 @@ const bunCommands = new Set([
   "prune",
 ]);
 // Docs, and the scripts and config files whose comments and messages name commands too.
-const rootDocs = new Set([
-  "CONTEXT.md",
-  "README.md",
-  "compose.yaml",
-  "compose.portable.yaml",
-  "docker-bake.hcl",
-  "Dockerfile.web",
-]);
+const rootDocs = new Set(["CONTEXT.md", "README.md", "docker-bake.hcl", "Dockerfile.web"]);
 const docRoots = ["deploy", "docs", "e2e", "scripts"];
 const checkedExtensions = [".md", ".mjs", ".yaml", ".yml", ".sh"];
 const skipDirs = new Set([

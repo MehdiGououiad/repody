@@ -92,32 +92,28 @@ function helmRefuses(args, expectedError, failureLabel) {
       };
 }
 
-/** Synthetic non-secret env so `${VAR:?}` resolves when validating `deploy/compose.modules.yaml`. */
-function modulesEnv() {
-  const raw = readFileSync(MODULES_COMPOSE, "utf8");
+/** Synthetic non-secret env so `${VAR:?}` resolves when validating the modular manifests. */
+function modulesEnv(files) {
+  const raw = files.map((file) => readFileSync(file, "utf8")).join("\n");
   const keys = new Set(Array.from(raw.matchAll(/\$\{([A-Z][A-Z0-9_]*):\?/g), (match) => match[1]));
   return Object.fromEntries([...keys].map((key) => [key, "deploy-check"]));
 }
 
 /** Validate a modular Compose profile config and assert required/forbidden service names. */
-function modulesComposeCheck(profiles, { mustInclude = [], mustExclude = [] } = {}) {
-  const profileArgs = profiles.flatMap((profile) => ["--profile", profile]);
-  const env = modulesEnv();
-  const valid = run(
-    "docker",
-    ["compose", "-f", MODULES_COMPOSE, ...profileArgs, "config", "-q"],
-    undefined,
-    env,
-  );
+function modulesComposeCheck(profiles, { files = [], mustInclude = [], mustExclude = [] } = {}) {
+  const manifests = [MODULES_COMPOSE, ...files];
+  const args = [
+    "compose",
+    ...manifests.flatMap((file) => ["-f", file]),
+    ...profiles.flatMap((profile) => ["--profile", profile]),
+    "config",
+  ];
+  const env = modulesEnv(manifests);
+  const valid = run("docker", [...args, "-q"], undefined, env);
   if (valid.status !== 0) {
     return valid;
   }
-  const list = run(
-    "docker",
-    ["compose", "-f", MODULES_COMPOSE, ...profileArgs, "config", "--services"],
-    undefined,
-    env,
-  );
+  const list = run("docker", [...args, "--services"], undefined, env);
   if (list.status !== 0) {
     return list;
   }
@@ -131,7 +127,7 @@ function modulesComposeCheck(profiles, { mustInclude = [], mustExclude = [] } = 
     if (!services.has(svc)) {
       return {
         status: 1,
-        stderr: `${MODULES_COMPOSE} (${profiles.join(",")}) missing expected service: ${svc}`,
+        stderr: `${manifests.join(", ")} (${profiles.join(",")}) missing expected service: ${svc}`,
       };
     }
   }
@@ -326,6 +322,15 @@ if (existsSync(MODULES_COMPOSE)) {
         modulesComposeCheck(["idp", "fraud"], {
           mustInclude: ["core-api", "idp-worker", "fraud-worker", "web"],
           mustExclude: ["idp-api", "idp-migrate", "fraud-api"],
+        }),
+    ],
+    [
+      "compose config (local source reload)",
+      () =>
+        modulesComposeCheck(["idp", "fraud", "oidc"], {
+          files: ["deploy/compose.local.yaml", "deploy/compose.local-dev.yaml"],
+          mustInclude: ["core-api", "core-worker", "idp-worker", "fraud-worker", "keycloak"],
+          mustExclude: ["api", "worker", "web"],
         }),
     ],
   );

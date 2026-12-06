@@ -1,7 +1,6 @@
 /**
  * An access token for API calls made by tests and scripts: the `repody-e2e` service account
- * (OAuth client credentials grant; it has the operator role). One implementation for Playwright
- * helpers and `scripts/run-platform-e2e.mjs`; settings come from the E2E_* environment.
+ * (OAuth client credentials grant; it has the operator role). Settings come from the E2E_* environment.
  * Browser sign-in (auth.setup.ts) uses the operator user instead.
  */
 export const keycloakSettings = {

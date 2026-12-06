@@ -54,10 +54,10 @@ The IDP integration tests and the Core tests create, migrate, and remove a uniqu
 session (`repody_test_*`, `repody_core_test_*`). Set `REPODY_TEST_POSTGRES_URL` to use a dedicated test Postgres with a role that
 can create databases.
 
-Playwright against a Compose stack: set `E2E_API_URL`, `E2E_WEB_URL=http://localhost:3000` and
-`E2E_AUTH_URL`, then `bun run test:platform`. The tests sign in as `E2E_KEYCLOAK_USER` /
-`E2E_KEYCLOAK_PASSWORD` in the browser, and call the API as the `repody-e2e` service account
-(`E2E_KEYCLOAK_CLIENT_ID` / `E2E_KEYCLOAK_CLIENT_SECRET`, with the operator role).
+Run `bun run test:platform` for the maintained Compose and Chromium scenarios. The suite
+creates disposable projects and uses an inference fixture unless you pass a model URL.
+Direct API smoke tests for installations that still expose the original API use
+`bun run test:live` with `E2E_API_URL` and `E2E_AUTH_URL`.
 
 ## Scripts
 
@@ -70,7 +70,7 @@ Playwright against a Compose stack: set `E2E_API_URL`, `E2E_WEB_URL=http://local
 
 ## Versions
 
-Runtimes: Python 3.14, Node 26, Bun 1.4.4. Image pins: [`compose.yaml`](../compose.yaml)
+Runtimes: Python 3.14, Node 26, Bun 1.4.4. Image pins: [`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml)
 (local), [`deploy/vps/compose.yaml`](../deploy/vps/compose.yaml) (the hosted demo) and the Helm
 `values.yaml`. Third-party images are pinned by version and digest, Repody's own by an
 immutable tag (a commit or a release); nothing uses `latest`.

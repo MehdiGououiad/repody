@@ -91,7 +91,7 @@ Dependencies point inward. `bun run architecture:check` fails the build when the
 | Rules        | Typed `Condition` models evaluated directly (`rules/evaluate.py`)                        | No generated expression text, no `dict` rules                                   |
 | HTTP layer   | `api/` validates auth, request/response shape, and delegates                             | Routers should not contain business rules                                       |
 | Worker layer | `infra/queue.py` / `worker.py` deliver; `app/execute.py` processes                       | Worker claims the run, processes it, records terminal failure                   |
-| Deployment   | `deploy/helm/` and `compose.yaml` express runtime modules                                | Docs and env examples name the same variables as settings                       |
+| Deployment   | `deploy/helm/` and `deploy/compose.modules.yaml` express runtime modules                 | Docs and env examples name the same variables as settings                       |
 | Frontend     | `app/` pages stay thin; reusable UI lives in `components/`; API calls live in `lib/api/` | UI code does not duplicate backend contracts by hand when generated types exist |
 
 ## Current Strong Modules
@@ -120,7 +120,7 @@ bun run review:check
 
 That runs `bun run verify` for lint, formatting, types, and dead code, then runs the
 backend and service test suites and the deployment checks. The CI platform job also runs
-`bun run test:compose:modular` against built images. See the [local guide](./LOCAL.md#modular-compose-profiles-core--idp--fraud-shield).
+`bun run test:compose:modular` against built images. See the [local guide](./LOCAL.md#choose-modules).
 
 Reformat everything in place with `bun run format`; apply the safe lint fixes with
 `bun run lint:fix` and `bun run lint:py:fix`.

@@ -1318,7 +1318,7 @@ export const fr = {
         },
         {
           title: "Environnement local complet",
-          body: "Toute la plateforme démarre en une commande, observabilité comprise.",
+          body: "Une commande démarre Core et les agents documentaires sélectionnés.",
         },
         {
           title: "Système de design",
