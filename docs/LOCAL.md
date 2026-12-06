@@ -77,15 +77,18 @@ installed. Core intersects that selection with the signed license. An explicit
 profiles through command-line flags. Keep the two selections aligned. When changing an already
 running project, stop the module containers you are disabling. [Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
 
-With built images and NuExtract3 reachable from Docker, run the three isolated mode checks:
+Build the platform images and run the same isolated mode checks as CI.
 
 ```bash
-uv run --locked python e2e/helpers/compose_mode_check.py
+docker buildx bake -f docker-bake.hcl platform --load
+bun run test:compose:modular
 ```
 
 The test creates a temporary dual-module license and an isolated Compose project per mode.
 It exercises both standalone modules and IDP-first orchestration through the actual web and
-service containers, then removes the fixture projects and volumes.
+service containers, then removes the fixture projects and volumes. It starts a deterministic
+inference fixture inside Docker for the IDP modes. Pass `--model-url` to exercise a specific
+inference endpoint instead.
 
 Standalone Fraud scans are orchestrated by Core Spine and executed on the CPU Fraud worker pool
 (`pool=fraud`) via Hatchet ([ADR 014](./adr/014-core-orchestrates-agents.md)). Upload documents or
@@ -94,7 +97,7 @@ provide the ID of a case with source documents to `POST /api/core/v1/fraud/scans
 Poll `GET /api/core/v1/fraud/scans/{id}` for the `analysis_id` and use it to read the report at
 `GET /api/core/v1/fraud/analyses/{id}`. The report is available during Four-Eyes review. Use
 `POST /api/core/v1/pipelines/{id}/cancel` to cancel a queued or running scan. Run the end-to-end
-mode checks with `uv run --locked python e2e/helpers/compose_mode_check.py --mode fraud`. They cover
+mode checks with `bun run test:compose:modular --mode fraud`. They cover
 acceptance with the worker stopped, idempotent replay, cancellation, recovery, and evidence download.
 
 The optional `oidc` profile adds a bundled Keycloak. For Kubernetes/OpenShift modular installs, see [CLUSTER.md](./CLUSTER.md#modular-deployment-profiles).

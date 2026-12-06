@@ -11,9 +11,8 @@ name: CI
 # `ci` at the end is the one check that sums them up: a job that failed or was cancelled fails it,
 # a job skipped for unchanged files does not.
 #
-# The costly job (the platform: building the default images and starting the Compose stack) runs on
-# a pull request only when platform-relevant files change; every master commit runs it before it
-# publishes.
+# The platform job builds the images and exercises Compose on relevant pull requests and before
+# publishing images from master.
 on:
   push:
     branches: [master]
@@ -103,9 +102,27 @@ jobs:
               - '.github/workflows/ci.yml'
             platform:
               - 'compose*.yaml'
+              - 'deploy/compose.modules.yaml'
               - 'docker-bake.hcl'
               - 'Dockerfile*'
-              - 'backend/Dockerfile'
+              - 'backend/Dockerfile*'
+              - 'backend/pyproject.toml'
+              - 'backend/src/**'
+              - 'services/core/Dockerfile*'
+              - 'services/core/pyproject.toml'
+              - 'services/core/src/**'
+              - 'services/core/alembic/**'
+              - 'services/fraud/Dockerfile*'
+              - 'services/fraud/pyproject.toml'
+              - 'services/fraud/src/**'
+              - 'packages/repody-common/src/**'
+              - 'packages/repody-common/pyproject.toml'
+              - 'packages/repody-rules/src/**'
+              - 'packages/repody-rules/pyproject.toml'
+              - 'proxy.ts'
+              - 'uv.lock'
+              - 'e2e/helpers/compose*'
+              - 'e2e/helpers/extraction_model_fixture.py'
               - 'deploy/keycloak/**'
               - 'deploy/scripts/platform-dev.mjs'
               - '.github/workflows/ci.yml'
@@ -421,6 +438,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          save-cache: ${{ github.event_name == 'push' }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
@@ -431,6 +455,7 @@ jobs:
         with:
           source: .
           files: ./docker-bake.hcl
+          targets: platform
           load: true
           # One cache per image: with a shared scope each export replaced the others, and every
           # build missed its dependency layers. The release build reads these (images-ghcr.yml).
@@ -439,11 +464,17 @@ jobs:
           # request) never pushes master's out of the repository's 10 GB cache.
           set: |
             backend.cache-from=type=gha,scope=backend
+            core.cache-from=type=gha,scope=core
+            fraud.cache-from=type=gha,scope=fraud
             web.cache-from=type=gha,scope=web
             keycloak.cache-from=type=gha,scope=keycloak
             ${{ env.SAVE_CACHE == 'true' && 'backend.cache-to=type=gha,scope=backend,mode=max' || '' }}
             ${{ env.SAVE_CACHE == 'true' && 'web.cache-to=type=gha,scope=web,mode=max' || '' }}
             ${{ env.SAVE_CACHE == 'true' && 'keycloak.cache-to=type=gha,scope=keycloak,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'core.cache-to=type=gha,scope=core,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'fraud.cache-to=type=gha,scope=fraud,mode=max' || '' }}
+      - name: Exercise the modular Compose profiles
+        run: bun run test:compose:modular --image-tag "$REPODY_IMAGE_TAG"
       # Waits for every container's healthcheck (compose up --wait); fails on an unhealthy one.
       # No tear-down: the runner and its containers are discarded with the job.
       - name: Start platform (containers only)

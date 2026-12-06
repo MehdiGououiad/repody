@@ -1,8 +1,8 @@
 # ruff: noqa: S101, S603, T201 - assertions and fixed Docker commands in a smoke test
 """Verify independently deployed Repody modules against real Compose services.
 
-Build the platform images before running this script. IDP modes need a reachable
-OpenAI-compatible NuExtract3 endpoint; the isolated fixture never calls Modal.
+Build the platform images before running this script. IDP modes use a deterministic
+inference fixture by default. Supply --model-url to use a different inference endpoint.
 """
 
 import argparse
@@ -35,6 +35,7 @@ PDF_MIME_TYPE = "application/pdf"
 CORE = "/api/core/v1"
 IDP = "/api/v1"
 FRAUD = "/api/core/v1/fraud"
+FIXTURE_MODEL_URL = "http://model-fixture:8081/v1"
 
 
 def eventually[T](check: Callable[[], T | None], timeframe: int, label: str) -> T:
@@ -405,7 +406,7 @@ def check_pipeline(client: httpx.Client, pdf: bytes) -> None:
     assert matches[0]["findings_count"] == 0
 
 
-def build_environment(image_tag: str, model_url: str) -> dict[str, str]:
+def build_environment(image_tag: str, model_url: str | None) -> dict[str, str]:
     key = Ed25519PrivateKey.generate()
     private_pem = key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
@@ -445,8 +446,9 @@ def build_environment(image_tag: str, model_url: str) -> dict[str, str]:
         "DEPLOYMENT_ENVIRONMENT": "development",
         "REPODY_LICENSE_TOKEN": license_token,
         "REPODY_LICENSE_PUBLIC_KEY_PEM": public_pem,
-        "AUDIT_INFERENCE_BASE_URL": model_url,
+        "AUDIT_INFERENCE_BASE_URL": model_url or FIXTURE_MODEL_URL,
         "AUDIT_INFERENCE_MODEL": "nuextract3-q8_0",
+        **({"AUDIT_INFERENCE_API_KEY": "compose-fixture"} if model_url is None else {}),
         **{
             f"REPODY_{name.upper()}_IMAGE": f"repody-{name}:{image_tag}"
             for name in ("core", "backend", "fraud", "web")
@@ -473,6 +475,8 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
             "-f",
             str(ports),
         ]
+        if "idp" in active and configuration["AUDIT_INFERENCE_BASE_URL"] == FIXTURE_MODEL_URL:
+            base.extend(("-f", "e2e/helpers/compose-model-fixture.yaml"))
         # Exercise the single selector. Ignore local application configuration.
         env_file = Path(temp) / "empty.env"
         env_file.touch()
@@ -550,7 +554,7 @@ def run_edition(active: tuple[str, ...], pdf: bytes, configuration: dict[str, st
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image-tag", default="dev")
-    parser.add_argument("--model-url", default="http://host.docker.internal:8081/v1")
+    parser.add_argument("--model-url", help="Inference endpoint reachable from Docker")
     parser.add_argument("--mode", choices=("idp", "fraud", "both"), action="append")
     args = parser.parse_args()
     configuration = build_environment(args.image_tag, args.model_url)
