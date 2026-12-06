@@ -40,7 +40,12 @@ async def list_workflows(
     return await store.list_workflows(account=user.account, limit=limit, offset=offset)
 
 
-@router.post("", status_code=201, max_body_size=_DRAFT_BODY_LIMIT)
+@router.post(
+    "",
+    status_code=201,
+    # FastAPI supports a per-operation body size limit.
+    max_body_size=_DRAFT_BODY_LIMIT,  # NOSONAR(S930)
+)
 async def create_workflow(body: WorkflowDraft, store: StoreDep, user: Writer) -> WorkflowResponse:
     return await app_workflows.create_workflow(
         store, body, account=user.account, actor_sub=user.subject
@@ -52,7 +57,7 @@ async def get_workflow(workflow_id: str, store: StoreDep, user: Reader) -> Workf
     return await store.get_workflow(workflow_id, account=user.account)
 
 
-@router.put("/{workflow_id}/draft", max_body_size=_DRAFT_BODY_LIMIT)
+@router.put("/{workflow_id}/draft", max_body_size=_DRAFT_BODY_LIMIT)  # NOSONAR(S930)
 async def update_workflow(
     workflow_id: str, body: UpdateWorkflowDraft, store: StoreDep, user: Writer
 ) -> WorkflowResponse:
