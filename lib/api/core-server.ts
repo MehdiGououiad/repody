@@ -1,9 +1,11 @@
 import "server-only";
 
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { coreOrigin } from "@/lib/api/backend-origin";
 import { verifySession } from "@/lib/auth/dal";
 import { ApiError } from "./api-error";
+import type { components } from "./generated/core-schema";
 
 /**
  * Server-side Core API reader for App Router pages:
@@ -34,3 +36,7 @@ export async function fetchCoreServer<T>(
   }
   return (await response.json()) as T;
 }
+
+export const fetchCoreActor = cache(() =>
+  fetchCoreServer<components["schemas"]["ActorResponse"]>("/v1/platform/me"),
+);

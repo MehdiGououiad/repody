@@ -70,8 +70,12 @@ async def get_entitlements(provider: EntitlementDep) -> EntitlementState:
 
 @router.get("/platform/me")
 async def get_actor(user: Annotated[CoreUser, require("case:read")]) -> ActorResponse:
-    """Return the caller's subject and access to workflow authoring."""
-    return ActorResponse(subject=user.subject, can_edit_workflows=user.can("case:write"))
+    """Return the caller's subject and platform capabilities."""
+    return ActorResponse(
+        subject=user.subject,
+        can_edit_workflows=user.can("case:write"),
+        can_manage_clients=user.can("clients:manage"),
+    )
 
 
 @router.get("/platform/summary")

@@ -16,6 +16,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { $api } from "@/lib/api/browser";
 import { reviewCount } from "@/lib/audits/review";
 import {
+  ADMIN_NAV_ITEM,
   CASES_NAV_ITEM,
   CASES_NAV_ITEMS,
   FRAUD_NAV_ITEMS,
@@ -101,7 +102,12 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
     hub: HUB_NAV_ITEMS,
     fraud: FRAUD_NAV_ITEMS,
   };
-  const navItems = navItemsByWorkspace[activeWorkspace];
+  const workspaceItems = navItemsByWorkspace[activeWorkspace];
+  const admin = useCan("clients:manage");
+  const navItems =
+    admin && !workspaceItems.includes(ADMIN_NAV_ITEM)
+      ? [...workspaceItems, ADMIN_NAV_ITEM]
+      : workspaceItems;
 
   const canReadMetrics = useCan("metrics:read");
   const canWriteWorkflow = useCanCreateWorkflow();
