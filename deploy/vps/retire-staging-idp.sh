@@ -4,7 +4,8 @@ set -euo pipefail
 
 compose=("$@" --profile retired-idp)
 query() {
-  "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U repody -d repody -c "$1"
+  local statement="$1"
+  "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U repody -d repody -c "$statement"
 }
 
 runs_table="$(query "SELECT to_regclass('public.runs') IS NOT NULL")"
