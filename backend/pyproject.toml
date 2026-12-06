@@ -157,7 +157,7 @@ source_modules = ["repody.extraction_worker"]
 forbidden_modules = [
   "repody.infra.db",
   "repody.infra.models",
-  "repody.app.stage",
+  "repody.app.execute",
   "repody.app.maintenance",
 ]
 

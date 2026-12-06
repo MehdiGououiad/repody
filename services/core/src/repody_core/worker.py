@@ -32,8 +32,6 @@ from repody_common.contracts import (
     FraudScanOutput,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
-    IdpStageInput,
-    IdpStageOutput,
 )
 from repody_core.app.pipelines import acknowledge_dispatch, execute_pipeline_stages
 from repody_core.app.ports import PipelineDispatcher
@@ -82,10 +80,6 @@ class DeadlineInvoker:
     async def _check(self) -> None:
         if await self._ctx.aio_now() >= self._deadline:
             raise PipelineDeadlineExceededError("The pipeline passed its deadline.")
-
-    async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput:
-        await self._check()
-        return await self._invoker.run_idp(payload)
 
     async def extract_documents(
         self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None

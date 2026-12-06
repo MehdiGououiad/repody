@@ -31,8 +31,6 @@ from repody_common.contracts import (
     FraudPreCheckOutput,
     FraudScanInput,
     FraudScanOutput,
-    IdpStageInput,
-    IdpStageOutput,
 )
 from repody_common.entitlements import LicenseClaims, ModuleId, sign_license_token
 from repody_common.ids import new_id
@@ -102,9 +100,6 @@ class _LocalStageInvoker:
 
     def __init__(self, fraud_service: Any) -> None:
         self._fraud = fraud_service
-
-    async def run_idp(self, payload: IdpStageInput) -> IdpStageOutput:
-        raise RuntimeError(f"IDP stage is unavailable in zero-GPU E2E ({payload.workflow_id}).")
 
     async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
         return await self._fraud.run_pre_check(payload)

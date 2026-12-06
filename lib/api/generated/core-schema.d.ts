@@ -2396,19 +2396,6 @@ export interface components {
             kind: "idp_documents";
         };
         /**
-         * IdpPipelineStage
-         * @description Run an IDP extraction and validation workflow.
-         */
-        IdpPipelineStage: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "idp";
-            /** Workflow Id */
-            workflow_id: string;
-        };
-        /**
          * IdpWorkflowStageRequest
          * @description Start the selected version of a saved workflow with explicit source assignments.
          */
@@ -2471,7 +2458,7 @@ export interface components {
              */
             kind: "pipeline" | "fraud_scan";
             /** Stages */
-            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["RetiredIdpStage"] | components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
             /**
              * Status
              * @enum {string}
@@ -2579,6 +2566,19 @@ export interface components {
             workflow_id: string;
             /** Workflow Version */
             workflow_version: number;
+        };
+        /**
+         * RetiredIdpStage
+         * @description Historical IDP stage stored by older Core versions.
+         */
+        RetiredIdpStage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "idp";
+            /** Workflow Id */
+            workflow_id: string;
         };
         /** Round */
         "Round-Input": {
@@ -2803,7 +2803,7 @@ export interface components {
          */
         StartPipelineRequest: {
             /** Stages */
-            stages: (components["schemas"]["IdpPipelineStage"] | components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["IdpWorkflowStageRequest"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["IdpWorkflowStageRequest"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
         };
         /** Tenant */
         Tenant: {

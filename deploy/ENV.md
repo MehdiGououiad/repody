@@ -222,6 +222,22 @@ The web container's own environment (Next.js). Locally it comes from `.env.local
 | `REPODY_BRAND_NAME`, `_LOGO_URL`, `_ACCENT`, `_BASE`, `_CONTRAST`, `_RADIUS` | White-label name, logo and theme (`lib/theme/brand.ts`); unset keeps Repody's                                 |
 | `REPODY_CONTACT_URL` / `REPODY_CONTACT_WHATSAPP`                             | Where a client asks for credits ([Credits](#credits))                                                         |
 
+## Original IDP API settings
+
+Installations running the original IDP API use these settings until they move to the modular deployment.
+
+| Variable                              | Default        | Purpose                                                            |
+| ------------------------------------- | -------------- | ------------------------------------------------------------------ |
+| `AUDIT_KEYCLOAK_INTERNAL_ISSUER`      | —              | Keycloak realm URL reachable from the API container.               |
+| `AUDIT_KEYCLOAK_ADMIN_CLIENT_ID`      | `repody-admin` | Service account client for tenant and member administration.       |
+| `AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET`  | —              | Service account secret for tenant and member administration.       |
+| `AUDIT_ACCESS_REQUESTS_ENABLED`       | `false`        | Enable the public access-request route on the IDP API.             |
+| `AUDIT_TURNSTILE_SECRET`              | —              | Verify Turnstile challenges. Required for hosted public intake.    |
+| `AUDIT_ACCESS_REQUESTS_PER_HOUR`      | `5`            | Maximum public access requests from one network in an hour.        |
+| `AUDIT_ACCESS_REQUEST_RETENTION_DAYS` | `90`           | Days to keep declined access requests.                             |
+| `AUDIT_CREDIT_LOW_BALANCE`            | `20`           | Balance below which the original IDP API reports a credit warning. |
+| `AUDIT_GPU_DOLLARS_PER_HOUR`          | `1.10`         | USD per GPU-hour for the original IDP API's spend estimate.        |
+
 ## Core Spine (`REPODY_CORE_*`)
 
 Core Spine reads `REPODY_CORE_*` through [`services/core/src/repody_core/settings.py`](../services/core/src/repody_core/settings.py).
@@ -236,7 +252,6 @@ Core Spine reads `REPODY_CORE_*` through [`services/core/src/repody_core/setting
 | `REPODY_CORE_ENABLED_MODULES`                                      | `idp,fraud`                   | Deployed modules intersected with the offline Ed25519 license                             |
 | `REPODY_CORE_LICENSE_TOKEN` / `_LICENSE_PUBLIC_KEY_PEM`            | unset                         | Offline Ed25519 license JWT and public key PEM (secret)                                   |
 | `REPODY_CORE_OIDC_ENABLED` / `_ISSUER` / `_AUDIENCE` / `_JWKS_URL` | `false`                       | Keycloak JWT verification (`REPODY_CORE_TENANCY`, as `AUDIT_TENANCY`, scopes the tenants) |
-| `REPODY_CORE_ALLOW_LEGACY_IDP_STAGE`                               | `true`                        | Allow the legacy `idp` stage. Modular Compose sets this to `false`.                       |
 | `REPODY_CORE_CREDITS_ENFORCED`                                     | `false`                       | Require a reservation before scheduling native tenant IDP work.                           |
 | `REPODY_CORE_CREDIT_PAGE_LIMIT`                                    | `20`                          | Maximum reserved credits per PDF when Core enforces balances.                             |
 | `REPODY_CORE_HATCHET_ENABLED` / `_WORKER_CONCURRENCY`              | `false` / `8`                 | Durable pipeline scheduling and `pool=core` worker slots                                  |

@@ -109,7 +109,6 @@ export type ApprovalTask = {
 
 export type PipelineStageInput =
   | { kind: "fraud_pre_check"; short_circuit_on_critical?: boolean }
-  | { kind: "idp"; workflow_id: string }
   | components["schemas"]["IdpWorkflowStageRequest"]
   | components["schemas"]["IdpDocumentsStage-Input"]
   | { kind: "fraud_post_verify" }
@@ -140,10 +139,4 @@ export type AuditChainVerification = {
   valid: boolean;
   checked_count: number;
   first_broken_id: string | null;
-};
-
-export type IdpWorkflowOption = {
-  id: string;
-  name: string;
-  status: string;
 };
