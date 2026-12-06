@@ -9,6 +9,7 @@ the host's namespaces. Exits 1 with the reasons. The only host paths allowed are
 read only, for the log collector (JOURNAL below).
 """
 
+import argparse
 import json
 import sys
 
@@ -55,8 +56,41 @@ def problems(config: dict) -> list[str]:
     return found
 
 
+def core_only_problems(config: dict) -> list[str]:
+    services = config.get("services", {})
+    required = {"core-api", "core-worker", "core-migrate", "idp-worker", "fraud-worker", "web"}
+    found = [f"missing Core-only service: {name}" for name in sorted(required - services.keys())]
+    found.extend(
+        f"original IDP service is active: {name}"
+        for name in sorted({"api", "worker", "migrate"} & services.keys())
+    )
+    for name, module in (
+        ("idp-worker", "repody.extraction_worker"),
+        ("fraud-worker", "repody_fraud.worker"),
+    ):
+        worker = services.get(name, {})
+        if worker.get("command") != ["python", "-m", module]:
+            found.append(f"{name} must run the {module} entry point")
+        if any(key.endswith("DATABASE_URL") for key in worker.get("environment", {})):
+            found.append(f"{name} has an application database credential")
+        if {"postgres", "module-postgres"} & worker.get("depends_on", {}).keys():
+            found.append(f"{name} depends directly on Postgres")
+    web_env = services.get("web", {}).get("environment", {})
+    if (
+        web_env.get("INTERNAL_API_URL") != ""
+        or web_env.get("INTERNAL_CORE_API_URL") != "http://core-api:8000"
+    ):
+        found.append("the web service must route application traffic through Core")
+    return found
+
+
 if __name__ == "__main__":
-    reasons = problems(json.load(sys.stdin))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--core-only", action="store_true")
+    config = json.load(sys.stdin)
+    reasons = problems(config)
+    if parser.parse_args().core_only:
+        reasons.extend(core_only_problems(config))
     if reasons:
-        sys.exit("compose.yaml reaches outside its stack:\n  " + "\n  ".join(reasons))
+        sys.exit("compose.yaml failed the deploy gate:\n  " + "\n  ".join(reasons))
     print("compose.yaml stays inside its stack")

@@ -38,7 +38,12 @@ def _client_ip(request: Request, *, trust_cf: bool) -> str | None:
     return str(parsed)
 
 
-@router.post("/access-requests", status_code=202, max_body_size=32 * 1024)
+@router.post(
+    "/access-requests",
+    status_code=202,
+    # FastAPI limits the body before verifying the challenge.
+    max_body_size=32 * 1024,  # NOSONAR(S930)
+)
 async def submit(body: AccessRequestInput, request: Request, store: StoreDep) -> None:
     """Accept the public contact form when access intake is enabled."""
     settings = get_settings()

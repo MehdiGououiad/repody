@@ -10,6 +10,7 @@ read a config whose hash changed. Postgres is left out: its only config runs on 
 Run from the stack's directory: python3 tools/recreate_changed_configs.py
 """
 
+import argparse
 import hashlib
 import json
 import subprocess
@@ -20,14 +21,10 @@ STATE = Path(".config-hashes.json")
 NEVER = {"postgres", "module-postgres"}  # init configs only run on an empty data volume
 
 
-def _compose_cmd() -> list[str]:
-    if Path("compose.modular-staging.yaml").exists():
-        return [*BASE_COMPOSE, "-f", "compose.yaml", "-f", "compose.modular-staging.yaml"]
-    return [*BASE_COMPOSE]
-
-
-def main() -> None:
-    compose = _compose_cmd()
+def main(*, modular_staging: bool) -> None:
+    compose = [*BASE_COMPOSE, "-f", "compose.yaml"]
+    if modular_staging:
+        compose.extend(("-f", "compose.modular-staging.yaml"))
     rendered = subprocess.run(
         [*compose, "config", "--format", "json"], check=True, capture_output=True, text=True
     ).stdout
@@ -67,4 +64,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--modular-staging", action="store_true")
+    main(modular_staging=parser.parse_args().modular_staging)
