@@ -1,6 +1,6 @@
 // Copies what the site shares with the product into lib/shared/ (git-ignored), before dev and
-// build: the theme engine, and the field types (the backend's catalog, named as the product
-// names them). One source of truth, and the site's bundler never reaches outside its own folder.
+// build: the theme engine, and the field types (exported from packages/repody-rules via Core).
+// One source of truth, and the site's bundler never reaches outside its own folder.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

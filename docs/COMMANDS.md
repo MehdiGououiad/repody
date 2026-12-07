@@ -7,19 +7,19 @@ command named in a doc, a script or a Compose file does not exist.
 
 Guide: [LOCAL.md](./LOCAL.md).
 
-| Command                   | What it does                                                                         |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| `bun run platform setup`  | Once: write the env files and build the images                                       |
-| `bun run platform`        | Check the machine, build the images, start the stack and the host model              |
-| `bun run platform dev`    | Data services in Compose; API and web app on the host, reloading on edits            |
-| `bun run platform doctor` | Check Node, Bun, Docker, llama-server, the GGUF files, env files and ports           |
-| `bun run platform status` | Health of each service                                                               |
-| `bun run platform logs`   | Follow the API, web and worker logs                                                  |
-| `bun run platform stop`   | Stop the host model and every container                                              |
-| `bun run platform help`   | Commands and options (`--no-nuextract`, `--platform-only`, `--no-obs`, `--no-build`) |
-| `bun run doctor`          | Check Node and Bun only                                                              |
-| `bun run ui`              | The web app alone (`next dev`), with an API already running                          |
-| `bun run db:migrate`      | Apply Core Spine Alembic migrations                                                  |
+| Command                   | What it does                                                               |
+| ------------------------- | -------------------------------------------------------------------------- |
+| `bun run platform setup`  | Once: write the env files and build the images                             |
+| `bun run platform`        | Check the machine, build the images, start the stack and the host model    |
+| `bun run platform dev`    | Data services in Compose; API and web app on the host, reloading on edits  |
+| `bun run platform doctor` | Check Node, Bun, Docker, llama-server, the GGUF files, env files and ports |
+| `bun run platform status` | Health of each service                                                     |
+| `bun run platform logs`   | Follow the API, web and worker logs                                        |
+| `bun run platform stop`   | Stop the host model and every container                                    |
+| `bun run platform help`   | Commands and options (`--no-nuextract`, `--platform-only`, `--no-build`)   |
+| `bun run doctor`          | Check Node and Bun only                                                    |
+| `bun run ui`              | The web app alone (`next dev`), with an API already running                |
+| `bun run db:migrate`      | Apply Core Spine Alembic migrations                                        |
 
 ## The local model (llama-server)
 
@@ -37,19 +37,19 @@ stops it for you.
 
 Which tool owns which rule: [CODE-QUALITY.md](./CODE-QUALITY.md).
 
-| Command                                    | What it does                                                                   |
-| ------------------------------------------ | ------------------------------------------------------------------------------ |
-| `bun run verify`                           | Lint, format, types and dead code, both languages (what CI checks)             |
-| `bun run review:check`                     | `verify`, the backend tests and the deploy checks                              |
-| `bun lint` / `bun run lint:py`             | oxlint and oxfmt / ruff and import-linter                                      |
-| `bun run lint:fix` / `bun run lint:py:fix` | Apply the safe fixes                                                           |
-| `bun run format`                           | Reformat everything (oxfmt and ruff); `bun fmt` is the frontend part           |
-| `bun check` / `bun run typecheck:py`       | TypeScript (`tsc --noEmit`) / pyright                                          |
-| `bun run deadcode`                         | Unused files, exports and dependencies (knip)                                  |
-| `bun run architecture:check`               | Import layers for backend, Core Spine, and Fraud Shield (import-linter)        |
-| `bun run lint:services`                    | ruff + import-linter for `repody-common`, Core Spine, Fraud Shield, benchmarks |
-| `bun run typecheck:services`               | pyright for `repody-common`, Core Spine, Fraud Shield, benchmarks              |
-| `bun run codegen:core`                     | Regenerate Core Spine OpenAPI document, catalog, and TypeScript types          |
+| Command                                    | What it does                                                                           |
+| ------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `bun run verify`                           | Lint, format, types and dead code, both languages (what CI checks)                     |
+| `bun run review:check`                     | `verify`, all Python service tests and the deploy checks                               |
+| `bun lint` / `bun run lint:py`             | oxlint and oxfmt / ruff and import-linter                                              |
+| `bun run lint:fix` / `bun run lint:py:fix` | Apply the safe fixes                                                                   |
+| `bun run format`                           | Reformat everything (oxfmt and ruff); `bun fmt` is the frontend part                   |
+| `bun check` / `bun run typecheck:py`       | TypeScript (`tsc --noEmit`) / pyright                                                  |
+| `bun run deadcode`                         | Unused files, exports and dependencies (knip)                                          |
+| `bun run architecture:check`               | Import layers for `repody-rules`, Core Spine, IDP and Fraud Shield (import-linter)     |
+| `bun run lint:services`                    | ruff + import-linter for `repody-common`, `repody-rules`, Core, IDP, Fraud, benchmarks |
+| `bun run typecheck:services`               | pyright for `repody-common`, `repody-rules`, Core, IDP, Fraud, benchmarks              |
+| `bun run codegen:core`                     | Regenerate Core Spine OpenAPI document, catalog, and TypeScript types                  |
 
 In a OneDrive folder, `knip` can report false positives: OneDrive turns folders into reparse
 points that its file walker skips.

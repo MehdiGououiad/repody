@@ -1,5 +1,9 @@
 # ADR 004: Cloud and Kubernetes packaging
 
+> **Amended by [ADR 014](./014-core-orchestrates-agents.md) and [ADR 016](./016-golden-architecture-principles.md):**
+> the two-image `repody-backend` split was replaced by 5 signed images (`repody-core`, `repody-idp`,
+> `repody-fraud`, `repody-web`, `repody-keycloak`).
+
 ## Status
 
 Accepted (2026-06-13)

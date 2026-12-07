@@ -67,40 +67,24 @@ is made an error on purpose.
   while `.oxlintrc.json` enforces frontend module isolation across `modules/core`, `modules/fraud`,
   and `modules/pipelines`.
 
-## Backend Layers
+## Service Layers & Architecture Checklist
 
-Dependencies point inward. `bun run architecture:check` fails the build when they do not.
-
-| Package                                          | May import                                               | Must not import                                           |
-| ------------------------------------------------ | -------------------------------------------------------- | --------------------------------------------------------- |
-| `main.py`, `worker.py`                           | everything below                                         | -                                                         |
-| `api/` (routes, caller deps)                     | `app` and everything below                               | `main`, `worker`                                          |
-| `app/` (use cases)                               | `extraction`, `rules`, `infra`, `schemas`, `settings`    | `fastapi`, `starlette`, `api`                             |
-| `extraction/`, `rules/` (domain)                 | `infra`, `schemas`, `settings` (`rules`: `schemas` only) | `app`, `api`; `rules` also no database, Hatchet, settings |
-| `infra/` (Postgres, S3, Hatchet, Keycloak, logs) | `schemas`, `settings`                                    | everything above                                          |
-| `schemas/` (Pydantic models)                     | `settings`                                               | everything above                                          |
-| `settings.py`                                    | nothing of Repody                                        | everything above                                          |
+Dependencies point inward across all 4 Python packages/services (`services/core`, `services/idp`,
+`services/fraud`, `packages/repody-rules`), enforced by `bun run architecture:check`
+(`import-linter`). See the canonical layer map in
+[CONTEXT.md](../CONTEXT.md#clean-architecture--layer-contracts-import-linter).
 
 - **Suppressions must explain themselves.** Every `oxlint-disable-next-line`,
   `# noqa` and `# pyright:` comment states why the rule does not apply.
 
-## Architecture Checklist
-
-| Area         | Expected shape                                                                           | Review signal                                                                   |
-| ------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Run state    | Conditional UPDATEs, all in `app/lifecycle.py` (`move_runs`, `fail_run`)                 | A transition that does not match the current status changes nothing             |
-| Rules        | Typed `Condition` models evaluated directly (`rules/evaluate.py`)                        | No generated expression text, no `dict` rules                                   |
-| HTTP layer   | `api/` validates auth, request/response shape, and delegates                             | Routers should not contain business rules                                       |
-| Worker layer | `infra/queue.py` / `worker.py` deliver; `app/execute.py` processes                       | Worker claims the run, processes it, records terminal failure                   |
-| Deployment   | `deploy/helm/` and `compose.yaml` express runtime modules                                | Docs and env examples name the same variables as settings                       |
-| Frontend     | `app/` pages stay thin; reusable UI lives in `components/`; API calls live in `lib/api/` | UI code does not duplicate backend contracts by hand when generated types exist |
-
-## Current Strong Modules
-
-- `app/execute.py`: the whole run, from claim to report, in one module.
-- `rules/`: models, values, tables and evaluation in four small modules.
-- `schemas/workflow.py`: one Pydantic definition for the API, the database and each run.
-- `docs/COMMANDS.md`: single command reference for development, release, and client checks.
+| Area       | Expected shape                                                                               | Review signal                                                                  |
+| ---------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Pipelines  | Durable Hatchet orchestration in `services/core/src/repody_core/worker.py` & `app/pipelines` | Zero direct DB/S3/rules I/O in durable workflow body; conditional status moves |
+| Rules      | Typed `Condition` models evaluated directly (`packages/repody-rules/src/repody_rules/`)      | Pure Python + Pydantic; zero DB, S3, HTTP, or Hatchet imports                  |
+| HTTP layer | `services/core/src/repody_core/api/` validates auth, schemas, and delegates to `app/`        | Routers never import `infra/` or `sqlalchemy`                                  |
+| Workers    | `services/idp/` and `services/fraud/` are stateless Hatchet pools (`pool=idp`, `pool=fraud`) | Zero database credentials, zero HTTP APIs, bounded memory/sandbox limits       |
+| Deployment | `deploy/helm/` and `deploy/vps/compose.yaml` express runtime modules                         | Docs and env examples match `settings.py` defaults (`deploy/ENV.md`)           |
+| Frontend   | `app/` pages stay thin; feature workspaces live in `modules/`; UI wrappers in `components/`  | UI code uses generated `$core` types (`lib/api/generated/core-schema.d.ts`)    |
 
 ## Smells To Reject In Review
 

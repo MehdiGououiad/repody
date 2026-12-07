@@ -11,7 +11,7 @@ export function dict(locale: Locale): Dict {
 
 type Named = { label: string; description: string };
 
-/** The backend's field types, grouped and named as the product names them (synced, never retyped). */
+/** The repody-rules field types, grouped and named as the product names them (synced, never retyped). */
 export function fieldTypeGroups(
   locale: Locale,
 ): { group: string; title: string; types: (Named & { value: string })[] }[] {

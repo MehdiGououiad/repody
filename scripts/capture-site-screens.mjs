@@ -7,14 +7,13 @@
  *
  *   E2E_WEB_URL=http://localhost:3100 node scripts/capture-site-screens.mjs
  *
- * Needs the app (sign-in off) with the demo data, and Python with Pillow (the backend's venv).
+ * Needs the app (sign-in off) with the demo data, and Python with Pillow (`uv run` in the workspace).
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "@playwright/test";
-import { uvBackend } from "../deploy/scripts/runtime-env.mjs";
 
 const WEB = process.env.E2E_WEB_URL ?? "http://localhost:3100";
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -26,7 +25,7 @@ const SAMPLE = path.join(
   "documents",
   "Facture RETOUCHE remplie AVEC TVA.png",
 );
-const REPORT = process.env.REPORT_RUN ?? "run-01a1d593bab7772bb61bb237aac64f03";
+const CASE_ID = process.env.CASE_ID ?? "";
 const RAW = mkdtempSync(path.join(tmpdir(), "repody-screens-"));
 
 const settle = (page, ms = 1200) =>
@@ -63,14 +62,14 @@ async function capture(browser, locale, theme) {
     await settle(page);
   };
 
-  await go("/dashboard");
+  await go("/hub");
   await shot(page, "overview", locale, theme);
-  await go("/audits");
-  await shot(page, "runs", locale, theme);
-  await go(`/audits/${REPORT}`);
-  await shot(page, "report", locale, theme);
-  await go("/settings");
-  await shot(page, "settings", locale, theme);
+  await go("/workflows");
+  await shot(page, "workflows", locale, theme);
+  if (CASE_ID) {
+    await go(`/cases/${CASE_ID}`);
+    await shot(page, "report", locale, theme);
+  }
   await go("/workflows/wf-claim-auto/edit");
   await page.getByRole("tab", { name: /2/ }).first().click();
   await settle(page);
@@ -106,7 +105,10 @@ await browser.close();
 
 mkdirSync(OUT, { recursive: true });
 execFileSync(
-  ...uvBackend([
+  "uv",
+  [
+    "run",
+    "--no-sync",
     "python",
     "-c",
     `import pathlib,sys
@@ -119,6 +121,6 @@ for png in sorted(raw.glob("*.png")):
     print("  ", png.stem + ".webp")`,
     RAW,
     OUT,
-  ]),
-  { stdio: "inherit" },
+  ],
+  { cwd: ROOT, stdio: "inherit" },
 );

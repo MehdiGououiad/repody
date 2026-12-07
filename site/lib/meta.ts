@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { absolute, LOCALES, type Locale, type PageKey, SITE } from "@/lib/site";
+import { absolute, type Locale, type PageKey, SITE } from "@/lib/site";
 
 /** Title, description, canonical URL, language alternates and social cards for one page. */
 export function pageMetadata(
@@ -14,7 +14,9 @@ export function pageMetadata(
     alternates: {
       canonical: url,
       languages: {
-        ...Object.fromEntries(LOCALES.map((l) => [l === "fr" ? "fr-MA" : "en", absolute(l, page)])),
+        fr: absolute("fr", page),
+        "fr-MA": absolute("fr", page),
+        en: absolute("en", page),
         "x-default": absolute("fr", page),
       },
     },

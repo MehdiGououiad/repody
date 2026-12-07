@@ -3,6 +3,8 @@ export const SITE = {
   name: "Repody",
   url: "https://repody.com",
   appUrl: "https://app.repody.com",
+  /** Dedicated Core Spine API host for external OIDC Bearer clients (distinct from the browser BFF). */
+  apiUrl: "https://api.repody.com",
   /** The contact form posts access requests here (the app's API; CORS allows this site). */
   accessRequestsUrl: "https://app.repody.com/api/v1/access-requests",
   /** Cloudflare Turnstile's public site key (the widget repody-access-requests, repody.com). */
