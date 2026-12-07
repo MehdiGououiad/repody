@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 /**
- * Run full platform E2E: the live API journey (pytest -m live: the demo workflow on a real
- * document, through Hatchet and the model) and the browser tests (Playwright).
- * Prerequisites: local platform (bun run platform) or Kubernetes lab with hosts entries.
+ * Run full platform E2E against a running Core-only Repody stack (Playwright browser suite).
+ * Prerequisites: local platform (`bun run platform`) or Kubernetes lab with hosts entries.
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { uvBackend } from "../deploy/scripts/runtime-env.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const apiURL = (process.env.E2E_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -52,18 +50,17 @@ function run(cmd, args, cwd = root, extraEnv = {}, options = {}) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-await waitForOk(`${apiURL}/v1/healthz`, "API");
+await waitForOk(`${apiURL}/v1/healthz`, "Core API");
 await waitForOk(webURL, "Web");
 
-const sharedEnv = { E2E_API_URL: apiURL, E2E_WEB_URL: webURL, E2E_AUTH_URL: authURL };
+const sharedEnv = {
+  E2E_API_URL: apiURL,
+  E2E_CORE_URL: apiURL,
+  E2E_WEB_URL: webURL,
+  E2E_AUTH_URL: authURL,
+};
 
-run(
-  ...uvBackend(["python", "-m", "pytest", "tests/live", "-v", "-m", "live"], { dev: true }),
-  root,
-  sharedEnv,
-);
-
-// The Bun that started this (bun run test:platform), by its absolute path: no PATH lookup.
+// The Bun that started this (`bun run test:platform`), by its absolute path: no PATH lookup.
 run(process.env.npm_execpath ?? "bun", ["x", "playwright", "test"], root, sharedEnv);
 
 console.log("\n[platform-e2e] All platform tests passed.\n");

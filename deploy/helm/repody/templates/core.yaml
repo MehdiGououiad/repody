@@ -1,4 +1,3 @@
-{{- if include "repody.coreEnabled" . }}
 {{- $ctx := dict "root" . "component" "core" }}
 apiVersion: apps/v1
 kind: Deployment
@@ -120,5 +119,4 @@ spec:
             {{- toYaml $worker.resources | nindent 12 }}
       volumes:
         - { name: tmp, emptyDir: {} }
-{{- end }}
 {{- end }}

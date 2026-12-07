@@ -1,28 +1,24 @@
-# Repody Modular On-Premises Stack (Docker Compose Profiles — ADR 013).
+# Repody On-Premises & Local Modular Stack (Docker Compose Profiles — ADR 013, ADR 014, ADR 015).
 #
-# Isolated per-module deployments using Compose profiles (`idp`, `fraud`, optional `oidc`).
-# Unselected product modules never start a single container.
+# Core Spine (`core-api`, `core-worker`) is the single HTTP API and Postgres owner (`repody_core`).
+# Product modules run as pure stateless Hatchet workers (`--profile idp`, `--profile fraud`) with
+# zero database credentials; unselected modules never start a container.
 #
 # Usage:
-#   # Fraud-only (Core Spine + Fraud Shield + Web; ZERO IDP containers):
-#   REPODY_ENABLED_MODULES=fraud INTERNAL_API_URL= \
-#     docker compose -f deploy/compose.modules.yaml --profile fraud up -d
-#
-#   # IDP-only (Core Spine + IDP Agent + Web; ZERO Fraud containers):
-#   REPODY_ENABLED_MODULES=idp \
-#     docker compose -f deploy/compose.modules.yaml --profile idp up -d
-#
-#   # Full Platform (Core Spine + IDP Agent + Fraud Shield + Web):
+#   # Full Platform (Core Spine + IDP Worker + Fraud Worker + Web):
 #   REPODY_ENABLED_MODULES=idp,fraud \
 #     docker compose -f deploy/compose.modules.yaml --profile idp --profile fraud up -d
 #
+#   # Fraud-only (Core Spine + Fraud Shield Worker + Web; ZERO IDP containers):
+#   REPODY_ENABLED_MODULES=fraud \
+#     docker compose -f deploy/compose.modules.yaml --profile fraud up -d
+#
+#   # IDP-only (Core Spine + IDP Worker + Web; ZERO Fraud containers):
+#   REPODY_ENABLED_MODULES=idp \
+#     docker compose -f deploy/compose.modules.yaml --profile idp up -d
+#
 #   # Optional bundled Keycloak OIDC:
 #   docker compose -f deploy/compose.modules.yaml --profile fraud --profile oidc up -d
-#
-# Build images first:
-#   docker buildx bake -f docker-bake.hcl platform --load      # full platform
-#   docker buildx bake -f docker-bake.hcl fraud-only --load    # fraud-only bundle
-#   docker buildx bake -f docker-bake.hcl idp --load           # idp-only bundle
 
 name: repody-modular
 
@@ -40,17 +36,20 @@ x-app-hardening: &app-hardening
 
 x-core-env: &core-env
   REPODY_CORE_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
-  REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core:${REPODY_CORE_DB_PASSWORD:?set in .env}@postgres:5432/repody_core
+  REPODY_CORE_LOG_JSON: "true"
+  REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core_app:${REPODY_CORE_APP_PASSWORD:?set in .env}@postgres:5432/repody_core
   REPODY_CORE_S3_ENDPOINT_URL: http://seaweedfs:8333
   REPODY_CORE_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   REPODY_CORE_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
   REPODY_CORE_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
   REPODY_CORE_S3_SOURCE_BUCKETS: ${REPODY_CORE_S3_SOURCE_BUCKETS:-${FRAUD_S3_BUCKET:-fraud-artifacts}}
   REPODY_CORE_OIDC_ENABLED: ${OIDC_ENABLED:-false}
-  REPODY_CORE_TENANCY: ${TENANCY:-shared} # single: one client company per installation
+  REPODY_CORE_TENANCY: ${TENANCY:-shared}
   REPODY_CORE_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
   REPODY_CORE_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
   REPODY_CORE_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
+  REPODY_CORE_KEYCLOAK_INTERNAL_ISSUER: ${OIDC_INTERNAL_ISSUER:-http://keycloak:8080/realms/repody}
+  REPODY_CORE_KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
   REPODY_CORE_ENABLED_MODULES: ${REPODY_ENABLED_MODULES-${COMPOSE_PROFILES-idp,fraud}}
   REPODY_CORE_LICENSE_TOKEN: ${REPODY_LICENSE_TOKEN:-}
   REPODY_CORE_LICENSE_PUBLIC_KEY_PEM: ${REPODY_LICENSE_PUBLIC_KEY_PEM:-}
@@ -58,57 +57,62 @@ x-core-env: &core-env
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
   HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
   HATCHET_CLIENT_TLS_STRATEGY: none
+  OTEL_SDK_DISABLED: "true"
 
 x-idp-env: &idp-env
   AUDIT_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
   AUDIT_LOG_JSON: "true"
-  AUDIT_DATABASE_URL: postgresql+asyncpg://repody_idp:${REPODY_IDP_DB_PASSWORD:?set in .env}@postgres:5432/repody_idp
   AUDIT_S3_ENDPOINT_URL: http://seaweedfs:8333
   AUDIT_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   AUDIT_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
   AUDIT_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
   AUDIT_S3_SOURCE_BUCKETS: ${AUDIT_S3_SOURCE_BUCKETS:-fraud-artifacts}
-  AUDIT_OIDC_ENABLED: ${OIDC_ENABLED:-false}
-  AUDIT_TENANCY: ${TENANCY:-shared}
-  AUDIT_OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
-  AUDIT_OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/repody/protocol/openid-connect/certs}
-  AUDIT_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
   AUDIT_INFERENCE_BASE_URL: ${AUDIT_INFERENCE_BASE_URL:-http://host.docker.internal:8081/v1}
   AUDIT_INFERENCE_API_KEY: ${AUDIT_INFERENCE_API_KEY:-}
   AUDIT_INFERENCE_MODEL: ${AUDIT_INFERENCE_MODEL:-nuextract3-q8_0}
   AUDIT_INFERENCE_TIMEOUT_SECONDS: ${AUDIT_INFERENCE_TIMEOUT_SECONDS:-600}
   AUDIT_RUN_TIMEOUT_MINUTES: ${AUDIT_RUN_TIMEOUT_MINUTES:-12}
-  AUDIT_RUN_MIGRATIONS_ON_STARTUP: "false"
-  AUDIT_SEED_ON_STARTUP: "false"
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
   HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
   HATCHET_CLIENT_TLS_STRATEGY: none
+  OTEL_SDK_DISABLED: "true"
 
 x-fraud-env: &fraud-env
   FRAUD_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
+  FRAUD_LOG_JSON: "true"
   FRAUD_S3_ENDPOINT_URL: http://seaweedfs:8333
   FRAUD_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   FRAUD_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
   FRAUD_S3_BUCKET: ${FRAUD_S3_BUCKET:-fraud-artifacts}
   FRAUD_S3_SOURCE_BUCKETS: ${FRAUD_S3_SOURCE_BUCKETS:-${AUDIT_S3_BUCKET:-audit-documents}}
+  FRAUD_WORKER_CONCURRENCY: ${FRAUD_WORKER_CONCURRENCY:-2}
+  FRAUD_SANDBOX_RSS_MB: ${FRAUD_SANDBOX_RSS_MB:-768}
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
   HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
   HATCHET_CLIENT_TLS_STRATEGY: none
+  OTEL_SDK_DISABLED: "true"
 
 services:
   # ── Shared Data Plane (Always Running) ─────────────────────────────────────────────────────
 
   postgres:
     <<: *hardening
-    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
-    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - log_parameter_max_length=0
     shm_size: 256mb
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-repody_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       POSTGRES_DB: postgres
-      REPODY_CORE_DB_PASSWORD: ${REPODY_CORE_DB_PASSWORD:?set in .env}
-      REPODY_IDP_DB_PASSWORD: ${REPODY_IDP_DB_PASSWORD:?set in .env}
+      REPODY_CORE_MIGRATOR_PASSWORD: ${REPODY_CORE_MIGRATOR_PASSWORD:?set in .env}
+      REPODY_CORE_APP_PASSWORD: ${REPODY_CORE_APP_PASSWORD:?set in .env}
       HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD:?set in .env}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
     volumes:
@@ -122,7 +126,7 @@ services:
 
   seaweedfs:
     <<: *hardening
-    image: chrislusf/seaweedfs:4.53@sha256:ccad23e18639c8b98cee17e7100b95830a06077b56d8e5b006d6dcf8ec5e94a0
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     configs:
       - source: seaweedfs-s3
@@ -138,7 +142,7 @@ services:
 
   hatchet-lite:
     <<: *hardening
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.114.2@sha256:a205018e4ec2c35af4df9c86cf1e36d4b74b36ebbc849c3b33ca18815cf22d6b
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.122.3@sha256:8e3a9ba73be9b4fc8791a844eccb1606b5d5ee75eb5f6ed68ced21c2fae5e5c7
     depends_on:
       postgres:
         condition: service_healthy
@@ -173,7 +177,7 @@ services:
 
   hatchet-token:
     <<: *hardening
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.114.2@sha256:a205018e4ec2c35af4df9c86cf1e36d4b74b36ebbc849c3b33ca18815cf22d6b
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.122.3@sha256:8e3a9ba73be9b4fc8791a844eccb1606b5d5ee75eb5f6ed68ced21c2fae5e5c7
     restart: "no"
     entrypoint: ["sh", "-c"]
     command:
@@ -208,6 +212,11 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_BOOTSTRAP_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_PASSWORD:?set in .env}
+      REPODY_APP_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      AUTH_KEYCLOAK_CLIENT_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?set in .env}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
+      REPODY_ADMIN_EMAIL: ${REPODY_ADMIN_EMAIL:-admin@repody.local}
+      REPODY_ADMIN_INITIAL_PASSWORD: ${REPODY_ADMIN_INITIAL_PASSWORD:-repody-dev}
     ports:
       - "127.0.0.1:${KEYCLOAK_PORT:-8080}:8080"
     healthcheck:
@@ -222,7 +231,7 @@ services:
       retries: 20
       start_period: 60s
 
-  # ── Core Spine (Always Running — Cases, Pipelines, Four-Eyes Approvals, Audit Chain) ───────
+  # ── Core Spine (Always Running — Single HTTP API & Postgres Owner) ─────────────────────────
 
   core-migrate:
     <<: *app-hardening
@@ -235,6 +244,7 @@ services:
         condition: service_healthy
     environment:
       <<: *core-env
+      REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core_migrator:${REPODY_CORE_MIGRATOR_PASSWORD:?set in .env}@postgres:5432/repody_core
 
   core-api:
     <<: *app-hardening
@@ -246,6 +256,10 @@ services:
         condition: service_completed_successfully
       hatchet-token:
         condition: service_completed_successfully
+      seaweedfs:
+        condition: service_healthy
+    tmpfs:
+      - /tmp:size=256m
     environment:
       <<: *core-env
       HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
@@ -277,6 +291,8 @@ services:
         condition: service_completed_successfully
       hatchet-token:
         condition: service_completed_successfully
+      seaweedfs:
+        condition: service_healthy
     environment:
       <<: *core-env
       HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
@@ -296,68 +312,16 @@ services:
       retries: 6
       start_period: 25s
 
-  # ── IDP Agent Module (`--profile idp`) ─────────────────────────────────────────────────────
-
-  idp-migrate:
-    <<: *app-hardening
-    profiles: [idp]
-    image: ${REPODY_BACKEND_IMAGE:-repody-backend:dev}
-    pull_policy: ${REPODY_PULL_POLICY:-missing}
-    restart: "no"
-    command: ["alembic", "upgrade", "head"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      <<: *idp-env
-
-  idp-api:
-    <<: *app-hardening
-    profiles: [idp]
-    image: ${REPODY_BACKEND_IMAGE:-repody-backend:dev}
-    pull_policy: ${REPODY_PULL_POLICY:-missing}
-    command: ["uvicorn", "repody.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    depends_on:
-      idp-migrate:
-        condition: service_completed_successfully
-      hatchet-token:
-        condition: service_completed_successfully
-      seaweedfs:
-        condition: service_healthy
-    tmpfs:
-      - /tmp:size=256m
-    environment:
-      <<: *idp-env
-      HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
-    volumes:
-      - hatchet-token:/run/hatchet:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    expose:
-      - "8000"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/healthz/live', timeout=3)",
-        ]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
+  # ── Stateless IDP Worker (`--profile idp`, zero DB/HTTP API) ───────────────────────────────
 
   idp-worker:
     <<: *app-hardening
     profiles: [idp]
-    image: ${REPODY_BACKEND_IMAGE:-repody-backend:dev}
+    image: ${REPODY_IDP_IMAGE:-repody-idp:dev}
     pull_policy: ${REPODY_PULL_POLICY:-missing}
-    command: ["python", "-m", "repody.worker"]
+    command: ["python", "-m", "repody_idp.worker"]
     stop_grace_period: 13m # above AUDIT_RUN_TIMEOUT_MINUTES (12): a deploy lets a run finish
     depends_on:
-      idp-migrate:
-        condition: service_completed_successfully
       hatchet-token:
         condition: service_completed_successfully
       seaweedfs:
@@ -384,7 +348,7 @@ services:
       retries: 6
       start_period: 30s
 
-  # ── Fraud Shield Module (`--profile fraud`) ──────────────────────────────────────────────
+  # ── Stateless Fraud Shield Worker (`--profile fraud`, zero DB/HTTP API) ────────────────────
 
   fraud-worker:
     <<: *app-hardening
@@ -392,7 +356,7 @@ services:
     image: ${REPODY_FRAUD_IMAGE:-repody-fraud:dev}
     pull_policy: ${REPODY_PULL_POLICY:-missing}
     command: ["python", "-m", "repody_fraud.worker"]
-    stop_grace_period: 630s # above the Fraud tasks' 10-minute timeout
+    stop_grace_period: 240s # above fraud.inspect_file.v1 3-minute timeout
     depends_on:
       hatchet-token:
         condition: service_completed_successfully
@@ -400,7 +364,6 @@ services:
         condition: service_healthy
     environment:
       <<: *fraud-env
-      FRAUD_WORKER_CONCURRENCY: ${FRAUD_WORKER_CONCURRENCY:-4}
       HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
       HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
     volumes:
@@ -418,7 +381,7 @@ services:
       retries: 6
       start_period: 25s
 
-  # ── Modular Web Shell (Always Running) ─────────────────────────────────────────────────────
+  # ── Stateless Web Shell (Always Running) ───────────────────────────────────────────────────
 
   web:
     <<: *app-hardening
@@ -430,9 +393,6 @@ services:
     depends_on:
       core-api:
         condition: service_healthy
-      idp-api:
-        condition: service_healthy
-        required: false
       keycloak:
         condition: service_healthy
         required: false
@@ -448,7 +408,6 @@ services:
       AUTH_KEYCLOAK_INTERNAL_ISSUER: ${OIDC_INTERNAL_ISSUER:-http://keycloak:8080/realms/repody}
       REPODY_ENABLED_MODULES: ${REPODY_ENABLED_MODULES-${COMPOSE_PROFILES-idp,fraud}}
       INTERNAL_CORE_API_URL: http://core-api:8000
-      INTERNAL_API_URL: ${INTERNAL_API_URL-http://idp-api:8000}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/auth/ok"]
       interval: 15s

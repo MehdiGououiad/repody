@@ -30,10 +30,10 @@ The hot path: `app/execute.py` `process_run` → `extraction/pipeline.py` `extra
 The backend's Pydantic models are the source of the API. After changing a route or a schema:
 
 ```bash
-bun run codegen:api
+bun run codegen:core
 ```
 
-It writes `lib/api/openapi.json`, `lib/api/generated/schema.d.ts` and `lib/api/catalog.json`.
+It writes `lib/api/core-openapi.json`, `lib/api/generated/core-schema.d.ts` and `lib/api/catalog.json`.
 CI fails when any of the three differs from the code (OpenAPI drift).
 
 A schema change needs a new Alembic revision (`backend/alembic/versions/`); never edit one that
@@ -70,7 +70,7 @@ Playwright against a Compose stack: set `E2E_API_URL`, `E2E_WEB_URL=http://local
 
 ## Versions
 
-Runtimes: Python 3.14, Node 26, Bun 1.4.4. Image pins: [`compose.yaml`](../compose.yaml)
+Runtimes: Python 3.14, Node 26, Bun 1.4.4. Image pins: [`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml)
 (local), [`deploy/vps/compose.yaml`](../deploy/vps/compose.yaml) (the hosted demo) and the Helm
 `values.yaml`. Third-party images are pinned by version and digest, Repody's own by an
 immutable tag (a commit or a release); nothing uses `latest`.

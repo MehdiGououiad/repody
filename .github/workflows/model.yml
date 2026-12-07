@@ -32,6 +32,8 @@ permissions:
 jobs:
   model:
     runs-on: ubuntu-latest
+    # Production Modal deploys ("main") require GitHub production environment approval.
+    environment: ${{ inputs.environment == 'main' && 'production' || 'staging' }}
     # Eight starts: up to ~6 build a snapshot (~8 minutes each), the rest restore in seconds.
     timeout-minutes: 75
     env:

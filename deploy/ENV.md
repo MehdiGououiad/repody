@@ -1,9 +1,10 @@
 # Environment variables
 
-The API and the worker read every `AUDIT_*` variable through one model,
-[`backend/src/repody/settings.py`](../backend/src/repody/settings.py); anything unset uses the
-default there. Locally, copy `deploy/env/compose.env.example` to `backend/.env` (and
-`deploy/env.auth.example` to `.env.local` for Better Auth). On Kubernetes the Helm chart renders
+The Core API and workers read settings through
+[`services/core/src/repody_core/settings.py`](../services/core/src/repody_core/settings.py),
+[`services/idp/src/repody_idp/settings.py`](../services/idp/src/repody_idp/settings.py), and
+[`services/fraud/src/repody_fraud/settings.py`](../services/fraud/src/repody_fraud/settings.py); anything unset uses the
+default there. Locally, `bun run platform setup` generates `.env.platform.local`. On Kubernetes the Helm chart renders
 `config` into a ConfigMap and reads credentials from the `existingSecret`
 ([docs/CLUSTER.md](../docs/CLUSTER.md#2-runtime-secret)). List values (`AUDIT_CORS_ORIGINS`,
 `AUDIT_OIDC_ISSUER_ALIASES`, `AUDIT_UPLOAD_ALLOWED_MIME_TYPES`) are comma-separated.

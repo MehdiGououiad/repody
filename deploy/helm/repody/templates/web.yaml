@@ -36,14 +36,8 @@ spec:
           env:
             - name: REPODY_ENABLED_MODULES
               value: {{ include "repody.enabledModules" . | quote }}
-            {{- if .Values.modules.idp.enabled }}
-            - name: INTERNAL_API_URL
-              value: http://{{ include "repody.fullname" . }}-api:8000
-            {{- end }}
-            {{- if include "repody.coreEnabled" . }}
             - name: INTERNAL_CORE_API_URL
               value: http://{{ include "repody.fullname" . }}-core:8000
-            {{- end }}
             - name: AUDIT_OIDC_ENABLED
               value: {{ index .Values.config "AUDIT_OIDC_ENABLED" | toString | quote }}
             - name: AUTH_KEYCLOAK_ID

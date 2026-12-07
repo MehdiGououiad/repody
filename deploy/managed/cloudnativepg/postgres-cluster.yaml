@@ -14,10 +14,13 @@ spec:
 
   bootstrap:
     initdb:
-      database: repody
-      owner: audit
+      # Core Spine database owned by the DDL migrator role; provision a separate
+      # `repody_core_app` role (NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS) with
+      # DML-only grants and ALTER DEFAULT PRIVILEGES for PostgreSQL 18 FORCE RLS.
+      database: repody_core
+      owner: repody_core_migrator
       secret:
-        name: repody-postgres-app
+        name: repody-postgres-migrator
 
   storage:
     size: 100Gi
@@ -41,7 +44,10 @@ spec:
       maintenance_work_mem: 128MB
       checkpoint_completion_target: "0.9"
       wal_compression: "on"
+      pg_stat_statements.track: top
+      pg_stat_statements.track_utility: "off"
       log_min_duration_statement: "1000"
+      log_parameter_max_length: "0"
       log_checkpoints: "on"
       log_connections: "on"
       log_disconnections: "on"

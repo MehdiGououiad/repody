@@ -172,11 +172,11 @@ Roles say what a user may do; their **account** says on what (`app/scope.py`). A
 
 ## Tests
 
-| Layer                                  | Command                           |
-| -------------------------------------- | --------------------------------- |
-| Backend unit/integration               | `bun run test:api`                |
-| Live stack                             | `bun run test:live` (needs stack) |
-| Playwright smoke (sign-in, navigation) | `bun run test:e2e:smoke`          |
+| Layer                                  | Command                  |
+| -------------------------------------- | ------------------------ |
+| Python services & packages             | `bun run test:services`  |
+| Full platform Playwright E2E           | `bun run test:platform`  |
+| Playwright smoke (sign-in, navigation) | `bun run test:e2e:smoke` |
 
 Full command list: [docs/COMMANDS.md](./docs/COMMANDS.md). Engineering notes: [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md).
 

@@ -6,6 +6,8 @@
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": false,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 10,
   "bruteForceProtected": true,
   "failureFactor": 10,
   "eventsEnabled": true,

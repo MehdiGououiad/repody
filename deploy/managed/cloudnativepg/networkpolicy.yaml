@@ -33,7 +33,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: repody-postgres-allow-repody
+  name: repody-postgres-allow-core
   namespace: repody-data
   labels:
     app.kubernetes.io/part-of: repody
@@ -44,18 +44,40 @@ spec:
   policyTypes:
     - Ingress
   ingress:
+    # Only Core Spine pods (API, worker, migrations) reach Postgres; stateless web/IDP/Fraud never do.
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: repody
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [core, core-worker, core-migrations]
       ports:
         - protocol: TCP
           port: 5432
+    # CloudNativePG operator status/reconciliation API (:8000).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - protocol: TCP
+          port: 8000
+    # Prometheus PodMonitor metrics scraping (:9187).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9187
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: repody-postgres-pooler-allow-repody
+  name: repody-postgres-pooler-allow-core
   namespace: repody-data
   labels:
     app.kubernetes.io/part-of: repody
@@ -65,14 +87,27 @@ spec:
       app.kubernetes.io/component: postgres-pooler
   policyTypes:
     - Ingress
+    - Egress
   ingress:
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: repody
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [core, core-worker, core-migrations]
       ports:
         - protocol: TCP
           port: 5432
+  egress:
+    # Pooler pods must resolve the CNPG primary Service via cluster DNS.
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

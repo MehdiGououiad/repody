@@ -18,15 +18,10 @@ app.kubernetes.io/part-of: repody
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 
-{{/* Selector labels for one component: (dict "root" $ "component" "api") */}}
+{{/* Selector labels for one component: (dict "root" $ "component" "core") */}}
 {{- define "repody.selectorLabels" -}}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
-{{- end }}
-
-{{/* Core Spine is active when explicitly enabled OR whenever Fraud Shield is enabled. */}}
-{{- define "repody.coreEnabled" -}}
-{{- if or .Values.modules.core.enabled .Values.modules.fraud.enabled -}}true{{- end -}}
 {{- end }}
 
 {{/* Comma-separated enabled product modules (idp, fraud, or idp,fraud). */}}
@@ -41,7 +36,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- join "," $mods -}}
 {{- end }}
 
-{{/* image reference: (dict "image" .Values.images.backend "root" $) — digest wins over tag */}}
+{{/* image reference: (dict "image" .Values.images.core "root" $) — digest wins over tag */}}
 {{- define "repody.image" -}}
 {{- if .image.digest -}}
 {{- printf "%s@%s" .image.repository .image.digest -}}
@@ -72,8 +67,7 @@ topologySpreadConstraints:
 {{- end }}
 {{- end }}
 
-{{/* Every container: no privileges, and a read-only root filesystem (writable paths are
-emptyDir volumes: /tmp everywhere, the Next.js cache on the web pods). */}}
+{{/* Every container: no privileges, and a read-only root filesystem. */}}
 {{- define "repody.containerSecurityContext" -}}
 allowPrivilegeEscalation: false
 capabilities:
@@ -84,7 +78,7 @@ seccompProfile:
   type: RuntimeDefault
 {{- end }}
 
-{{/* Backend containers: settings from the ConfigMap. */}}
+{{/* Shared non-secret settings from the ConfigMap. */}}
 {{- define "repody.backendEnvFrom" -}}
 envFrom:
   - configMapRef:
@@ -95,39 +89,6 @@ envFrom:
 {{- define "repody.secretName" -}}
 {{- $secret := default .root.Values.existingSecret .override -}}
 {{- required "existingSecret is required" $secret -}}
-{{- end }}
-
-{{/* Only the Secret keys the IDP API and workers read (not the web's Better Auth secrets). */}}
-{{- define "repody.backendSecretEnv" -}}
-{{- $secret := required "existingSecret is required" .Values.existingSecret -}}
-{{- $dbSecret := include "repody.secretName" (dict "root" . "override" .Values.database.existingSecret) -}}
-{{- $dbKey := default "AUDIT_DATABASE_URL" .Values.database.secretKey -}}
-- name: AUDIT_DATABASE_URL
-  valueFrom:
-    secretKeyRef: { name: {{ $dbSecret }}, key: {{ $dbKey }} }
-{{- range $key := list "HATCHET_CLIENT_TOKEN" "AUDIT_S3_ACCESS_KEY" "AUDIT_S3_SECRET_KEY" }}
-- name: {{ $key }}
-  valueFrom:
-    secretKeyRef: { name: {{ $secret }}, key: {{ $key }} }
-{{- end }}
-- name: AUDIT_INFERENCE_API_KEY
-  valueFrom:
-    secretKeyRef: { name: {{ $secret }}, key: AUDIT_INFERENCE_API_KEY, optional: true }
-# The admin area's Keycloak service account (repody-admin): without it, Admin cannot manage users.
-- name: AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET
-  valueFrom:
-    secretKeyRef: { name: {{ $secret }}, key: KEYCLOAK_ADMIN_CLIENT_SECRET, optional: true }
-# Cloudflare Turnstile, for access requests (only when they are on).
-- name: AUDIT_TURNSTILE_SECRET
-  valueFrom:
-    secretKeyRef: { name: {{ $secret }}, key: TURNSTILE_SECRET, optional: true }
-# Errors go to Bugsink (or any Sentry-compatible server) through the Sentry SDK, tagged with the
-# release that raised them.
-- name: SENTRY_DSN
-  valueFrom:
-    secretKeyRef: { name: {{ $secret }}, key: BUGSINK_DSN, optional: true }
-- name: SENTRY_RELEASE
-  value: {{ .Values.images.backend.tag | default .Chart.AppVersion | quote }}
 {{- end }}
 
 {{/* Environment variables shared by repody-core API and Hatchet worker. */}}
@@ -144,6 +105,8 @@ envFrom:
 {{- $s3Endpoint := default (index .Values.config "AUDIT_S3_ENDPOINT_URL") .Values.fraud.s3.endpointUrl -}}
 - name: REPODY_CORE_DEPLOYMENT_ENVIRONMENT
   value: {{ index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
+- name: REPODY_CORE_LOG_JSON
+  value: {{ index .Values.config "AUDIT_LOG_JSON" | default "true" | toString | quote }}
 - name: REPODY_CORE_DATABASE_URL
   valueFrom:
     secretKeyRef: { name: {{ $dbSecret }}, key: {{ $dbKey }} }
@@ -186,6 +149,28 @@ envFrom:
 - name: REPODY_CORE_OIDC_JWKS_URL
   value: {{ . | toString | quote }}
 {{- end }}
+{{- with (index .Values.config "AUDIT_KEYCLOAK_INTERNAL_ISSUER") }}
+- name: REPODY_CORE_KEYCLOAK_INTERNAL_ISSUER
+  value: {{ . | toString | quote }}
+{{- end }}
+- name: REPODY_CORE_KEYCLOAK_ADMIN_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: KEYCLOAK_ADMIN_CLIENT_SECRET, optional: true }
+{{- with (index .Values.config "AUDIT_CREDITS_ENFORCED") }}
+- name: REPODY_CORE_CREDITS_ENFORCED
+  value: {{ . | toString | quote }}
+{{- end }}
+{{- with (index .Values.config "AUDIT_ACCESS_REQUESTS_ENABLED") }}
+- name: REPODY_CORE_ACCESS_REQUESTS_ENABLED
+  value: {{ . | toString | quote }}
+{{- end }}
+{{- with (index .Values.config "AUDIT_ACCESS_REQUEST_ORIGIN") }}
+- name: REPODY_CORE_ACCESS_REQUEST_ORIGIN
+  value: {{ . | toString | quote }}
+{{- end }}
+- name: REPODY_CORE_ACCESS_REQUEST_TURNSTILE_SECRET
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: TURNSTILE_SECRET, optional: true }
 - name: REPODY_CORE_LICENSE_TOKEN
   valueFrom:
     secretKeyRef: { name: {{ $licSecret }}, key: {{ $licTokenKey }}, optional: true }
@@ -204,9 +189,32 @@ envFrom:
       {{- if not .Values.core.worker.enabled }}
       optional: true
       {{- end }}
+- name: SENTRY_DSN
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: BUGSINK_DSN, optional: true }
+- name: SENTRY_RELEASE
+  value: {{ .Values.images.core.tag | default .Chart.AppVersion | quote }}
 {{- end }}
 
-{{/* Environment variables for repody-fraud Hatchet workers (ADR 014, 015: no HTTP API, no database). */}}
+{{/* Environment variables for stateless repody-idp Hatchet workers (zero DB or Keycloak secrets). */}}
+{{- define "repody.idpWorkerEnv" -}}
+{{- $secret := required "existingSecret is required" .Values.existingSecret -}}
+{{- range $key := list "HATCHET_CLIENT_TOKEN" "AUDIT_S3_ACCESS_KEY" "AUDIT_S3_SECRET_KEY" }}
+- name: {{ $key }}
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: {{ $key }} }
+{{- end }}
+- name: AUDIT_INFERENCE_API_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: AUDIT_INFERENCE_API_KEY, optional: true }
+- name: SENTRY_DSN
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: BUGSINK_DSN, optional: true }
+- name: SENTRY_RELEASE
+  value: {{ .Values.images.idp.tag | default .Chart.AppVersion | quote }}
+{{- end }}
+
+{{/* Environment variables for stateless repody-fraud Hatchet workers (zero DB or Keycloak secrets). */}}
 {{- define "repody.fraudEnv" -}}
 {{- $secret := required "existingSecret is required" .Values.existingSecret -}}
 {{- $s3Secret := include "repody.secretName" (dict "root" . "override" .Values.fraud.s3.existingSecret) -}}
@@ -215,6 +223,8 @@ envFrom:
 {{- $s3Endpoint := default (index .Values.config "AUDIT_S3_ENDPOINT_URL") .Values.fraud.s3.endpointUrl -}}
 - name: FRAUD_DEPLOYMENT_ENVIRONMENT
   value: {{ index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
+- name: FRAUD_LOG_JSON
+  value: {{ index .Values.config "AUDIT_LOG_JSON" | default "true" | toString | quote }}
 {{- with $s3Endpoint }}
 - name: FRAUD_S3_ENDPOINT_URL
   value: {{ . | toString | quote }}
@@ -231,11 +241,18 @@ envFrom:
 - name: FRAUD_S3_SECRET_KEY
   valueFrom:
     secretKeyRef: { name: {{ $s3Secret }}, key: {{ $s3SecretKey }} }
+- name: FRAUD_SANDBOX_RSS_MB
+  value: {{ .Values.fraud.workers.sandboxRssMb | default 640 | toString | quote }}
 - name: HATCHET_CLIENT_TOKEN
   valueFrom:
     secretKeyRef:
       name: {{ $secret }}
       key: HATCHET_CLIENT_TOKEN
+- name: SENTRY_DSN
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: BUGSINK_DSN, optional: true }
+- name: SENTRY_RELEASE
+  value: {{ .Values.images.fraud.tag | default .Chart.AppVersion | quote }}
 {{- range $k, $v := .Values.fraud.config }}
 - name: {{ $k }}
   value: {{ $v | toString | quote }}

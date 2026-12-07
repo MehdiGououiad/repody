@@ -1,13 +1,11 @@
 #!/usr/bin/env node
 /**
  * Deploy assets check with the standard tools:
- *   helm lint, helm template | kubeconform (Kubernetes schemas across IDP-only, Fraud-only,
- *   and full platform profiles), kubectl kustomize, docker buildx bake --print (bake variable
- *   validation), docker compose config for the VPS stack and modular profiles, the deploy's own
- *   gate on the VPS stack (deploy/vps/check_compose.py), the docs link check, and that backup.sh
- *   restores into the stack's own Postgres image.
- *
- * kubeconform runs from its official image when the binary is not installed.
+ *   helm lint, helm template | kubeconform (Kubernetes schemas across default, production,
+ *   IDP-only, and Fraud-only profiles), kubectl kustomize, docker buildx bake --print,
+ *   docker compose config for the single-Postgres VPS stack and modular Compose profiles,
+ *   deploy/vps/check_compose.py isolation gate, docs command hygiene, and image pin alignment
+ *   between Compose and backup.sh.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -32,7 +30,6 @@ function stackEnv() {
     .filter((line) => /^[A-Z][A-Z0-9_]*=/.test(line))
     .map((line) => line.split(/=(.*)/s, 2))
     .map(([key, value]) => [key, value || "deploy-check"]);
-  // Each deploy writes REPODY_VERSION to release.env beside .env.
   return { ...Object.fromEntries(entries), REPODY_VERSION: "0.0.0" };
 }
 
@@ -149,11 +146,10 @@ function modulesComposeCheck(profiles, { mustInclude = [], mustExclude = [] } = 
 const PYTHON = process.platform === "win32" ? "python" : "python3";
 
 /** The stack as the deploy renders it, through the gate deploy.yml runs before starting it. */
-function stackGate(extraFiles = []) {
-  const files = ["deploy/vps/compose.yaml", ...extraFiles];
+function stackGate() {
   const config = run(
     "docker",
-    ["compose", ...files.flatMap((file) => ["-f", file]), "config", "--format", "json"],
+    ["compose", "-f", "deploy/vps/compose.yaml", "config", "--format", "json"],
     undefined,
     stackEnv(),
   );
@@ -172,84 +168,88 @@ function gateRefuses() {
     ? { status: 0 }
     : {
         status: 1,
-        stderr: `check_compose.py let an escaping stack through:
-${result.stderr}`,
+        stderr: `check_compose.py let an escaping stack through:\n${result.stderr}`,
       };
 }
 
 const steps = [
   ["helm lint", () => run("helm", ["lint", CHART, "-f", PRODUCTION_VALUES])],
   [
-    "helm template | kubeconform (defaults)",
+    "helm template | kubeconform (defaults: full platform)",
     () =>
       helmKubeconform([], {
-        mustInclude: [/\bname: repody-api\b/],
-        mustExclude: [/\bname: repody-fraud\b/, /\bname: repody-core\b/],
+        mustInclude: [
+          /\bname: repody-core\b/,
+          /\bname: repody-core-worker\b/,
+          /\bname: repody-idp-worker\b/,
+          /\bname: repody-fraud-worker\b/,
+          'REPODY_ENABLED_MODULES: "idp,fraud"',
+          "INTERNAL_CORE_API_URL",
+        ],
+        mustExclude: [
+          /\bname: repody-api\b/,
+          /\bname: repody-migrations\b/,
+          "INTERNAL_API_URL",
+          "AUDIT_DATABASE_URL",
+          "repody-backend",
+        ],
       }),
   ],
   [
     "helm template | kubeconform (production example)",
-    () => helmKubeconform(["-f", PRODUCTION_VALUES], { mustInclude: [/\bname: repody-api\b/] }),
+    () =>
+      helmKubeconform(["-f", PRODUCTION_VALUES], {
+        mustInclude: [
+          /\bname: repody-core\b/,
+          /\bname: repody-core-worker\b/,
+          /\bname: repody-idp-worker\b/,
+          /\bname: repody-fraud-worker\b/,
+        ],
+        mustExclude: [/\bname: repody-api\b/, "INTERNAL_API_URL", "AUDIT_DATABASE_URL"],
+      }),
   ],
   [
     "helm template | kubeconform (fraud-only)",
     () =>
       helmKubeconform(
-        [
-          "--set",
-          "modules.idp.enabled=false",
-          "--set",
-          "modules.fraud.enabled=true",
-          "--set",
-          "modules.core.enabled=true",
-        ],
+        ["--set", "modules.idp.enabled=false", "--set", "modules.fraud.enabled=true"],
         {
           mustInclude: [
-            /\bname: repody-fraud-worker\b/,
             /\bname: repody-core\b/,
+            /\bname: repody-core-worker\b/,
+            /\bname: repody-fraud-worker\b/,
             'REPODY_ENABLED_MODULES: "fraud"',
             "INTERNAL_CORE_API_URL",
           ],
           mustExclude: [
-            /\bname: repody-fraud$/m,
+            /\bname: repody-idp-worker\b/,
             /\bname: repody-api\b/,
-            /\bname: repody-worker\b/,
             /\bname: repody-migrations\b/,
-            /app\.kubernetes\.io\/component: api\b/,
-            /repody-api:8000/,
             "INTERNAL_API_URL",
-            "INTERNAL_FRAUD_API_URL",
+            "AUDIT_DATABASE_URL",
           ],
         },
       ),
   ],
   [
-    "helm template | kubeconform (full platform: idp+fraud)",
+    "helm template | kubeconform (idp-only)",
     () =>
       helmKubeconform(
-        [
-          "--set",
-          "modules.idp.enabled=true",
-          "--set",
-          "modules.fraud.enabled=true",
-          "--set",
-          "modules.core.enabled=true",
-          "--set",
-          "core.worker.enabled=true",
-          "--set",
-          "networkPolicy.enabled=true",
-        ],
+        ["--set", "modules.idp.enabled=true", "--set", "modules.fraud.enabled=false"],
         {
           mustInclude: [
-            /\bname: repody-api\b/,
             /\bname: repody-core\b/,
             /\bname: repody-core-worker\b/,
-            /\bname: repody-fraud-worker\b/,
-            'REPODY_ENABLED_MODULES: "idp,fraud"',
-            "INTERNAL_API_URL",
+            /\bname: repody-idp-worker\b/,
+            'REPODY_ENABLED_MODULES: "idp"',
             "INTERNAL_CORE_API_URL",
           ],
-          mustExclude: [/\bname: repody-fraud$/m, "INTERNAL_FRAUD_API_URL"],
+          mustExclude: [
+            /\bname: repody-fraud-worker\b/,
+            /\bname: repody-api\b/,
+            "INTERNAL_API_URL",
+            "AUDIT_DATABASE_URL",
+          ],
         },
       ),
   ],
@@ -293,13 +293,9 @@ const steps = [
       ),
   ],
   ["the deploy's gate passes the VPS stack (check_compose.py)", stackGate],
-  [
-    "VPS modular staging Compose isolation",
-    () => stackGate(["deploy/vps/compose.modular-staging.yaml"]),
-  ],
   ["the deploy's gate refuses an escaping stack", gateRefuses],
   ["docs links and commands", () => run("node", ["deploy/scripts/check-command-docs.mjs"])],
-  ["backup restore test uses the stack's Postgres", samePostgres],
+  ["backup restore test uses the stack's Postgres and SeaweedFS", sameImages],
 ];
 
 if (existsSync(MODULES_COMPOSE)) {
@@ -308,7 +304,7 @@ if (existsSync(MODULES_COMPOSE)) {
       "compose config (modules: fraud-only)",
       () =>
         modulesComposeCheck(["fraud"], {
-          mustInclude: ["core-api", "fraud-worker", "web"],
+          mustInclude: ["core-api", "core-worker", "fraud-worker", "web"],
           mustExclude: ["fraud-api", "idp-api", "idp-worker", "idp-migrate"],
         }),
     ],
@@ -316,38 +312,33 @@ if (existsSync(MODULES_COMPOSE)) {
       "compose config (modules: idp-only)",
       () =>
         modulesComposeCheck(["idp"], {
-          mustInclude: ["core-api", "idp-api", "idp-worker", "web"],
-          mustExclude: ["fraud-api", "fraud-worker", "fraud-migrate"],
+          mustInclude: ["core-api", "core-worker", "idp-worker", "web"],
+          mustExclude: ["fraud-api", "fraud-worker", "idp-api", "idp-migrate"],
         }),
     ],
     [
       "compose config (modules: full platform)",
       () =>
         modulesComposeCheck(["idp", "fraud"], {
-          mustInclude: ["core-api", "idp-api", "fraud-worker", "web"],
-          mustExclude: ["fraud-api"],
+          mustInclude: ["core-api", "core-worker", "idp-worker", "fraud-worker", "web"],
+          mustExclude: ["fraud-api", "idp-api", "idp-migrate"],
         }),
     ],
   );
 }
 
 /** Dependabot updates compose files, not the images pinned in backup.sh: they must not drift. */
-function samePostgres() {
+function sameImages() {
   const backupScript = readFileSync("deploy/vps/backup.sh", "utf8");
   const images = [
     ["deploy/vps/compose.yaml", /image: (postgres:\S+)/, /^POSTGRES_IMAGE="([^"]+)"/m],
-    [
-      "deploy/vps/compose.modular-staging.yaml",
-      /image: (pgvector\/pgvector:\S+)/,
-      /^MODULE_POSTGRES_IMAGE="([^"]+)"/m,
-    ],
+    ["deploy/compose.modules.yaml", /image: (postgres:\S+)/, /^POSTGRES_IMAGE="([^"]+)"/m],
+    ["deploy/vps/compose.yaml", /image: (chrislusf\/seaweedfs:\S+)/, /^SEAWEEDFS_IMAGE="([^"]+)"/m],
     [
       "deploy/compose.modules.yaml",
-      /image: (pgvector\/pgvector:\S+)/,
-      /^MODULE_POSTGRES_IMAGE="([^"]+)"/m,
+      /image: (chrislusf\/seaweedfs:\S+)/,
+      /^SEAWEEDFS_IMAGE="([^"]+)"/m,
     ],
-    // The restore test serves the restored documents with the stack's SeaweedFS.
-    ["deploy/vps/compose.yaml", /image: (chrislusf\/seaweedfs:\S+)/, /^SEAWEEDFS_IMAGE="([^"]+)"/m],
   ];
   for (const [file, stackPattern, backupPattern] of images) {
     const stack = readFileSync(file, "utf8").match(stackPattern)?.[1];
