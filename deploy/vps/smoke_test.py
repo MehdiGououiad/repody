@@ -226,25 +226,29 @@ def main() -> None:
     state: dict = {}
     while True:
         polled = api.get(f"/pipelines/{pipeline_id}")
-        check(polled.status_code == 200, f"pipeline {pipeline_id} readable ({polled.status_code})")
+        if polled.status_code != 200:
+            check(False, f"pipeline {pipeline_id} readable ({polled.status_code})")
         state = polled.json()
-        if state["status"] in ("completed", "failed", "cancelled") or time.monotonic() > deadline:
+        if (
+            state.get("status") in ("done", "rejected", "failed", "cancelled")
+            or time.monotonic() > deadline
+        ):
             break
         time.sleep(5)
 
     check(
-        state.get("status") == "completed",
-        f"pipeline {pipeline_id} completed ({state.get('status')}: {state.get('error') or 'no error'})",
+        state.get("status") == "done",
+        f"pipeline {pipeline_id} done ({state.get('status')}: {state.get('error') or 'no error'})",
     )
     stages = {item["stage_kind"]: item for item in state.get("stage_results", [])}
     fraud_stage = stages.get("fraud_pre_check")
     check(
-        fraud_stage is not None and fraud_stage.get("status") in ("passed", "warning"),
+        fraud_stage is not None and fraud_stage.get("status") in ("completed", "passed", "warning"),
         f"fraud_pre_check completed ({fraud_stage.get('status') if fraud_stage else 'missing'})",
     )
     idp_stage = stages.get("published_idp_workflow")
     check(
-        idp_stage is not None and idp_stage.get("status") in ("passed", "warning"),
+        idp_stage is not None and idp_stage.get("status") in ("passed", "warning", "completed"),
         f"idp_workflow completed ({idp_stage.get('status') if idp_stage else 'missing'})",
     )
     if idp_stage is None:
@@ -256,9 +260,15 @@ def main() -> None:
     report_res = api.get(f"/cases/{case_id}/artifacts/{report_id}")
     check(report_res.status_code == 200, f"idp report downloadable ({report_res.status_code})")
     report = report_res.json()
-    fields = {f["name"]: f.get("value") for f in report.get("fields", [])}
-    print(f"      extracted {fields}", flush=True)
-    check(not report.get("error"), "extracted without error")
+    raw_fields = report.get("fields") or {}
+    fields = (
+        raw_fields
+        if isinstance(raw_fields, dict)
+        else {f.get("key") or f.get("name"): f.get("value") for f in raw_fields}
+    )
+    meta = report.get("meta") or {}
+    print(f"      extracted {fields} in {meta.get('extractionMs')} ms", flush=True)
+    check(not meta.get("error"), "extracted without error")
     check(fields.get("total_amount") is not None, "the model read total_amount")
 
     after = get_account_credits(api)
