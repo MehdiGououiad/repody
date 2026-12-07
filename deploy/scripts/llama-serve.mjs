@@ -161,7 +161,7 @@ async function serve() {
   console.log(`${spec.title} llama-server is up.`);
   await verify();
   console.log(`  ${spec.backendEnv}_BASE_URL=http://host.docker.internal:${port}/v1`);
-  console.log(`  ${spec.backendEnv}_MODEL=${alias}`);
+  console.log(`  ${spec.backendEnv}_MODEL=${spec.alias}`);
 }
 
 /** Guards against a stale PID file whose PID the OS has since reused. */

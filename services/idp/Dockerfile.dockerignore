@@ -1,0 +1,14 @@
+# Build context filter for services/idp/Dockerfile (repo-root context `.`).
+# Keeps the IDP worker build lean without modifying root .dockerignore (used by Dockerfile.web).
+*
+!pyproject.toml
+!uv.lock
+!packages/repody-common/pyproject.toml
+!packages/repody-common/src/**
+!services/idp/pyproject.toml
+!services/idp/src/**
+!services/idp/scripts/**
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.import_linter_cache
