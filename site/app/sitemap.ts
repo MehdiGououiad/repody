@@ -13,6 +13,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: page === "home" ? 1 : page === "legal" || page === "privacy" ? 0.2 : 0.8,
       alternates: {
         languages: {
+          fr: absolute("fr", page),
           "fr-MA": absolute("fr", page),
           en: absolute("en", page),
           "x-default": absolute("fr", page),

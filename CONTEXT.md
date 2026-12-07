@@ -71,7 +71,7 @@ Every Python service and package enforces unidirectional dependencies via `bun r
 - **IDP Worker (`services/idp/`):**
   `worker` -> `app` -> `extraction` -> `infra` -> `settings` (forbidden: FastAPI, Starlette, SQLAlchemy, Alembic, PyJWT).
 - **Fraud Worker (`services/fraud/`):**
-  `worker` -> `app` -> `checks` -> `infra` -> `schemas` -> `settings` (forbidden: FastAPI, Starlette, SQLAlchemy, Alembic).
+  `worker` -> `app` -> `detectors` -> `infra` -> `schemas` -> `settings` (forbidden: FastAPI, Starlette, SQLAlchemy, Alembic).
 - **Rules Engine (`packages/repody-rules/`):**
   Pure Python + Pydantic only (zero database, S3, HTTP, or Hatchet imports).
 
@@ -79,8 +79,8 @@ Every Python service and package enforces unidirectional dependencies via `bun r
 
 - **Single Postgres 18 cluster:** Hosts `repody_core`, `keycloak`, `hatchet`, and (optional) `bugsink`.
 - **Least-privilege DB roles:** `repody_core_migrator` owns `repody_core` and runs Alembic migrations; `repody_core_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`) runs API and workers under `FORCE ROW LEVEL SECURITY` with `ALTER DEFAULT PRIVILEGES`.
-- **100% Stateless Next.js 16 Web Auth:** Better Auth stores encrypted HTTP-only session cookies with zero Postgres DB in Next.js; `proxy.ts` performs synchronous auth-first checks with zero network I/O; `/api/core/[...path]/route.ts` refreshes OIDC tokens safely across replicas using Keycloak 26's refresh-token reuse grace window (`revokeRefreshToken: true`, `refreshTokenMaxReuse: 10`).
-- **Authorization:** Keycloak realm roles (`viewer`, `operator`, `admin`, `platform_admin`) map to fine-grained permissions in `repody_core.domain.identity`. When `REPODY_CORE_TENANCY=shared` (default), non-admin users must belong to exactly one `client-*` group or receive zero permissions (fail-closed).
+- **100% Stateless Next.js 16 Web Auth:** Better Auth stores encrypted HTTP-only session cookies with zero Postgres DB in Next.js; `proxy.ts` performs synchronous auth-first checks with zero network I/O; `/api/core/[...path]/route.ts` and `/api/auth/refresh` refresh OIDC tokens safely across replicas using Keycloak 26's refresh-token reuse grace window (`revokeRefreshToken: true`, `refreshTokenMaxReuse: 2`).
+- **Authorization:** Keycloak realm roles (`viewer`, `operator`, `checker`, `admin`, `platform_admin`) map to 11 fine-grained permissions in `repody_core.domain.identity`. When `REPODY_CORE_TENANCY=shared` (default), non-admin users must belong to exactly one `client-*` group or receive zero permissions (fail-closed).
 - **Observability:** All 4 Python services (`core-api`, `core-worker`, `idp-worker`, `fraud-worker`) share `repody_common.observability.setup_observability()` (JSON `structlog`, Bugsink/Sentry with `include_local_variables=False`, OTel + `HatchetInstrumentor`, `X-Request-ID`, quiet `/v1/healthz`).
 
 ## Deployment Lanes

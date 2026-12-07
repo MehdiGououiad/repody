@@ -9,7 +9,8 @@ How the code is laid out, how to test it, and where scripts live. Start the stac
 | Path                      | What it is                                                                                                  |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `app/`                    | Next.js routes (thin pages)                                                                                 |
-| `components/`             | The web app's UI, by area (`audit/`, `workflow/`, `admin/`, …); `ui/` wraps ui-sdk parts                    |
+| `components/`             | The web app's UI, by area (`admin/`, `auth/`, `credits/`, `workflow/`, …); `ui/` wraps ui-sdk parts         |
+| `modules/`                | Feature workspaces (`core/`, `fraud/`, `pipelines/`)                                                        |
 | `lib/`                    | Typed API clients (`lib/api/`, generated from the OpenAPI document), hooks, helpers                         |
 | `messages/`, `i18n/`      | English and French text (next-intl)                                                                         |
 | `services/core/`          | Core Spine FastAPI API, Hatchet worker, domain, use cases, composed repos, Alembic migrations               |
@@ -59,9 +60,9 @@ that has shipped.
 | `lib/**/*.test.ts`              | Frontend helpers (`bun test`)                                                        |
 | `e2e/tests/`                    | Playwright, in the browser, against the Core-only stack                              |
 
-The IDP integration tests and the Core tests create, migrate, and remove a unique database per
-session (`repody_test_*`, `repody_core_test_*`). Set `REPODY_TEST_POSTGRES_URL` to use a dedicated test Postgres with a role that
-can create databases.
+The Core Spine integration tests create, migrate, and remove a unique database per session
+(`repody_core_test_*`). Set `REPODY_TEST_POSTGRES_URL` to use a dedicated test Postgres with a role
+that can create databases. (IDP and Fraud workers are stateless and require no database.)
 
 Playwright against a Compose stack: set `E2E_API_URL`, `E2E_WEB_URL=http://localhost:3000` and
 `E2E_AUTH_URL`, then `bun run test:platform`. The tests sign in as `E2E_KEYCLOAK_USER` /

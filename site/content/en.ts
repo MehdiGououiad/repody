@@ -75,7 +75,7 @@ export const en: Dict = {
     proof: [
       { value: "1", label: "pass from the document image to typed fields" },
       { value: "24", label: "field types, from dates to IBANs and tables" },
-      { value: "40", label: "A4 pages read in a single pass" },
+      { value: "30", label: "pages per run by default (configurable up to 99)" },
       { value: "0", label: "bytes of your documents leaving your network" },
     ],
     video: {
@@ -98,7 +98,7 @@ export const en: Dict = {
         },
         {
           title: "Send the files",
-          body: "From the interface to test, from your systems through the API with the workflow's key.",
+          body: "From the interface to test, or from your systems through the Core Spine REST API with an OIDC Bearer token.",
         },
         {
           title: "Read the verdict",
@@ -145,11 +145,11 @@ export const en: Dict = {
           hash: "builder",
         },
         {
-          title: "An overview that starts with what matters",
-          body: "What to review first, then the week's volume and pass rate.",
+          title: "Cases & Four-Eyes governance",
+          body: "Review pending cases, propose overrides as a Maker, approve or reject as an independent Checker, and inspect the hash-chained audit trail.",
           shot: "overview",
           page: "platform",
-          hash: "overview",
+          hash: "cases",
         },
       ],
     },
@@ -176,11 +176,11 @@ export const en: Dict = {
         },
         {
           title: "Your SSO, your roles",
-          body: "OpenID Connect with Keycloak, PKCE, two-factor authentication for administrators, every sign-in kept 90 days, and four roles with precise permissions.",
+          body: "OpenID Connect with Keycloak, PKCE S256, two-factor authentication for administrators, every sign-in kept 90 days, and five roles with 11 granular permissions.",
         },
         {
-          title: "Protected API keys",
-          body: "One key per workflow, shown once, stored as a SHA-256 hash and compared in constant time.",
+          title: "Row-level isolation & hash-chained audit",
+          body: "PostgreSQL 18 FORCE ROW LEVEL SECURITY (NOBYPASSRLS) isolates every client account, and an append-only SHA-256 audit chain records every decision.",
         },
         {
           title: "Hardened containers",
@@ -279,7 +279,7 @@ export const en: Dict = {
         },
         {
           q: "Which documents and languages?",
-          a: "PDF, PNG, JPEG and WebP, 20 files per run. A document is read in a single pass, up to about 40 A4 pages; a longer one is refused at once, with the reason, before anything is charged. The model reads French, English and the main European languages; the interface is in French and English.",
+          a: "PDF, PNG, JPEG and WebP, up to 20 files and 25 MiB total per case/run. Default page caps are 30 pages per run on the hosted stack (configurable up to 99 pages per document); anything above the limit is refused before extraction runs. The model reads French, English and major European languages; the interface is in French and English.",
         },
         {
           q: "What accuracy should we expect?",
@@ -291,19 +291,19 @@ export const en: Dict = {
         },
         {
           q: "How do we integrate it?",
-          a: "Through a REST API: one call sends the files and returns a run id, a second reads the result. cURL, Python and JavaScript examples are generated in the interface for every workflow.",
+          a: "Through the Core Spine REST API authenticated by OIDC Bearer tokens: one POST sends the files (with Idempotency-Key support) and returns a pipeline id, a second GET reads the verdict and stage results.",
         },
         {
           q: "Who can see what?",
-          a: "Access goes through your identity provider. Four roles (viewer, operator, admin, platform admin) grant precise permissions on workflows and runs.",
+          a: "Access goes through your identity provider. Five roles (viewer, operator, checker, admin, platform admin) grant 11 precise permissions, with Four-Eyes Maker-Checker separation and PostgreSQL 18 FORCE ROW LEVEL SECURITY between client accounts.",
         },
         {
           q: "What happens if a server fails during a run?",
-          a: "The run recovers by itself: a worker that stops hands it to another, a database restart is retried, and it is charged once. Every database and every document is backed up, encrypted, each night to object storage, and restoring is tested.",
+          a: "The run recovers by itself: Hatchet hands the task to another worker, a database restart is retried, and credits are settled once. Every database and every document is backed up, encrypted, each night to object storage, and restoring is tested.",
         },
         {
           q: "Can we offer Repody to our own clients?",
-          a: "Yes. One installation serves several client companies, each seeing only its own work. You invite their users, grant them credits (one per page read) and follow their usage and the GPU cost from the admin area.",
+          a: "Yes. One installation serves several client companies, each strictly isolated by PostgreSQL 18 FORCE RLS. You invite their users, grant them credits (one per page extracted) and follow their usage from the admin area.",
         },
         {
           q: "How do updates work?",
@@ -319,9 +319,9 @@ export const en: Dict = {
 
   platform: {
     meta: {
-      title: "Platform: extraction, rules, reports and API",
+      title: "Platform: IDP extraction, Fraud Shield, Four-Eyes cases and API",
       description:
-        "Workflow builder, 24 field types, rules on one or two documents, detailed reports beside the pages, a REST API with per-workflow keys, a control room, and client companies with their users and credits.",
+        "Modular Core Spine platform: no-code workflow builder, 24 field types, cross-document rules, Fraud Shield document forensics, Four-Eyes Maker-Checker approvals, SHA-256 audit chains, and an OIDC Bearer REST API.",
     },
     hero: {
       title: "The whole platform, screen by screen",
@@ -364,7 +364,7 @@ export const en: Dict = {
           },
           {
             title: "Draft and publish",
-            body: "A workflow saves as a draft; publishing creates its API key. Every run keeps the definition it used.",
+            body: "A workflow saves as a draft; publishing creates an immutable versioned snapshot. Every pipeline keeps the exact version it used.",
           },
         ],
       },
@@ -424,7 +424,7 @@ export const en: Dict = {
           },
           {
             title: "Clear limits",
-            body: "20 files and 25 MB per file by default, the type checked from the content (PDF, PNG, JPEG, WebP), and a document too long for the model refused at once, with the reason, before anything is charged.",
+            body: "Up to 20 files and 25 MiB total per case/run, file type verified from magic bytes (PDF, PNG, JPEG, WebP), and documents above the page limit refused before extraction is billed.",
           },
           {
             title: "Runs that recover",
@@ -455,8 +455,8 @@ export const en: Dict = {
             body: "The JSON returned by the model, as preview or source, ready to copy.",
           },
           {
-            title: "Print and export",
-            body: "Clean printing to PDF and CSV export of one report or a whole filtered list.",
+            title: "Four-Eyes sign-off",
+            body: "Approve, return to Maker, or reject with field overrides re-evaluated live by repody-rules.",
           },
           {
             title: "Truncated pages flagged",
@@ -475,133 +475,128 @@ export const en: Dict = {
       {
         id: "api",
         title: "Integration API",
-        lead: "Your systems send documents and read verdicts through a REST API. The interface generates the examples for every workflow.",
+        lead: "Your systems send documents and read verdicts through the Core Spine REST API authenticated by OIDC Bearer tokens.",
         shot: null,
         points: [
           {
             title: "Two calls",
-            body: "POST sends the files and answers 202 with the run id; GET reads its state, then its report.",
+            body: "POST sends the files and answers 202 with the pipeline id; GET reads its state and stage verdicts.",
           },
           {
-            title: "One key per workflow",
-            body: "The key only reaches its workflow and its runs, nothing else.",
+            title: "OIDC Bearer authentication",
+            body: "Every API call verifies your identity provider's JWT (issuer, audience, signature, roles, and client account).",
           },
           {
-            title: "Ready examples",
-            body: "cURL, Python and JavaScript, with the workflow's address and key, copied in one click.",
+            title: "OpenAPI contract",
+            body: "OpenAPI specification generated from the Core Spine code and checked in CI; the web interface derives its types from it.",
           },
           {
             title: "Controlled throughput",
-            body: "Per client, runs per minute and runs in progress are capped: extra runs wait their turn and clients take turns. Past the queue's depth, the API answers 503 with Retry-After.",
-          },
-          {
-            title: "Typed contract",
-            body: "OpenAPI specification generated from the code and checked in CI; the interface derives its types from it.",
-          },
-          {
-            title: "Try it from the interface",
-            body: "Start a run with the real key, exactly like an API client.",
+            body: "Per-account concurrent pipeline caps, hourly Fraud Shield scan limits, and 1 MiB JSON / 25 MiB total upload caps protect the stack.",
           },
           {
             title: "Safe retries",
-            body: "With an Idempotency-Key header, a retried request returns the run it already started: a network error never processes or bills a document twice.",
+            body: "With an Idempotency-Key header, a retried request returns the pipeline it already started: a network error never processes or bills a document twice.",
           },
           {
-            title: "Clear refusals",
-            body: "402 when the account has no credits left, 413 for a file too large, 422 with the reason for a file or a request the model cannot read.",
+            title: "RFC 9457 refusals",
+            body: "Structured Problem Details errors: 402 when credits are exhausted, 413 for oversized payloads, 422 with sanitized field errors.",
           },
         ],
       },
       {
-        id: "overview",
-        title: "Overview",
-        lead: "The home page starts with what needs a person.",
+        id: "cases",
+        title: "Cases & Four-Eyes governance",
+        lead: "Every document upload creates an auditable case with Maker-Checker approvals and an immutable hash chain.",
         shot: "overview",
         points: [
           {
-            title: "Needs review",
-            body: "Runs whose rules failed or could not be checked, oldest first.",
+            title: "Maker-Checker separation",
+            body: "Operators (Makers) propose field overrides and submit for review; independent Checkers (checker ≠ maker) approve, return, or reject.",
           },
           {
-            title: "The week in numbers",
-            body: "Runs, pass rate and rule failures, compared with the previous week.",
+            title: "Live rule re-evaluation",
+            body: "Every proposed override is re-evaluated through repody-rules before a Checker signs off.",
           },
-          { title: "Volume per day", body: "Each day leads to its runs." },
           {
-            title: "Queue status",
-            body: "Runs in progress and waiting across the platform, so a wait explains itself.",
+            title: "Modular workspace hub",
+            body: "One workspace opens enabled modules (IDP Cases, Fraud Shield, Workflows, Admin) and highlights pending reviews.",
+          },
+          {
+            title: "Hash-chained audit trail",
+            body: "Every case action, override, and decision appends to a per-account SHA-256 chain with daily verification checkpoints.",
           },
         ],
       },
       {
-        id: "operations",
-        title: "Control room",
-        lead: "What is running, what broke and how fast runs go: the page operators keep open.",
+        id: "fraud",
+        title: "Fraud Shield forensics",
+        lead: "Inspect PDFs and images for tampering before or alongside extraction, inside an isolated sandbox.",
         shot: null,
         points: [
           {
-            title: "Runs in flight",
-            body: "Every queued or running run with its live step, its files and how long it has been going.",
+            title: "PDF revision forensics",
+            body: "Detects incremental saves, post-signature edits, and hidden text changes across every revision of a PDF.",
           },
           {
-            title: "Stop a run",
-            body: "Cancel a run from the list: its queue task stops and it is settled like any failure.",
+            title: "Cryptographic signatures",
+            body: "Verifies embedded PDF and PAdES-LTA signatures and flags broken seals, untrusted alterations, or suspicious fonts.",
           },
           {
-            title: "What broke",
-            body: "The last day's failed runs, each with its reason in plain words.",
+            title: "Visual tampering & hidden text",
+            body: "Finds whiteout overlays covering existing text, invisible text layers, and visual pixel diffs between revisions.",
           },
           {
-            title: "Throughput",
-            body: "Runs finished and failed, hour by hour, over the last 24 hours.",
+            title: "Image & metadata inspection",
+            body: "Checks PDF XMP and image EXIF metadata for editing software traces and timestamp paradoxes.",
           },
           {
-            title: "Durations",
-            body: "Median and 95th-percentile run time, and the model's share of it.",
+            title: "Isolated RSS sandbox",
+            body: "Each untrusted file runs in a Linux forkserver child process bounded by CPU, virtual memory, and an active RSS watchdog.",
           },
           {
-            title: "The whole queue",
-            body: "Runs waiting and in progress across the platform, so a wait explains itself.",
+            title: "Standalone or chained",
+            body: "Run Fraud Shield on its own (fraud-only licence) or chain it ahead of IDP extraction inside one Core pipeline.",
           },
         ],
       },
       {
         id: "admin",
         title: "Clients, users and credits",
-        lead: "One installation serves several client companies. Each sees only its own work, and pays for it with the credits you grant.",
+        lead: "One installation serves several client companies, strictly isolated by PostgreSQL 18 FORCE RLS.",
         shot: null,
         points: [
           {
             title: "Client companies",
-            body: "A client is a group in your identity provider. Its users see only its workflows, runs and audits; a user outside every client sees nothing.",
+            body: "A client is a group in your identity provider. PostgreSQL 18 FORCE ROW LEVEL SECURITY ensures each account only ever reads its own rows.",
           },
           {
-            title: "Users and roles",
-            body: "Invite users by email, choose their role, reset a password, disable or remove an account, all from the admin area.",
+            title: "Users and five roles",
+            body: "Invite users by email, assign roles (viewer, operator, checker, admin, platform admin), reset passwords, or disable accounts from the admin area.",
           },
           {
             title: "Credits by the page",
-            body: "One credit is one page read by the model, plus a fee per run. A run holds its estimate when it starts and pays the pages actually read.",
+            body: "One credit is one page extracted by the model. A pipeline holds its estimate when it starts and settles exact pages read.",
           },
           {
             title: "No surprise bills",
-            body: "A run the account cannot pay is refused before anything is uploaded, and the user is offered a way to ask for more credits.",
+            body: "A run the account cannot cover is refused with 402 before extraction starts.",
           },
           {
-            title: "Usage and spend",
-            body: "Credits, runs and pages per client, and an estimate of the GPU cost, for the period you choose.",
+            title: "Usage tracking",
+            body: "Follow credits granted, held, and consumed per client account from the admin workspace.",
           },
           {
             title: "Access requests",
-            body: "Prospects ask for an account from your public site, protected by Turnstile; you approve them into a client in one step.",
+            body: "Prospects ask for an account from your public site, protected by Cloudflare Turnstile; you approve them into a client in one step.",
           },
           {
-            title: "An audit log",
-            body: "Every admin action, who did it, to which client and when, kept for good.",
+            title: "Tamper-evident audit log",
+            body: "Every admin and case action enters an append-only SHA-256 hash chain verifiable on demand.",
           },
           {
             title: "Shared examples",
-            body: "Example workflows every client can read and duplicate, but never change.",
+            body: "Example workflows every client can read and duplicate, without changing the shared template.",
           },
         ],
       },
@@ -667,9 +662,9 @@ export const en: Dict = {
 
   security: {
     meta: {
-      title: "Security: identity, sovereignty, software supply chain",
+      title: "Security: identity, RLS isolation, audit chains, supply chain",
       description:
-        "Keycloak OIDC with two-factor for administrators, roles and permissions, hashed API keys, hardened containers, no open ports, signed and verified images: Repody's security in detail.",
+        "Keycloak 26 OIDC with two-factor for administrators, five roles and 11 permissions, PostgreSQL 18 FORCE RLS, SHA-256 audit hash chains, sandboxed forensics, hardened containers, and five signed images.",
     },
     hero: {
       title: "Security is not a product option",
@@ -691,8 +686,8 @@ export const en: Dict = {
             body: "TOTP required for the admin account from the first sign-in, password changed immediately.",
           },
           {
-            title: "Four roles, six permissions",
-            body: "Viewer, operator, admin and platform admin; read, edit and delete workflows, read and start runs, see metrics.",
+            title: "Five roles, eleven permissions",
+            body: "Viewer, operator (Maker), checker, admin and platform admin; granular permissions across cases, workflows, Four-Eyes approvals, audit verification, credits and clients.",
           },
           {
             title: "Checked on every call",
@@ -711,8 +706,8 @@ export const en: Dict = {
             body: "Sign-ins, failures and admin changes are kept 90 days; an account locks after 10 failed attempts.",
           },
           {
-            title: "Client companies kept apart",
-            body: "Each client company sees only its own work; a user outside every company gets no access at all.",
+            title: "PostgreSQL 18 FORCE RLS",
+            body: "The runtime database role has NOBYPASSRLS and every tenant table enforces row-level security policies per client account.",
           },
         ],
       },
@@ -721,36 +716,36 @@ export const en: Dict = {
         title: "Application",
         points: [
           {
-            title: "Per-workflow API keys",
-            body: "Shown once, stored as a SHA-256 hash, compared in constant time; they only start and read their own workflow's runs.",
+            title: "Tamper-evident audit chain",
+            body: "Every decision appends to a per-account SHA-256 hash chain guarded by an append-only database trigger and daily checkpoints.",
           },
           {
             title: "Checked uploads",
-            body: "File count, size and type verified on entry, the type read from the content, never the name; private object storage.",
+            body: "File count (20), total size (25 MiB) and magic bytes verified on entry; private S3 object storage.",
           },
           {
-            title: "Controlled throughput",
-            body: "Per client, runs per minute and runs in progress are capped and extra runs wait their turn; a capped queue answers 503 with Retry-After.",
+            title: "Sandboxed forensics",
+            body: "Fraud Shield parses untrusted PDFs and images in a Linux forkserver child bounded by CPU, memory and an active RSS watchdog.",
           },
           {
-            title: "Retention",
-            body: "Runs older than the chosen period are purged automatically, in batches.",
+            title: "Quotas and rate limits",
+            body: "Per-account concurrent pipeline caps, hourly Fraud Shield limits, and a 1 MiB global JSON body limit.",
           },
           {
             title: "Logs without secrets",
-            body: "Structured JSON logs, without tokens or passwords.",
+            body: "Structured JSON logs, without tokens, passwords or document contents.",
           },
           {
-            title: "Errors that don't leak",
-            body: "Errors returned to clients describe the problem, never the system's internals.",
+            title: "RFC 9457 errors",
+            body: "Errors returned to clients describe the problem without leaking stack traces or validated input payloads.",
           },
           {
-            title: "Safe exports",
-            body: "A CSV cell that a spreadsheet would run as a formula is neutralised.",
+            title: "Offline Ed25519 licensing",
+            body: "Module entitlements (IDP, Fraud Shield, or both) verify locally with zero phone-home calls.",
           },
           {
             title: "A protected public form",
-            body: "Access requests pass a Cloudflare Turnstile check and a per-network limit; only a one-way fingerprint of the address is kept.",
+            body: "Access requests pass Cloudflare Turnstile and a per-network limit; only a one-way SHA-256 fingerprint of the address is kept.",
           },
         ],
       },
@@ -865,16 +860,16 @@ export const en: Dict = {
             body: "Server-rendered Next.js; every request goes through a proxy that attaches the user's token.",
           },
           {
-            title: "API",
-            body: "FastAPI, typed end to end, separate and enforced layers (API, application, extraction, rules, infrastructure).",
+            title: "Core Spine API",
+            body: "Single FastAPI control plane (services/core) with enforced Clean Architecture layers: API, application, schemas, domain and infrastructure.",
           },
           {
-            title: "Workers",
-            body: "Hatchet queues each run: the API answers at once, workers process runs in the background.",
+            title: "Stateless product workers",
+            body: "Hatchet orchestrates durable pipelines across Core, IDP extraction (services/idp) and Fraud Shield forensics (services/fraud) — stateless workers with zero database credentials.",
           },
           {
-            title: "PostgreSQL",
-            body: "Workflows, runs, fields and rule results; Alembic migrations applied by a dedicated service before start-up.",
+            title: "PostgreSQL 18",
+            body: "Cases, workflows, pipelines, Four-Eyes approvals and SHA-256 audit chains with FORCE RLS; Alembic runs under a dedicated migrator role.",
           },
           {
             title: "Object storage",
@@ -899,8 +894,8 @@ export const en: Dict = {
             body: "OpenAI-compatible API, speculative decoding, full weights; the model server stays outside the product, on your GPU or a managed one.",
           },
           {
-            title: "Every page sharp enough, read twice",
-            body: "Each page reaches the model at the resolution it expects, and small pages and photos at 3 megapixels at least. Each document is read a second time at another size: a value the two reads disagree on goes to review instead of passing. A document is read in one request, about 40 A4 pages at most; a longer one is refused, with the reason, before it runs.",
+            title: "Sharp pages, image second-read",
+            body: "PDF pages render at 170 DPI and small photos are upscaled to 3 megapixels. Images are read twice by default (configurable to all documents) so disagreements trigger review. Page caps default to 30 per run on the hosted stack (configurable up to 99 per document).",
           },
           {
             title: "GPU on demand",
@@ -934,7 +929,7 @@ export const en: Dict = {
           },
           {
             title: "Admission control",
-            body: "Past the chosen queue depth, the API refuses cleanly (503) instead of collapsing.",
+            body: "Per-account concurrent pipeline limits and hourly Fraud Shield quotas prevent noisy neighbours from starving shared workers.",
           },
           {
             title: "Bounded concurrency",
@@ -978,32 +973,32 @@ export const en: Dict = {
       },
     ],
     flow: {
-      title: "The life of a run",
-      lead: "From the file received to the verdict, what happens at each step.",
+      title: "The life of a pipeline",
+      lead: "From the file received to the audited decision, what happens at each step.",
       steps: [
         {
           title: "Intake",
-          body: "The API checks the key or token, then the number, size and type of the files, stores them in object storage and answers 202.",
+          body: "Core Spine verifies the OIDC Bearer token, checks file count, 25 MiB total size and magic bytes, stores artifacts in S3 and answers 202.",
         },
         {
-          title: "Queue",
-          body: "The run enters the Hatchet queue. When the queue is full, the API answers 503 with Retry-After.",
+          title: "Durable dispatch",
+          body: "Core persists the case and pipeline in PostgreSQL 18 (FORCE RLS) and triggers the Hatchet durable workflow.",
         },
         {
-          title: "Claim",
-          body: "A worker claims it atomically, checks that the model is awake and starts it if needed.",
+          title: "Forensics (optional)",
+          body: "Stateless Fraud Shield workers inspect PDF revisions, signatures, whiteouts and EXIF inside an RSS-bounded sandbox.",
         },
         {
           title: "Extraction",
-          body: "Each page becomes an image at 170 DPI, or 3 megapixels for small pages and photos; the documents go to the model in parallel, each with its JSON template, and each is read a second time at another size.",
+          body: "Stateless IDP workers render PDF pages at 170 DPI (or 3 MP for small photos), call the vLLM server in parallel and double-read images by default.",
         },
         {
           title: "Rules",
-          body: "The engine evaluates every rule on the extracted values, within a document or across two.",
+          body: "Core evaluates repody-rules deterministically across extracted values, within one document or across several.",
         },
         {
-          title: "Report",
-          body: "Fields, rules and verdict are stored in PostgreSQL; the interface and the API read them.",
+          title: "Four-Eyes & audit",
+          body: "Flagged cases enter Maker-Checker review; every decision appends to the per-account SHA-256 audit chain.",
         },
       ],
     },
@@ -1012,29 +1007,29 @@ export const en: Dict = {
       lead: "Every architecture choice has its record in the repository, with the context and the alternatives set aside.",
       items: [
         {
-          adr: "011",
-          title: "Asynchronous runs with Hatchet",
-          body: "The API answers at once; Hatchet hands each run to a worker and enforces its time limits.",
+          adr: "016",
+          title: "Core-only v2.0 hardening",
+          body: "Single Core Spine HTTP API, stateless IDP & Fraud Hatchet workers, PostgreSQL 18 FORCE RLS, Four-Eyes approvals and SHA-256 audit chains.",
         },
         {
-          adr: "004",
-          title: "Cloud and Kubernetes packaging",
-          body: "A Helm chart and manifests for customers' clusters.",
+          adr: "015",
+          title: "Core-only data ownership",
+          body: "One PostgreSQL database owned by Core Spine; product workers hold zero database credentials.",
+        },
+        {
+          adr: "014",
+          title: "Modular Core & product workers",
+          body: "IDP extraction and Fraud Shield run as independent, toggleable Hatchet worker pools.",
+        },
+        {
+          adr: "013",
+          title: "Offline Ed25519 licensing",
+          body: "Signed module entitlements verified locally with a soft grace period and zero external calls.",
         },
         {
           adr: "005",
           title: "External inference",
           body: "The model server stays outside the chart: your GPU or a managed one.",
-        },
-        {
-          adr: "009",
-          title: "A simple backend",
-          body: "One definition, one queue, one upload path.",
-        },
-        {
-          adr: "010",
-          title: "Explicit lifecycles",
-          body: "Every state of a workflow and a run, and its transitions, has a name.",
         },
         {
           adr: "012",
@@ -1112,7 +1107,7 @@ export const en: Dict = {
     box: {
       title: "What you get",
       items: [
-        "The interface, API and Keycloak images, signed",
+        "Five signed container images: Core Spine, IDP worker, Fraud Shield worker, Web shell and Keycloak",
         "The production Docker Compose file and its configuration template",
         "The Helm chart and production value examples",
         "CloudNativePG, External Secrets and Argo CD manifests",
@@ -1225,7 +1220,7 @@ export const en: Dict = {
             name: "Built once",
             detail: "Images are built and signed only for a master commit whose tests passed.",
           },
-          { name: "Docker Bake", detail: "The three images built together, with cache." },
+          { name: "Docker Bake", detail: "All five platform images built together, with cache." },
           { name: "SBOM and provenance", detail: "BuildKit attestations attached to every image." },
           {
             name: "cosign signing",
@@ -1250,7 +1245,7 @@ export const en: Dict = {
           },
           {
             name: "Signature verification",
-            detail: "The three images are verified before anything happens.",
+            detail: "All five images are verified by digest before anything happens.",
           },
           {
             name: "Private network",
@@ -1299,7 +1294,7 @@ export const en: Dict = {
         },
         {
           title: "Full local environment",
-          body: "The whole platform starts in one command, observability included.",
+          body: "The whole modular platform (Core, IDP, Fraud, Web, Postgres 18, Hatchet, SeaweedFS, Keycloak) starts in one command.",
         },
         {
           title: "Design system",

@@ -1,5 +1,9 @@
 # ADR 010: Explicit lifecycles
 
+> **Amended by [ADR 016](./016-golden-architecture-principles.md):** the v1.0 `Run` / API-key
+> workflow lifecycles were replaced by Core Spine's `pipeline_runs`, `approval_tasks`, and
+> `workflow_versions` state machines (see [LIFECYCLES.md](../LIFECYCLES.md)).
+
 **Status:** accepted
 
 ## Context

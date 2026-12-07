@@ -1,5 +1,8 @@
 # ADR 005: Kubernetes with external inference
 
+> **Note ([ADR 014](./014-core-orchestrates-agents.md)):** the Helm setting moved to
+> `config.AUDIT_INFERENCE_BASE_URL` consumed by the stateless `idp-worker` pool.
+
 ## Status
 
 Accepted - 2026-06-19

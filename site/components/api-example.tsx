@@ -1,6 +1,5 @@
-import { SITE } from "@/lib/site";
-
-const ENDPOINT = `${SITE.appUrl}/api/core/v1`;
+/** Your installation's Core API host (Helm `ingress.apiHost`): the hosted app has no public API route. */
+const ENDPOINT = "https://$REPODY_HOST/v1";
 const NEXT_LINE = " \\";
 
 /** The two calls of the Core Spine REST API and what each returns. */
@@ -12,6 +11,7 @@ export function ApiExample({ t }: { t: { send: string; read: string } }) {
       code: [
         `curl -X POST "${ENDPOINT}/workflows/wf-3c7a52d0/runs"${NEXT_LINE}`,
         `  -H "Authorization: Bearer $REPODY_TOKEN"${NEXT_LINE}`,
+        `  -H "Idempotency-Key: inv-2026-0412"${NEXT_LINE}`,
         `  -F "documents=doc-invoice" -F "files=@facture.pdf"${NEXT_LINE}`,
         `  -F "documents=doc-po" -F "files=@commande.pdf"`,
       ],
@@ -32,10 +32,10 @@ export function ApiExample({ t }: { t: { send: string; read: string } }) {
         "HTTP/1.1 200 OK",
         "",
         "{",
-        `  "status": "done",`,
+        `  "id": "pipe-01a1d3",`,
         `  "case_id": "case-9f42b1",`,
+        `  "status": "waiting_approval",`,
         `  "stage_results": [`,
-        `    { "stage_kind": "fraud_pre_check", "status": "completed" },`,
         `    {`,
         `      "stage_kind": "published_idp_workflow",`,
         `      "status": "warning",`,

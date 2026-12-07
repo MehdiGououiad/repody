@@ -1,5 +1,10 @@
 # ADR 011: Hatchet runs the queue, its limits and the maintenance cron
 
+> **Amended by [ADR 014](./014-core-orchestrates-agents.md) and [ADR 016](./016-golden-architecture-principles.md):**
+> Core Spine now uses Hatchet durable workflows (`pipeline-execute`, `pool=core`) with durable
+> Four-Eyes event waits, spawning stateless `idp.extract_document` (`pool=idp`) and
+> `fraud.inspect_file.v1` (`pool=fraud`) child tasks.
+
 Amends the queue parts of [ADR 004](./004-cloud-kubernetes-packaging.md) and
 [ADR 009](./009-simple-backend.md).
 

@@ -2,20 +2,22 @@
 
 ## What runs today
 
-Fraud Shield is a Hatchet worker pool (`pool=fraud`, no HTTP API) orchestrated by Core ([ADR 014](./adr/014-core-orchestrates-agents.md)). Core exposes the Fraud routes (`/v1/fraud/scans`, `/v1/fraud/analyses`) and schedules three tasks: a standalone scan (`fraud.scan_case`), a pre-check before IDP (`fraud.pre_check`), and a post-verification after IDP (`fraud.post_verify`, which reuses the pre-check's analysis when the pipeline has one).
+Fraud Shield is a stateless Hatchet worker pool (`pool=fraud`, no HTTP API, zero DB credentials) orchestrated by Core ([ADR 014](./adr/014-core-orchestrates-agents.md)). Core exposes the Fraud routes (`/v1/fraud/scans`, `/v1/fraud/analyses`) and schedules per-file inspection via one Hatchet task (`fraud.inspect_file.v1`) across standalone scans, pre-checks before IDP, and post-verifications after IDP (reusing the pre-check's analysis when the pipeline already ran one).
 
 Fraud keeps no state ([ADR 015](./adr/015-agents-keep-no-tables.md)): Core stores every result. A scan's analysis id comes from the files it read and the check version, so scanning the same files again (a retry, or the post-verify after a pre-check) gives the same id and Core reviews it once.
 
-Fraud answers one question: **is this file genuine and unmodified?** Each file first passes intake, then three file checks run on each PDF. It never rejects a document. It decides only whether a person should look, and Core routes those cases to Four-Eyes review.
+Fraud answers one question: **is this file genuine and unmodified?** Each file first passes intake, then the PDF or image detectors below run in isolation. It never rejects a document. It decides only whether a person should look, and Core routes those cases to Four-Eyes review.
 
-| Check        | What it finds                                                                                                                                    | Sends to review                                                             |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| Intake       | The file's type from its first bytes, encryption, JavaScript and attached files, page and pixel limits (below).                                  | For a file the checks can't read; JavaScript and attached files are context |
-| Signatures   | A broken signature, changes after signing that the signature doesn't permit, shadow attacks, an invalid timestamp (pyHanko, no online fetching). | Yes                                                                         |
-| Edit history | The versions saved after creation, and the text each one changed (before and after, with its position on the page).                              | When text changed; a save that only adds a signature is context             |
-| Metadata     | The editing tool (online PDF editors, Photoshop), a modification date before the creation date, an XMP edit history.                             | No, context for the reviewer                                                |
+| Check          | What it finds                                                                                                                                    | Sends to review                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| Intake         | The file's type from its first bytes, encryption, JavaScript and attached files, page and pixel limits (below).                                  | For a file the checks can't read; JavaScript and attached files are context |
+| Signatures     | A broken signature, changes after signing that the signature doesn't permit, shadow attacks, an invalid timestamp (pyHanko, no online fetching). | Yes                                                                         |
+| Edit history   | The versions saved after creation, and the text each one changed (before and after, with its position on the page).                              | When text changed; a save that only adds a signature is context             |
+| Visual overlay | Whiteout patches covering existing text (`PDF_TEXT_COVERED`) and hidden/invisible text layers (`PDF_HIDDEN_TEXT`) on PDF pages.                  | Yes                                                                         |
+| PDF Metadata   | The editing tool (online PDF editors, Photoshop), a modification date before the creation date, an XMP edit history (DefusedXML-hardened).       | No, context for the reviewer                                                |
+| Image Metadata | Editing software traces (`IMAGE_EDITOR_METADATA`) and EXIF timestamp paradoxes (`IMAGE_TIMESTAMP_PARADOX`) on PNG/JPEG/TIFF/WebP uploads.        | Context + `incomplete_page_coverage` (images always go to Four-Eyes review) |
 
-A linearized ("Fast Web View") PDF counts as one version. An image (a photo or a scan) gets a page preview but no checks yet: it is marked "not fully inspected" and goes to review. A PDF longer than `FRAUD_MAX_PAGES` has its first pages compared and is marked the same way.
+A linearized ("Fast Web View") PDF counts as one version. An image (a photo or a scan) gets a page preview and EXIF/metadata checks, and is marked "not fully inspected" (`incomplete_page_coverage`) so it goes to review. A PDF longer than `FRAUD_MAX_PAGES` has its first pages compared and is marked the same way.
 
 ### Untrusted files
 

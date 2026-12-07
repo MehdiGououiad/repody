@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Glyph } from "@/components/glyph";
 import { JsonLd } from "@/components/json-ld";
 import { Screenshot } from "@/components/screenshot";
@@ -97,12 +98,12 @@ export default async function Solution({ params }: Props) {
           <h2 className="text-sm font-semibold text-ink-3">{labels.posture}</h2>
           <p className="max-w-[760px] text-title font-medium text-ink">{s.posture}</p>
           <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[0.9375rem]">
-            <a className="text-accent-ink hover:underline" href={href(locale, "security")}>
+            <Link className="text-accent-ink hover:underline" href={href(locale, "security")}>
               {t.common.nav.security}
-            </a>
-            <a className="text-accent-ink hover:underline" href={href(locale, "deployment")}>
+            </Link>
+            <Link className="text-accent-ink hover:underline" href={href(locale, "deployment")}>
               {t.common.nav.deployment}
-            </a>
+            </Link>
           </div>
         </Container>
       </section>

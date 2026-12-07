@@ -9,12 +9,14 @@ with a GGUF locally. Workers call it over HTTP, and the backend image ships no m
 | With fields    | Structured JSON | `extraction/nuextract.py`, `render.py` | [numind/NuExtract3](https://huggingface.co/numind/NuExtract3) (vLLM); [GGUF](https://huggingface.co/numind/NuExtract3-GGUF) for llama-server |
 | Without fields | Markdown        | `extraction/nuextract.py`              | same                                                                                                                                         |
 
-NuExtract's structured JSON is stored as `extraction.rawText`; the leaf rows in `extracted_fields`
-are derived for the UI and the rules. Markdown is stored as `extraction.markdownText`.
+The stateless IDP worker writes each document's extraction report JSON (raw structured JSON, derived
+fields, or Markdown) to S3; Core Spine's `core.finalize_idp_stage` reads those reports, evaluates
+`repody-rules`, settles credits, and stores the stage result in PostgreSQL.
 
 ### What you configure
 
-Only wiring and limits; requests follow the model card (`extraction/nuextract.py`).
+Only wiring and limits; requests follow the model card (`extraction/nuextract.py`). Full env
+reference: [deploy/ENV.md](../deploy/ENV.md).
 
 ```env
 AUDIT_INFERENCE_BASE_URL=http://127.0.0.1:8081/v1
@@ -22,7 +24,7 @@ AUDIT_INFERENCE_MODEL=nuextract3-q8_0
 AUDIT_INFERENCE_API_KEY=
 
 AUDIT_INFERENCE_TIMEOUT_SECONDS=180
-AUDIT_MAX_PAGES_PER_DOCUMENT=              # default: every page
+AUDIT_MAX_PAGES_PER_DOCUMENT=99            # default: 99
 ```
 
 ### Local development
@@ -68,11 +70,11 @@ document with fields is read twice, at once: as above, and at half those pixels
 flagged with the second value ("Read differently a second time"), and the run needs review
 instead of passing. A second read that fails also sends the run to review.
 
-| Value           | Reads twice                             | Cost                                    |
-| --------------- | --------------------------------------- | --------------------------------------- |
-| `all` (default) | Every document with fields              | About twice the model time per document |
-| `images`        | Photos and scans only (PNG, JPEG, WebP) | About half that extra time              |
-| `off`           | Nothing                                 | A misread can pass                      |
+| Value              | Reads twice                             | Cost                                    |
+| ------------------ | --------------------------------------- | --------------------------------------- |
+| `images` (default) | Photos and scans only (PNG, JPEG, WebP) | About half that extra time              |
+| `all`              | Every document with fields              | About twice the model time per document |
+| `off`              | Nothing                                 | A misread can pass                      |
 
 Credits count the first read only. On six small staging documents (24 November), the second
 read caught 45 of 45 wrong values and sent 2.4 % of right values to review.
@@ -100,11 +102,11 @@ Follow the [NuExtract3 guide](https://github.com/numindai/nuextract) - do not ha
 
 ### Troubleshooting (NuExtract)
 
-| Symptom                     | Check                                                                                                                              |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `Repody VLM is unavailable` | Workers reach `$AUDIT_INFERENCE_BASE_URL/models`                                                                                   |
-| 401/403                     | `AUDIT_INFERENCE_API_KEY`                                                                                                          |
-| Timeout                     | Raise `AUDIT_RUN_TIMEOUT_MINUTES` and `AUDIT_INFERENCE_TIMEOUT_SECONDS` (≤ run timeout). Compose extract defaults to 10 min / 600s |
-| Wrong JSON                  | llama-server started with `--jinja`                                                                                                |
-| Truncated output            | Reduce schema size or set page cap                                                                                                 |
-| Digits wrong / extra zeros  | Prefer the Q8_0 GGUF; `verbatim-string` + length/location in description                                                           |
+| Symptom                     | Check                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `Repody VLM is unavailable` | Workers reach `$AUDIT_INFERENCE_BASE_URL/models`                                                                               |
+| 401/403                     | `AUDIT_INFERENCE_API_KEY`                                                                                                      |
+| Timeout                     | Raise `AUDIT_RUN_TIMEOUT_MINUTES` and `AUDIT_INFERENCE_TIMEOUT_SECONDS` (≤ run timeout). VPS Compose defaults to 12 min / 600s |
+| Wrong JSON                  | llama-server started with `--jinja`                                                                                            |
+| Truncated output            | Reduce schema size or set page cap                                                                                             |
+| Digits wrong / extra zeros  | Prefer the Q8_0 GGUF; `verbatim-string` + length/location in description                                                       |

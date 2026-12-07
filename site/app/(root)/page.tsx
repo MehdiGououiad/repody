@@ -12,7 +12,6 @@ export const metadata: Metadata = {
 export default function Root() {
   return (
     <p style={{ fontFamily: "system-ui", padding: 24 }}>
-      <meta httpEquiv="refresh" content="0;url=/fr/" />
       <Link href="/fr/">Repody (français)</Link> · <Link href="/en/">Repody (English)</Link>
     </p>
   );

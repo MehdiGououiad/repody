@@ -16,15 +16,14 @@ Laptop Compose: [LOCAL.md](./LOCAL.md). Commands: [COMMANDS.md](./COMMANDS.md). 
 
 ## Modular deployment profiles
 
-Repody deploys only the licensed product modules (`modules.*` in `values.yaml`). Unselected modules
-emit zero Deployments, Services, Jobs, HPAs, PDBs, or Ingress rules.
+Repody deploys Core Spine (always required) plus the licensed product worker pools (`modules.*` in
+`values.yaml`). Unselected modules emit zero Deployments, HPAs, or PDBs.
 
-| Profile                | Helm flags / values                                                                     | Workloads rendered                                                | `REPODY_ENABLED_MODULES` |
-| ---------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------ |
-| **IDP-only (default)** | `modules.idp.enabled=true`, `modules.core.enabled=false`, `modules.fraud.enabled=false` | `api`, `worker`, `migrations`, `web`                              | `idp`                    |
-| **IDP + Governance**   | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=false`  | `api`, `worker`, `core`, optional `core-worker`, `web`            | `idp`                    |
-| **Fraud-only**         | `modules.idp.enabled=false`, `modules.fraud.enabled=true` (`core` auto-enables)         | `core`, `core-worker`, `fraud-worker`, `web` (zero IDP workloads) | `fraud`                  |
-| **Full platform**      | `modules.idp.enabled=true`, `modules.core.enabled=true`, `modules.fraud.enabled=true`   | `api`, `worker`, `core`, `core-worker`, `fraud-worker`, `web`     | `idp,fraud`              |
+| Profile                     | Helm flags / values                                       | Workloads rendered                                                            | `REPODY_ENABLED_MODULES` |
+| --------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------ |
+| **Full platform (default)** | `modules.idp.enabled=true`, `modules.fraud.enabled=true`  | `core`, `core-worker`, `idp-worker`, `fraud-worker`, `core-migrations`, `web` | `idp,fraud`              |
+| **IDP-only**                | `modules.idp.enabled=true`, `modules.fraud.enabled=false` | `core`, `core-worker`, `idp-worker`, `core-migrations`, `web`                 | `idp`                    |
+| **Fraud-only**              | `modules.idp.enabled=false`, `modules.fraud.enabled=true` | `core`, `core-worker`, `fraud-worker`, `core-migrations`, `web`               | `fraud`                  |
 
 The chart refuses an installation with both `modules.idp.enabled=false` and
 `modules.fraud.enabled=false`.
@@ -32,18 +31,15 @@ The chart refuses an installation with both `modules.idp.enabled=false` and
 ### Examples
 
 ```bash
-# Fraud-only installation (zero IDP Deployments, Services, or Jobs):
+# Fraud-only installation (zero IDP workloads):
 helm upgrade --install repody deploy/helm/repody -n repody -f values-production.yaml \
   --set modules.idp.enabled=false \
-  --set modules.fraud.enabled=true \
-  --set modules.core.enabled=true
+  --set modules.fraud.enabled=true
 
-# Full platform (IDP Agent + Fraud Shield + Core Spine durable orchestrator):
+# Full platform (Core Spine + IDP extraction + Fraud Shield):
 helm upgrade --install repody deploy/helm/repody -n repody -f values-production.yaml \
   --set modules.idp.enabled=true \
-  --set modules.core.enabled=true \
-  --set modules.fraud.enabled=true \
-  --set core.worker.enabled=true
+  --set modules.fraud.enabled=true
 ```
 
 ### PostgreSQL isolation (Core Spine only)
@@ -170,7 +166,7 @@ ExternalSecret example is [`deploy/client/secrets/runtime.externalsecret.example
 | `AUDIT_INFERENCE_API_KEY`                           | IDP workers, optional bearer token for the inference endpoint                   |
 | `REPODY_LICENSE_TOKEN`, `REPODY_LICENSE_PUBLIC_KEY` | Core Spine and web, optional offline Ed25519 license JWT and public key PEM     |
 | `BUGSINK_DSN`                                       | optional error tracking                                                         |
-| `KEYCLOAK_ADMIN_CLIENT_SECRET`                      | IDP API, optional: the admin area's Keycloak account (`repody-admin`)           |
+| `KEYCLOAK_ADMIN_CLIENT_SECRET`                      | Core Spine API, optional: the admin area's Keycloak account (`repody-admin`)    |
 
 The image pull secret comes from [`registry-pull.externalsecret.example.yaml`](../deploy/client/secrets/registry-pull.externalsecret.example.yaml).
 
@@ -205,28 +201,28 @@ Hub + Four-Eyes Cases).
 
 ## How the pieces connect
 
-- **Web to APIs:** the web pod receives `REPODY_ENABLED_MODULES` plus only the enabled internal
-  service URLs: `INTERNAL_API_URL=http://<release>-api:8000` (IDP) and
-  `INTERNAL_CORE_API_URL=http://<release>-core:8000` (Core Spine, including Fraud scan/report routes;
-  `repody-fraud-worker` exposes no HTTP API per [ADR 014](./adr/014-core-orchestrates-agents.md)). Next.js proxies browser
-  requests internally, so the same image works on Compose and Kubernetes.
+- **Web to Core Spine:** the web pod receives `REPODY_ENABLED_MODULES` and
+  `INTERNAL_CORE_API_URL=http://<release>-core:8000` (single HTTP control plane; `idp-worker` and
+  `fraud-worker` expose no HTTP APIs per [ADR 014](./adr/014-core-orchestrates-agents.md)). Next.js
+  proxies browser requests internally via `/api/core/v1/*`, so the same image works on Compose and
+  Kubernetes.
 - **OIDC:** browsers use `AUDIT_OIDC_ISSUER` (public URL). If pods cannot reach that URL, set `web.internalIssuer` and `config.AUDIT_OIDC_JWKS_URL` to the in-cluster Keycloak Service.
-- **Uploads:** files go to the IDP or Core API in the request (multipart), and those services store them in S3; only the APIs and workers reach the buckets.
+- **Uploads:** files go to the Core Spine API in the request (multipart, 25 MiB total), which stores them in S3; only Core and stateless workers reach the buckets.
 - **Inference:** `AUDIT_INFERENCE_BASE_URL` must be reachable from the IDP workers - never `host.docker.internal`.
-- **NetworkPolicy:** off by default (platform teams usually own it). `networkPolicy.enabled: true` gives a default-deny policy that allows in-release traffic (`web` -> enabled `idp`/`core`/`fraud` services), DNS, ingress to web and exposed APIs, and egress to `networkPolicy.egressCidrs` (Postgres, S3, Hatchet, OIDC, inference).
+- **NetworkPolicy:** off by default (platform teams usually own it). `networkPolicy.enabled: true` gives least-privilege policies: intra-release traffic (`web` -> `core`), DNS, ingress to `web` (and to `core` only when `ingress.apiHost` is set), Postgres `:5432` egress strictly restricted to Core pods (`core`, `core-worker`, `core-migrations`), and non-DB egress to `networkPolicy.egressCidrs`.
 
 ## Images and releases
 
 ```bash
-REPODY_IMAGE_REGISTRY=ghcr.io/yourorg REPODY_IMAGE_TAG=1.2.3 bun run images:release
+REPODY_IMAGE_REGISTRY=ghcr.io/yourorg REPODY_IMAGE_TAG=2.0.0 bun run images:release
 ```
 
 To build specific modular image groups locally with Buildx Bake:
 
 ```bash
-docker buildx bake -f docker-bake.hcl platform --load    # core, backend, fraud, web, keycloak
+docker buildx bake -f docker-bake.hcl platform --load    # core, idp, fraud, web, keycloak
 docker buildx bake -f docker-bake.hcl fraud-only --load  # core, fraud, web, keycloak
-docker buildx bake -f docker-bake.hcl idp --load         # core, backend, web, keycloak
+docker buildx bake -f docker-bake.hcl idp-only --load    # core, idp, web, keycloak
 ```
 
 Tags must be immutable (`docker-bake.hcl` rejects empty and `latest`). In CI, each master
@@ -267,26 +263,26 @@ containers log to journald; they have no role on Kubernetes.
 
 ### Connection budget
 
-Defaults: `AUDIT_DB_POOL_SIZE=10`, `core.database.poolSize=10`, `AUDIT_WORKER_CONCURRENCY=1` (runs per IDP worker pod).
+Defaults: `core.database.poolSize=10`, `AUDIT_WORKER_CONCURRENCY=1` (runs per IDP worker pod; IDP
+and Fraud workers hold zero database connections).
 
 ```
-Postgres connections per DB ~ (api + worker replicas) x (pool size + overflow)
+Postgres connections ~ (core + core-worker replicas) x (pool size + overflow)
 ```
 
 Lower the pool settings when Postgres `max_connections` is tight (or put PgBouncer / the CNPG Pooler in front).
 
 ### Health and alerts
 
-- `GET /v1/healthz/live` - liveness; `GET /v1/healthz` - readiness (Postgres) on IDP, Core, and Fraud APIs.
-- Workers: a liveness probe on the Hatchet SDK's `/health` (port 8001). When a worker stops, Hatchet fails its runs through the workflow's failure task. Hatchet's dashboard shows workers, runs and the cron.
+- `GET /v1/healthz/live` - liveness; `GET /v1/healthz` - readiness (Postgres) on Core Spine API.
+- Workers (`core-worker`, `idp-worker`, `fraud-worker`): a liveness probe on the Hatchet SDK's `/health` (port 8001). Hatchet's dashboard shows workers, runs and crons.
 
-| Alert               | Log event / signal                                                       | Threshold                   |
-| ------------------- | ------------------------------------------------------------------------ | --------------------------- |
-| Run failures        | `run_failed`                                                             | >5% of runs / 15m           |
-| Hatchet unreachable | `run_dispatch_failed` (the run fails; the API answers 503)               | any                         |
-| Queue pressure      | dashboard `queue.queuedRuns` vs `AUDIT_MAX_QUEUED_RUNS`                  | >80% for 10m                |
-| Slow model          | run metadata `extractionMs`                                              | p99 > 80% of worker timeout |
-| Worker crash loop   | `repody-worker`, `repody-core-worker`, or `repody-fraud-worker` restarts | >3 / 15m                    |
+| Alert               | Log event / signal                                                           | Threshold                   |
+| ------------------- | ---------------------------------------------------------------------------- | --------------------------- |
+| Pipeline failures   | `pipeline_failed`                                                            | >5% of pipelines / 15m      |
+| Hatchet unreachable | `pipeline_dispatch_failed` (the pipeline fails; the API answers 503)         | any                         |
+| Slow model          | extraction duration metrics                                                  | p99 > 80% of worker timeout |
+| Worker crash loop   | `repody-core-worker`, `repody-idp-worker`, or `repody-fraud-worker` restarts | >3 / 15m                    |
 
 ## Troubleshooting
 

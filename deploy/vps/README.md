@@ -11,13 +11,13 @@ you ───────────Tailscale SSH──▶ deploy@vps
 workers ──HTTPS──▶ Modal (NuExtract3 on vLLM)
 ```
 
-| Hostname               | Tunnel route                                                              | Public                     |
-| ---------------------- | ------------------------------------------------------------------------- | -------------------------- |
-| `app.example.com`      | `http://web:3000`: the UI, and the API at `/api/v1` for workflow API keys | Yes                        |
-| `auth.example.com`     | `http://keycloak:8080`, paths `realms/repody` and `resources` only        | Yes                        |
-| `kc-admin.example.com` | `http://keycloak:8080`, the admin console                                 | No, Cloudflare Access only |
+| Hostname               | Tunnel route                                                                        | Public                     |
+| ---------------------- | ----------------------------------------------------------------------------------- | -------------------------- |
+| `app.example.com`      | `http://web:3000`: the UI, session BFF `/api/core/v1`, and public `/api/v1/healthz` | Yes                        |
+| `auth.example.com`     | `http://keycloak:8080`, paths `realms/repody` and `resources` only                  | Yes                        |
+| `kc-admin.example.com` | `http://keycloak:8080`, the admin console                                           | No, Cloudflare Access only |
 
-The API, workers, Postgres, Hatchet and SeaweedFS have no route at all. Hatchet's dashboard
+The Core API, workers, Postgres, Hatchet and SeaweedFS have no route at all. Hatchet's dashboard
 listens on the server's loopback only ([Hatchet](#hatchet)).
 
 **Deploys** come from [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml):
@@ -29,11 +29,13 @@ listens on the server's loopback only ([Hatchet](#hatchet)).
 
 It does the following:
 
-1. Checks that the three images carry this repository's build signature from `master`, and pins
+1. Checks that all five images (`repody-core`, `repody-idp`, `repody-fraud`, `repody-web`,
+   `repody-keycloak`) carry this repository's build signature from `master`, and pins
    the server to the digests it verified.
 2. Joins your tailnet as an ephemeral `tag:ci` node, signing in with GitHub's OIDC token; no
    Tailscale secret is stored.
-3. Sends `compose.yaml` over Tailscale SSH, and writes the version to `release.env`.
+3. Sends `compose.yaml` over Tailscale SSH, stages `.next`, runs `core-migrate`, preserves `.prev`
+   rollback copies, and promotes `release.env` atomically.
 4. Pulls with that run's short-lived token, then logs the server out of the registry.
 5. Runs `docker compose up -d --wait`, then checks that the public app answers.
 6. Runs the [smoke test](#tools) when the stack has a tester account.
@@ -42,8 +44,9 @@ Secrets never leave the server.
 
 ## What you need
 
-- A VPS: Ubuntu 24.04 LTS, 4 vCPU, 8 GB RAM, 80 GB disk. One stack uses about 1.7 GB, or about
-  2.5 GB with the `logs` and `errors` profiles (measured, below).
+- A VPS: Ubuntu 24.04 LTS, 4 vCPU, 12–16 GB RAM recommended for production + staging side by side
+  (container limits total ~9.4 GiB for one base stack, ~12.1 GiB with `logs` and `errors` profiles;
+  typical idle usage is much lower), 80 GB disk.
 - A domain on Cloudflare (free plan), and free Cloudflare Zero Trust and Tailscale accounts.
 - Published images. Every master commit whose CI passes publishes `repody-core`, `repody-idp`,
   `repody-fraud`, `repody-web`, and `repody-keycloak`, signed, tagged with the commit (`ci.yml` and
@@ -169,9 +172,9 @@ Cloudflare's guide: [create a tunnel (dashboard)](https://developers.cloudflare.
    own.
 4. In the zone's **Security → WAF → Rate limiting rules**, add one rule (the free plan's only
    one): requests matching `(http.request.method eq "POST" and http.request.uri.path wildcard
-   "/api/v1/workflows/*/runs")`, 20 per 10 seconds per IP, then block for 10 seconds. Uploads are
-   the one public route that carries large bodies; the API refuses an unknown caller before
-   reading one, and this keeps a flood from reaching the server at all.
+   "/api/core/v1/*")`, 20 per 10 seconds per IP, then block for 10 seconds. Uploads carry the
+   largest bodies; Core refuses unauthenticated callers before reading them, and this keeps a
+   flood from reaching the server at all.
 
 ## 3. Secrets on the server
 
@@ -225,18 +228,18 @@ in the admin console.
 Each deploy copies these to `tools/` in the stack's directory (the release's own versions). Run
 them from that directory (`/opt/repody`, or `/home/deploy/repody-staging` for staging):
 
-| Tool                              | What it does                                                                                                                                                                                                                                                                                                                                                               |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sh tools/setup-admin-client.sh`  | Adds the admin area's Keycloak account (`repody-admin`) to a realm imported before 1.5                                                                                                                                                                                                                                                                                     |
-| `sh tools/setup-tester-client.sh` | Creates the smoke test's account: the service account `repody-tester`, operator in the client company `client-repody-test`; its secret (`TESTER_CLIENT_SECRET`) is created in `.env` and never printed. On staging only, also `tester@staging.repody.com`, a person in the same company who signs in in the browser for UI tests (password `UI_TESTER_PASSWORD` in `.env`) |
-| `sh tools/setup-realm-audit.sh`   | Keycloak's audit trail on a realm imported before 1.8: sign-in events (sign-ins, failures, sign-outs, password and two-factor changes) and admin events, kept 90 days, and a lockout after 10 failed sign-ins instead of 30. Read them in the admin console, Realm settings > Events                                                                                       |
-| `tools/smoke_test.py`             | One real run, end to end, as `repody-tester`: a generated one-page invoice through extraction on the GPU, the report, the credits charged, and nothing visible outside its company. A few credits and a little GPU time per run                                                                                                                                            |
+| Tool                                | What it does                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sh tools/setup-tester-client.sh`   | Creates the smoke test's account: the service account `repody-tester`, operator in the client company `client-repody-test`; its secret (`TESTER_CLIENT_SECRET`) is created in `.env` and never printed. On staging only, also `tester@staging.repody.com`, a person in the same company who signs in in the browser for UI tests (password `UI_TESTER_PASSWORD` in `.env`) |
+| `tools/smoke_test.py`               | One real pipeline run, end to end, as `repody-tester`: a generated one-page invoice through extraction on the GPU, the report, the credits charged, and nothing visible outside its company. A few credits and a little GPU time per run                                                                                                                                   |
+| `tools/backup.sh`                   | Encrypted nightly off-site backup (`restic`), repository check, and isolated `restore-test`                                                                                                                                                                                                                                                                                |
+| `tools/recreate_changed_configs.py` | Recreates services whose inline Compose `configs:` SHA-256 changed on deploy                                                                                                                                                                                                                                                                                               |
 
 Each deploy runs the smoke test by itself once the stack has the tester account. To run it by hand:
 
 ```bash
 export TESTER_CLIENT_SECRET=$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-)
-docker compose --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET api python - < tools/smoke_test.py
+docker compose --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET core-api python - < tools/smoke_test.py
 ```
 
 The test company (`client-repody-test`) shows in Admin like any client: its credits are topped up
@@ -272,20 +275,6 @@ Staging runs the same single-Postgres Core-only stack ([`compose.yaml`](compose.
 production in `/home/deploy/repody-staging` with `COMPOSE_PROJECT_NAME=repody-staging` and
 `DEPLOYMENT_ENVIRONMENT=staging`. Every merge to `master` deploys verified digests to staging and
 runs the end-to-end smoke test (`tools/smoke_test.py`).
-
-Before the first modular staging deployment:
-
-1. Prepare the optional modular staging settings in [env.example](env.example) in staging's
-   protected environment file. Use a license that grants IDP and Fraud. The staging deploy
-   writes the pinned image settings to the release file.
-2. Set the GitHub **staging** environment variable `REPODY_MODULAR_STAGING` to `true` after the
-   staging settings are in place.
-3. Run the normal staging deployment. Confirm both modules appear after sign-in. In a test
-   client group, start an IDP-first Case, approve with separate operator and checker accounts,
-   and confirm a user outside the client group cannot read that company's cases and evidence.
-
-Set the staging variable to `false` to deploy the base stack on the next staging release.
-The module database volume is retained for re-enabling or restoring staging.
 
 Staging is a second, separate copy of the stack on the same server. It runs every commit merged
 to `master` a few minutes after the merge, so production only ever gets what has already run
@@ -332,7 +321,7 @@ staging from starving production. Moving staging to its own server later means c
    DEPLOYMENT_ENVIRONMENT=staging
    HATCHET_DASHBOARD_PORT=8889
    ACCESS_REQUESTS_ENABLED=false
-   CORS_ORIGINS=
+   ACCESS_REQUEST_ORIGIN=
    APP_HOST=staging.repody.com
    AUTH_HOST=staging-auth.repody.com
    KEYCLOAK_ADMIN_HOST=staging-kc-admin.repody.com
@@ -434,58 +423,55 @@ docker run --rm --env-file ~/.config/repody-backup.env -v "$PWD/restore:/restore
   restic/restic:0.19.1 restore latest --host repody --tag recovery-set --target /restore
 ```
 
-Load `restore/data/dump/postgres.sql` into the new Postgres (`docker compose ... up -d postgres`,
-then `docker compose ... exec -T postgres psql -U repody -d postgres < restore/data/dump/postgres.sql`),
-copy `restore/data/dump/hatchet-config` into the `repody_hatchet-config` volume and
-`restore/data/documents` into the `repody_seaweedfs-data` volume, and deploy.
+Load `restore/data/dump/postgres.sql` (produced with `pg_dumpall --clean --if-exists`) into a
+fresh Postgres container (`docker compose ... up -d postgres`, then restore via a temporary
+superuser or `psql -U repody -d postgres < restore/data/dump/postgres.sql` — note `DROP ROLE
+repody` prints a harmless warning when connected as `repody`, while all application databases and
+roles recreate cleanly), copy `restore/data/dump/hatchet-config` into the `repody_hatchet-config`
+volume and `restore/data/documents` into the `repody_seaweedfs-data` volume, and deploy.
 
 ## Resources
 
-Measured on 18 November 2026 on production, idle after a day of use (`docker stats`):
+Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 
-| Service              | Used                                       | Limit                              | Notes                                                                                                  |
-| -------------------- | ------------------------------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| keycloak             | 594 MB                                     | 1.5 GB                             | Optimized build; the JVM takes 70% of the limit, and Keycloak advises at least 750 MB                  |
-| worker               | 349 MB                                     | 1.5 GB                             | Renders PDF pages; up to `AUDIT_WORKER_CONCURRENCY` runs at once                                       |
-| postgres             | 339 MB                                     | 1 GB                               | `shared_buffers=256MB`, 256 MB `shm_size`; holds the Repody, Keycloak, Hatchet (and Bugsink) databases |
-| api                  | 193 MB                                     | 768 MB                             | One Uvicorn process; uploads wait in a 256 MB `/tmp` in memory                                         |
-| web                  | 95 MB                                      | 512 MB                             | Next.js standalone server                                                                              |
-| seaweedfs            | 73 MB                                      | 512 MB                             |                                                                                                        |
-| hatchet-lite         | 62 MB                                      | 768 MB                             | Hatchet's engine, API and dashboard; its queue is the `hatchet` database                               |
-| cloudflared          | 17 MB                                      | 128 MB                             |                                                                                                        |
-| bugsink              | 349 MB                                     | 768 MB                             | Only with the `errors` profile ("Errors"); measured on staging                                         |
-| loki, alloy, grafana | 70 MB, 62 MB, 354 MB                       | 1 GB, 256 MB, 768 MB               | Only with the `logs` profile ("Logs"); measured on staging                                             |
-| **Total**            | **≈ 1.7 GB** (≈ 2.5 GB with both profiles) | 6.7 GB (9.5 GB with both profiles) |                                                                                                        |
+| Service                | Limit                                  | Notes                                                                                                        |
+| ---------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `fraud-worker`         | 2 GiB                                  | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                              |
+| `idp-worker`           | 1.5 GiB                                | Renders PDF pages; up to `AUDIT_WORKER_CONCURRENCY` tasks at once                                            |
+| `keycloak`             | 1.5 GiB                                | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                                     |
+| `postgres`             | 1 GiB                                  | Postgres 18 (`shared_buffers=256MB`, `effective_cache_size=640MB`, `wal_compression=lz4`, 256 MB `shm_size`) |
+| `core-api`             | 768 MiB                                | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                         |
+| `core-worker`          | 768 MiB                                | Durable Hatchet orchestrator (`pool=core`)                                                                   |
+| `hatchet-lite`         | 768 MiB                                | Hatchet engine, API and loopback dashboard                                                                   |
+| `web`                  | 512 MiB                                | Next.js 16 standalone server on Alpine                                                                       |
+| `seaweedfs`            | 512 MiB                                | S3-compatible object storage                                                                                 |
+| `cloudflared`          | 128 MiB                                | Outbound Cloudflare Tunnel connector                                                                         |
+| `bugsink`              | 768 MiB                                | Optional `errors` profile                                                                                    |
+| `loki, alloy, grafana` | 1 GiB, 256 MiB, 768 MiB                | Optional `logs` profile                                                                                      |
+| **Total limits**       | **~9.4 GiB** (~12.1 GiB with profiles) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack                                        |
 
-The limits are ceilings, not reservations, so an 8 GB VPS keeps most of its memory free. Model calls
-go to Modal, 4 at a time (`AUDIT_INFERENCE_CONCURRENCY`, the vLLM server's `MAX_INPUTS`). Every
-container runs with `no-new-privileges`, and the backend and web containers have read-only
-filesystems with `/tmp` in memory.
+Model calls go to Modal, 4 at a time (`AUDIT_INFERENCE_CONCURRENCY`, matching Modal `MAX_INPUTS`).
+Every container runs with `no-new-privileges:true` (enforced by `check_compose.py`), and all
+Repody app containers plus `seaweedfs`, `cloudflared`, `loki`, `alloy`, and `bugsink-init` run
+with `cap_drop: [ALL]` and read-only root filesystems.
 
 ## Postgres
 
-One Postgres per stack holds every database. Its connection budget and settings are in
-`compose.yaml` (the `postgres` service). Two of them are for looking at queries:
+One Postgres 18 cluster per stack holds `repody_core`, `keycloak`, `hatchet`, and optional
+`bugsink`. Its connection budget (`max_connections=120`) and NVMe settings live in `compose.yaml`:
 
 - **Statements slower than 500 ms** are logged without their parameters, which can be client data.
   They go to the journal and to Grafana, like every log line (service `postgres`).
-- **Query statistics** (`pg_stat_statements`). A new volume creates the extension at its first
-  start; a volume from before 1.8 needs it once, after the release that loads the library:
+- **Query statistics** (`pg_stat_statements`) are enabled on `postgres` and `repody_core`:
 
   ```bash
-  docker compose --env-file .env --env-file release.env exec postgres psql -U repody -d repody -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
-  ```
-
-  The slowest statements on average, then:
-
-  ```bash
-  docker compose --env-file .env --env-file release.env exec postgres psql -U repody -d repody -c "SELECT calls, round(mean_exec_time) AS mean_ms, left(query, 120) FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 15"
+  docker compose --env-file .env --env-file release.env exec postgres psql -U repody -d repody_core -c "SELECT calls, round(mean_exec_time) AS mean_ms, left(query, 120) FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 15"
   ```
 
 ## Hatchet
 
-Hatchet Lite queues the runs, enforces their timeouts and per-client limits, and runs the
-maintenance cron. Its dashboard (runs, workers, the cron) listens on the server's loopback:
+Hatchet Lite queues pipelines, enforces timeouts and per-client limits, and runs scheduled crons.
+Its dashboard listens on the server's loopback:
 
 ```bash
 ssh -N -L 8888:127.0.0.1:8888 deploy@<server>
@@ -493,16 +479,17 @@ ssh -N -L 8888:127.0.0.1:8888 deploy@<server>
 
 Then open `http://localhost:8888` and sign in as `REPODY_ADMIN_EMAIL` with `HATCHET_ADMIN_PASSWORD`.
 Its config and keys live in the `hatchet-config` volume; run history is kept 7 days. The API and
-workers never need a token in `.env`: `hatchet-token` writes a new one on every deploy.
+workers never need a token in `.env`: `hatchet-token` writes one once into the `hatchet-token`
+volume when absent.
 
 ## Logs
 
 Every container logs to the server's journal (`logging` in compose.yaml), tagged with its name:
-`repody-api-1`, `repody-worker-1`, `repody-web-1`, … and `repody-staging-api-1` for staging. The
-journal is on disk (`/var/log/journal`), so the logs outlive a release, which recreates the
-containers, and a reboot. journald keeps at most 10% of the disk, capped at 4 GB, dropping the
-oldest first. The API and worker write one JSON object per line; answered health checks are not
-logged.
+`repody-core-api-1`, `repody-core-worker-1`, `repody-idp-worker-1`, `repody-fraud-worker-1`,
+`repody-web-1`, … and `repody-staging-core-api-1` for staging. The journal is on disk
+(`/var/log/journal`), so logs outlive container recreations and reboots. journald keeps at most
+10% of the disk, capped at 4 GB, dropping the oldest first. All 4 Python services write one JSON
+object per line; answered health checks are not logged.
 
 This is how one server with journald keeps its logs. Another installation sends the same JSON
 lines to the logging it already has: on Kubernetes, the cluster's node agent reads them from
@@ -510,10 +497,9 @@ stdout ([docs/CLUSTER.md](../../docs/CLUSTER.md#observability), "Observability")
 Compose server, the `logs` and `errors` profiles are optional.
 
 ```bash
-journalctl -t repody-api-1 -t repody-worker-1 --since "1 hour ago" -o cat     # read
-journalctl -t repody-api-1 -t repody-worker-1 -f -o cat                       # follow
-journalctl -t repody-worker-1 --since today -o cat | grep '"level": "error"'  # errors
-journalctl -t repody-api-1 --since "2026-11-17 14:00" --until "2026-11-17 15:00" -o cat
+journalctl -t repody-core-api-1 -t repody-core-worker-1 --since "1 hour ago" -o cat     # read
+journalctl -t repody-core-api-1 -t repody-idp-worker-1 -t repody-fraud-worker-1 -f -o cat # follow
+journalctl -t repody-core-worker-1 --since today -o cat | grep '"level": "error"'       # errors
 journalctl --disk-usage
 ```
 
@@ -527,10 +513,10 @@ and the system's stay out), Loki keeps them 30 days, and Grafana shows them at `
 Cloudflare Access. In Grafana, **Drilldown → Logs** or **Explore** with the Loki source:
 
 ```logql
-{service="api"} | json                                    # the API
-{service=~"api|worker", level="error"}                     # errors from the backend
-{service="worker"} |= "Traceback"                          # a word
-{service=~"api|worker"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"
+{service="core-api"} | json                                           # Core Spine API
+{service=~"core-api|core-worker|idp-worker|fraud-worker", level="error"} # Python service errors
+{service="idp-worker"} |= "Traceback"                                 # a word
+{service=~"core-api|core-worker"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"
 ```
 
 Each line has the labels `service` (compose service), `container`, `environment` and, for the
@@ -583,12 +569,12 @@ email alerts unless Bugsink gets an SMTP server (`EMAIL_HOST`, …): open its pa
 From your machine, run `tailscale ssh deploy@<server>`, then `cd /opt/repody` (or
 `cd ~/repody-staging`: its `.env` names its own project, so the same commands act on staging only):
 
-| Task                | Command                                                                |
-| ------------------- | ---------------------------------------------------------------------- |
-| Status              | `docker compose --env-file .env --env-file release.env ps`             |
-| Logs                | `journalctl -t repody-api-1 -t repody-worker-1 -f -o cat` ("Logs")     |
-| Restart one service | `docker compose --env-file .env --env-file release.env restart worker` |
-| Disk                | `docker system df`                                                     |
+| Task                | Command                                                                      |
+| ------------------- | ---------------------------------------------------------------------------- |
+| Status              | `docker compose --env-file .env --env-file release.env ps`                   |
+| Logs                | `journalctl -t repody-core-api-1 -t repody-core-worker-1 -f -o cat` ("Logs") |
+| Restart one service | `docker compose --env-file .env --env-file release.env restart core-worker`  |
+| Disk                | `docker system df`                                                           |
 
 ## Troubleshooting
 
@@ -599,4 +585,4 @@ From your machine, run `tailscale ssh deploy@<server>`, then `cd /opt/repody` (o
 | 502 from the app host                                       | `docker compose … logs cloudflared`; the tunnel routes use the service names `web` and `keycloak`        |
 | Sign-in fails with `invalid redirect_uri`                   | `APP_HOST` matches the domain; it was baked into the realm on first import (fix it in the admin console) |
 | A run fails with a model timeout right after a Modal deploy | Wake the model first (deploy/modal/README.md, "Check it")                                                |
-| `migrate` exited with an error                              | `docker logs <project>-migrate-predeploy`; nothing was recreated, the previous release still runs        |
+| `core-migrate` exited with an error                         | `docker logs <project>-core-migrate-predeploy`; nothing was recreated, the previous release still runs   |

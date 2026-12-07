@@ -73,7 +73,7 @@ export const fr = {
     proof: [
       { value: "1", label: "passage de l'image du document aux champs typés" },
       { value: "24", label: "types de champs, des dates aux IBAN et aux tableaux" },
-      { value: "40", label: "pages A4 lues en une seule passe" },
+      { value: "30", label: "pages par exécution par défaut (configurable jusqu'à 99)" },
       { value: "0", label: "octet de vos documents hors de votre réseau" },
     ],
     video: {
@@ -96,7 +96,7 @@ export const fr = {
         },
         {
           title: "Envoyer les fichiers",
-          body: "Depuis l'interface pour tester, depuis vos systèmes par l'API avec la clé du workflow.",
+          body: "Depuis l'interface pour tester, ou depuis vos systèmes par l'API REST Core Spine avec un jeton OIDC Bearer.",
         },
         {
           title: "Lire le verdict",
@@ -143,11 +143,11 @@ export const fr = {
           hash: "builder",
         },
         {
-          title: "Une vue d'ensemble qui commence par ce qui compte",
-          body: "Ce qu'il faut examiner d'abord, puis le volume et le taux de réussite de la semaine.",
+          title: "Dossiers et gouvernance Quatre Yeux",
+          body: "Examinez les dossiers en attente, proposez des corrections en tant que Maker, validez en tant que Checker indépendant et consultez la chaîne d'audit SHA-256.",
           shot: "overview",
           page: "platform",
-          hash: "overview",
+          hash: "cases",
         },
       ],
     },
@@ -174,11 +174,11 @@ export const fr = {
         },
         {
           title: "Votre SSO, vos rôles",
-          body: "OpenID Connect avec Keycloak, PKCE, double authentification pour les administrateurs, chaque connexion conservée 90 jours, et quatre rôles aux permissions précises.",
+          body: "OpenID Connect avec Keycloak, PKCE S256, double authentification pour les administrateurs, chaque connexion conservée 90 jours, et cinq rôles aux 11 permissions précises.",
         },
         {
-          title: "Clés d'API protégées",
-          body: "Une clé par workflow, montrée une seule fois, stockée en empreinte SHA-256 et comparée en temps constant.",
+          title: "Cloisonnement RLS et chaîne d'audit",
+          body: "PostgreSQL 18 FORCE ROW LEVEL SECURITY (NOBYPASSRLS) isole chaque client, et une chaîne d'audit SHA-256 en ajout seul trace chaque décision.",
         },
         {
           title: "Conteneurs durcis",
@@ -277,7 +277,7 @@ export const fr = {
         },
         {
           q: "Quels documents et quelles langues ?",
-          a: "PDF, PNG, JPEG et WebP, 20 fichiers par exécution. Un document est lu en une seule passe, jusqu'à une quarantaine de pages A4 ; un document plus long est refusé tout de suite, avec la raison, avant toute facturation. Le modèle lit le français, l'anglais et les principales langues européennes ; l'interface est en français et en anglais.",
+          a: "PDF, PNG, JPEG et WebP, jusqu'à 20 fichiers et 25 Mio au total par dossier/exécution. Le plafond par défaut est de 30 pages par exécution sur la pile hébergée (configurable jusqu'à 99 pages par document) ; tout dépassement est refusé avant facturation. Le modèle lit le français, l'anglais et les principales langues européennes ; l'interface est en français et en anglais.",
         },
         {
           q: "Quelle précision attendre ?",
@@ -289,19 +289,19 @@ export const fr = {
         },
         {
           q: "Comment l'intégrer à nos systèmes ?",
-          a: "Par une API REST : un appel envoie les fichiers et renvoie un identifiant d'exécution, un second lit le résultat. Les exemples cURL, Python et JavaScript sont générés dans l'interface pour chaque workflow.",
+          a: "Par l'API REST Core Spine authentifiée en OIDC Bearer : un POST envoie les fichiers (avec Idempotency-Key) et renvoie un identifiant de pipeline, un second GET lit le verdict et les résultats d'étapes.",
         },
         {
           q: "Qui peut voir quoi ?",
-          a: "Les accès passent par votre fournisseur d'identité. Quatre rôles (lecteur, opérateur, administrateur, administrateur de la plateforme) donnent des permissions précises sur les workflows et les exécutions.",
+          a: "Les accès passent par votre fournisseur d'identité. Cinq rôles (lecteur, opérateur, vérificateur, administrateur, administrateur de la plateforme) donnent 11 permissions précises, avec séparation Quatre Yeux (Maker ≠ Checker) et PostgreSQL 18 FORCE ROW LEVEL SECURITY entre clients.",
         },
         {
           q: "Que se passe-t-il si un serveur tombe pendant une exécution ?",
-          a: "L'exécution reprend d'elle-même : un worker qui s'arrête la passe à un autre, un redémarrage de la base est réessayé, et elle n'est facturée qu'une fois. Chaque base et chaque document sont sauvegardés, chiffrés, chaque nuit vers un stockage objet, et la restauration est testée.",
+          a: "L'exécution reprend d'elle-même : Hatchet passe la tâche à un autre worker, un redémarrage de la base est réessayé, et les crédits ne sont soldés qu'une fois. Chaque base et chaque document sont sauvegardés, chiffrés, chaque nuit vers un stockage objet, et la restauration est testée.",
         },
         {
           q: "Peut-on proposer Repody à nos propres clients ?",
-          a: "Oui. Une installation sert plusieurs entreprises clientes, chacune ne voyant que son propre travail. Vous invitez leurs utilisateurs, leur accordez des crédits (un par page lue) et suivez leur consommation et le coût GPU depuis l'espace d'administration.",
+          a: "Oui. Une installation sert plusieurs entreprises clientes, chacune isolée par PostgreSQL 18 FORCE RLS. Vous invitez leurs utilisateurs, leur accordez des crédits (un par page extraite) et suivez leur consommation depuis l'espace d'administration.",
         },
         {
           q: "Comment se passent les mises à jour ?",
@@ -317,9 +317,9 @@ export const fr = {
 
   platform: {
     meta: {
-      title: "Plateforme : extraction, règles, rapports et API",
+      title: "Plateforme : extraction IDP, Fraud Shield, dossiers Quatre Yeux et API",
       description:
-        "Constructeur de workflows, 24 types de champs, règles sur un ou deux documents, rapports détaillés à côté des pages, API REST avec clés par workflow, salle de contrôle, et entreprises clientes avec leurs utilisateurs et leurs crédits.",
+        "Plateforme modulaire Core Spine : constructeur de workflows sans code, 24 types de champs, règles inter-documents, détection de fraude Fraud Shield, validation Quatre Yeux Maker-Checker, chaîne d'audit SHA-256 et API REST OIDC Bearer.",
     },
     hero: {
       title: "Toute la plateforme, écran par écran",
@@ -362,7 +362,7 @@ export const fr = {
           },
           {
             title: "Brouillon et publication",
-            body: "Le workflow s'enregistre en brouillon ; la publication crée sa clé d'API. Chaque exécution garde la définition utilisée.",
+            body: "Le workflow s'enregistre en brouillon ; la publication crée un instantané versionné immuable. Chaque pipeline conserve la version exacte utilisée.",
           },
         ],
       },
@@ -422,7 +422,7 @@ export const fr = {
           },
           {
             title: "Limites claires",
-            body: "20 fichiers et 25 Mo par fichier par défaut, le type vérifié d'après le contenu (PDF, PNG, JPEG, WebP), et un document trop long pour le modèle refusé tout de suite, avec la raison, avant toute facturation.",
+            body: "Jusqu'à 20 fichiers et 25 Mio au total par dossier/exécution, type vérifié par octets magiques (PDF, PNG, JPEG, WebP), et tout document dépassant la limite de pages refusé avant facturation.",
           },
           {
             title: "Des exécutions qui reprennent",
@@ -453,8 +453,8 @@ export const fr = {
             body: "Le JSON renvoyé par le modèle, en aperçu ou en source, à copier.",
           },
           {
-            title: "Impression et export",
-            body: "Impression propre en PDF et export CSV de chaque rapport ou de toute une liste filtrée.",
+            title: "Validation Quatre Yeux",
+            body: "Approuvez, renvoyez au Maker ou rejetez avec des corrections de champs réévaluées en direct par repody-rules.",
           },
           {
             title: "Pages tronquées signalées",
@@ -473,133 +473,128 @@ export const fr = {
       {
         id: "api",
         title: "API d'intégration",
-        lead: "Vos systèmes envoient les documents et lisent les verdicts par une API REST. L'interface génère les exemples pour chaque workflow.",
+        lead: "Vos systèmes envoient les documents et lisent les verdicts via l'API REST Core Spine authentifiée par jetons OIDC Bearer.",
         shot: null,
         points: [
           {
             title: "Deux appels",
-            body: "POST envoie les fichiers et répond 202 avec l'identifiant de l'exécution ; GET lit son état puis son rapport.",
+            body: "POST envoie les fichiers et répond 202 avec l'identifiant du pipeline ; GET lit son état et les verdicts d'étapes.",
           },
           {
-            title: "Une clé par workflow",
-            body: "La clé ne donne accès qu'à son workflow et à ses exécutions, rien d'autre.",
+            title: "Authentification OIDC Bearer",
+            body: "Chaque appel vérifie le JWT de votre fournisseur d'identité (émetteur, audience, signature, rôles et compte client).",
           },
           {
-            title: "Exemples prêts",
-            body: "cURL, Python et JavaScript, avec l'adresse et la clé du workflow, copiables en un clic.",
+            title: "Contrat OpenAPI",
+            body: "Spécification OpenAPI générée depuis le code Core Spine et vérifiée en CI ; l'interface en dérive ses types.",
           },
           {
             title: "Débit maîtrisé",
-            body: "Par client, les exécutions par minute et en cours sont plafonnées : les suivantes attendent leur tour et les clients alternent. Au-delà de la profondeur de la file, l'API répond 503 avec Retry-After.",
-          },
-          {
-            title: "Contrat typé",
-            body: "Spécification OpenAPI générée depuis le code et vérifiée en intégration continue ; l'interface en dérive ses types.",
-          },
-          {
-            title: "Essai depuis l'interface",
-            body: "Lancez une exécution avec la vraie clé, exactement comme un client de l'API.",
+            body: "Plafonds de pipelines concurrents par compte, quotas horaires Fraud Shield et limites 1 Mio JSON / 25 Mio d'envoi protègent la pile.",
           },
           {
             title: "Nouvelles tentatives sans risque",
-            body: "Avec l'en-tête Idempotency-Key, une requête renvoyée rend l'exécution déjà lancée : une coupure réseau ne fait jamais traiter ni facturer deux fois un document.",
+            body: "Avec l'en-tête Idempotency-Key, une requête renvoyée rend le pipeline déjà lancé : une coupure réseau ne fait jamais traiter ni facturer deux fois un document.",
           },
           {
-            title: "Refus explicites",
-            body: "402 quand le compte n'a plus de crédits, 413 pour un fichier trop gros, 422 avec la raison pour un fichier ou une demande que le modèle ne peut pas lire.",
+            title: "Refus RFC 9457",
+            body: "Erreurs structurées Problem Details : 402 sans crédits, 413 pour un envoi trop volumineux, 422 avec erreurs de champs assainies.",
           },
         ],
       },
       {
-        id: "overview",
-        title: "Vue d'ensemble",
-        lead: "La page d'accueil commence par ce qui demande une personne.",
+        id: "cases",
+        title: "Dossiers et gouvernance Quatre Yeux",
+        lead: "Chaque dépôt crée un dossier auditable avec validation Maker-Checker et chaîne de hachage immuable.",
         shot: "overview",
         points: [
           {
-            title: "À examiner",
-            body: "Les exécutions dont des règles ont échoué ou n'ont pas pu être vérifiées, les plus anciennes d'abord.",
+            title: "Séparation Maker-Checker",
+            body: "Les opérateurs (Makers) proposent des corrections et soumettent ; des vérificateurs indépendants (checker ≠ maker) approuvent, renvoient ou rejettent.",
           },
           {
-            title: "La semaine en chiffres",
-            body: "Exécutions, taux de réussite et échecs de règles, comparés à la semaine précédente.",
+            title: "Réévaluation en direct des règles",
+            body: "Chaque correction proposée est réévaluée par repody-rules avant la décision du Checker.",
           },
-          { title: "Volume par jour", body: "Chaque jour mène à ses exécutions." },
           {
-            title: "État de la file",
-            body: "Exécutions en cours et en attente sur toute la plateforme : une attente s'explique d'elle-même.",
+            title: "Hub modulaire",
+            body: "Un espace unifié ouvre les modules activés (Dossiers IDP, Fraud Shield, Workflows, Administration) et met en avant les validations en attente.",
+          },
+          {
+            title: "Chaîne d'audit SHA-256",
+            body: "Chaque action, correction et décision s'ajoute à une chaîne SHA-256 par compte avec points de contrôle quotidiens.",
           },
         ],
       },
       {
-        id: "operations",
-        title: "Salle de contrôle",
-        lead: "Ce qui tourne, ce qui a échoué et à quelle vitesse : la page que les opérateurs gardent ouverte.",
+        id: "fraud",
+        title: "Forensique Fraud Shield",
+        lead: "Inspectez PDF et images pour détecter les falsifications avant ou avec l'extraction, dans un bac à sable isolé.",
         shot: null,
         points: [
           {
-            title: "Exécutions en cours",
-            body: "Chaque exécution en attente ou en cours, avec son étape en direct, ses fichiers et depuis combien de temps elle tourne.",
+            title: "Forensique des révisions PDF",
+            body: "Détecte les sauvegardes incrémentales, modifications post-signature et altérations cachées sur chaque révision PDF.",
           },
           {
-            title: "Arrêter une exécution",
-            body: "Annulez une exécution depuis la liste : sa tâche est arrêtée et elle est soldée comme tout échec.",
+            title: "Signatures cryptographiques",
+            body: "Vérifie les signatures PDF et PAdES-LTA embarquées et signale sceaux rompus, modifications non fiables ou polices suspectes.",
           },
           {
-            title: "Ce qui a échoué",
-            body: "Les échecs des dernières 24 heures, chacun avec sa raison en clair.",
+            title: "Masquage visuel et texte caché",
+            body: "Repère les recouvrements blancs masquant du texte, les couches invisibles et les différences visuelles entre révisions.",
           },
           {
-            title: "Débit",
-            body: "Exécutions terminées et en échec, heure par heure, sur les dernières 24 heures.",
+            title: "Inspection d'images et métadonnées",
+            body: "Contrôle les métadonnées XMP PDF et EXIF d'images pour déceler les traces d'éditeurs et paradoxes d'horodatage.",
           },
           {
-            title: "Durées",
-            body: "Durée médiane et au 95e centile des exécutions, et la part du modèle.",
+            title: "Bac à sable RSS isolé",
+            body: "Chaque fichier non fiable s'exécute dans un processus enfant Linux forkserver borné en CPU, mémoire virtuelle et RSS.",
           },
           {
-            title: "Toute la file",
-            body: "Exécutions en attente et en cours sur toute la plateforme : une attente s'explique d'elle-même.",
+            title: "Autonome ou chaîné",
+            body: "Exploitez Fraud Shield seul (licence fraud-only) ou chaînez-le en amont de l'extraction IDP dans un même pipeline Core.",
           },
         ],
       },
       {
         id: "admin",
         title: "Clients, utilisateurs et crédits",
-        lead: "Une installation sert plusieurs entreprises clientes. Chacune ne voit que son propre travail, et le paie avec les crédits que vous lui accordez.",
+        lead: "Une installation sert plusieurs entreprises clientes, strictement isolées par PostgreSQL 18 FORCE RLS.",
         shot: null,
         points: [
           {
             title: "Entreprises clientes",
-            body: "Un client est un groupe de votre fournisseur d'identité. Ses utilisateurs ne voient que ses workflows, exécutions et audits ; un utilisateur hors de tout client ne voit rien.",
+            body: "Un client est un groupe de votre fournisseur d'identité. PostgreSQL 18 FORCE ROW LEVEL SECURITY garantit que chaque compte ne lit que ses propres lignes.",
           },
           {
-            title: "Utilisateurs et rôles",
-            body: "Invitez par e-mail, choisissez le rôle, réinitialisez un mot de passe, désactivez ou supprimez un compte, depuis l'espace d'administration.",
+            title: "Utilisateurs et cinq rôles",
+            body: "Invitez par e-mail, attribuez les rôles (lecteur, opérateur, vérificateur, administrateur, administrateur plateforme), réinitialisez les mots de passe ou désactivez les comptes.",
           },
           {
             title: "Des crédits à la page",
-            body: "Un crédit correspond à une page lue par le modèle, plus des frais par exécution. Une exécution réserve son estimation au départ et paie les pages réellement lues.",
+            body: "Un crédit correspond à une page extraite par le modèle. Un pipeline réserve son estimation au départ et solde le nombre exact de pages lues.",
           },
           {
             title: "Jamais de facture surprise",
-            body: "Une exécution que le compte ne peut pas payer est refusée avant tout envoi, et l'utilisateur peut demander des crédits.",
+            body: "Une exécution que le compte ne peut pas couvrir est refusée en 402 avant le démarrage de l'extraction.",
           },
           {
-            title: "Consommation et coûts",
-            body: "Crédits, exécutions et pages par client, et une estimation du coût GPU, sur la période voulue.",
+            title: "Suivi de consommation",
+            body: "Suivez les crédits accordés, réservés et consommés par compte client depuis l'espace d'administration.",
           },
           {
             title: "Demandes d'accès",
-            body: "Les prospects demandent un compte depuis votre site public, protégé par Turnstile ; vous les rattachez à un client en une étape.",
+            body: "Les prospects demandent un compte depuis votre site public, protégé par Cloudflare Turnstile ; vous les rattachez à un client en une étape.",
           },
           {
-            title: "Un journal d'audit",
-            body: "Chaque action d'administration, qui l'a faite, sur quel client et quand, conservée durablement.",
+            title: "Journal d'audit infalsifiable",
+            body: "Chaque action d'administration et de dossier entre dans une chaîne de hachage SHA-256 vérifiable à la demande.",
           },
           {
             title: "Exemples partagés",
-            body: "Des workflows d'exemple que chaque client peut lire et dupliquer, sans jamais les modifier.",
+            body: "Des workflows d'exemple que chaque client peut lire et dupliquer sans modifier le modèle partagé.",
           },
         ],
       },
@@ -666,9 +661,9 @@ export const fr = {
 
   security: {
     meta: {
-      title: "Sécurité : identité, souveraineté, chaîne logicielle",
+      title: "Sécurité : identité, isolation RLS, chaînes d'audit, chaîne logicielle",
       description:
-        "OIDC Keycloak avec double authentification pour les administrateurs, rôles et permissions, clés d'API hachées, conteneurs durcis, aucun port ouvert, images signées et vérifiées : la sécurité de Repody en détail.",
+        "OIDC Keycloak 26 avec double authentification pour les administrateurs, cinq rôles et 11 permissions, PostgreSQL 18 FORCE RLS, chaîne d'audit SHA-256, forensique en bac à sable, conteneurs durcis et cinq images signées.",
     },
     hero: {
       title: "La sécurité n'est pas une option du produit",
@@ -690,8 +685,8 @@ export const fr = {
             body: "TOTP exigé pour le compte administrateur dès la première connexion, mot de passe à changer immédiatement.",
           },
           {
-            title: "Quatre rôles, six permissions",
-            body: "Lecteur, opérateur, administrateur et administrateur de la plateforme ; lire, modifier, supprimer les workflows, lire et lancer les exécutions, voir les métriques.",
+            title: "Cinq rôles, onze permissions",
+            body: "Lecteur, opérateur (Maker), vérificateur (Checker), administrateur et administrateur plateforme ; permissions fines sur les dossiers, workflows, validations Quatre Yeux, vérification d'audit, crédits et clients.",
           },
           {
             title: "Vérification à chaque appel",
@@ -710,8 +705,8 @@ export const fr = {
             body: "Connexions, échecs et modifications d'administration sont conservés 90 jours ; un compte se verrouille après 10 tentatives échouées.",
           },
           {
-            title: "Entreprises cloisonnées",
-            body: "Chaque entreprise cliente ne voit que son propre travail ; un utilisateur hors de toute entreprise n'a aucun accès.",
+            title: "PostgreSQL 18 FORCE RLS",
+            body: "Le rôle applicatif possède NOBYPASSRLS et chaque table multi-tenant applique des politiques RLS par compte client.",
           },
         ],
       },
@@ -720,36 +715,36 @@ export const fr = {
         title: "Application",
         points: [
           {
-            title: "Clés d'API par workflow",
-            body: "Affichées une seule fois, stockées en empreinte SHA-256, comparées en temps constant ; elles ne servent qu'à lancer et lire les exécutions de leur workflow.",
+            title: "Chaîne d'audit infalsifiable",
+            body: "Chaque décision s'ajoute à une chaîne de hachage SHA-256 par compte protégée par un trigger d'ajout seul et des points de contrôle quotidiens.",
           },
           {
             title: "Fichiers contrôlés",
-            body: "Nombre, taille et type des fichiers vérifiés à l'entrée, le type lu dans le contenu, jamais dans le nom ; stockage objet privé.",
+            body: "Nombre (20), taille totale (25 Mio) et octets magiques vérifiés à l'entrée ; stockage objet S3 privé.",
           },
           {
-            title: "Débit et file maîtrisés",
-            body: "Par client, les exécutions par minute et en cours sont plafonnées et les suivantes attendent leur tour ; une file plafonnée répond 503 avec Retry-After.",
+            title: "Forensique en bac à sable",
+            body: "Fraud Shield analyse PDF et images non fiables dans un processus enfant Linux forkserver borné en CPU, mémoire et RSS.",
           },
           {
-            title: "Durée de conservation",
-            body: "Les exécutions plus anciennes que la durée choisie sont purgées automatiquement, par lots.",
+            title: "Quotas et limites de débit",
+            body: "Plafonds de pipelines concurrents par compte, quotas horaires Fraud Shield et limite globale JSON de 1 Mio.",
           },
           {
             title: "Journaux sans secrets",
-            body: "Journaux structurés en JSON, sans jetons ni mots de passe.",
+            body: "Journaux structurés en JSON, sans jetons, mots de passe ni contenu de documents.",
           },
           {
-            title: "Erreurs sans fuite",
-            body: "Les erreurs renvoyées aux clients décrivent le problème, jamais l'intérieur du système.",
+            title: "Erreurs RFC 9457",
+            body: "Les erreurs renvoyées aux clients décrivent le problème sans exposer de traces internes ni de données d'entrée.",
           },
           {
-            title: "Exports sûrs",
-            body: "Une cellule CSV qu'un tableur exécuterait comme une formule est neutralisée.",
+            title: "Licences Ed25519 hors ligne",
+            body: "Les droits de modules (IDP, Fraud Shield ou les deux) se vérifient localement sans aucun appel externe.",
           },
           {
             title: "Un formulaire public protégé",
-            body: "Les demandes d'accès passent un contrôle Cloudflare Turnstile et une limite par réseau ; seule une empreinte à sens unique de l'adresse est conservée.",
+            body: "Les demandes d'accès passent Cloudflare Turnstile et une limite par réseau ; seule une empreinte SHA-256 de l'adresse est conservée.",
           },
         ],
       },
@@ -864,16 +859,16 @@ export const fr = {
             body: "Next.js rendu côté serveur ; toutes les requêtes passent par un proxy qui ajoute le jeton de l'utilisateur.",
           },
           {
-            title: "API",
-            body: "FastAPI, typée de bout en bout, couches séparées et vérifiées (API, application, extraction, règles, infrastructure).",
+            title: "API Core Spine",
+            body: "Plan de contrôle FastAPI unique (services/core) avec couches Clean Architecture vérifiées : API, application, schémas, domaine et infrastructure.",
           },
           {
-            title: "Workers",
-            body: "Hatchet met chaque exécution en file : l'API répond tout de suite, les workers traitent les exécutions en arrière-plan.",
+            title: "Workers produits sans état",
+            body: "Hatchet orchestre les pipelines durables entre Core, extraction IDP (services/idp) et forensique Fraud Shield (services/fraud) — workers sans état ni accès base de données.",
           },
           {
-            title: "PostgreSQL",
-            body: "Workflows, exécutions, champs et résultats de règles ; migrations Alembic appliquées par un service dédié avant le démarrage.",
+            title: "PostgreSQL 18",
+            body: "Dossiers, workflows, pipelines, validations Quatre Yeux et chaînes d'audit SHA-256 avec FORCE RLS ; Alembic s'exécute sous un rôle migrator dédié.",
           },
           {
             title: "Stockage objet",
@@ -898,8 +893,8 @@ export const fr = {
             body: "API compatible OpenAI, décodage spéculatif, poids complets ; le serveur de modèle reste hors du produit, sur votre GPU ou un GPU managé.",
           },
           {
-            title: "Chaque page assez nette, lue deux fois",
-            body: "Chaque page arrive au modèle à la résolution qu'il attend, et les petites pages et les photos à 3 mégapixels au moins. Chaque document est relu une seconde fois à une autre taille : une valeur sur laquelle les deux lectures divergent part en revue au lieu de passer. Un document est lu en une requête, une quarantaine de pages A4 au plus ; un document plus long est refusé, avec la raison, avant de partir.",
+            title: "Pages nettes, double lecture des images",
+            body: "Les pages PDF sont rendues à 170 DPI et les petites photos agrandies à 3 mégapixels. Les images sont relues deux fois par défaut (configurable pour tous les documents) afin d'envoyer toute divergence en revue. Le plafond par défaut est de 30 pages par exécution sur la pile hébergée (configurable jusqu'à 99 par document).",
           },
           {
             title: "GPU à la demande",
@@ -933,7 +928,7 @@ export const fr = {
           },
           {
             title: "Admission contrôlée",
-            body: "Au-delà de la profondeur de file choisie, l'API refuse proprement (503) au lieu de s'effondrer.",
+            body: "Des plafonds de pipelines concurrents par compte et des quotas horaires Fraud Shield empêchent qu'un client ne sature les workers partagés.",
           },
           {
             title: "Concurrence bornée",
@@ -977,32 +972,32 @@ export const fr = {
       },
     ],
     flow: {
-      title: "La vie d'une exécution",
-      lead: "Du fichier reçu au verdict, ce qui se passe à chaque étape.",
+      title: "La vie d'un pipeline",
+      lead: "Du fichier reçu à la décision auditée, ce qui se passe à chaque étape.",
       steps: [
         {
           title: "Réception",
-          body: "L'API vérifie la clé ou le jeton, puis le nombre, la taille et le type des fichiers, les range dans le stockage objet et répond 202.",
+          body: "Core Spine vérifie le jeton OIDC Bearer, le nombre de fichiers, les 25 Mio totaux et les octets magiques, stocke les pièces sur S3 et répond 202.",
         },
         {
-          title: "File d'attente",
-          body: "L'exécution entre dans la file Hatchet. Si la file est pleine, l'API répond 503 avec Retry-After.",
+          title: "Orchestration durable",
+          body: "Core enregistre le dossier et le pipeline dans PostgreSQL 18 (FORCE RLS) et déclenche le workflow durable Hatchet.",
         },
         {
-          title: "Prise en charge",
-          body: "Un worker la réserve de façon atomique, vérifie que le modèle est éveillé et le démarre si besoin.",
+          title: "Forensique (optionnel)",
+          body: "Les workers sans état Fraud Shield analysent révisions PDF, signatures, masquages et EXIF dans un bac à sable borné en RSS.",
         },
         {
           title: "Extraction",
-          body: "Chaque page devient une image à 170 DPI, ou 3 mégapixels pour les petites pages et les photos ; les documents partent en parallèle au modèle avec leur modèle JSON, et chacun est relu une seconde fois à une autre taille.",
+          body: "Les workers sans état IDP rendent les PDF à 170 DPI (ou 3 MP pour les petites photos), appellent vLLM en parallèle et relisent les images par défaut.",
         },
         {
           title: "Règles",
-          body: "Le moteur évalue chaque règle sur les valeurs extraites, dans un document ou entre deux.",
+          body: "Core évalue repody-rules de façon déterministe sur les valeurs extraites, dans un document ou entre plusieurs.",
         },
         {
-          title: "Rapport",
-          body: "Champs, règles et verdict sont enregistrés dans PostgreSQL ; l'interface et l'API les lisent.",
+          title: "Quatre Yeux et audit",
+          body: "Les dossiers signalés passent en revue Maker-Checker ; chaque décision s'ajoute à la chaîne d'audit SHA-256 du compte.",
         },
       ],
     },
@@ -1011,29 +1006,29 @@ export const fr = {
       lead: "Chaque choix d'architecture a son document dans le dépôt, avec le contexte et les alternatives écartées.",
       items: [
         {
-          adr: "011",
-          title: "Exécutions asynchrones avec Hatchet",
-          body: "L'API répond tout de suite ; Hatchet confie chaque exécution à un worker et fait respecter ses délais.",
+          adr: "016",
+          title: "Durcissement Core-only v2.0",
+          body: "API HTTP Core Spine unique, workers Hatchet IDP et Fraud sans état, PostgreSQL 18 FORCE RLS, validations Quatre Yeux et chaînes d'audit SHA-256.",
         },
         {
-          adr: "004",
-          title: "Packaging cloud et Kubernetes",
-          body: "Un chart Helm et des manifestes pour les clusters des clients.",
+          adr: "015",
+          title: "Propriété unique des données par Core",
+          body: "Une base PostgreSQL détenue par Core Spine ; les workers produits n'ont aucun accès base de données.",
+        },
+        {
+          adr: "014",
+          title: "Core modulaire et workers produits",
+          body: "L'extraction IDP et Fraud Shield tournent comme des pools de workers Hatchet indépendants et activables.",
+        },
+        {
+          adr: "013",
+          title: "Licences Ed25519 hors ligne",
+          body: "Droits de modules signés vérifiés localement avec période de grâce et zéro appel externe.",
         },
         {
           adr: "005",
           title: "Inférence externe",
           body: "Le serveur de modèle reste hors du chart : votre GPU ou un GPU managé.",
-        },
-        {
-          adr: "009",
-          title: "Un backend simple",
-          body: "Une définition, une file, un chemin d'envoi des fichiers.",
-        },
-        {
-          adr: "010",
-          title: "Cycles de vie explicites",
-          body: "Chaque état d'un workflow et d'une exécution, et ses transitions, sont nommés.",
         },
         {
           adr: "012",
@@ -1114,7 +1109,7 @@ export const fr = {
     box: {
       title: "Ce qui est livré",
       items: [
-        "Les images de l'interface, de l'API et de Keycloak, signées",
+        "Cinq images conteneurs signées : Core Spine, worker IDP, worker Fraud Shield, interface Web et Keycloak",
         "Le fichier Docker Compose de production et son modèle de configuration",
         "Le chart Helm et ses exemples de valeurs de production",
         "Les manifestes CloudNativePG, External Secrets et Argo CD",
@@ -1240,7 +1235,10 @@ export const fr = {
             detail:
               "Les images ne sont construites et signées que pour un commit de master dont les tests sont passés.",
           },
-          { name: "Docker Bake", detail: "Les trois images construites ensemble, avec cache." },
+          {
+            name: "Docker Bake",
+            detail: "Les cinq images de la plateforme construites ensemble, avec cache.",
+          },
           { name: "SBOM et provenance", detail: "Attestations BuildKit attachées à chaque image." },
           {
             name: "Signature cosign",
@@ -1268,7 +1266,7 @@ export const fr = {
           },
           {
             name: "Vérification des signatures",
-            detail: "Les trois images sont vérifiées avant toute action.",
+            detail: "Les cinq images sont vérifiées par empreinte avant toute action.",
           },
           {
             name: "Réseau privé",
@@ -1321,7 +1319,7 @@ export const fr = {
         },
         {
           title: "Environnement local complet",
-          body: "Toute la plateforme démarre en une commande, observabilité comprise.",
+          body: "Toute la plateforme modulaire (Core, IDP, Fraud, Web, PostgreSQL 18, Hatchet, SeaweedFS, Keycloak) démarre en une commande.",
         },
         {
           title: "Système de design",

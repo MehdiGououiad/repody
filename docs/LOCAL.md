@@ -6,12 +6,11 @@ and Linux. Every command: [COMMANDS.md](./COMMANDS.md).
 
 ## What runs where
 
-| Part                                             | Where                                                                        |
-| ------------------------------------------------ | ---------------------------------------------------------------------------- |
-| API, web app, worker                             | Containers built from this checkout (`repody-*:dev`, cached)                 |
-| Postgres, Hatchet Lite, SeaweedFS (S3), Keycloak | Containers ([`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml)) |
-| Logs and errors: Grafana, Loki, Tempo, Bugsink   | Containers, on by default (`--no-obs` skips them)                            |
-| NuExtract3 on `:8081`                            | The host: llama-server ([deploy/llamacpp](../deploy/llamacpp/README.md))     |
+| Part                                           | Where                                                                        |
+| ---------------------------------------------- | ---------------------------------------------------------------------------- |
+| Core API/worker, IDP & Fraud workers, web app  | Containers built from this checkout (`repody-*:dev`, cached)                 |
+| Postgres 18, Hatchet Lite, SeaweedFS, Keycloak | Containers ([`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml)) |
+| NuExtract3 on `:8081`                          | The host: llama-server ([deploy/llamacpp](../deploy/llamacpp/README.md))     |
 
 ## Prerequisites (once)
 
@@ -106,8 +105,6 @@ The optional `oidc` profile adds a bundled Keycloak. For Kubernetes/OpenShift mo
 | API health | http://localhost:8000/v1/healthz/live                         |
 | Keycloak   | http://localhost:8080 (`admin` / `admin`)                     |
 | Hatchet    | http://localhost:8888 (`admin@example.com` / `Admin123!!`)    |
-| Grafana    | http://localhost:3030                                         |
-| Bugsink    | http://localhost:8090, `admin@repody.local` / `repody-dev`    |
 
 Use **`localhost`, not `127.0.0.1`**, in the browser: the sign-in cookies are tied to the host
 name.
@@ -116,15 +113,13 @@ The web app reaches Core Spine through its `/api/core/v1/*` BFF (`INTERNAL_CORE_
 checks tokens against Keycloak on the Compose network, so the same images run in Compose and on a
 cluster.
 
-To report errors to Bugsink, set `BUGSINK_DSN` in `.env.platform.local` and restart the stack.
-
 ## Work on the code
 
 ```bash
 bun run platform dev
 ```
 
-Compose runs the data services and the worker. The API (uvicorn) and the web app (`next dev`)
+Compose runs the data services and workers. Core API (uvicorn) and the web app (`next dev`)
 run on the host and reload when you edit them. Ctrl+C stops those two;
 `bun run platform stop` stops everything. Tests, layout and conventions:
 [DEVELOPMENT.md](./DEVELOPMENT.md).
@@ -135,14 +130,13 @@ run on the host and reload when you edit them. Ctrl+C stops those two;
 | ----------------- | --------------------------------------------------- |
 | `--no-nuextract`  | Do not start the host model (use a remote endpoint) |
 | `--platform-only` | Containers only, no host model                      |
-| `--no-obs`        | Skip Grafana, Loki, Tempo and Bugsink               |
 | `--no-build`      | Start the images already built                      |
 
-Pass them after `--`: `bun run platform -- --no-obs`.
+Pass them after `--`: `bun run platform -- --platform-only`.
 
-To run a published release instead of your checkout, set `REPODY_BACKEND_IMAGE` and
-`REPODY_WEB_IMAGE` to its images (GHCR, after `docker login ghcr.io`:
-[deploy/registry/README.md](../deploy/registry/README.md)).
+To run a published release instead of your checkout, set `REPODY_CORE_IMAGE`, `REPODY_IDP_IMAGE`,
+`REPODY_FRAUD_IMAGE`, `REPODY_WEB_IMAGE`, and `REPODY_KEYCLOAK_IMAGE` to its images (GHCR, after
+`docker login ghcr.io`: [deploy/registry/README.md](../deploy/registry/README.md)).
 
 ## Troubleshooting
 

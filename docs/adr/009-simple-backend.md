@@ -1,5 +1,10 @@
 # ADR 009: One definition, one queue, one upload path
 
+> **Amended by [ADR 014](./014-core-orchestrates-agents.md), [ADR 015](./015-agents-keep-no-tables.md),
+> and [ADR 016](./016-golden-architecture-principles.md):** Core Spine (`services/core`) now owns
+> workflows, cases, durable pipelines, and rules (`packages/repody-rules`), orchestrating stateless
+> `services/idp` and `services/fraud` Hatchet worker pools.
+
 **Status:** accepted (supersedes the pools of ADR 007 and the module layout of ADR 008)
 
 ## Context
