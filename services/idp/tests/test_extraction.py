@@ -135,8 +135,9 @@ async def test_preflight_rejects_unreadable_file_and_context_overflow(
 
     settings = get_settings()
     monkeypatch.setattr(settings, "inference_context_tokens", 100)
+    sample = _png_bytes()
     with pytest.raises(PermanentExtractionError, match="context limit"):
-        await pipeline.extract(doc, _png_bytes())
+        await pipeline.extract(doc, sample)
     assert called is False
 
 
@@ -172,9 +173,10 @@ async def test_check_task_is_cancelled_and_awaited_when_first_read_fails(
         return inference_client.Reply(text="{}", truncated=False)
 
     monkeypatch.setattr(inference_client, "chat", fake_chat)
+    sample = _png_bytes()
 
     with pytest.raises(ModelRequestError) as exc_info:
-        await pipeline.extract(doc, _png_bytes())
+        await pipeline.extract(doc, sample)
 
     assert exc_info.value.non_retryable is True
     assert check_cancelled.is_set()
