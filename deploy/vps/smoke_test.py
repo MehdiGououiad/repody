@@ -282,7 +282,7 @@ def main() -> None:
     check(any(c["id"] == case_id for c in cases), "smoke case is visible in own account")
     check(all(c.get("account_id") == ACCOUNT for c in cases), "cases are own company's only")
     check(api.get("/admin/requests").status_code == 403, "admin requests refused for operator")
-    check(api.get("/audit/verify").status_code == 403, "audit verify refused for operator")
+    check(api.get("/audit-events/verify").status_code == 403, "audit verify refused for operator")
     check(api.get("/cases/case-not-its-own").status_code == 404, "unknown case returns 404")
 
     print(f"smoke test passed in {round(time.monotonic() - started)} s", flush=True)
