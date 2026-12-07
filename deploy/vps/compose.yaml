@@ -222,8 +222,9 @@ services:
       - hatchet-token:/token
 
   seaweedfs:
+    # Keeps its capabilities: the entrypoint drops to its own user with su-exec (SETUID, SETGID).
     # Not read-only: Compose can't place an inline `configs: content:` in a read-only container.
-    <<: [*hardening, *no-capabilities]
+    <<: *hardening
     image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     configs:
