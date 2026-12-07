@@ -9,7 +9,7 @@ import {
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { FileUp, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { useCan } from "@/components/auth/access-context";
 import { DocChip } from "@/components/shared/doc-chip";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,31 @@ function nameFromFile(fileName: string): string {
   return base ? base.charAt(0).toUpperCase() + base.slice(1) : "";
 }
 
+function useObjectUrl(file: File | undefined): string | null {
+  const urlRef = useRef<string | null>(null);
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!file) {
+        urlRef.current = null;
+        return () => undefined;
+      }
+      const created = URL.createObjectURL(file);
+      urlRef.current = created;
+      onStoreChange();
+      return () => {
+        URL.revokeObjectURL(created);
+        if (urlRef.current === created) urlRef.current = null;
+      };
+    },
+    [file],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => urlRef.current,
+    () => null,
+  );
+}
+
 function SamplePane({
   file,
   onFileChange,
@@ -38,8 +63,7 @@ function SamplePane({
   onFileChange: (file: File | null) => void;
 }) {
   const t = useTranslations("workflows.builder.workbench");
-  const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
-  useEffect(() => () => (url ? URL.revokeObjectURL(url) : undefined), [url]);
+  const url = useObjectUrl(file);
   const [picker] = useState(createFileInputController);
 
   return (

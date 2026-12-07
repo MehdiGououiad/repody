@@ -1,14 +1,10 @@
 import { getSessionCookie } from "better-auth/cookies";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { isOidcEnabled } from "@/lib/auth/oidc-config";
 import { isPublicPage } from "@/lib/auth/public-paths";
 
-const oidcEnabled = Boolean(
-  process.env.AUDIT_OIDC_ENABLED !== "false" &&
-  (process.env.AUTH_KEYCLOAK_INTERNAL_ISSUER ?? process.env.AUTH_KEYCLOAK_ISSUER)?.trim() &&
-  process.env.AUTH_KEYCLOAK_ID?.trim() &&
-  process.env.BETTER_AUTH_SECRET?.trim(),
-);
+const oidcEnabled = isOidcEnabled();
 
 function redirectToLogin(request: NextRequest): NextResponse {
   const login = new URL("/login", request.url);
@@ -21,17 +17,21 @@ function redirectToLogin(request: NextRequest): NextResponse {
  * Thin, synchronous Next.js 16 Proxy (optimistic auth gate only — zero network I/O):
  * - Runs auth-first before any route resolves (prevents unauthenticated 404/entitlement leaks).
  * - Preserves query string on `/login?callbackUrl=...` redirects.
+ * - Forwards `x-repody-path` so Server Components can return after a token-refresh redirect.
  * - Real token verification and refresh live in the Data Access Layer (`verifySession`) and
  *   the stateless Route Handler BFF (`app/api/core/[...path]/route.ts`).
  */
 export default function proxy(request: NextRequest): NextResponse {
-  if (!oidcEnabled) return NextResponse.next();
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-repody-path", `${request.nextUrl.pathname}${request.nextUrl.search}`);
+
+  if (!oidcEnabled) return NextResponse.next({ request: { headers: requestHeaders } });
   const path = request.nextUrl.pathname;
-  if (isPublicPage(path)) return NextResponse.next();
+  if (isPublicPage(path)) return NextResponse.next({ request: { headers: requestHeaders } });
   if (!getSessionCookie(request)) {
     return redirectToLogin(request);
   }
-  return NextResponse.next();
+  return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
 export const config = {

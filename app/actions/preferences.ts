@@ -6,7 +6,7 @@ import { isLocale, LOCALE_COOKIE, type Locale, TIME_ZONE_COOKIE } from "@/i18n/c
 
 const ONE_YEAR = 60 * 60 * 24 * 365;
 
-async function remember(name: string, value: string) {
+async function remember(name: string, value: string, { revalidate }: { revalidate: boolean }) {
   const store = await cookies();
   store.set(name, value, {
     path: "/",
@@ -14,21 +14,24 @@ async function remember(name: string, value: string) {
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
   });
-  // Re-render every server component with the new preference.
-  revalidatePath("/", "layout");
+  if (revalidate) {
+    // Re-render every server component with the new preference.
+    revalidatePath("/", "layout");
+  }
 }
 
 export async function setLocale(locale: Locale) {
   if (!isLocale(locale)) throw new Error(`Unsupported locale: ${locale}`);
-  await remember(LOCALE_COOKIE, locale);
+  await remember(LOCALE_COOKIE, locale, { revalidate: true });
 }
 
-/** The browser's time zone, so the server formats dates as the reader's clock shows them. */
+/** The browser's time zone, so future server renders format dates in the reader's clock without
+ * forcing an immediate double SSR re-render on first load. */
 export async function setTimeZone(zone: string) {
   try {
     new Intl.DateTimeFormat("en", { timeZone: zone });
   } catch {
     throw new Error(`Unknown time zone: ${zone}`);
   }
-  await remember(TIME_ZONE_COOKIE, zone);
+  await remember(TIME_ZONE_COOKIE, zone, { revalidate: false });
 }

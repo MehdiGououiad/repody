@@ -18,7 +18,6 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
-import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import { type Locale, locales } from "@/i18n/config";
 import { initials } from "@/lib/auth/account";
 import { signOutToLogin } from "@/lib/auth/client";
@@ -64,24 +63,19 @@ function AccountMenu() {
           <p className="truncate text-xs text-ink-3">
             {account ? (account.email ?? subject) : t("devModeHint")}
           </p>
-          <SegmentedControl
-            aria-label={tBar("toggleTheme")}
-            value={theme ?? "system"}
-            onValueChange={(value) => value && setTheme(value)}
-            className="mt-2.5 flex w-full"
-          >
-            {THEMES.map(({ value, icon: Icon }) => (
-              <SegmentedControlOption
-                key={value}
-                value={value}
-                aria-label={tBar(`theme.${value}`)}
-                className="flex-1 justify-center"
-              >
-                <Icon aria-hidden />
-              </SegmentedControlOption>
-            ))}
-          </SegmentedControl>
         </div>
+        <MenuSeparator />
+        <MenuGroup>
+          <MenuGroupLabel>{tBar("toggleTheme")}</MenuGroupLabel>
+          <MenuRadioGroup value={theme ?? "system"} onValueChange={(value) => setTheme(value)}>
+            {THEMES.map(({ value, icon: Icon }) => (
+              <MenuRadio key={value} value={value}>
+                <Icon aria-hidden />
+                {tBar(`theme.${value}`)}
+              </MenuRadio>
+            ))}
+          </MenuRadioGroup>
+        </MenuGroup>
         <MenuSeparator />
         <MenuGroup>
           <MenuGroupLabel>{tBar("language")}</MenuGroupLabel>

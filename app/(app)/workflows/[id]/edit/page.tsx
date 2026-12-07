@@ -1,9 +1,9 @@
 import dynamic from "next/dynamic";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Section } from "@/components/layout/page";
 import { BuilderShellLoader } from "@/components/workflow/builder-shell-loader";
-import { readCoreWorkflow } from "@/lib/api/core-server";
+import { fetchCoreActor, readCoreWorkflow } from "@/lib/api/core-server";
 import { workflowForEditor } from "@/lib/workflow/core-editor";
 import { newWorkflow } from "@/lib/workflow/new-items";
 import { hasModule } from "@/modules/core/entitlements";
@@ -18,9 +18,16 @@ const EditWorkflowBuilder = dynamic(
 );
 
 export default async function WorkflowBuilderPage({ params }: { params: Promise<{ id: string }> }) {
-  const [entitlements, { id }] = await Promise.all([fetchEntitlements(), params]);
+  const [entitlements, actor, { id }] = await Promise.all([
+    fetchEntitlements(),
+    fetchCoreActor(),
+    params,
+  ]);
   if (!hasModule(entitlements, "idp")) {
     notFound();
+  }
+  if (!actor?.can_edit_workflows) {
+    redirect("/unauthorized");
   }
   const draft = await readCoreWorkflow(id);
   if (!draft) notFound();

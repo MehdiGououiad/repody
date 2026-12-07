@@ -131,7 +131,7 @@ export function HubLauncher() {
   const [chainResult, setChainResult] = useState<CoreAuditChainVerification | null>(null);
 
   const kpiCount = (hasFraud ? 2 : 0) + (hasCore ? 2 : 0);
-  const { data: snapshot } = useQuery({
+  const { data: snapshot, isPending: snapshotLoading } = useQuery({
     queryKey: ["hub", "snapshot", hasIdp, hasFraud, hasCore],
     queryFn: ({ signal }) =>
       fetchHubSnapshot({ idp: hasIdp, fraud: hasFraud, core: hasCore }, signal),
@@ -154,7 +154,7 @@ export function HubLauncher() {
 
   const coreOnline = snapshot?.core?.ok ?? false;
   const coreData = snapshot?.core?.ok ? snapshot.core.data : null;
-  const pendingMaker = coreData?.pending_maker ?? 0;
+  const pendingMaker = (coreData?.pending_maker ?? 0) + (coreData?.returned_to_maker ?? 0);
   const waitingChecker = coreData?.waiting_checker ?? 0;
   const auditEventsTotal = coreData?.audit_events_total ?? 0;
 
@@ -248,6 +248,8 @@ export function HubLauncher() {
                       <Link href="/fraud" className="text-xs text-ink-3 hover:text-ink">
                         {t("hubLive.kpiHighRisk", { count: fraudHighRisk })}
                       </Link>
+                    ) : snapshotLoading ? (
+                      <span className="text-xs text-ink-3">—</span>
                     ) : (
                       <span className="text-xs text-ink-3">{t("hubLive.serviceOffline")}</span>
                     )
@@ -264,6 +266,8 @@ export function HubLauncher() {
                       <Link href="/fraud" className="text-xs text-ink-3 hover:text-ink">
                         {t("hubLive.reviewScans")}
                       </Link>
+                    ) : snapshotLoading ? (
+                      <span className="text-xs text-ink-3">—</span>
                     ) : (
                       <span className="text-xs text-ink-3">{t("hubLive.serviceOffline")}</span>
                     )
@@ -292,6 +296,8 @@ export function HubLauncher() {
                           checker: waitingChecker,
                         })}
                       </Link>
+                    ) : snapshotLoading ? (
+                      <span className="text-xs text-ink-3">—</span>
                     ) : (
                       <span className="text-xs text-ink-3">{t("hubLive.serviceOffline")}</span>
                     )
@@ -305,6 +311,8 @@ export function HubLauncher() {
                   foot={
                     coreOnline ? (
                       <span className="text-xs text-ink-3">{t("hubLive.sha256Ledger")}</span>
+                    ) : snapshotLoading ? (
+                      <span className="text-xs text-ink-3">—</span>
                     ) : (
                       <span className="text-xs text-ink-3">{t("hubLive.serviceOffline")}</span>
                     )

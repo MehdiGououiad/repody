@@ -1,11 +1,15 @@
-import * as Sentry from "@sentry/nextjs";
+import * as Sentry from "@sentry/node";
+import { bugsinkDsn, bugsinkEnvironment } from "@/lib/bugsink-sdk-options";
 
-import { bugsinkSdkOptions } from "./lib/bugsink-sdk-options";
+const dsn = bugsinkDsn(process.env.BUGSINK_DSN);
 
-Sentry.init({
-  ...bugsinkSdkOptions(process.env.BUGSINK_DSN),
-  // No request sessions: Bugsink stores errors only, and tracking them adds two `close` listeners
-  // to every response, which with Next's own rewrite proxy (/api/v1) passes Node's limit of 10
-  // and logs a MaxListenersExceededWarning. An integration replaces the default of its name.
-  integrations: [Sentry.httpIntegration({ sessions: false })],
-});
+if (dsn) {
+  Sentry.init({
+    dsn,
+    environment: bugsinkEnvironment(),
+    sendClientReports: false,
+    // No request sessions: Bugsink stores errors only, and tracking them adds `close` listeners
+    // to every response.
+    integrations: [Sentry.httpIntegration({ sessions: false })],
+  });
+}

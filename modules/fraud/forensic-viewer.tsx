@@ -32,7 +32,6 @@ type ViewerTab = "heatmap" | "diff" | "original";
 
 type ViewerProps = {
   analysisId: string;
-  previewUrl?: string | null;
   artifacts: readonly ArtifactRef[];
   findings: readonly FraudFinding[];
   selectedFinding: FraudFinding | null;
@@ -186,7 +185,6 @@ function ForensicImageCanvas({
 
 export function ForensicViewer({
   analysisId,
-  previewUrl = null,
   artifacts,
   findings,
   selectedFinding,
@@ -204,7 +202,7 @@ export function ForensicViewer({
   const initialTab: ViewerTab =
     diffs.length > 0 && selectedFinding?.code === "PDF_REVISION_VISUAL_CHANGE"
       ? "diff"
-      : heatmaps.length > 0 || previewUrl || sources.length > 0
+      : heatmaps.length > 0 || sources.length > 0
         ? "heatmap"
         : diffs.length > 0
           ? "diff"
@@ -284,21 +282,23 @@ export function ForensicViewer({
   const activeHeatmap = heatmaps[Math.min(heatmapIndex, Math.max(0, heatmaps.length - 1))] ?? null;
   const activeDiff = diffs[Math.min(diffIndex, Math.max(0, diffs.length - 1))] ?? null;
   const activeSource = useMemo(() => {
-    if (activeTab === "heatmap" && activeHeatmap) {
+    const paired =
+      activeTab === "heatmap" ? activeHeatmap : activeTab === "diff" ? activeDiff : null;
+    if (paired) {
       const matchedIdx = matchEvidencePage(
         sources,
-        activeHeatmap.page,
-        activeHeatmap.artifact.source_artifact_id,
+        paired.page,
+        paired.artifact.source_artifact_id,
         legacySingleSource,
       );
       if (matchedIdx >= 0) return sources[matchedIdx] ?? null;
     }
     return sources[Math.min(sourceIndex, Math.max(0, sources.length - 1))] ?? null;
-  }, [activeTab, activeHeatmap, sources, sourceIndex, legacySingleSource]);
+  }, [activeTab, activeHeatmap, activeDiff, sources, sourceIndex, legacySingleSource]);
 
-  const sourceUrl =
-    previewUrl ??
-    (activeSource ? artifactImageUrl(analysisId, activeSource.artifact.artifact_id) : null);
+  const sourceUrl = activeSource
+    ? artifactImageUrl(analysisId, activeSource.artifact.artifact_id)
+    : null;
   const heatmapUrl = activeHeatmap
     ? artifactImageUrl(analysisId, activeHeatmap.artifact.artifact_id)
     : null;

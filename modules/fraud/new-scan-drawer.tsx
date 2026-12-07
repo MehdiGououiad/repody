@@ -103,12 +103,21 @@ export function NewScanDrawer({
       }
     } finally {
       scanRequest.current = null;
-      if (!request.signal.aborted) setRunning(false);
+      setRunning(false);
     }
   }
 
+  function handleOpenChange(next: boolean) {
+    if (!next) {
+      scanRequest.current?.abort();
+      scanRequest.current = null;
+      setRunning(false);
+    }
+    onOpenChange(next);
+  }
+
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} side="right">
+    <Drawer open={open} onOpenChange={handleOpenChange} dismissible={!running} side="right">
       <DrawerContent size="md">
         <DrawerHeader title={t("newScanTitle")} description={t("newScanDescription")} />
         <DrawerBody>

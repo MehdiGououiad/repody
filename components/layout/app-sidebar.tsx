@@ -8,20 +8,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { useCan, useNavItems } from "@/components/auth/access-context";
+import { useCan } from "@/components/auth/access-context";
 import { UserMenu } from "@/components/auth/user-menu";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { Tooltip } from "@/components/ui/tooltip";
 import { listWorkflows, WORKFLOWS_QUERY_KEY } from "@/lib/api/core-workflows";
-import {
-  CASES_NAV_ITEMS,
-  FRAUD_NAV_ITEMS,
-  HUB_NAV_ITEMS,
-  isNavActive,
-  type MainNavItem,
-} from "@/lib/navigation";
+import { isNavActive, navItemsForWorkspace } from "@/lib/navigation";
 import { useBrand } from "@/lib/theme/brand-context";
 import { cn } from "@/lib/utils";
 import { useEntitlements, useHasCore, useHasModule } from "@/modules/core/entitlement-context";
@@ -92,18 +86,8 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const canReadWorkflows = useCan("workflow:read");
   const canWriteWorkflow = useCan("workflow:write");
   const canManageClients = useCan("clients:manage");
-  const idpNavItems = useNavItems();
 
-  const rawNavItems: MainNavItem[] =
-    activeWorkspace === "fraud"
-      ? FRAUD_NAV_ITEMS
-      : activeWorkspace === "cases"
-        ? CASES_NAV_ITEMS
-        : activeWorkspace === "hub"
-          ? HUB_NAV_ITEMS
-          : idpNavItems;
-
-  const navItems = rawNavItems.filter((item) => {
+  const navItems = navItemsForWorkspace(activeWorkspace).filter((item) => {
     if (item.href === "/workflows" && (!hasIdp || !canReadWorkflows)) return false;
     if (item.href === "/fraud" && !hasFraud) return false;
     if (item.href === "/admin" && !canManageClients) return false;

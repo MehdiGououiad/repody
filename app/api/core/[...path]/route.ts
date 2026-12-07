@@ -14,6 +14,15 @@ type TokenResult = Awaited<ReturnType<typeof accessToken>>;
 const inFlightRefresh = new Map<string, Promise<TokenResult>>();
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const ALLOWED_FETCH_SITES = new Set(["same-origin", "same-site", "none"]);
+const ALLOWED_REQUEST_HEADERS = new Set([
+  "accept",
+  "accept-language",
+  "content-type",
+  "content-length",
+  "idempotency-key",
+  "x-request-id",
+]);
 const HOP_BY_HOP = new Set([
   "connection",
   "keep-alive",
@@ -25,6 +34,7 @@ const HOP_BY_HOP = new Set([
   "upgrade",
   "host",
   "cookie",
+  "set-cookie",
 ]);
 
 function configuredAppOrigin(): string | null {
@@ -37,14 +47,17 @@ function configuredAppOrigin(): string | null {
 
 function isCrossSiteMutation(request: NextRequest): boolean {
   if (SAFE_METHODS.has(request.method)) return false;
-  const fetchSite = request.headers.get("sec-fetch-site");
-  if (fetchSite && fetchSite.toLowerCase() === "cross-site") {
+  const fetchSite = request.headers.get("sec-fetch-site")?.toLowerCase() ?? null;
+  const origin = request.headers.get("origin");
+  if (fetchSite && !ALLOWED_FETCH_SITES.has(fetchSite)) {
     return true;
   }
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  const appOrigin = configuredAppOrigin();
-  return origin !== request.nextUrl.origin && origin !== appOrigin;
+  if (origin) {
+    const appOrigin = configuredAppOrigin();
+    return origin !== request.nextUrl.origin && origin !== appOrigin;
+  }
+  // Require at least one browser same-origin signal on authenticated mutations.
+  return !fetchSite;
 }
 
 function resolveSessionToken(request: NextRequest): Promise<TokenResult> {
@@ -96,16 +109,20 @@ async function forwardToCore(
 
   const upstreamHeaders = new Headers();
   for (const [name, value] of request.headers.entries()) {
-    if (HOP_BY_HOP.has(name.toLowerCase())) continue;
-    upstreamHeaders.set(name, value);
+    const lower = name.toLowerCase();
+    if (ALLOWED_REQUEST_HEADERS.has(lower)) {
+      upstreamHeaders.set(lower, value);
+    } else if (!oidcEnabled && lower === "x-dev-user") {
+      upstreamHeaders.set(lower, value);
+    } else if (publicRoute && lower === "cf-connecting-ip") {
+      upstreamHeaders.set(lower, value);
+    }
   }
   if (!upstreamHeaders.has("x-request-id")) {
     upstreamHeaders.set("x-request-id", crypto.randomUUID());
   }
   if (token) {
     upstreamHeaders.set("authorization", `Bearer ${token.token}`);
-  } else if (oidcEnabled) {
-    upstreamHeaders.delete("authorization");
   }
 
   const target = new URL(`${upstreamPath}${request.nextUrl.search}`, coreOrigin());

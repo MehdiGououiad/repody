@@ -7,6 +7,10 @@ import { auth, oidcEnabled } from "@/lib/auth/server";
  * their token (they cannot clear cookies themselves); `callbackUrl` is where to return after.
  */
 export async function GET(request: NextRequest) {
+  const fetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (fetchSite === "cross-site") {
+    return NextResponse.json({ detail: "Cross-site logout refused." }, { status: 403 });
+  }
   const login = new URL("/login", request.url);
   login.searchParams.set(
     "callbackUrl",

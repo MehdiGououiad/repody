@@ -1,9 +1,7 @@
 {
   "nav": {
     "hub": "Hub",
-    "dashboard": "Vue d'ensemble",
     "workflows": "Workflows",
-    "audits": "Exécutions",
     "fraud": "Fraud Shield",
     "cases": "Pipelines & Approbations",
     "settings": "Paramètres",
@@ -12,7 +10,6 @@
     "newPipeline": "Nouveau pipeline",
     "openMenu": "Ouvrir le menu",
     "main": "Principal",
-    "operations": "Salle de contrôle",
     "admin": "Administration"
   },
   "auth": {
@@ -41,7 +38,6 @@
       "navigate": "Aller à",
       "workflows": "Workflows",
       "actions": "Actions",
-      "runs": "Exécutions récentes",
       "fraud": "Analyses forensiques",
       "cases": "Pipelines & Approbations"
     },
@@ -65,50 +61,20 @@
     "saveDraft": "Enregistrer le brouillon",
     "cancel": "Annuler",
     "remove": "Supprimer",
-    "edit": "Modifier",
-    "viewAll": "Tout voir",
-    "deployWorkflow": "Déployer",
-    "redeployWorkflow": "Redéployer",
     "skipToContent": "Aller au contenu principal",
-    "newWorkflow": "Nouveau workflow",
-    "copy": "Copier",
-    "copied": "Copié",
-    "backendOffline": "API injoignable",
     "saving": "Enregistrement…",
     "deploying": "Déploiement…",
     "saveFailed": "Impossible d'enregistrer le workflow",
     "deleteWarning": "Cette action est irréversible.",
-    "copyFailed": "Copie impossible",
-    "notAllowed": "Votre rôle ne le permet pas.",
     "confirm": "Confirmer"
   },
   "workflows": {
-    "status": {
-      "active": "En ligne",
-      "draft": "Brouillon"
-    },
-    "delete": {
-      "selectAll": "Tout sélectionner",
-      "selectWorkflow": "Sélectionner {name}",
-      "selected": "{count, plural, one {# sélectionné} other {# sélectionnés}}",
-      "deleteSelected": "Supprimer la sélection",
-      "confirmTitle": "Supprimer {count, plural, one {# workflow} other {# workflows}} ?",
-      "confirmDescription": "{count, plural, one {# workflow quitte} other {# workflows quittent}} votre liste. Les exécutions et l’historique d’audit sont conservés.",
-      "confirmDescriptionNamed": "Supprimer : {names}. Les exécutions et l'historique d'audit sont conservés.",
-      "confirmButton": "Supprimer",
-      "success": "{count, plural, one {# workflow supprimé} other {# workflows supprimés}}",
-      "select": "sélectionner"
-    },
     "builder": {
       "core": {
-        "newLegacy": "Nouveau workflow IDP h?rit?",
-        "catalogTitle": "Workflows Core",
         "catalogEmpty": "Cr?ez un workflow pour l?enregistrer et le publier dans Core.",
         "draft": "Brouillon",
         "published": "Version {version} publi?e",
         "publishTitle": "Publier le workflow",
-        "publishHint": "Publiez ce brouillon pour le rendre disponible dans le formulaire de cr?ation de dossier.",
-        "publishedHint": "Les dossiers utilisent une version publi?e immuable. Publiez ? nouveau pour appliquer les modifications du brouillon.",
         "publishAction": "Publier la version",
         "publishing": "Publication?",
         "previewTitle": "Tester ce brouillon",
@@ -127,52 +93,23 @@
         "duplicate": "Dupliquer",
         "archive": "Archiver",
         "archiveTitle": "Archiver « {name} » ?",
-        "archiveHint": "Le workflow n’apparaîtra plus dans le catalogue, mais les dossiers déjà traités restent intacts."
+        "archiveHint": "Le workflow n’apparaîtra plus dans le catalogue, mais les dossiers déjà traités restent intacts.",
+        "publishedHint": "Les dossiers utilisent une version publi?e immuable. Publiez ? nouveau pour appliquer les modifications du brouillon.",
+        "publishHint": "Publiez ce brouillon pour le rendre disponible dans le formulaire de cr?ation de dossier."
       },
       "steps": {
         "navTitle": "Étapes",
         "blockedHint": "Ajoutez d'abord un champ à un document",
         "fields": "Champs",
         "rules": "Règles",
-        "previewPublish": "Tester et publier",
         "testDeploy": "Tester et déployer",
         "continueBlockedSchema": "Ajoutez au moins un champ à un document pour le tester.",
         "backTo": "Retour : {step}",
         "nextTo": "Suivant : {step}"
       },
-      "runChip": {
-        "running": "En cours",
-        "passed": "Conforme",
-        "warning": "Avertissements",
-        "failed": "Échoué"
-      },
       "namePlaceholder": "Workflow sans titre",
       "backToWorkflows": "Workflows",
-      "statusLive": "En ligne",
       "statusDraft": "Brouillon",
-      "test": {
-        "sectionTitle": "Tester",
-        "sectionHint": "Exécutez chaque document avec vos règles et consultez le rapport complet.",
-        "extractAndValidate": "Extraire et valider",
-        "needSample": "Ajoutez au moins un exemple pour lancer un test.",
-        "running": "En cours…",
-        "viewReport": "Ouvrir le rapport",
-        "openFullReport": "Ouvrir le rapport",
-        "errorTitle": "Le test n'a pas pu s'exécuter",
-        "progress": {
-          "starting": "Démarrage du test…"
-        },
-        "emptyTitle": "Les résultats s'afficheront ici",
-        "emptyHint": "Extraire et valider lit chaque exemple, applique vos règles et affiche le verdict avec chaque champ et chaque règle."
-      },
-      "deploy": {
-        "tabLabel": "Déployer",
-        "readyHint": "Le déploiement crée une clé d'API ; les documents envoyés exécutent ce workflow.",
-        "liveTitle": "En ligne",
-        "liveHint": "Envoyez des documents au point d'accès ci-dessous avec la clé du workflow.",
-        "untestedWarning": "Aucun test réussi pour l'instant. Vous pouvez déployer quand même ou lancer un test d'abord.",
-        "testNotPassedWarning": "Le dernier test n'a pas réussi. Vous pouvez déployer quand même ou corriger les règles avant de réessayer."
-      },
       "ingestion": {
         "fileHint": "PDF, PNG, JPEG, WebP",
         "noDocsHint": "Nommez d'abord un document à l'étape Champs.",
@@ -194,7 +131,6 @@
         "hideInstructions": "Masquer les instructions"
       },
       "schema": {
-        "description": "Décrivez chaque information à extraire du document et choisissez le format de sortie attendu.",
         "addField": "Ajouter un champ",
         "importTemplate": "Importer un modèle",
         "importTemplateTitle": "Importer un modèle JSON",
@@ -496,51 +432,7 @@
         "removeRule": "Supprimer la règle",
         "ruleActions": "Actions de la règle",
         "hasIssues": "Cette règle a des problèmes",
-        "valid": "Prête",
-        "onSample": {
-          "passed": "Respectée sur l’exemple",
-          "failed": "Échoue sur l’exemple",
-          "skipped": "Non évaluée : valeur manquante"
-        }
-      },
-      "api": {
-        "keyLabel": "Clé",
-        "showKey": "Afficher la clé API",
-        "hideKey": "Masquer la clé API",
-        "testUploadRequired": "Ajoutez un fichier pour au moins un document",
-        "pollHint": "POST lance une exécution et renvoie 202 avec son runId. Interrogez-la en GET avec la même clé jusqu'à ce que status soit done (le rapport est dans result : son status vaut passed, warning ou failed, et documents[].fields contient les valeurs) ou failed (voir error). Le démarrage du modèle après une période d'inactivité prend généralement moins d'une minute, jusqu'à 5 minutes la première fois après une mise à jour.",
-        "runTest": "Essayer avec la clé",
-        "runTestHint": "Exécute exactement comme un client de l'API, avec la clé de ce workflow.",
-        "processingHint": "Extraction des champs et validation des règles pour {name}",
-        "parseStep": "Analyse de la structure du document",
-        "backToApi": "API",
-        "viewFullReport": "Ouvrir le rapport",
-        "keyUnavailable": "La clé complète n'est affichée qu'une fois, au déploiement. Redéployez pour en obtenir une nouvelle.",
-        "lang": {
-          "curl": "cURL",
-          "python": "Python",
-          "js": "JavaScript"
-        },
-        "runWithKey": "Exécuter avec la clé d'API"
-      },
-      "documentMarkdown": {
-        "title": "Markdown du document",
-        "subtitle": "{lines} lignes · {chars} caractères",
-        "hasTables": "tableaux détectés",
-        "previewTab": "Aperçu",
-        "sourceTab": "Source Markdown",
-        "copy": "Copier",
-        "copied": "Copié",
-        "copyFailed": "Impossible de copier"
-      },
-      "jsonOutput": {
-        "title": "JSON d'extraction structurée",
-        "subtitle": "{lines} lignes · {chars} caractères",
-        "previewTab": "Formaté",
-        "sourceTab": "Brut",
-        "copy": "Copier",
-        "copied": "Copié",
-        "copyFailed": "Impossible de copier"
+        "valid": "Prête"
       },
       "toasts": {
         "nameRequired": "Saisissez un nom de workflow avant de lancer un test.",
@@ -556,8 +448,7 @@
         "replace": "Remplacer",
         "removeSample": "Retirer l’exemple",
         "addDocument": "Document",
-        "resize": "Redimensionner l’exemple",
-        "found": "{found} sur {total} trouvés"
+        "resize": "Redimensionner l’exemple"
       },
       "saved": "Enregistré",
       "unsaved": "Modifications non enregistrées",
@@ -575,18 +466,6 @@
         "create": "Créer le workflow"
       }
     },
-    "row": {
-      "neverRun": "Jamais exécuté"
-    },
-    "columns": {
-      "name": "Nom",
-      "passRate": "Réussite",
-      "lastRun": "Dernière",
-      "documents": "Documents"
-    },
-    "emptyTitle": "Aucun workflow",
-    "emptyHint": "Un workflow nomme les documents que vous recevez, les champs à y lire et les règles qu'ils doivent respecter.",
-    "count": "{count, plural, one {# workflow} other {# workflows}}",
     "searchPlaceholder": "Rechercher des workflows…",
     "filterStatus": "Filtrer par statut",
     "filters": {
@@ -599,34 +478,6 @@
     "createFirst": "Créer un workflow"
   },
   "settings": {
-    "model": "Modèle de document",
-    "ready": "Prêt",
-    "unavailable": "Indisponible",
-    "onDemand": "À la demande",
-    "runtimeTitle": "Limites",
-    "runtimeHint": "Définies par l'environnement du déploiement ; un redémarrage applique les changements.",
-    "endpoint": "Point d'inférence",
-    "servedModel": "Modèle servi",
-    "pagesPerDocument": "Pages par document",
-    "allPages": "Toutes",
-    "uploadLimit": "Limite d'envoi",
-    "uploadLimitValue": "{files} fichiers / {size}",
-    "runTimeout": "Délai d'exécution",
-    "minutes": "{count} min",
-    "modelTitle": "Modèle de documents",
-    "modelHint": "Le modèle qui lit les documents.",
-    "brandTitle": "Marque",
-    "brandHint": "Définie par déploiement avec les variables REPODY_BRAND_* du conteneur web.",
-    "brandName": "Nom du produit",
-    "brandBase": "Couleur de base",
-    "brandAccent": "Couleur d'accent",
-    "brandContrast": "Contraste",
-    "brandRadius": "Rayon des coins",
-    "palette": "Palette générée",
-    "paletteHint": "Ce que le moteur de thème calcule à partir de la marque.",
-    "documents": "Couleurs des documents",
-    "status": "Statuts",
-    "actions": "Actions",
     "access": {
       "title": "Accès à l’espace",
       "hint": "Votre identité et vos permissions effectives dans Repody Core.",
@@ -666,15 +517,12 @@
     "dashboard": "Tableau de bord",
     "notFoundTitle": "Rien ici",
     "notFoundHint": "Le lien est erroné, ou ce qu’il désignait a été supprimé.",
-    "runs": "Exécutions",
-    "reported": "L'erreur a été signalée. Vous pouvez réessayer ou recharger la page."
+    "runs": "Exécutions"
   },
   "shell": {
-    "running": "{count, plural, one {# en cours} other {# en cours}}",
     "recentWorkflows": "Workflows récents",
     "collapse": "Réduire la barre latérale",
     "expand": "Afficher la barre latérale",
-    "create": "Créer",
     "search": "Rechercher",
     "shortcuts": "Raccourcis clavier",
     "shortcutsHint": "Ce que le clavier fait sur cette page.",
@@ -819,10 +667,7 @@
     "close": "Fermer"
   },
   "pageHints": {
-    "dashboard": "Comment se sont passés vos documents, et ce qui demande un coup d'œil.",
-    "operations": "Les traitements en cours, le modèle et les erreurs, en direct.",
     "workflows": "Chaque workflow lit un ensemble de documents et les vérifie avec vos règles.",
-    "audits": "Chaque document traité, avec ses champs, ses règles et son verdict.",
     "settings": "Votre accès, votre langue et l'apparence.",
     "admin": "Les clients, leurs utilisateurs et leurs crédits."
   },
@@ -847,10 +692,6 @@
       "chainValid": "Chaîne d'audit SHA-256 intacte sur {count} événement(s).",
       "chainBroken": "Chaîne d'audit rompue à l'événement {id}.",
       "chainVerifyFailed": "Impossible de vérifier la chaîne d'audit.",
-      "kpiIdpRuns": "Exécutions · 7 jours",
-      "kpiIdpReview": "À examiner",
-      "kpiInFlight": "{count} en cours",
-      "openQueue": "Ouvrir la file de revue",
       "kpiFraudScans": "Analyses forensiques",
       "kpiFraudFlagged": "Signalées Quatre-Yeux",
       "kpiHighRisk": "{count} élevé ou critique",
@@ -862,7 +703,6 @@
       "sha256Ledger": "Registre SHA-256 immuable",
       "modulesSection": "Agents sous licence",
       "modulesHint": "État opérationnel en direct et actions rapides pour chaque module actif.",
-      "activeQueue": "En cours",
       "newWorkflow": "Nouveau workflow",
       "newScan": "Nouvelle analyse",
       "newPipeline": "Nouveau pipeline",
@@ -879,7 +719,6 @@
   "fraud": {
     "title": "Fraud Shield",
     "subtitle": "Intégrité documentaire sur site sans entraînement, forensique des métadonnées et localisation visuelle des falsifications.",
-    "permalink": "Ouvrir le permalien",
     "copyPermalink": "Copier le lien",
     "permalinkCopied": "Lien de l'analyse copié.",
     "copyFailed": "Impossible de copier le lien.",
@@ -887,7 +726,6 @@
     "newScanTitle": "Nouvelle analyse forensique",
     "newScanDescription": "Importez un PDF ou une image pour détecter falsifications, anomalies de signature et métadonnées sans entraînement.",
     "uploadLabel": "Fichiers sources (PDF, PNG, JPEG, WebP)",
-    "uploadPlaceholder": "Sélectionnez ou déposez des documents à analyser…",
     "uploadDropHint": "Glissez-déposez des fichiers ici ou collez depuis le presse-papiers",
     "uploadFormatsHint": "PDF, PNG, JPEG ou WebP",
     "uploadDescription": "Les fichiers sont analysés sur site et ne quittent jamais votre environnement.",
@@ -1007,7 +845,6 @@
     "sourceDocumentsLimit": "Les documents du dossier ne doivent pas dépasser 25 Mo au total.",
     "sourceDocumentsInvalid": "Choisissez des documents PDF, PNG, JPEG ou WebP.",
     "idpWorkflowRequired": "Sélectionnez un workflow IDP avant le lancement.",
-    "pipelineReviewPending": "Le pipeline ouvrira une approbation lorsqu'une étape nécessitera une revue.",
     "idpWorkflowLabel": "Workflow IDP",
     "selectWorkflowPlaceholder": "Sélectionner un workflow…",
     "idpWorkflowHint": "Choisissez le workflow d'extraction et de validation documentaire à exécuter.",
@@ -1157,6 +994,7 @@
       "approved": "Approuvé",
       "rejected": "Rejeté",
       "failed": "Échec"
-    }
+    },
+    "pipelineReviewPending": "Le pipeline ouvrira une approbation lorsqu'une étape nécessitera une revue."
   }
 }

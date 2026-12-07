@@ -18,7 +18,7 @@ import type {
 
 const LOW_BALANCE_THRESHOLD = 20;
 
-export function createCoreServerClient(token: string | null) {
+function createCoreServerClient(token: string | null) {
   return createClient<paths>({
     baseUrl: coreOrigin(),
     cache: "no-store",
@@ -113,7 +113,8 @@ export const fetchCoreAccess = cache(async (): Promise<Access> => {
 });
 
 export async function requireCoreAdmin(): Promise<void> {
-  const actor = await fetchCoreActor();
+  // Call fetchCoreServer directly so 5xx Core outages bubble to error.tsx instead of /unauthorized.
+  const actor = await fetchCoreServer<Actor>("/v1/platform/me");
   if (!actor?.can_manage_clients) {
     redirect("/unauthorized");
   }

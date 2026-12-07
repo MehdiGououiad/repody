@@ -27,17 +27,12 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import { useState } from "react";
-import { useCan, useNavItems } from "@/components/auth/access-context";
+import { useCan } from "@/components/auth/access-context";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { popupItem, popupLabel } from "@/components/ui/popup";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { listWorkflows, WORKFLOWS_QUERY_KEY } from "@/lib/api/core-workflows";
-import {
-  CASES_NAV_ITEMS,
-  FRAUD_NAV_ITEMS,
-  HUB_NAV_ITEMS,
-  type MainNavItem,
-} from "@/lib/navigation";
+import { ALL_NAV_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import {
   useHasCore,
@@ -83,7 +78,6 @@ export function CommandPalette() {
   const tFraud = useTranslations("fraud");
   const tWorkspaces = useTranslations("workspaces");
   const { setTheme } = useTheme();
-  const idpNavItems = useNavItems();
   const hasIdp = useHasModule("idp");
   const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
@@ -94,26 +88,14 @@ export function CommandPalette() {
   const canManageClients = useCan("clients:manage");
   const canCreateWorkflow = hasIdp && canWriteWorkflow;
 
-  const extraItems: MainNavItem[] = [
-    ...(showSwitcher ? HUB_NAV_ITEMS.filter((x) => x.href !== "/settings") : []),
-    ...(hasFraud ? FRAUD_NAV_ITEMS.filter((x) => x.href !== "/settings") : []),
-    ...(hasCore ? CASES_NAV_ITEMS.filter((x) => x.href === "/cases") : []),
-  ];
-  const seenHrefs = new Set<string>();
-  const navItems: MainNavItem[] = [...(hasIdp ? idpNavItems : []), ...extraItems].filter(
-    (entry) => {
-      if (entry.href === "/workflows" && (!hasIdp || !canReadWorkflows)) return false;
-      if (entry.href === "/fraud" && !hasFraud) return false;
-      if (entry.href === "/admin" && !canManageClients) return false;
-      if (seenHrefs.has(entry.href)) return false;
-      seenHrefs.add(entry.href);
-      return true;
-    },
-  );
-  if (!seenHrefs.has("/settings")) {
-    const settingsItem = FRAUD_NAV_ITEMS.find((x) => x.href === "/settings");
-    if (settingsItem) navItems.push(settingsItem);
-  }
+  const navItems = ALL_NAV_ITEMS.filter((entry) => {
+    if (entry.href === "/hub" && !showSwitcher) return false;
+    if (entry.href === "/cases" && !hasCore) return false;
+    if (entry.href === "/workflows" && (!hasIdp || !canReadWorkflows)) return false;
+    if (entry.href === "/fraud" && !hasFraud) return false;
+    if (entry.href === "/admin" && !canManageClients) return false;
+    return true;
+  });
 
   const workflows =
     useQuery({

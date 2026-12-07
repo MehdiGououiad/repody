@@ -16,8 +16,7 @@ export function stepComplete(
   documents: DocumentDef[],
   rules: WorkflowRule[],
 ): boolean {
-  if (step === 0)
-    return documents.some((d) => d.documentType.trim() && d.schema.some((f) => f.name.trim()));
+  if (step === 0) return documents.some((d) => d.documentType.trim().length > 0);
   if (step === 1) return rules.some((r) => r.name.trim() && r.conditions.length > 0);
   return false;
 }

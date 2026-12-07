@@ -4,6 +4,7 @@ import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import type { Account } from "@/lib/auth/account";
+import { isOidcEnabled, keycloakIssuer } from "@/lib/auth/oidc-config";
 
 /**
  * Sign-in with Keycloak through Better Auth, stateless: no database. The session and the
@@ -15,21 +16,13 @@ import type { Account } from "@/lib/auth/account";
  * host and the browser ones on its public URL (hostname v2, KC_HOSTNAME_BACKCHANNEL_DYNAMIC).
  */
 const keycloak = {
-  issuer: (process.env.AUTH_KEYCLOAK_INTERNAL_ISSUER ?? process.env.AUTH_KEYCLOAK_ISSUER)?.replace(
-    /\/$/,
-    "",
-  ),
-  clientId: process.env.AUTH_KEYCLOAK_ID,
+  issuer: keycloakIssuer(),
+  clientId: process.env.AUTH_KEYCLOAK_ID?.trim(),
   clientSecret: process.env.AUTH_KEYCLOAK_SECRET,
 };
 
 /** Sign-in is on when Keycloak and the session secret are set, unless the API runs without it. */
-export const oidcEnabled = Boolean(
-  process.env.AUDIT_OIDC_ENABLED !== "false" &&
-  keycloak.issuer &&
-  keycloak.clientId &&
-  process.env.BETTER_AUTH_SECRET,
-);
+export const oidcEnabled = isOidcEnabled();
 
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 export const KEYCLOAK = "keycloak";

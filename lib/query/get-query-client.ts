@@ -1,31 +1,21 @@
-import {
-  defaultShouldDehydrateQuery,
-  environmentManager,
-  MutationCache,
-  QueryClient,
-} from "@tanstack/react-query";
-import { apiErrorMessage } from "@/lib/api/api-error";
+import { environmentManager, MutationCache, QueryClient } from "@tanstack/react-query";
+import { ApiError, apiErrorMessage } from "@/lib/api/api-error";
 import { reportClientError } from "@/lib/report-error";
 
 /** https://tanstack.com/query/latest/docs/framework/react/guides/advanced-ssr */
 function makeQueryClient(): QueryClient {
   return new QueryClient({
-    // Every failed write reaches error reporting (Bugsink), whichever component made it.
+    // Report unexpected client / 5xx server failures to Bugsink, ignoring expected 4xx user errors.
     mutationCache: new MutationCache({
-      onError: (error, _variables, _context, mutation) =>
-        reportClientError(error, { mutation: mutation.options.mutationKey }),
+      onError: (error, _variables, _context, mutation) => {
+        if (error instanceof ApiError && error.status < 500) return;
+        reportClientError(error, { mutation: mutation.options.mutationKey });
+      },
     }),
     defaultOptions: {
       queries: {
         // With SSR, set a staleTime above 0 so the client does not refetch immediately.
         staleTime: 60 * 1000,
-      },
-      dehydrate: {
-        // Include pending queries: pages start prefetches without awaiting them (streaming).
-        shouldDehydrateQuery: (query) =>
-          defaultShouldDehydrateQuery(query) || query.state.status === "pending",
-        // Next.js detects dynamic pages by their errors; do not redact them.
-        shouldRedactErrors: () => false,
       },
     },
   });

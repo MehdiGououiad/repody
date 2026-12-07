@@ -21,7 +21,7 @@ export function Tooltip({
   side?: "top" | "bottom" | "left" | "right";
 }) {
   return (
-    <TooltipRoot delay={400}>
+    <TooltipRoot delay={400} shortcut={shortcut}>
       <TooltipTrigger render={children} />
       <TooltipContent
         side={side}
