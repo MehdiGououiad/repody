@@ -1,4 +1,4 @@
-/** New, empty workflow items for the builder (every field the API returns is set). */
+/** New, empty workflow items for the Core workflow builder. */
 
 import { catalog } from "@/lib/catalog";
 import { fieldRef, literal } from "@/lib/rules/conditions";
@@ -50,17 +50,9 @@ export function newWorkflow(): Workflow {
   return {
     id: `wf-${shortId()}`,
     name: "",
-    description: "",
-    status: "draft",
-    owner: "",
     documents: [newDocument()],
     rules: [],
-    deployedAt: null,
-    apiKey: null,
-    apiKeyHint: null,
-    totalRuns: 0,
-    successRate: 0,
-    lastRun: null,
-    readOnly: false,
+    revision: null,
+    publishedVersion: null,
   };
 }

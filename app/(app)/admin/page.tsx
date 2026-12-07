@@ -1,17 +1,17 @@
 import { getTranslations } from "next-intl/server";
 import { AdminArea } from "@/components/admin/admin-area";
 import { Page } from "@/components/layout/page";
-import { requirePermission } from "@/lib/api/server";
+import { requireCoreAdmin } from "@/lib/api/core-server";
 
 export async function generateMetadata() {
   return { title: (await getTranslations("admin"))("title") };
 }
 
 export default async function AdminPage() {
-  await requirePermission("clients:manage");
-  const t = await getTranslations("admin");
+  await requireCoreAdmin();
+  const [t, tHints] = await Promise.all([getTranslations("admin"), getTranslations("pageHints")]);
   return (
-    <Page description={(await getTranslations("pageHints"))("admin")} title={t("title")}>
+    <Page title={t("title")} description={tHints("admin")}>
       <AdminArea />
     </Page>
   );

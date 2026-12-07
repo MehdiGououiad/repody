@@ -1,90 +1,129 @@
-import { coreFetch, coreFetchJson } from "@/lib/api/core-fetch";
+import { coreClient, coreFetch, unwrapCore } from "@/lib/api/core-client";
+import type { CoreSchema } from "@/lib/types";
 import type {
   ApprovalTask,
   AuditChainVerification,
   AuditEventRecord,
   CaseListResponse,
   CaseRecord,
+  CaseStatus,
   FourEyesDecision,
-  IdpWorkflowOption,
   PipelineRun,
   PipelineStageInput,
   PlatformSummary,
 } from "./types";
 
-export function listCases(
+export async function listCases(
   params?: {
-    status?: string;
+    status?: CaseStatus;
     q?: string;
     limit?: number;
     offset?: number;
   },
   signal?: AbortSignal,
 ): Promise<CaseListResponse> {
-  const search = new URLSearchParams();
-  if (params?.status) search.set("status", params.status);
-  if (params?.q?.trim()) search.set("q", params.q.trim());
-  if (params?.limit != null) search.set("limit", String(params.limit));
-  if (params?.offset != null) search.set("offset", String(params.offset));
-  const qs = search.toString();
-  return coreFetchJson<CaseListResponse>(`/api/core/v1/cases${qs ? `?${qs}` : ""}`, { signal });
+  return unwrapCore(
+    await coreClient.GET("/v1/cases", {
+      params: {
+        query: {
+          status: params?.status,
+          q: params?.q?.trim() || undefined,
+          limit: params?.limit,
+          offset: params?.offset,
+        },
+      },
+      signal,
+    }),
+  );
 }
 
-export function fetchPlatformSummary(signal?: AbortSignal): Promise<PlatformSummary> {
-  return coreFetchJson<PlatformSummary>("/api/core/v1/platform/summary", { signal });
+export async function fetchPlatformSummary(signal?: AbortSignal): Promise<PlatformSummary> {
+  return unwrapCore(await coreClient.GET("/v1/platform/summary", { signal }));
 }
 
-export function fetchCaseAuditEvents(
+export async function fetchCaseAuditEvents(
   caseId: string,
   limit = 200,
   signal?: AbortSignal,
 ): Promise<AuditEventRecord[]> {
-  const qs = new URLSearchParams({ case_id: caseId, limit: String(limit) });
-  return coreFetchJson<AuditEventRecord[]>(`/api/core/v1/audit-events?${qs.toString()}`, {
-    signal,
-  });
+  return unwrapCore(
+    await coreClient.GET("/v1/audit-events", {
+      params: { query: { case_id: caseId, limit } },
+      signal,
+    }),
+  );
 }
 
-export async function fetchIdpWorkflows(signal?: AbortSignal): Promise<IdpWorkflowOption[]> {
-  const data = await coreFetchJson<{ workflows?: IdpWorkflowOption[] }>("/api/v1/workflows", {
-    signal,
-  });
-  return Array.isArray(data.workflows) ? data.workflows : [];
+export async function fetchPublishedWorkflows(
+  signal?: AbortSignal,
+): Promise<CoreSchema["WorkflowSummary"][]> {
+  const limit = 100;
+  const workflows: CoreSchema["WorkflowSummary"][] = [];
+  for (let offset = 0; ; offset += limit) {
+    const batch = unwrapCore(
+      await coreClient.GET("/v1/workflows", {
+        params: { query: { published_only: true, for_new_case: true, limit, offset } },
+        signal,
+      }),
+    );
+    workflows.push(...batch);
+    if (batch.length < limit) return workflows;
+  }
+}
+
+export async function fetchWorkflowVersion(
+  id: string,
+  version: number,
+  signal?: AbortSignal,
+): Promise<CoreSchema["WorkflowVersionResponse"]> {
+  return unwrapCore(
+    await coreClient.GET("/v1/workflows/{workflow_id}/versions/{version}", {
+      params: { path: { workflow_id: id, version } },
+      signal,
+    }),
+  );
 }
 
 export async function createCase(
   payload: { external_ref?: string | null; input_payload: Record<string, unknown> },
   files: readonly File[] = [],
 ): Promise<CaseRecord> {
-  const res = files.length
-    ? await uploadCase(payload, files)
-    : await coreFetch("/api/core/v1/cases", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-  return (await res.json()) as CaseRecord;
+  if (files.length) {
+    const form = new FormData();
+    form.set("case", JSON.stringify(payload));
+    for (const file of files) form.append("files", file);
+    const res = await coreFetch("/api/core/v1/cases/with-files", { method: "POST", body: form });
+    return (await res.json()) as CaseRecord;
+  }
+  return unwrapCore(
+    await coreClient.POST("/v1/cases", {
+      body: {
+        external_ref: payload.external_ref ?? null,
+        input_payload: payload.input_payload,
+      },
+    }),
+  );
 }
 
-function uploadCase(payload: object, files: readonly File[]) {
-  const form = new FormData();
-  form.set("case", JSON.stringify(payload));
-  for (const file of files) form.append("files", file);
-  return coreFetch("/api/core/v1/cases/with-files", { method: "POST", body: form });
+export async function startPipeline(
+  caseId: string,
+  stages: PipelineStageInput[],
+): Promise<PipelineRun> {
+  return unwrapCore(
+    await coreClient.POST("/v1/cases/{case_id}/pipelines", {
+      params: { path: { case_id: caseId } },
+      body: { stages },
+    }),
+  );
 }
 
-export function startPipeline(caseId: string, stages: PipelineStageInput[]): Promise<PipelineRun> {
-  return coreFetchJson<PipelineRun>(`/api/core/v1/cases/${encodeURIComponent(caseId)}/pipelines`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ stages }),
-  });
-}
-
-function fetchPipeline(pipelineId: string, signal?: AbortSignal): Promise<PipelineRun> {
-  return coreFetchJson<PipelineRun>(`/api/core/v1/pipelines/${encodeURIComponent(pipelineId)}`, {
-    signal,
-  });
+async function fetchPipeline(pipelineId: string, signal?: AbortSignal): Promise<PipelineRun> {
+  return unwrapCore(
+    await coreClient.GET("/v1/pipelines/{pipeline_id}", {
+      params: { path: { pipeline_id: pipelineId } },
+      signal,
+    }),
+  );
 }
 
 export async function fetchCasePipeline(pipelineId: string, caseId: string, signal?: AbortSignal) {
@@ -99,7 +138,7 @@ export async function fetchCasePipeline(pipelineId: string, caseId: string, sign
   return { run, checkpoint };
 }
 
-export function createApproval(
+export async function createApproval(
   payload: {
     case_id: string;
     stage_name: string;
@@ -107,20 +146,27 @@ export function createApproval(
   },
   headers?: HeadersInit,
 ): Promise<ApprovalTask> {
-  return coreFetchJson<ApprovalTask>("/api/core/v1/approvals", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(payload),
-  });
+  return unwrapCore(
+    await coreClient.POST("/v1/approvals", {
+      body: payload,
+      headers,
+    }),
+  );
 }
 
-export function fetchApproval(approvalId: string, signal?: AbortSignal): Promise<ApprovalTask> {
-  return coreFetchJson<ApprovalTask>(`/api/core/v1/approvals/${encodeURIComponent(approvalId)}`, {
-    signal,
-  });
+export async function fetchApproval(
+  approvalId: string,
+  signal?: AbortSignal,
+): Promise<ApprovalTask> {
+  return unwrapCore(
+    await coreClient.GET("/v1/approvals/{approval_id}", {
+      params: { path: { approval_id: approvalId } },
+      signal,
+    }),
+  );
 }
 
-export function submitMakerReview(
+export async function submitMakerReview(
   approvalId: string,
   payload: {
     overrides: Array<{ field_path: string; after_value: unknown; reason: string }>;
@@ -128,31 +174,29 @@ export function submitMakerReview(
   },
   headers?: HeadersInit,
 ): Promise<ApprovalTask> {
-  return coreFetchJson<ApprovalTask>(
-    `/api/core/v1/approvals/${encodeURIComponent(approvalId)}/make`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify(payload),
-    },
+  return unwrapCore(
+    await coreClient.POST("/v1/approvals/{approval_id}/make", {
+      params: { path: { approval_id: approvalId } },
+      body: payload,
+      headers,
+    }),
   );
 }
 
-export function submitCheckerDecision(
+export async function submitCheckerDecision(
   approvalId: string,
   payload: { decision: FourEyesDecision; note: string; expected_updated_at: string },
   headers?: HeadersInit,
 ): Promise<ApprovalTask> {
-  return coreFetchJson<ApprovalTask>(
-    `/api/core/v1/approvals/${encodeURIComponent(approvalId)}/check`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify(payload),
-    },
+  return unwrapCore(
+    await coreClient.POST("/v1/approvals/{approval_id}/check", {
+      params: { path: { approval_id: approvalId } },
+      body: payload,
+      headers,
+    }),
   );
 }
 
-export function verifyAuditChain(signal?: AbortSignal): Promise<AuditChainVerification> {
-  return coreFetchJson<AuditChainVerification>("/api/core/v1/audit-events/verify", { signal });
+export async function verifyAuditChain(signal?: AbortSignal): Promise<AuditChainVerification> {
+  return unwrapCore(await coreClient.GET("/v1/audit-events/verify", { signal }));
 }

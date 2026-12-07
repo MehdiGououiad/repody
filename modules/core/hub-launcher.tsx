@@ -7,15 +7,14 @@ import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
 import { useCan } from "@/components/auth/access-context";
-import { CardHeader, card } from "@/components/dashboard/insights";
 import { Page, Section } from "@/components/layout/page";
 import { AnimatedNumber } from "@/components/shared/animated-number";
+import { CardHeader, card } from "@/components/shared/card";
 import { Figure } from "@/components/shared/figure";
 import { Button } from "@/components/ui/button";
 import { StatusGlyph } from "@/components/ui/status-glyph";
-import { browserFetch } from "@/lib/api/browser";
-import { reviewCount } from "@/lib/audits/review";
-import type { Dashboard } from "@/lib/types";
+import { listWorkflows } from "@/lib/api/core-workflows";
+import type { CoreWorkflowSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useEntitlements, useHasCore, useHasModule } from "./entitlement-context";
 import {
@@ -32,26 +31,10 @@ const HUB_REFRESH_MS = 15_000;
 type ServiceResult<T> = { ok: true; data: T } | { ok: false; data: null };
 
 type HubSnapshot = {
-  idp: ServiceResult<Dashboard | null> | null;
+  workflows: ServiceResult<CoreWorkflowSummary[]> | null;
   fraud: ServiceResult<FraudAnalysesResponse> | null;
   core: ServiceResult<PlatformSummary> | null;
 };
-
-async function fetchIdpDashboard(): Promise<Dashboard> {
-  const { data, response } = await browserFetch.GET("/v1/dashboard");
-  if (!response.ok || !data) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-  return data;
-}
-
-async function fetchIdpLive(): Promise<null> {
-  const response = await fetch("/api/v1/healthz/live", { cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-  return null;
-}
 
 function settled<T>(result: PromiseSettledResult<T> | undefined): ServiceResult<T> | null {
   if (!result) return null;
@@ -61,15 +44,14 @@ function settled<T>(result: PromiseSettledResult<T> | undefined): ServiceResult<
 
 async function fetchHubSnapshot(opts: {
   idp: boolean;
-  idpMetrics: boolean;
   fraud: boolean;
   core: boolean;
 }): Promise<HubSnapshot> {
   const tasks: Array<Promise<unknown>> = [];
-  const slots: Array<"idp" | "fraud" | "core"> = [];
+  const slots: Array<"workflows" | "fraud" | "core"> = [];
   if (opts.idp) {
-    slots.push("idp");
-    tasks.push(opts.idpMetrics ? fetchIdpDashboard() : fetchIdpLive());
+    slots.push("workflows");
+    tasks.push(listWorkflows());
   }
   if (opts.fraud) {
     slots.push("fraud");
@@ -80,12 +62,12 @@ async function fetchHubSnapshot(opts: {
     tasks.push(fetchPlatformSummary());
   }
   const results = await Promise.allSettled(tasks);
-  const bySlot: Partial<Record<"idp" | "fraud" | "core", PromiseSettledResult<unknown>>> = {};
+  const bySlot: Partial<Record<"workflows" | "fraud" | "core", PromiseSettledResult<unknown>>> = {};
   for (const [idx, slot] of slots.entries()) {
     bySlot[slot] = results[idx];
   }
   return {
-    idp: settled(bySlot.idp as PromiseSettledResult<Dashboard | null> | undefined),
+    workflows: settled(bySlot.workflows as PromiseSettledResult<CoreWorkflowSummary[]> | undefined),
     fraud: settled(bySlot.fraud as PromiseSettledResult<FraudAnalysesResponse> | undefined),
     core: settled(bySlot.core as PromiseSettledResult<PlatformSummary> | undefined),
   };
@@ -134,7 +116,6 @@ export function HubLauncher() {
   const hasIdp = useHasModule("idp");
   const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
-  const canReadMetrics = useCan("metrics:read");
   const canWriteWorkflow = useCan("workflow:write");
   const canVerifyAudit = useCan("clients:manage");
   const t = useTranslations("workspaces");
@@ -143,23 +124,19 @@ export function HubLauncher() {
   const [verifying, setVerifying] = useState(false);
   const [chainResult, setChainResult] = useState<CoreAuditChainVerification | null>(null);
 
-  const queryIdp = hasIdp && canReadMetrics;
-  const kpiCount = (queryIdp ? 2 : 0) + (hasFraud ? 2 : 0) + (hasCore ? 2 : 0);
+  const kpiCount = (hasFraud ? 2 : 0) + (hasCore ? 2 : 0);
   const { data: snapshot } = useQuery({
-    queryKey: ["hub", "snapshot", hasIdp, queryIdp, hasFraud, hasCore],
-    queryFn: () =>
-      fetchHubSnapshot({ idp: hasIdp, idpMetrics: queryIdp, fraud: hasFraud, core: hasCore }),
+    queryKey: ["hub", "snapshot", hasIdp, hasFraud, hasCore],
+    queryFn: () => fetchHubSnapshot({ idp: hasIdp, fraud: hasFraud, core: hasCore }),
     refetchInterval: (query) => (query.state.status === "error" ? false : HUB_REFRESH_MS),
     retry: false,
   });
 
   const integer = useCallback((value: number) => format.number(Math.round(value)), [format]);
 
-  const idpOnline = snapshot?.idp?.ok ?? false;
-  const idpData = snapshot?.idp?.ok ? snapshot.idp.data : null;
-  const idpRuns7d = idpData?.kpis.find((kpi) => kpi.id === "auditsWeek")?.value ?? 0;
-  const idpToReview = idpData ? reviewCount(idpData.performanceSeries) : 0;
-  const idpInFlight = (idpData?.queue.runningRuns ?? 0) + (idpData?.queue.queuedRuns ?? 0);
+  const idpOnline = snapshot?.workflows?.ok ?? false;
+  const workflowsList = snapshot?.workflows?.ok ? snapshot.workflows.data : [];
+  const publishedWorkflows = workflowsList.filter((w) => w.published_version != null).length;
 
   const fraudOnline = snapshot?.fraud?.ok ?? false;
   const fraudData = snapshot?.fraud?.ok ? snapshot.fraud.data : null;
@@ -254,41 +231,6 @@ export function HubLauncher() {
 
         {kpiCount > 0 ? (
           <div className={cn(card, "grid", kpiGridClass(kpiCount))}>
-            {queryIdp ? (
-              <>
-                <Figure
-                  label={t("hubLive.kpiIdpRuns")}
-                  value={idpOnline ? <AnimatedNumber value={idpRuns7d} format={integer} /> : "—"}
-                  foot={
-                    idpOnline ? (
-                      <Link href="/dashboard" className="text-xs text-ink-3 hover:text-ink">
-                        {t("hubLive.kpiInFlight", { count: idpInFlight })}
-                      </Link>
-                    ) : (
-                      <span className="text-xs text-ink-3">{t("hubLive.serviceOffline")}</span>
-                    )
-                  }
-                />
-                <Figure
-                  label={t("hubLive.kpiIdpReview")}
-                  value={idpOnline ? <AnimatedNumber value={idpToReview} format={integer} /> : "—"}
-                  tone={idpOnline && idpToReview > 0 ? "text-fail-ink" : undefined}
-                  foot={
-                    idpOnline ? (
-                      <Link
-                        href="/audits?outcome=review"
-                        className="text-xs text-ink-3 hover:text-ink"
-                      >
-                        {t("hubLive.openQueue")}
-                      </Link>
-                    ) : (
-                      <span className="text-xs text-ink-3">{t("hubLive.serviceOffline")}</span>
-                    )
-                  }
-                />
-              </>
-            ) : null}
-
             {hasFraud ? (
               <>
                 <Figure
@@ -374,30 +316,29 @@ export function HubLauncher() {
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusGlyph
                       status={
-                        snapshot?.idp === undefined ? "waiting" : idpOnline ? "live" : "failed"
+                        snapshot?.workflows === undefined
+                          ? "waiting"
+                          : idpOnline
+                            ? "live"
+                            : "failed"
                       }
                     />
                     <h3 className="text-[14px] font-semibold text-ink">{t("idp")}</h3>
-                    {snapshot?.idp && !idpOnline ? (
+                    {snapshot?.workflows && !idpOnline ? (
                       <span className="text-xs text-fail-ink">{t("hubLive.serviceOffline")}</span>
                     ) : null}
                   </div>
                   <p className="max-w-2xl text-[13px] text-ink-3">{t("idpDesc")}</p>
-                  {queryIdp && idpOnline && idpData ? (
+                  {idpOnline ? (
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-0.5">
                       <MetricPill
-                        label={t("hubLive.kpiIdpRuns")}
-                        value={format.number(idpRuns7d)}
+                        label={t("hubLive.workflowsTotal")}
+                        value={format.number(workflowsList.length)}
                       />
                       <MetricPill
-                        label={t("hubLive.kpiIdpReview")}
-                        value={format.number(idpToReview)}
-                        tone={idpToReview > 0 ? "fail" : "pass"}
-                      />
-                      <MetricPill
-                        label={t("hubLive.activeQueue")}
-                        value={format.number(idpInFlight)}
-                        tone={idpInFlight > 0 ? "warn" : "neutral"}
+                        label={t("hubLive.workflowsPublished")}
+                        value={format.number(publishedWorkflows)}
+                        tone={publishedWorkflows > 0 ? "pass" : "neutral"}
                       />
                     </div>
                   ) : null}
@@ -409,7 +350,7 @@ export function HubLauncher() {
                       <span>{t("hubLive.newWorkflow")}</span>
                     </Button>
                   ) : null}
-                  <Button variant="secondary" size="sm" render={<Link href="/dashboard" />}>
+                  <Button variant="secondary" size="sm" render={<Link href="/workflows" />}>
                     <span>{t("openWorkspace")}</span>
                     <ArrowRight aria-hidden />
                   </Button>

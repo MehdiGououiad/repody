@@ -2,7 +2,6 @@
 
 import {
   Menu,
-  MenuCheckboxItem,
   MenuContent as MenuContentPrimitive,
   MenuGroup,
   MenuGroupLabel as MenuGroupLabelPrimitive,
@@ -42,23 +41,6 @@ function MenuItem({
   );
 }
 
-function MenuCheck({
-  className,
-  children,
-  ...props
-}: Omit<React.ComponentProps<typeof MenuCheckboxItem>, "children"> & {
-  children: React.ReactNode;
-}) {
-  return (
-    <MenuCheckboxItem className={partClass(cn(popupItem, "pe-7"), className)} {...props}>
-      {children}
-      <MenuItemIndicator className="absolute end-2">
-        <Check />
-      </MenuItemIndicator>
-    </MenuCheckboxItem>
-  );
-}
-
 function MenuRadio({
   className,
   children,
@@ -90,7 +72,6 @@ function MenuSeparator({
 
 export {
   Menu,
-  MenuCheck,
   MenuContent,
   MenuGroup,
   MenuGroupLabel,

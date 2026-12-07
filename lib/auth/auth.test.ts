@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { initials } from "@/lib/auth/account";
-import { acceptsWorkflowKey, safeCallbackUrl } from "@/lib/auth/public-paths";
+import { isPublicCorePath, isPublicPage, safeCallbackUrl } from "@/lib/auth/public-paths";
 
 describe("initials", () => {
   it("use the name, else the email", () => {
@@ -9,23 +9,32 @@ describe("initials", () => {
   });
 });
 
-describe("workflow API keys", () => {
-  it("start a run and read it, and nothing else", () => {
-    expect(acceptsWorkflowKey("POST", "/api/v1/workflows/wf-1/runs")).toBe(true);
-    expect(acceptsWorkflowKey("GET", "/api/v1/runs/run-1")).toBe(true);
-    expect(acceptsWorkflowKey("GET", "/api/v1/workflows/wf-1/runs")).toBe(false);
-    expect(acceptsWorkflowKey("DELETE", "/api/v1/runs/run-1")).toBe(false);
-    expect(acceptsWorkflowKey("GET", "/api/v1/runs/run-1/extra")).toBe(false);
-    expect(acceptsWorkflowKey("GET", "/api/v1/audits/run-1")).toBe(false);
-    expect(acceptsWorkflowKey("GET", "/api/v1/workflows")).toBe(false);
+describe("public paths", () => {
+  it("allows only health checks and access requests without a session", () => {
+    expect(isPublicCorePath("/v1/healthz")).toBe(true);
+    expect(isPublicCorePath("/v1/healthz/live")).toBe(true);
+    expect(isPublicCorePath("/v1/access-requests")).toBe(true);
+    expect(isPublicCorePath("/v1/workflows")).toBe(false);
+    expect(isPublicCorePath("/v1/cases")).toBe(false);
+    expect(isPublicCorePath("/v1/admin/tenants")).toBe(false);
+  });
+
+  it("identifies public pages", () => {
+    expect(isPublicPage("/login")).toBe(true);
+    expect(isPublicPage("/logout")).toBe(true);
+    expect(isPublicPage("/unauthorized")).toBe(true);
+    expect(isPublicPage("/cases")).toBe(false);
+    expect(isPublicPage("/workflows")).toBe(false);
   });
 });
 
 describe("the callback after signing in", () => {
   const backslash = String.fromCharCode(92);
 
-  it("keeps a path of this site", () => {
-    expect(safeCallbackUrl("/audits/run-1?tab=rules#r2")).toBe("/audits/run-1?tab=rules#r2");
+  it("keeps a path of this site including query strings", () => {
+    expect(safeCallbackUrl("/cases/case-1?approvalId=apr-1#review")).toBe(
+      "/cases/case-1?approvalId=apr-1#review",
+    );
     expect(safeCallbackUrl("/workflows")).toBe("/workflows");
   });
 

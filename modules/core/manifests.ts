@@ -14,7 +14,7 @@ export const PLATFORM_MANIFESTS: readonly ModuleManifest[] = [
   {
     id: "idp",
     labelKey: "idp",
-    basePath: "/dashboard",
+    basePath: "/workflows",
   },
   {
     id: "fraud",
@@ -41,5 +41,5 @@ export function resolveActiveWorkspace(pathname: string, state: EntitlementState
   if (pathname === "/cases" || pathname.startsWith("/cases/")) return "cases";
   if (hasModule(state, "idp")) return "idp";
   if (hasModule(state, "fraud")) return "fraud";
-  return "idp";
+  return "cases";
 }

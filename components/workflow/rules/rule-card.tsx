@@ -12,14 +12,7 @@ import { StatusGlyph } from "@/components/ui/status-glyph";
 import { catalog } from "@/lib/catalog";
 import { docColor } from "@/lib/doc-color";
 import { fieldOptions, tableOptions } from "@/lib/rules/document-fields";
-import type {
-  DocumentDef,
-  RuleCheck,
-  RuleScope,
-  RuleSeverity,
-  RunAuditRule,
-  WorkflowRule,
-} from "@/lib/types";
+import type { DocumentDef, RuleCheck, RuleScope, RuleSeverity, WorkflowRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ConditionBuilder } from "./condition-builder";
 import { ScopeToggle } from "./scope-toggle";
@@ -30,7 +23,6 @@ export function RuleCard({
   rule,
   documents,
   validation,
-  result,
   onSwitchFieldToNumber,
   onChange,
   onRemove,
@@ -38,7 +30,6 @@ export function RuleCard({
   rule: WorkflowRule;
   documents: DocumentDef[];
   validation?: RuleCheck;
-  result?: RunAuditRule;
   onSwitchFieldToNumber?: (fieldName: string) => void;
   onChange: (patch: Partial<WorkflowRule>) => void;
   onRemove: () => void;
@@ -91,23 +82,6 @@ export function RuleCard({
           aria-label={t("ruleName")}
           className="h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[14px] font-semibold text-ink outline-none transition-colors duration-100 placeholder:text-ink-4 hover:bg-hover focus-visible:bg-field focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] focus-visible:outline-none"
         />
-        {result ? (
-          <span
-            title={result.detail || undefined}
-            className={cn(
-              "inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium",
-              result.status === "passed" && "bg-pass-wash text-pass-ink",
-              result.status === "failed" && "bg-fail-wash text-fail-ink",
-              result.status === "skipped" && "bg-selected text-ink-3",
-            )}
-          >
-            <StatusGlyph
-              status={result.status === "skipped" ? "waiting" : result.status}
-              className="size-3"
-            />
-            {t(`onSample.${result.status}`)}
-          </span>
-        ) : null}
         <ScopeToggle scope={rule.scope} onChange={switchScope} canCross={documents.length >= 2} />
         <Menu
           onAction={async () => {

@@ -2,7 +2,7 @@ import { CircleAlert } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import type { Access } from "@/lib/types";
 
-/** A client's users see this before their runs are refused: few credits are left. */
+/** A tenant's users see this before extractions are refused (402): few credits are left. */
 export async function CreditsBanner({ access }: { access: Access }) {
   const credits = access.credits;
   if (!credits?.low) return null;
@@ -15,7 +15,7 @@ export async function CreditsBanner({ access }: { access: Access }) {
     >
       <CircleAlert className="size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0 truncate">
-        {credits.balance > 0 ? t("low", { balance: credits.balance }) : t("none")}
+        {credits.available > 0 ? t("low", { balance: credits.available }) : t("none")}
       </span>
     </div>
   );

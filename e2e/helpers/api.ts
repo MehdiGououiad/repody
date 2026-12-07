@@ -12,10 +12,4 @@ export function apiAuthHeaders(extra?: Record<string, string>): Record<string, s
   return { ...authHeaders(), ...extra };
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(`${API}/v1${path}`, { headers: authHeaders() });
-  if (!res.ok) throw new Error(`GET ${path} → ${res.status}`);
-  return res.json() as Promise<T>;
-}
-
 export { API };

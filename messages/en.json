@@ -79,201 +79,8 @@
     "saveFailed": "Could not save workflow",
     "deleteWarning": "This action cannot be undone.",
     "copyFailed": "Could not copy",
-    "notAllowed": "Your role does not allow this."
-  },
-  "runProgress": {
-    "queueWaiting": "Waiting in queue…",
-    "queueOrdered": "It starts as soon as a worker is free; each client's runs take turns with the others'.",
-    "steps": {
-      "queue": "Queued for a worker",
-      "model": "Wake the model",
-      "modelWaking": "GPU waking up",
-      "modelReady": "Model ready",
-      "modelStarted": "GPU started",
-      "modelWakingHint": "Starting the model: usually under a minute, up to 5 minutes the first time after an update.",
-      "modelStartedHint": "The GPU was asleep; it stays awake for a minute after the last document.",
-      "waiting": "Waiting for a worker…",
-      "complete": "All steps done",
-      "document": "Document",
-      "extract": "Extract · {document}",
-      "rules": "{count, plural, one {Check # rule} other {Check # rules}}",
-      "finalize": "Save the audit report",
-      "extracted": "{count, plural, =0 {No field extracted} one {# field extracted} other {# fields extracted}}",
-      "extractFailed": "Extraction failed — the report shows why"
-    }
-  },
-  "dashboard": {
-    "title": "Overview",
-    "offlineTitle": "The API is unreachable",
-    "offlineHint": "Runs and numbers appear once the API answers. Workflows can still be edited.",
-    "offlineCta": "Open workflows",
-    "viewAll": "View all",
-    "workflows": {
-      "neverRun": "Not run yet"
-    },
-    "kpi": {
-      "deltaPoints": "{delta} pts",
-      "vsLastWeek": "vs last week",
-      "same": "Same as last week"
-    },
-    "getStarted": {
-      "title": "Set up your first workflow",
-      "cta": "Create a workflow"
-    },
-    "nothingToReview": "Nothing needs review",
-    "queueTitle": "To review",
-    "queueHint": "Rejected runs and runs to check, newest first.",
-    "toReview": "to review",
-    "pulse": {
-      "running": "{count, plural, =0 {Nothing running} one {# running} other {# running}}",
-      "queued": "{count, plural, one {# queued} other {# queued}}",
-      "modelAwake": "Model awake",
-      "modelAsleep": "Model asleep",
-      "modelDown": "Model unreachable",
-      "updated": "Updated"
-    },
-    "stats": {
-      "runs": "Runs · 7 days",
-      "passRate": "Pass rate",
-      "toReview": "To review · 7 days",
-      "duration": "Median duration",
-      "p95": "p95 {value}",
-      "extraction": "extraction {value}",
-      "api": "Through the API",
-      "apiSplit": "{api} API · {test} tests",
-      "reviewSplit": "{failed} rejected · {warning} to check",
-      "noRunsYet": "No runs this week"
-    },
-    "volume": {
-      "title": "Volume · 14 days",
-      "hint": "Each day by outcome. Click a day for its runs.",
-      "passed": "Passed",
-      "warning": "To review",
-      "failed": "Failed",
-      "bar": "{day}: {runs, plural, =0 {no runs} one {# run} other {# runs}}"
-    },
-    "activity": {
-      "title": "Recent activity",
-      "empty": "No runs yet."
-    },
-    "workflowsTable": {
-      "title": "Workflows",
-      "activity": "7 days",
-      "runs": "Runs",
-      "passRate": "Pass rate",
-      "duration": "Duration",
-      "lastRun": "Last run"
-    },
-    "hours": {
-      "title": "Activity by hour",
-      "hint": "Runs per hour over the last 7 days, in your local time.",
-      "less": "Less",
-      "more": "More",
-      "cell": "{day} {hour}:00: {runs, plural, =0 {no runs} one {# run} other {# runs}}",
-      "peak": "Peak: {day} around {hour}:00"
-    },
-    "documents": {
-      "title": "Documents read",
-      "hint": "Last 7 days.",
-      "documents": "{count, plural, one {# document} other {# documents}}",
-      "pages": "{count, plural, one {# page} other {# pages}}",
-      "empty": "No documents read this week."
-    }
-  },
-  "audits": {
-    "title": "Runs",
-    "report": {
-      "exportPdf": "Print",
-      "exportCsv": "CSV",
-      "api": "API",
-      "extractedData": "Fields",
-      "validationRules": "Rules",
-      "passed": "Passed",
-      "failed": "Failed",
-      "skipped": "Skipped",
-      "fieldsExtracted": "{count, plural, one {# field} other {# fields}}",
-      "rulesPassed": "{passed} of {total, plural, one {# rule passed} other {# rules passed}}",
-      "fieldsToCheck": "{count, plural, one {# field to check} other {# fields to check}}",
-      "allRulesPassed": "Passed",
-      "validationFailed": "Rejected",
-      "reviewRequired": "Needs review",
-      "intra": "Within a document",
-      "cross": "Across two documents",
-      "reject": "Reject",
-      "flag": "Flag",
-      "docExtracted": "{done} of {total} found",
-      "extractionFailed": "The document could not be read",
-      "unconfirmed": "Read differently a second time: {value}",
-      "diffCell": "row {row}, {column}: {value}",
-      "diffItem": "item {item}: {value}",
-      "diffRows": "{second, plural, one {# row} other {# rows}} instead of {first}",
-      "diffItems": "{second, plural, one {# item} other {# items}} instead of {first}",
-      "diffMore": "and {count} more",
-      "diffJoin": "; ",
-      "toCheck": "To check",
-      "secondReadFailed": "Not double-checked: the second read of this document failed, so check its values.",
-      "viaApi": "via API",
-      "viaTest": "test run",
-      "notFound": "Not found",
-      "pagesTruncated": "Only {sent} of {total} pages were read",
-      "timing": {
-        "model": "Model and queue",
-        "extraction": "Extraction",
-        "rules": "Rules"
-      },
-      "pages": "{count, plural, one {# page} other {# pages}}",
-      "page": "Page {page}",
-      "copyId": "Copy the id",
-      "copied": "Id copied",
-      "noPreview": "No preview",
-      "resize": "Resize the document",
-      "rawOutput": "Raw model output",
-      "openInFraud": "Fraud scan",
-      "startPipeline": "Approval pipeline"
-    },
-    "table": {
-      "empty": "No matching runs",
-      "total": "{total, plural, =0 {No runs} one {# run} other {# runs}}",
-      "page": "Page {page} of {pages}",
-      "previous": "Previous page",
-      "next": "Next page"
-    },
-    "filters": {
-      "searchPlaceholder": "Search runs",
-      "status": "Status",
-      "allStatuses": "All",
-      "workflow": "Workflow",
-      "clearAll": "Clear filters",
-      "day": "Day",
-      "clearSearch": "Clear the search",
-      "remove": "Remove filter",
-      "review": "To review"
-    },
-    "status": {
-      "passed": "Passed",
-      "failed": "Failed",
-      "warning": "Needs review"
-    },
-    "exportCsv": "Export CSV",
-    "row": {
-      "fields": "{count, plural, one {# field} other {# fields}}",
-      "noFields": "Nothing extracted",
-      "unchecked": "Not checked: {rule}",
-      "unconfirmed": "{count, plural, one {# field to check} other {# fields to check}}",
-      "source": {
-        "api": "API",
-        "test": "Test"
-      }
-    },
-    "emptyTitle": "No runs yet",
-    "emptyHint": "Runs appear here when a workflow processes documents, from a test or the API.",
-    "emptyCta": "Open workflows",
-    "emptyFilteredHint": "No run matches these filters.",
-    "groups": {
-      "today": "Today",
-      "yesterday": "Yesterday"
-    },
-    "live": "Updated live"
+    "notAllowed": "Your role does not allow this.",
+    "confirm": "Confirm"
   },
   "workflows": {
     "status": {
@@ -293,11 +100,41 @@
       "select": "select"
     },
     "builder": {
+      "core": {
+        "newLegacy": "New legacy workflow",
+        "catalogTitle": "Core workflows",
+        "catalogEmpty": "Create a workflow to save and publish it in Core.",
+        "draft": "Draft",
+        "published": "Version {version} published",
+        "publishTitle": "Publish workflow",
+        "publishHint": "Publish this draft to make it available in the case drawer.",
+        "publishedHint": "Cases use an immutable published version. Publish again to release draft changes.",
+        "publishAction": "Publish version",
+        "publishing": "Publishing?",
+        "previewTitle": "Test this draft",
+        "previewHint": "Attach a sample for each template. Core saves the test results on a case you can open from here.",
+        "previewName": "Workflow test ? {name}",
+        "previewAction": "Run draft test",
+        "previewStarting": "Starting test?",
+        "openPreview": "Open test case",
+        "previewFilesMissing": "Core did not return the uploaded samples for this test.",
+        "advancedRules": "This workflow uses rules that the browser editor cannot represent. Edit the definition through the Core API.",
+        "copyName": "{name} (copy)",
+        "duplicated": "Duplicated as {name}",
+        "archived": "Archived {name}",
+        "revision": "rev {revision}",
+        "actionsFor": "Actions for {name}",
+        "duplicate": "Duplicate",
+        "archive": "Archive",
+        "archiveTitle": "Archive \"{name}\"?",
+        "archiveHint": "The workflow will be hidden from the catalog. Existing cases and versions remain intact."
+      },
       "steps": {
         "navTitle": "Steps",
         "blockedHint": "Add a field to a document first",
         "fields": "Fields",
         "rules": "Rules",
+        "previewPublish": "Preview & publish",
         "testDeploy": "Test & deploy",
         "continueBlockedSchema": "Add at least one field to a document to test it.",
         "backTo": "Back to {step}",
@@ -749,7 +586,17 @@
     },
     "emptyTitle": "No workflows yet",
     "emptyHint": "A workflow names the documents you receive, the fields to read from them, and the rules they must pass.",
-    "count": "{count, plural, one {# workflow} other {# workflows}}"
+    "count": "{count, plural, one {# workflow} other {# workflows}}",
+    "searchPlaceholder": "Search workflows…",
+    "filterStatus": "Filter by status",
+    "filters": {
+      "all": "All",
+      "published": "Published",
+      "draft": "Drafts"
+    },
+    "edit": "Edit",
+    "noMatches": "No workflows match these filters.",
+    "createFirst": "Create workflow"
   },
   "settings": {
     "model": "Document model",
@@ -781,32 +628,10 @@
     "status": "Statuses",
     "actions": "Actions",
     "access": {
-      "title": "Your access",
-      "hint": "What your role lets you do. Your administrator manages roles in Keycloak.",
-      "role": "Role",
-      "noRole": "None",
-      "allowed": "Allowed",
-      "notAllowed": "Not allowed",
-      "account": "Client",
-      "credits": "Credits",
-      "creditsLeft": "{balance, plural, one {# page left} other {# pages left}}",
-      "permissions": {
-        "workflow:read": "See workflows",
-        "workflow:write": "Create and edit workflows",
-        "workflow:deploy": "Publish workflows",
-        "workflow:delete": "Delete workflows",
-        "run:read": "See runs and reports",
-        "run:execute": "Run documents and stop runs",
-        "metrics:read": "See the overview and platform details",
-        "credits:grant": "Give credits to clients",
-        "clients:manage": "Manage clients and their users"
-      },
-      "roles": {
-        "viewer": "Viewer",
-        "operator": "Operator",
-        "admin": "Admin",
-        "platform_admin": "Platform admin"
-      }
+      "title": "Workspace access",
+      "hint": "Your signed-in identity and effective capabilities in Repody Core.",
+      "subject": "Subject",
+      "capabilities": "Capabilities"
     },
     "entitlements": {
       "title": "Licensed modules",
@@ -824,6 +649,14 @@
       "idp": "IDP Agent",
       "fraud": "Fraud Shield",
       "pipelines": "Pipelines & Approvals"
+    },
+    "credits": {
+      "title": "Extraction credits",
+      "hint": "Balance and extraction pages recorded by Repody Core for your account.",
+      "balance": "Balance",
+      "available": "Available",
+      "held": "Reserved",
+      "pagesCharged": "Pages charged"
     }
   },
   "error": {
@@ -870,45 +703,9 @@
       "close": "Close service health"
     }
   },
-  "operations": {
-    "live": "Live",
-    "inFlight": "In flight",
-    "inFlightHint": "Queued and running runs, with their current step.",
-    "nothingInFlight": "Nothing running. New runs show up here as soon as they are sent.",
-    "errors": "Errors · 24 h",
-    "errorsHint": "Runs that could not finish.",
-    "noErrors": "No errors in the last 24 hours.",
-    "throughput": "Throughput · 24 h",
-    "throughputHint": "Runs finished per hour.",
-    "model": "Model",
-    "modelAwake": "Awake",
-    "modelAsleep": "Asleep, starts on demand",
-    "modelDown": "Unreachable",
-    "running": "Running",
-    "queued": "Queued",
-    "median": "Median duration",
-    "p95": "p95",
-    "waiting": "Waiting for",
-    "done": "Finished",
-    "failed": "Errored",
-    "cancel": "Stop",
-    "cancelTitle": "Stop this run?",
-    "cancelHint": "It fails with your name on it. Files already sent stay with the run.",
-    "cancelled": "Run stopped",
-    "keep": "Keep running",
-    "cancelFailed": "Could not stop the run"
-  },
   "admin": {
     "title": "Admin",
-    "notConfigured": "Managing clients needs Keycloak's repody-admin account (AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET). Credits and spend work without it. See deploy/ENV.md, Admin area.",
-    "spend": "GPU spend",
-    "spendHint": "Since {since}, from model time at ${rate}/h: an estimate; Modal's bill is the truth.",
-    "spendDollars": "Estimated cost",
-    "spendRuns": "Runs",
-    "spendPages": "Pages read",
-    "spendModel": "Model minutes",
     "clients": "Clients",
-    "clientsHint": "Each client is a Keycloak group: its users see only its work and spend its credits. A warning shows under {threshold} credits.",
     "newClient": "New client",
     "newClientHint": "Creates the Keycloak group its users will belong to.",
     "clientSlug": "Name",
@@ -916,39 +713,20 @@
     "create": "Create",
     "clientCreated": "{account} created",
     "noClients": "No clients yet. Create one, invite its users, then give it credits.",
-    "client": "Client",
     "users": "Users",
     "balance": "Balance",
-    "recentRuns": "Runs, 30 days",
-    "recentPages": "Pages, 30 days",
-    "workflows": "Workflows",
-    "noGroup": "no Keycloak group",
-    "activeOf": "{active} of {total} active",
-    "heldShort": "{held} held",
-    "workflowsTitle": "Workflow owners",
-    "workflowsHint": "Shared workflows are read-only for every client. Give one to a client so its users can edit and run it.",
-    "noWorkflows": "No workflows yet.",
-    "shared": "Shared (read-only)",
-    "assignTo": "Owner of {name}",
-    "assigned": "{name} now belongs to {account}",
-    "unassigned": "The workflow is shared again",
     "auditLog": "Audit log",
     "auditLogHint": "Every change made here: who, to which client, and when.",
     "noEvents": "Nothing yet.",
     "actions": {
       "client_created": "Client created",
-      "client_disabled": "Client disabled",
-      "client_enabled": "Client enabled",
       "user_invited": "User invited",
-      "user_role_changed": "Role changed",
-      "user_disabled": "User disabled",
-      "user_enabled": "User enabled",
       "user_password_reset": "Password reset",
       "user_removed": "User removed",
       "credits_granted": "Credits granted",
-      "workflow_assigned": "Workflow owner changed",
       "request_approved": "Request approved",
-      "request_declined": "Request declined"
+      "request_declined": "Request declined",
+      "user_updated": "User updated"
     },
     "roles": {
       "viewer": "Viewer",
@@ -956,16 +734,12 @@
       "admin": "Admin"
     },
     "grantCredits": "Give credits",
-    "grantHint": "1 credit is one page read by the model, plus the run fee. A negative amount takes credits back.",
     "credits": "Credits",
-    "creditsHint": "200 credits cost about $1 of GPU at most.",
     "note": "Note",
     "notePlaceholder": "Trial, invoice 2026-14, refund…",
     "grant": "Give",
-    "takeBack": "Take back",
     "less": "Less",
     "more": "More",
-    "granted": "{account} now has {balance} credits",
     "inviteUser": "Invite user",
     "inviteHint": "They join {account}. You get a temporary password to send them; at their first sign-in they choose their own.",
     "email": "Email",
@@ -980,24 +754,6 @@
     "copyPassword": "Copy the password",
     "copied": "Copied",
     "passwordDone": "Done",
-    "clientActions": "Client actions",
-    "enableAll": "Enable every user",
-    "disableAll": "Disable every user",
-    "disableTitle": "Disable every user of {account}?",
-    "disableHint": "Nobody of this client can sign in until you enable them again. Their work and credits stay.",
-    "clientDisabled": "Every user is disabled",
-    "clientEnabled": "Every user is enabled",
-    "detailStats": "{held} held by runs in progress · {runs} runs and {pages} pages in 30 days",
-    "ledger": "Credit history",
-    "ledgerHint": "Grants and runs, newest first. A run holds its estimate until it ends.",
-    "noLedger": "No credits given or spent yet.",
-    "when": "When",
-    "entry": "Entry",
-    "pages": "Pages",
-    "grantEntry": "Credits given",
-    "runEntry": "Run",
-    "runHeld": "Run in progress (held)",
-    "noClientWorkflows": "No workflows of its own. Give it one in Admin, Workflow owners.",
     "noUsers": "No users yet.",
     "name": "Name",
     "status": "Status",
@@ -1018,12 +774,13 @@
     "inviteConfirm": "Creates a user in {account} and shows their temporary password",
     "resetConfirm": "Replaces the password of {email} with a temporary one",
     "requests": "Access requests",
-    "requestsHint": "From the site's form. Approving creates the client (or reuses it), invites the person with a one-time password and gives starting credits.",
+    "requestsHint": "Review requests from the contact form and grant access.",
     "noRequests": "No requests yet.",
     "requestStatus": {
       "new": "Waiting",
       "approved": "Approved",
-      "declined": "Declined"
+      "declined": "Declined",
+      "provisioning": "Provisioning"
     },
     "approve": "Approve",
     "approveFor": "Approve {company}",
@@ -1036,11 +793,21 @@
     "approvedInto": "Approved into {account}",
     "declinedNote": "Declined: {note}",
     "approveTitle": "Approve {company}",
-    "approveHint": "{email} gets an account in this client, with a temporary password to send them.",
+    "approveHint": "Set up access for {email}. A new user receives a temporary password.",
     "approveSlugHint": "An existing client with this name is reused: its credits are added to.",
     "startingCredits": "Starting credits",
-    "approveSubmit": "Create the account",
-    "approveConfirm": "Creates the client {company}, its first user and its credits"
+    "approveSubmit": "Approve request",
+    "approveConfirm": "Approves the access request for {company}",
+    "coreAvailable": "Available",
+    "coreHeld": "Reserved",
+    "corePages": "Pages charged",
+    "coreGrantHint": "One credit covers one page of extraction.",
+    "coreGranted": "{amount} credits given to {account}",
+    "loadMore": "Load more",
+    "roleConfirmTitle": "Change role for {email}?",
+    "roleConfirmHint": "Their role will be updated to {role}.",
+    "disableConfirm": "Disable {email}? They will no longer be able to sign in.",
+    "enableConfirm": "Re-enable {email}?"
   },
   "credits": {
     "low": "{balance} credits left. Runs stop when they run out: contact us for more.",
@@ -1050,12 +817,6 @@
     "contactForm": "Contact form",
     "whatsapp": "WhatsApp",
     "close": "Close"
-  },
-  "shared": {
-    "example": "Shared example",
-    "exampleHint": "Edit it freely: saving creates your own copy.",
-    "copyName": "{name} (my copy)",
-    "copied": "Your copy is saved"
   },
   "pageHints": {
     "dashboard": "How your documents did, and what needs a look.",
@@ -1110,7 +871,9 @@
       "approved": "Approved",
       "serviceOnline": "Online",
       "serviceOffline": "Service unreachable",
-      "coreOfflineHint": "Pipelines & Approvals service is currently unreachable. Retry shortly or open the workspace directly."
+      "coreOfflineHint": "Pipelines & Approvals service is currently unreachable. Retry shortly or open the workspace directly.",
+      "workflowsTotal": "Workflows",
+      "workflowsPublished": "Published"
     }
   },
   "fraud": {
@@ -1248,7 +1011,12 @@
     "idpWorkflowLabel": "IDP workflow",
     "selectWorkflowPlaceholder": "Select a workflow…",
     "idpWorkflowHint": "Choose the document extraction and validation workflow to run.",
-    "workflowsOfflineHint": "IDP workflow catalog is unreachable; enter a workflow ID manually.",
+    "workflowsOfflineHint": "The workflow catalog is unavailable. Try again.",
+    "loadingWorkflows": "Loading workflows?",
+    "workflowTemplateForFile": "Template for file {number} ? {name}",
+    "workflowTemplatePlaceholder": "Select a document template?",
+    "workflowAssignmentsRequired": "Assign a template to each file and use every template at least once.",
+    "workflowAssignmentsFailed": "Core did not return the source documents needed for these assignments.",
     "noWorkflowsHint": "No IDP workflows found.",
     "createWorkflowLink": "Create workflow",
     "initialFieldsTitle": "Initial dossier fields",

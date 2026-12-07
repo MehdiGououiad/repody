@@ -10,11 +10,10 @@ import { EASE_OUT } from "@/lib/motion";
 import { fieldKey } from "@/lib/rules/field-key";
 import type { Workflow } from "@/lib/types";
 import { BuilderTopbar } from "./builder/builder-topbar";
+import { CorePublishStep } from "./builder/core-publish-step";
 import { NameWorkflowDialog } from "./builder/name-workflow-dialog";
 import { type BuilderStep, BuilderSteps, STEP_KEYS, stepComplete } from "./builder/step-nav";
-import { TestDeployStep } from "./builder/test-run-panel";
 import { useBuilderWorkflow } from "./builder/use-builder-workflow";
-import { useTestRun } from "./builder/use-test-run";
 import { ExtractionWorkbench } from "./extraction/extraction-workbench";
 import { RulesPanel } from "./rules/rules-panel";
 
@@ -35,22 +34,15 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
     setRules,
     canEdit,
     deployed,
-    apiKey,
+    publishedVersion,
     sync,
     saveState,
-    testSession,
-    setTestSession,
-    handleDeploy,
+    sampleFiles,
+    setSampleFiles,
+    setSampleFile,
+    handlePublish,
     handleSaveDraft,
-    saveForTestRun,
   } = useBuilderWorkflow(workflow, mode);
-  const test = useTestRun({
-    documents,
-    rules,
-    session: testSession,
-    onSessionChange: setTestSession,
-    saveForTestRun,
-  });
   const schemaReady = stepComplete(0, documents, rules);
 
   const switchFieldToNumber = (fieldName: string) => {
@@ -99,14 +91,11 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
       <BuilderTopbar
         name={name}
         deployed={deployed}
+        publishedVersion={publishedVersion}
         sync={sync}
         saveState={saveState}
-        test={test}
         onNameChange={setName}
-        onSaveDraft={() => handleSaveDraft()}
-        onOpenTest={() => {
-          if (schemaReady) setStep(2);
-        }}
+        onSaveDraft={() => void handleSaveDraft()}
         steps={
           <BuilderSteps
             step={step}
@@ -128,7 +117,12 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
         >
           <section aria-label={t(STEP_KEYS[step])} className="h-full">
             {step === 0 ? (
-              <ExtractionWorkbench documents={documents} test={test} onChange={setDocuments} />
+              <ExtractionWorkbench
+                documents={documents}
+                files={sampleFiles}
+                onFileChange={setSampleFile}
+                onChange={setDocuments}
+              />
             ) : (
               <div className="h-full overflow-y-auto overscroll-contain">
                 <div className="mx-auto w-full max-w-[1160px] px-4 py-6 md:px-8">
@@ -137,24 +131,23 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
                       <RulesPanel
                         rules={rules}
                         documents={documents}
-                        results={
-                          test.run.phase === "done" ? test.run.result.ruleResults : undefined
-                        }
                         onSwitchFieldToNumber={canEdit ? switchFieldToNumber : undefined}
                         onChange={setRules}
                       />
                     </fieldset>
                   ) : (
-                    <TestDeployStep
-                      workflowId={workflow.id}
+                    <CorePublishStep
                       name={name || workflow.name}
-                      apiKey={apiKey}
-                      apiKeyHint={workflow.apiKeyHint ?? undefined}
                       documents={documents}
+                      rules={rules}
+                      locale={workflow.locale}
+                      timezone={workflow.timezone}
+                      files={sampleFiles}
+                      onFilesChange={setSampleFiles}
+                      canEdit={canEdit}
                       deployed={deployed}
                       sync={sync}
-                      test={test}
-                      onDeploy={handleDeploy}
+                      onPublish={() => void handlePublish()}
                     />
                   )}
                 </div>

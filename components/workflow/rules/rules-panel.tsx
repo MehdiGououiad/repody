@@ -4,20 +4,18 @@ import { Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useRuleValidation } from "@/lib/hooks/use-rule-validation";
-import type { DocumentDef, RunAuditRule, WorkflowRule } from "@/lib/types";
+import type { DocumentDef, WorkflowRule } from "@/lib/types";
 import { newRule } from "@/lib/workflow/new-items";
 import { RuleCard } from "./rule-card";
 
 export function RulesPanel({
   rules,
   documents,
-  results,
   onSwitchFieldToNumber,
   onChange,
 }: {
   rules: WorkflowRule[];
   documents: DocumentDef[];
-  results?: RunAuditRule[];
   onSwitchFieldToNumber?: (fieldName: string) => void;
   onChange: (rules: WorkflowRule[]) => void;
 }) {
@@ -40,7 +38,6 @@ export function RulesPanel({
               rule={rule}
               documents={documents}
               validation={validationById[rule.id]}
-              result={results?.find((r) => r.ruleId === rule.id)}
               onSwitchFieldToNumber={onSwitchFieldToNumber}
               onChange={(patch) => updateRule(rule.id, patch)}
               onRemove={() => onChange(rules.filter((r) => r.id !== rule.id))}

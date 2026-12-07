@@ -1,0 +1,157 @@
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+
+const base = process.env.E2E_COMPOSE_WEB_URL;
+test.skip(!base || process.env.E2E_COMPOSE_MODE === "fraud", "Requires the IDP Compose worker.");
+
+test("launches a published Core workflow with a template for each uploaded file", async ({
+  page,
+  request,
+}) => {
+  const api = (relative: string) => `${base}/api/core/v1${relative}`;
+  const workflow = await request.post(api("/workflows"), {
+    data: {
+      name: "Document assignment test",
+      definition: {
+        documents: [
+          { id: "invoice", documentType: "Invoice", markdownExtraction: true },
+          { id: "statement", documentType: "Bank statement", markdownExtraction: true },
+        ],
+      },
+    },
+  });
+  expect(await workflow.status()).toBe(201);
+  const { id: workflowId } = await workflow.json();
+  const published = await request.post(api(`/workflows/${workflowId}/publish`), {
+    data: { expected_revision: 1 },
+  });
+  expect(published.status()).toBe(200);
+
+  const legacyRequests: string[] = [];
+  page.on("request", (event) => {
+    if (new URL(event.url()).pathname === "/api/v1/workflows") legacyRequests.push(event.url());
+  });
+  await page.goto(`${base}/cases?new=1`);
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("heading", { name: "New governance pipeline" })).toBeVisible();
+  await drawer.getByLabel("External reference").fill("Core workflow browser smoke");
+  for (const stage of ["Fraud Pre-Check", "Fraud Post-Verify", "Four-Eyes Approval Gate"]) {
+    const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
+    if (await toggle.isChecked()) await toggle.press("Space");
+  }
+  const fixtures = path.join(process.cwd(), "e2e", "fixtures", "documents");
+  await drawer
+    .locator('input[type="file"]')
+    .setInputFiles([path.join(fixtures, "bank-statement.pdf"), path.join(fixtures, "Facture.pdf")]);
+  const chooseStatement = drawer.getByLabel(/Template for file 1.*bank-statement.pdf/);
+  const chooseInvoice = drawer.getByLabel(/Template for file 2.*Facture.pdf/);
+  await expect(chooseStatement).toBeVisible();
+  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await expect(drawer.getByRole("alert")).toHaveText(/Assign a template to each file/);
+  await chooseStatement.press("Space");
+  await page
+    .getByRole("listbox", { name: /Template for file 1/ })
+    .getByRole("option", { name: "Bank statement", exact: true })
+    .click();
+  await chooseInvoice.press("Space");
+  await page
+    .getByRole("listbox", { name: /Template for file 2/ })
+    .getByRole("option", { name: "Invoice", exact: true })
+    .click();
+  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-/);
+
+  const url = new URL(page.url());
+  const caseId = url.pathname.split("/").at(-1);
+  const pipelineId = url.searchParams.get("pipelineId");
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(api(`/pipelines/${pipelineId}`));
+        return (await response.json()).status;
+      },
+      { timeout: 120_000 },
+    )
+    .toBe("done");
+  const run = await (await request.get(api(`/pipelines/${pipelineId}`))).json();
+  const dossier = await (await request.get(api(`/cases/${caseId}`))).json();
+  const uploaded = dossier.artifacts.filter(
+    (artifact: { kind: string }) => artifact.kind === "source_document",
+  );
+  expect(run.stages[0]).toMatchObject({
+    kind: "published_idp_workflow",
+    workflow_id: workflowId,
+    workflow_version: 1,
+    documents: [
+      { artifact_id: uploaded[0].id, template: { id: "statement" } },
+      { artifact_id: uploaded[1].id, template: { id: "invoice" } },
+    ],
+  });
+  expect(legacyRequests).toEqual([]);
+});
+
+test("authors, previews and publishes on the standalone IDP stack", async ({ page, request }) => {
+  const legacyRequests: string[] = [];
+  page.on("request", (event) => {
+    if (/^\/api\/(idp\/)?v1\//.test(new URL(event.url()).pathname)) {
+      legacyRequests.push(event.url());
+    }
+  });
+  await page.goto(`${base}/workflows`);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "Pipelines & Approvals" }).click();
+  await nav.getByRole("link", { name: "Workflows" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /New workflow/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "New workflow" });
+  await dialog.getByRole("textbox", { name: "Workflow name" }).fill("Core browser authoring");
+  await dialog.getByRole("textbox", { name: "First document" }).fill("Invoice");
+  await dialog.getByRole("button", { name: "Create workflow" }).click();
+  await page.getByRole("button", { name: "Add field" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Invoice reference");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page).toHaveURL(/\/workflows\/wf-[^/]+\/edit\?owner=core/);
+  const workflowId = new URL(page.url()).pathname.split("/").at(-2);
+  const draftPath = `${base}/api/core/v1/workflows/${workflowId}`;
+  const draft = await (await request.get(draftPath)).json();
+  expect(draft).toMatchObject({
+    name: "Core browser authoring",
+    published_version: null,
+    definition: {
+      documents: [{ documentType: "Invoice", schema: [{ name: "Invoice reference" }] }],
+    },
+  });
+
+  await page.getByRole("button", { name: /Preview & publish/ }).click();
+  const runTest = page.getByRole("button", { name: "Run draft test" });
+  await expect(runTest).toBeDisabled();
+  await page
+    .locator('section[aria-label="Preview & publish"] input[type="file"]')
+    .setInputFiles(path.join(process.cwd(), "e2e", "fixtures", "documents", "Facture.pdf"));
+  await runTest.click();
+  const caseLink = page.getByRole("link", { name: "Open test case" });
+  await expect(caseLink).toHaveAttribute("href", /\/cases\/case-.*\?pipelineId=pipe-/);
+  const href = await caseLink.getAttribute("href");
+  if (!href) throw new Error("The draft test did not return its case link.");
+  const pipelineId = new URL(href, base).searchParams.get("pipelineId");
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(`${base}/api/core/v1/pipelines/${pipelineId}`);
+        return (await response.json()).status;
+      },
+      { timeout: 120_000 },
+    )
+    .toBe("done");
+  expect((await (await request.get(draftPath)).json()).published_version).toBeNull();
+
+  await page.getByRole("button", { name: "Publish version" }).click();
+  await expect
+    .poll(async () => (await (await request.get(draftPath)).json()).published_version)
+    .toBe(1);
+  await page.goto(`${base}/workflows`);
+  await expect(page.getByRole("link", { name: "Core browser authoring" })).toBeVisible();
+  expect(legacyRequests).toEqual([]);
+});

@@ -1,9 +1,7 @@
-import { getTranslations } from "next-intl/server";
+import { getFormatter, getTranslations } from "next-intl/server";
 import { Page, Section } from "@/components/layout/page";
-import { AccessOverview } from "@/components/settings/access-overview";
-import { PlatformOverview, Rows } from "@/components/settings/platform-overview";
 import { StatusGlyph } from "@/components/ui/status-glyph";
-import { fetchAccess, fetchPlatformConfig } from "@/lib/api/server";
+import { fetchCoreAccess } from "@/lib/api/core-server";
 import { hasCore, hasModule, type LicenseStatus } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 
@@ -17,20 +15,32 @@ function licenseGlyph(status: LicenseStatus) {
   return "failed" as const;
 }
 
+function Rows({ rows }: { rows: ReadonlyArray<[string, React.ReactNode]> }) {
+  return (
+    <dl className="divide-y divide-line rounded-lg shadow-panel">
+      {rows.map(([label, value]) => (
+        <div key={label} className="grid gap-1 px-4 py-3 text-[13px] sm:grid-cols-[200px_1fr]">
+          <dt className="text-ink-3">{label}</dt>
+          <dd className="min-w-0 text-ink">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export default async function SettingsPage() {
-  const [tNav, tHints, tEnt, entitlements] = await Promise.all([
+  const [tNav, tHints, tEnt, tSettings, format, entitlements, access] = await Promise.all([
     getTranslations("nav"),
     getTranslations("pageHints"),
     getTranslations("settings.entitlements"),
+    getTranslations("settings"),
+    getFormatter(),
     fetchEntitlements(),
+    fetchCoreAccess(),
   ]);
   const hasIdp = hasModule(entitlements, "idp");
   const hasFraud = hasModule(entitlements, "fraud");
   const coreEnabled = hasCore(entitlements);
-  const access = hasIdp ? await fetchAccess() : null;
-  const platform = access?.permissions.includes("metrics:read")
-    ? await fetchPlatformConfig()
-    : null;
 
   const moduleBadge = (enabled: boolean) => (
     <span className="inline-flex items-center gap-1.5 text-ink-2">
@@ -63,8 +73,60 @@ export default async function SettingsPage() {
             </output>
           ) : null}
         </Section>
-        {access ? <AccessOverview access={access} /> : null}
-        {platform ? <PlatformOverview platform={platform} /> : null}
+
+        {access.subject ? (
+          <Section title={tSettings("access.title")} hint={tSettings("access.hint")}>
+            <Rows
+              rows={[
+                [
+                  tSettings("access.subject"),
+                  <span key="subject" className="font-mono text-xs text-ink-2">
+                    {access.subject}
+                  </span>,
+                ],
+                [
+                  tSettings("access.capabilities"),
+                  access.permissions.length ? (
+                    <span key="caps" className="flex flex-wrap gap-1.5">
+                      {access.permissions.map((perm) => (
+                        <span
+                          key={perm}
+                          className="inline-flex h-5 items-center rounded bg-selected px-2 font-mono text-2xs text-ink-2"
+                        >
+                          {perm}
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    "—"
+                  ),
+                ],
+              ]}
+            />
+          </Section>
+        ) : null}
+
+        {access.credits ? (
+          <Section title={tSettings("credits.title")} hint={tSettings("credits.hint")}>
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-line shadow-panel sm:grid-cols-4">
+              {(
+                [
+                  [tSettings("credits.balance"), access.credits.balance],
+                  [tSettings("credits.available"), access.credits.available],
+                  [tSettings("credits.held"), access.credits.held],
+                  [tSettings("credits.pagesCharged"), access.credits.pagesCharged],
+                ] as const
+              ).map(([label, value]) => (
+                <div key={label} className="bg-panel px-4 py-3">
+                  <dt className="text-xs text-ink-3">{label}</dt>
+                  <dd className="mt-1 text-[22px] font-semibold tabular-nums text-ink">
+                    {format.number(value)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Section>
+        ) : null}
       </div>
     </Page>
   );

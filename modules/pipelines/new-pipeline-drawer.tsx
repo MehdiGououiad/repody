@@ -1,11 +1,12 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowRight, ChevronDown, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -33,13 +34,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { StatusGlyph } from "@/components/ui/status-glyph";
 import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { cn, shortId } from "@/lib/utils";
 import { useHasModule } from "@/modules/core/entitlement-context";
-import { createApproval, createCase, fetchIdpWorkflows, startPipeline } from "./api";
-import { parseOverrideValue } from "./helpers";
-import type { IdpWorkflowOption, PipelineStageInput } from "./types";
+import {
+  createApproval,
+  createCase,
+  fetchPublishedWorkflows,
+  fetchWorkflowVersion,
+  startPipeline,
+} from "./api";
+import { parseOverrideValue, workflowSourceAssignments } from "./helpers";
+import type { PipelineStageInput } from "./types";
+
+type CaseUpload = { id: string; file: File; templateId: string | null };
 
 type KeyValueRow = {
   id: string;
@@ -114,7 +122,8 @@ export function NewPipelineDrawer({
   const hasFraud = useHasModule("fraud");
 
   const [externalRef, setExternalRef] = useState(initialRef ?? "");
-  const [files, setFiles] = useState<File[]>([]);
+  const [uploads, setUploads] = useState<CaseUpload[]>([]);
+  const files = useMemo(() => uploads.map(({ file }) => file), [uploads]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [rows, setRows] = useState<KeyValueRow[]>(() =>
     initialRowsForContext(fraudAnalysisId ?? null, auditId ?? null),
@@ -124,9 +133,7 @@ export function NewPipelineDrawer({
   const [jsonDirty, setJsonDirty] = useState(false);
   const [jsonError, setJsonError] = useState<string | null>(null);
 
-  const [workflows, setWorkflows] = useState<IdpWorkflowOption[] | null>(null);
-  const [workflowsOffline, setWorkflowsOffline] = useState(false);
-  const [workflowId, setWorkflowId] = useState("");
+  const [workflowId, setWorkflowId] = useState<string | null>(null);
   const [enableFraudPre, setEnableFraudPre] = useState(hasFraud && !fraudAnalysisId && !auditId);
   const [enableIdp, setEnableIdp] = useState(hasIdp && !fraudAnalysisId && !auditId);
   const [enableFraudPost, setEnableFraudPost] = useState(hasFraud && !fraudAnalysisId && !auditId);
@@ -134,44 +141,33 @@ export function NewPipelineDrawer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const contextKey = `${initialRef ?? ""}|${fraudAnalysisId ?? ""}|${auditId ?? ""}`;
-  const [prevContextKey, setPrevContextKey] = useState(contextKey);
-  if (contextKey !== prevContextKey) {
-    setPrevContextKey(contextKey);
-    if (initialRef) setExternalRef(initialRef);
-    if (fraudAnalysisId || auditId) {
-      setRows(initialRowsForContext(fraudAnalysisId ?? null, auditId ?? null));
-      setJsonDirty(false);
-      setRawJson("");
-      setEnableFraudPre(false);
-      setEnableIdp(false);
-      setEnableFraudPost(false);
-    }
-  }
-
-  useEffect(() => {
-    if (!open || !hasIdp || workflows !== null) return;
-    let cancelled = false;
-    fetchIdpWorkflows()
-      .then((list) => {
-        if (cancelled) return;
-        setWorkflows(list);
-        setWorkflowsOffline(false);
-        setWorkflowId((prev) => {
-          if (prev) return prev;
-          const active = list.find((w) => w.status === "active") ?? list[0];
-          return active?.id ?? "";
-        });
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setWorkflows([]);
-        setWorkflowsOffline(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, hasIdp, workflows]);
+  const needsWorkflow = hasIdp && enableIdp;
+  const publishedQuery = useQuery({
+    queryKey: ["case-published-workflows"],
+    queryFn: ({ signal }) => fetchPublishedWorkflows(signal),
+    enabled: open && needsWorkflow,
+  });
+  const workflows = publishedQuery.data ?? [];
+  const chosen = workflows.find((workflow) => workflow.id === workflowId) ?? workflows[0];
+  const publishedVersion = chosen?.published_version ?? null;
+  const chosenId = chosen?.id;
+  const versionQuery = useQuery({
+    queryKey: ["case-workflow-version", chosenId, publishedVersion],
+    queryFn: ({ signal }) =>
+      chosenId && publishedVersion
+        ? fetchWorkflowVersion(chosenId, publishedVersion, signal)
+        : null,
+    enabled: open && needsWorkflow && publishedVersion !== null,
+  });
+  const templates = versionQuery.data?.definition.documents ?? [];
+  const templateIds = new Set(templates.map((template) => template.id));
+  const assignments = uploads.map(({ templateId }) =>
+    templateId && templateIds.has(templateId)
+      ? templateId
+      : templates.length === 1
+        ? templates[0].id
+        : null,
+  );
 
   const structuredPayload = useMemo(() => buildPayloadFromRows(rows), [rows]);
   const displayJson = jsonDirty ? rawJson : JSON.stringify(structuredPayload, null, 2);
@@ -253,7 +249,7 @@ export function NewPipelineDrawer({
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
-    if (((hasFraud && enableFraudPre) || (hasIdp && enableIdp)) && files.length === 0) {
+    if ((needsWorkflow || (hasFraud && (enableFraudPre || enableFraudPost))) && !files.length) {
       setFileError(t("sourceDocumentsRequired"));
       return;
     }
@@ -262,8 +258,15 @@ export function NewPipelineDrawer({
       return;
     }
 
-    if (hasIdp && enableIdp && !workflowId.trim()) {
+    if (needsWorkflow && (!chosenId || !versionQuery.data)) {
       setError(t("idpWorkflowRequired"));
+      return;
+    }
+    if (
+      needsWorkflow &&
+      (assignments.some((id) => id === null) || new Set(assignments).size !== templateIds.size)
+    ) {
+      setError(t("workflowAssignmentsRequired"));
       return;
     }
 
@@ -290,9 +293,26 @@ export function NewPipelineDrawer({
       );
 
       const stages: PipelineStageInput[] = [];
-      if (hasFraud && enableFraudPre) stages.push({ kind: "fraud_pre_check" });
-      if (hasIdp && enableIdp) stages.push({ kind: "idp", workflow_id: workflowId.trim() });
-      if (hasFraud && enableFraudPost) stages.push({ kind: "fraud_post_verify" });
+      if (hasFraud && enableFraudPre) {
+        stages.push({
+          kind: "fraud_pre_check",
+          short_circuit_on_critical: true,
+          document_type: "generic",
+        });
+      }
+      if (needsWorkflow && chosenId) {
+        const documents = workflowSourceAssignments(createdCase.artifacts ?? [], assignments);
+        if (!documents) throw new Error(t("workflowAssignmentsFailed"));
+        stages.push({
+          kind: "idp_workflow",
+          workflow_id: chosenId,
+          workflow_version: publishedVersion,
+          documents,
+        });
+      }
+      if (hasFraud && enableFraudPost) {
+        stages.push({ kind: "fraud_post_verify", document_type: "generic" });
+      }
 
       let approvalId: string | undefined;
       const automated = stages.length > 0;
@@ -305,7 +325,13 @@ export function NewPipelineDrawer({
         approvalId = apr.id;
       }
 
-      if (enableFourEyes) stages.push({ kind: "four_eyes_gate", approval_id: approvalId });
+      if (enableFourEyes) {
+        stages.push({
+          kind: "four_eyes_gate",
+          stage_name: "four_eyes_gate",
+          approval_id: approvalId,
+        });
+      }
 
       const run = stages.length > 0 ? await startPipeline(createdCase.id, stages) : null;
 
@@ -313,7 +339,7 @@ export function NewPipelineDrawer({
         description: createdCase.external_ref || createdCase.id,
       });
       onOpenChange(false);
-      setFiles([]);
+      setUploads([]);
       setFileError(null);
       onCreated?.();
       const query = new URLSearchParams();
@@ -327,8 +353,6 @@ export function NewPipelineDrawer({
       setBusy(false);
     }
   }
-
-  const hasWorkflowList = Array.isArray(workflows) && workflows.length > 0;
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} side="right">
@@ -355,7 +379,12 @@ export function NewPipelineDrawer({
                 value={files}
                 disabled={busy}
                 onValueChange={(next) => {
-                  setFiles(next);
+                  const previous = new Map(uploads.map((upload) => [upload.file, upload]));
+                  setUploads(
+                    next.map(
+                      (file) => previous.get(file) ?? { id: shortId(), file, templateId: null },
+                    ),
+                  );
                   setFileError(null);
                 }}
                 onReject={() => setFileError(t("sourceDocumentsInvalid"))}
@@ -438,52 +467,87 @@ export function NewPipelineDrawer({
               </div>
             </section>
 
-            {hasIdp && enableIdp ? (
-              <Field name="workflow_id">
-                <FieldLabel>{t("idpWorkflowLabel")}</FieldLabel>
-                {hasWorkflowList ? (
+            {needsWorkflow ? (
+              <div className="flex flex-col gap-3">
+                <Field name="workflow_id">
+                  <FieldLabel>{t("idpWorkflowLabel")}</FieldLabel>
                   <Select
-                    value={workflowId || null}
-                    onValueChange={(next) => setWorkflowId(next ?? "")}
+                    value={chosenId ?? null}
+                    disabled={busy || workflows.length === 0}
+                    onValueChange={(next) => {
+                      setWorkflowId(next);
+                      setUploads((current) =>
+                        current.map((upload) => ({ ...upload, templateId: null })),
+                      );
+                      setError(null);
+                    }}
                   >
-                    <SelectTrigger className="h-8 w-full" aria-label={t("idpWorkflowLabel")}>
+                    <SelectTrigger className="h-8 w-full">
                       <SelectValue placeholder={t("selectWorkflowPlaceholder")} />
                     </SelectTrigger>
                     <SelectContent>
-                      {workflows.map((wf) => (
-                        <SelectItem key={wf.id} value={wf.id}>
-                          <StatusGlyph status={wf.status === "active" ? "live" : "draft"} />
-                          <span className="truncate">{wf.name}</span>
+                      {workflows.map((workflow) => (
+                        <SelectItem key={workflow.id} value={workflow.id}>
+                          <span className="truncate">{workflow.name}</span>
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                ) : (
-                  <Input
-                    value={workflowId}
-                    onChange={(e) => setWorkflowId(e.target.value)}
-                    placeholder="wf-invoices"
-                    autoComplete="off"
-                  />
-                )}
-                <FieldDescription>
-                  {workflowsOffline ? (
-                    t("workflowsOfflineHint")
-                  ) : workflows && workflows.length === 0 ? (
-                    <span className="flex items-center gap-1.5">
-                      <span>{t("noWorkflowsHint")}</span>
-                      <Link
-                        href="/workflows/new"
-                        className="font-medium text-accent-ink underline-offset-2 hover:underline"
-                      >
-                        {t("createWorkflowLink")}
-                      </Link>
-                    </span>
-                  ) : (
-                    t("idpWorkflowHint")
-                  )}
-                </FieldDescription>
-              </Field>
+                  <FieldDescription>
+                    {publishedQuery.isError ||
+                    (publishedVersion !== null && versionQuery.isError) ? (
+                      t("workflowsOfflineHint")
+                    ) : publishedQuery.isPending ||
+                      (publishedVersion !== null && versionQuery.isPending) ? (
+                      t("loadingWorkflows")
+                    ) : workflows.length === 0 ? (
+                      <span className="flex items-center gap-1.5">
+                        <span>{t("noWorkflowsHint")}</span>
+                        <Link
+                          href="/workflows/new"
+                          className="font-medium text-accent-ink underline-offset-2 hover:underline"
+                        >
+                          {t("createWorkflowLink")}
+                        </Link>
+                      </span>
+                    ) : (
+                      t("idpWorkflowHint")
+                    )}
+                  </FieldDescription>
+                </Field>
+                {templates.length
+                  ? uploads.map(({ id, file }, index) => (
+                      <Field key={id} name={`template-${id}`}>
+                        <FieldLabel>
+                          {t("workflowTemplateForFile", { number: index + 1, name: file.name })}
+                        </FieldLabel>
+                        <Select
+                          value={assignments[index]}
+                          disabled={busy}
+                          onValueChange={(templateId) => {
+                            setUploads((current) =>
+                              current.map((upload) =>
+                                upload.id === id ? { ...upload, templateId } : upload,
+                              ),
+                            );
+                            setError(null);
+                          }}
+                        >
+                          <SelectTrigger className="h-8 w-full">
+                            <SelectValue placeholder={t("workflowTemplatePlaceholder")} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {templates.map((template) => (
+                              <SelectItem key={template.id} value={template.id}>
+                                {template.documentType || template.id}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    ))
+                  : null}
+              </div>
             ) : null}
 
             <section className="flex flex-col gap-2.5">

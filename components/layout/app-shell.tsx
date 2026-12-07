@@ -3,19 +3,15 @@ import { AccessProvider } from "@/components/auth/access-context";
 import { AccountProvider } from "@/components/auth/account-context";
 import { CreditsDialog } from "@/components/credits/credits-dialog";
 import { Overlays } from "@/components/ui/overlays";
-import { fetchAccess } from "@/lib/api/server";
+import { fetchCoreAccess } from "@/lib/api/core-server";
 import type { Account } from "@/lib/auth/account";
 import { creditsContact } from "@/lib/credits/contact";
-import type { Access } from "@/lib/types";
 import { EntitlementProvider } from "@/modules/core/entitlement-context";
-import { hasModule } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 import { AppSidebar } from "./app-sidebar";
 import { CreditsBanner } from "./credits-banner";
 import { GlobalShortcuts } from "./global-shortcuts";
 import { MobileNav } from "./mobile-nav";
-
-const NO_IDP_ACCESS: Access = { roles: [], permissions: [], credits: null };
 
 /**
  * The inverted L: the sidebar sits on the canvas and recedes; the page sits on its own panel,
@@ -28,9 +24,11 @@ export async function AppShell({
   account: Promise<Account | null>;
   children: React.ReactNode;
 }) {
-  const [t, entitlements] = await Promise.all([getTranslations("common"), fetchEntitlements()]);
-  const hasIdp = hasModule(entitlements, "idp");
-  const access = hasIdp ? await fetchAccess() : NO_IDP_ACCESS;
+  const [t, entitlements, access] = await Promise.all([
+    getTranslations("common"),
+    fetchEntitlements(),
+    fetchCoreAccess(),
+  ]);
 
   return (
     <AccountProvider value={account}>
@@ -46,7 +44,7 @@ export async function AppShell({
             <AppSidebar />
             <div className="flex min-w-0 flex-1 flex-col md:py-1.5 md:pe-1.5">
               <MobileNav />
-              {hasIdp ? <CreditsBanner access={access} /> : null}
+              <CreditsBanner access={access} />
               <main
                 id="main-content"
                 className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain bg-panel md:rounded-lg md:shadow-panel"
@@ -57,7 +55,7 @@ export async function AppShell({
           </div>
           <GlobalShortcuts />
           <Overlays />
-          {hasIdp ? <CreditsDialog contact={creditsContact()} /> : null}
+          <CreditsDialog contact={creditsContact()} />
         </AccessProvider>
       </EntitlementProvider>
     </AccountProvider>

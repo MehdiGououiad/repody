@@ -4,14 +4,14 @@ import { createContext, use } from "react";
 import { MAIN_NAV_ITEMS } from "@/lib/navigation";
 import type { Access, Permission } from "@/lib/types";
 
-const NO_ACCESS: Access = { roles: [], permissions: [], credits: null };
+const NO_ACCESS: Access = { subject: null, permissions: [], credits: null };
 
 const AccessContext = createContext<Access>(NO_ACCESS);
 
-/** What the signed-in caller may do (`GET /v1/me`), resolved once by the app shell. */
+/** What the signed-in caller may do (`GET /v1/platform/me`), resolved once by the app shell. */
 export const AccessProvider = AccessContext;
 
-/** Whether the caller may do it (the API checks again). */
+/** Whether the caller has a Core capability (the API enforces again). */
 export function useCan(permission: Permission): boolean {
   return use(AccessContext).permissions.includes(permission);
 }

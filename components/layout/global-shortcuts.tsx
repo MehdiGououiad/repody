@@ -28,20 +28,14 @@ import { CommandPalette, openCommandPalette } from "./command-palette";
 const help = createDialogController();
 const SEQUENCE_MS = 1200;
 const GO_KEYS = {
-  o: "/dashboard",
-  c: "/operations",
   w: "/workflows",
-  r: "/audits",
   h: "/hub",
   f: "/fraud",
   p: "/cases",
   s: "/settings",
 } as const;
 const GO_LABELS = {
-  o: "dashboard",
-  c: "operations",
   w: "workflows",
-  r: "audits",
   h: "hub",
   f: "fraud",
   p: "cases",
@@ -75,7 +69,7 @@ export function GlobalShortcuts() {
 
   const availableGoLetters = [
     ...(showSwitcher ? ["H"] : []),
-    ...(hasIdp ? ["O", "C", "W", "R"] : []),
+    ...(hasIdp ? ["W"] : []),
     ...(hasFraud ? ["F"] : []),
     ...(hasCore ? ["P"] : []),
     "S",
@@ -83,7 +77,6 @@ export function GlobalShortcuts() {
 
   useShortcut("mod+k", openCommandPalette, { description: t("search") });
   useShortcut("/", openCommandPalette, { description: t("search") });
-  // C creates for the active workspace, unless it ends a G sequence (G then C opens control room).
   useShortcut(
     "c",
     () => {
@@ -113,19 +106,13 @@ export function GlobalShortcuts() {
     },
   });
 
-  const o = go("o", hasIdp);
-  const c = go("c", hasIdp);
   const w = go("w", hasIdp);
-  const r = go("r", hasIdp);
   const h = go("h", showSwitcher);
   const f = go("f", hasFraud);
   const p = go("p", hasCore);
   const s = go("s", true);
 
-  useShortcut("o", o.run, o.options);
-  useShortcut("c", c.run, c.options);
   useShortcut("w", w.run, w.options);
-  useShortcut("r", r.run, r.options);
   useShortcut("h", h.run, h.options);
   useShortcut("f", f.run, f.options);
   useShortcut("p", p.run, p.options);

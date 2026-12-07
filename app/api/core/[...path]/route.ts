@@ -1,0 +1,159 @@
+import { getSessionCookie } from "better-auth/cookies";
+import { type NextRequest, NextResponse } from "next/server";
+import { coreOrigin } from "@/lib/api/backend-origin";
+import { isPublicCorePath } from "@/lib/auth/public-paths";
+import { accessToken, oidcEnabled } from "@/lib/auth/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type TokenResult = Awaited<ReturnType<typeof accessToken>>;
+
+// Best-effort single-replica refresh coalescing; multi-replica concurrency is safely absorbed
+// by Keycloak 26's refresh-token reuse grace window while keeping Next.js 100% stateless.
+const inFlightRefresh = new Map<string, Promise<TokenResult>>();
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const HOP_BY_HOP = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "host",
+  "cookie",
+]);
+
+function configuredAppOrigin(): string | null {
+  try {
+    return process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : null;
+  } catch {
+    return null;
+  }
+}
+
+function isCrossSiteMutation(request: NextRequest): boolean {
+  if (SAFE_METHODS.has(request.method)) return false;
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite && fetchSite.toLowerCase() === "cross-site") {
+    return true;
+  }
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  const appOrigin = configuredAppOrigin();
+  return origin !== request.nextUrl.origin && origin !== appOrigin;
+}
+
+function resolveSessionToken(request: NextRequest): Promise<TokenResult> {
+  const key = getSessionCookie(request);
+  if (!key) return Promise.resolve(null);
+  const existing = inFlightRefresh.get(key);
+  if (existing) return existing;
+  const pending = accessToken(request.headers).finally(() => inFlightRefresh.delete(key));
+  inFlightRefresh.set(key, pending);
+  return pending;
+}
+
+function buildUpstreamPath(segments: string[]): string | null {
+  if (!segments.length || segments[0] !== "v1") return null;
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) return null;
+  return `/${segments.map((segment) => encodeURIComponent(segment)).join("/")}`;
+}
+
+async function forwardToCore(
+  request: NextRequest,
+  context: { params: Promise<{ path: string[] }> },
+): Promise<Response> {
+  const { path: segments } = await context.params;
+  const upstreamPath = buildUpstreamPath(segments);
+  if (!upstreamPath) {
+    return NextResponse.json({ detail: "Not found." }, { status: 404 });
+  }
+
+  const publicRoute = isPublicCorePath(upstreamPath);
+  let token: TokenResult = null;
+
+  if (oidcEnabled && !publicRoute) {
+    if (isCrossSiteMutation(request)) {
+      console.warn(
+        JSON.stringify({
+          event: "cross_site_request_refused",
+          path: upstreamPath,
+          origin: request.headers.get("origin"),
+          secFetchSite: request.headers.get("sec-fetch-site"),
+        }),
+      );
+      return NextResponse.json({ detail: "Cross-site request refused." }, { status: 403 });
+    }
+    token = await resolveSessionToken(request);
+    if (!token) {
+      return NextResponse.json({ detail: "Unauthorized" }, { status: 401 });
+    }
+  }
+
+  const upstreamHeaders = new Headers();
+  for (const [name, value] of request.headers.entries()) {
+    if (HOP_BY_HOP.has(name.toLowerCase())) continue;
+    upstreamHeaders.set(name, value);
+  }
+  if (!upstreamHeaders.has("x-request-id")) {
+    upstreamHeaders.set("x-request-id", crypto.randomUUID());
+  }
+  if (token) {
+    upstreamHeaders.set("authorization", `Bearer ${token.token}`);
+  } else if (oidcEnabled) {
+    // Strip any client-supplied Authorization header on public routes unless intentionally provided.
+    if (!publicRoute) upstreamHeaders.delete("authorization");
+  }
+
+  const target = new URL(`${upstreamPath}${request.nextUrl.search}`, coreOrigin());
+  const hasBody = !SAFE_METHODS.has(request.method) && request.body !== null;
+
+  let upstreamResponse: Response;
+  try {
+    upstreamResponse = await fetch(target, {
+      method: request.method,
+      headers: upstreamHeaders,
+      body: hasBody ? request.body : undefined,
+      // Required by Node/undici when streaming a Request ReadableStream body.
+      ...(hasBody ? ({ duplex: "half" } as RequestInit) : {}),
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return NextResponse.json({ detail: "Request aborted." }, { status: 499 });
+    }
+    return NextResponse.json({ detail: "Core service is unavailable." }, { status: 502 });
+  }
+
+  const responseHeaders = new Headers();
+  for (const [name, value] of upstreamResponse.headers.entries()) {
+    const lower = name.toLowerCase();
+    if (HOP_BY_HOP.has(lower) || lower === "content-encoding" || lower === "content-length") {
+      continue;
+    }
+    responseHeaders.append(name, value);
+  }
+  for (const setCookie of token?.setCookies ?? []) {
+    responseHeaders.append("set-cookie", setCookie);
+  }
+
+  return new Response(upstreamResponse.body, {
+    status: upstreamResponse.status,
+    statusText: upstreamResponse.statusText,
+    headers: responseHeaders,
+  });
+}
+
+export const GET = forwardToCore;
+export const POST = forwardToCore;
+export const PUT = forwardToCore;
+export const PATCH = forwardToCore;
+export const DELETE = forwardToCore;
+export const HEAD = forwardToCore;
+export const OPTIONS = forwardToCore;

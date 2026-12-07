@@ -1,7 +1,10 @@
 import dynamic from "next/dynamic";
+import { notFound, redirect } from "next/navigation";
 import { BuilderShellLoader } from "@/components/workflow/builder-shell-loader";
-import { requirePermission } from "@/lib/api/server";
+import { fetchCoreActor } from "@/lib/api/core-server";
 import { newWorkflow } from "@/lib/workflow/new-items";
+import { hasModule } from "@/modules/core/entitlements";
+import { fetchEntitlements } from "@/modules/core/server-entitlements";
 
 const NewWorkflowBuilder = dynamic(
   () =>
@@ -12,6 +15,12 @@ const NewWorkflowBuilder = dynamic(
 );
 
 export default async function NewWorkflowPage() {
-  await requirePermission("workflow:write");
+  const [entitlements, actor] = await Promise.all([fetchEntitlements(), fetchCoreActor()]);
+  if (!hasModule(entitlements, "idp")) {
+    notFound();
+  }
+  if (!actor?.can_edit_workflows) {
+    redirect("/workflows");
+  }
   return <NewWorkflowBuilder workflow={newWorkflow()} />;
 }
