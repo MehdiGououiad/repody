@@ -199,7 +199,9 @@ function RequestRow({
         <p className="text-xs text-ink-3">
           {request.status === "approved"
             ? t("approvedInto", { account: request.account_id ?? "" })
-            : t("declinedNote", { note: request.note || "—" })}
+            : request.status === "provisioning"
+              ? t("requestStatus.provisioning")
+              : t("declinedNote", { note: request.note || "—" })}
         </p>
       )}
     </li>
@@ -271,7 +273,7 @@ function ApproveDialog({
               <DialogDescription>{t("approveHint", { email: request.email })}</DialogDescription>
             </DialogHeader>
             <DialogBody className="flex flex-col gap-3">
-              <Field name="slug" invalid={error !== null}>
+              <Field name="slug" invalid={error ? true : undefined}>
                 <FieldLabel className="text-xs text-ink-2">{t("clientSlug")}</FieldLabel>
                 <div className="mt-1 flex items-center gap-1 font-mono text-xs text-ink-3">
                   client-

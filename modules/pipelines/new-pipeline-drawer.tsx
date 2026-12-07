@@ -55,16 +55,18 @@ type KeyValueRow = {
   value: string;
 };
 
+const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+
 function setNestedKey(target: Record<string, unknown>, dotPath: string, value: unknown): void {
   const parts = dotPath
     .split(".")
     .map((p) => p.trim())
     .filter(Boolean);
-  if (parts.length === 0) return;
+  if (parts.length === 0 || parts.some((part) => FORBIDDEN_PATH_SEGMENTS.has(part))) return;
   let cursor = target;
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i];
-    const existing = cursor[part];
+    const existing = Object.hasOwn(cursor, part) ? cursor[part] : undefined;
     if (typeof existing !== "object" || existing === null || Array.isArray(existing)) {
       cursor[part] = {};
     }
@@ -371,7 +373,7 @@ export function NewPipelineDrawer({
               <FieldDescription>{t("externalRefHint")}</FieldDescription>
             </Field>
 
-            <Field name="case_documents" invalid={Boolean(fileError)}>
+            <Field name="case_documents" invalid={fileError ? true : undefined}>
               <FieldLabel>{t("sourceDocuments")}</FieldLabel>
               <FileInput
                 multiple

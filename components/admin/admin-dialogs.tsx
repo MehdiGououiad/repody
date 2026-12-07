@@ -25,7 +25,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { fieldClass, Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   ADMIN_QUERY,
   coreAdmin,
@@ -76,7 +82,7 @@ export function NewClientDialog({ open, onOpenChange }: DialogProps) {
             <DialogDescription>{t("newClientHint")}</DialogDescription>
           </DialogHeader>
           <DialogBody>
-            <Field name="slug" invalid={error !== null}>
+            <Field name="slug" invalid={error ? true : undefined}>
               <FieldLabel className="text-xs text-ink-2">{t("clientSlug")}</FieldLabel>
               <div className="mt-1 flex items-center gap-1 font-mono text-xs text-ink-3">
                 client-
@@ -132,16 +138,18 @@ export function RoleSelect({
   disabled?: boolean;
 }) {
   const t = useTranslations("admin");
+  const items = CLIENT_ROLES.map((role) => ({ value: role, label: t(`roles.${role}`) }));
   return (
     <Select
       name={name}
+      items={items}
       defaultValue={value === undefined ? initial : undefined}
       value={value}
       disabled={disabled}
       onValueChange={(next: string | null) => next && onValueChange?.(next as ClientRole)}
     >
       <SelectTrigger aria-label={label} className="w-32">
-        {null}
+        <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {CLIENT_ROLES.map((role) => (
@@ -196,7 +204,7 @@ export function InviteUserDialog({
             <DialogDescription>{t("inviteHint", { account })}</DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-3">
-            <Field name="email" invalid={error !== null}>
+            <Field name="email" invalid={error ? true : undefined}>
               <FieldLabel className="text-xs text-ink-2">{t("email")}</FieldLabel>
               <Input type="email" required autoComplete="off" className="mt-1" />
               <FieldError match="typeMismatch" className="mt-1 text-xs text-fail-ink">
@@ -286,7 +294,7 @@ export function GrantDialog({ account, open, onOpenChange }: DialogProps & { acc
             <DialogDescription>{t("coreGrantHint")}</DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-3">
-            <Field invalid={error !== null}>
+            <Field invalid={error ? true : undefined}>
               <FieldLabel className="text-xs text-ink-2">{t("credits")}</FieldLabel>
               <NumberInput
                 value={amount}

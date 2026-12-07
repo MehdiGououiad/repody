@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   artifactImageUrl,
   artifactPageNumber,
-  filterAnalyses,
   findingMatchesPage,
   formatSourceLabel,
   FRAUD_SEVERITIES,
@@ -18,7 +17,7 @@ import {
   totalSeverityCount,
   validateExtractedJson,
 } from "./helpers";
-import type { ArtifactRef, FraudAnalysisSummary, FraudFinding } from "./types";
+import type { ArtifactRef, FraudFinding } from "./types";
 
 describe("fraud helpers", () => {
   test("sortFindingsBySeverity and groupFindingsByTier order findings cleanly", () => {
@@ -95,46 +94,6 @@ describe("fraud helpers", () => {
 
     expect(severityBadgeClass("critical")).toContain("bg-fail-wash");
     expect(severityBadgeClass("critical")).not.toContain("text-white");
-  });
-
-  test("filterAnalyses filters by severity, four-eyes flag, and search query", () => {
-    const rows: FraudAnalysisSummary[] = [
-      {
-        id: "frd-000001",
-        case_id: "case-alpha",
-        pipeline_id: "pipe-1",
-        mode: "standalone",
-        document_type: "generic",
-        created_at: "2026-11-27T10:00:00Z",
-        source_filenames: ["wire_transfer.pdf"],
-        risk_score: 88,
-        severity: "critical",
-        findings_count: 3,
-        short_circuit_recommended: true,
-        requires_four_eyes: true,
-        artifact_count: 2,
-      },
-      {
-        id: "frd-000002",
-        case_id: "case-beta",
-        pipeline_id: "pipe-2",
-        mode: "pre_check",
-        document_type: "payslip",
-        created_at: "2026-11-27T09:00:00Z",
-        source_filenames: ["payslip.png"],
-        risk_score: 8,
-        severity: "clean",
-        findings_count: 0,
-        short_circuit_recommended: false,
-        requires_four_eyes: false,
-        artifact_count: 1,
-      },
-    ];
-
-    expect(filterAnalyses(rows, { severity: "critical" }).map((r) => r.id)).toEqual(["frd-000001"]);
-    expect(filterAnalyses(rows, { fourEyesOnly: true }).map((r) => r.id)).toEqual(["frd-000001"]);
-    expect(filterAnalyses(rows, { q: "payslip" }).map((r) => r.id)).toEqual(["frd-000002"]);
-    expect(filterAnalyses(rows, { q: "CASE-ALPHA" }).map((r) => r.id)).toEqual(["frd-000001"]);
     expect(totalSeverityCount({ clean: 4, low: 2, medium: 1, high: 3, critical: 1 })).toBe(11);
   });
 

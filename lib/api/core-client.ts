@@ -1,7 +1,6 @@
 "use client";
 
 import createClient, { type Middleware } from "openapi-fetch";
-import createReactQueryClient from "openapi-react-query";
 import { ApiError, apiErrorMessage, responseApiError } from "@/lib/api/api-error";
 import type { paths } from "@/lib/api/generated/core-schema";
 import { signOutToLogin } from "@/lib/auth/client";
@@ -36,9 +35,6 @@ export const coreClient = createClient<paths>({
   cache: "no-store",
 });
 coreClient.use(errorMiddleware);
-
-/** React Query hooks bound directly to Core's OpenAPI paths. */
-export const $core = createReactQueryClient(coreClient);
 
 /** Unwrap an `openapi-fetch` `{ data, error, response }` result into `data` or throw `ApiError`. */
 export function unwrapCore<T>(result: { data?: T; error?: unknown; response: Response }): T {

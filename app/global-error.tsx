@@ -1,8 +1,8 @@
 "use client";
 
-import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
+import { reportClientError } from "@/lib/report-error";
 
 const MESSAGES = {
   en: {
@@ -21,13 +21,13 @@ const MESSAGES = {
  * here, so the 3 fallback strings are inlined (avoiding bundling 100 KB of full message JSON). */
 export default function GlobalError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    reportClientError(error);
   }, [error]);
   const french = useHydrated() && navigator.language.toLowerCase().startsWith("fr");
   const t = french ? MESSAGES.fr : MESSAGES.en;
@@ -50,7 +50,7 @@ export default function GlobalError({
           <p style={{ margin: "0 0 16px", opacity: 0.7 }}>{t.reported}</p>
           <button
             type="button"
-            onClick={() => reset()}
+            onClick={() => retry()}
             style={{ font: "inherit", fontWeight: 500, padding: "6px 12px", cursor: "pointer" }}
           >
             {t.retry}

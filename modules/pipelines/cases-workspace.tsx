@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { toast } from "@ui-sdk/react/toast";
 import { ChevronLeft, ChevronRight, Paperclip, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import Link from "next/link";
@@ -148,8 +147,6 @@ export function CasesWorkspace() {
   const [verifying, setVerifying] = useState(false);
   const [auditChain, setAuditChain] = useState<AuditChainVerification | null>(null);
 
-  useShortcut("c", () => setDrawerOpen(true), { description: t("newPipeline") });
-
   const commitSearch = useDebouncedCallback((value: string) => {
     setCommittedQuery(value.trim());
     setPage(1);
@@ -162,8 +159,13 @@ export function CasesWorkspace() {
     retry: 1,
   });
 
-  const serverStatusParam = filter === "waiting_checker" ? "waiting_checker" : undefined;
-  const usesClientBucket = filter === "waiting_maker" || filter === "resolved";
+  const serverStatusParam =
+    filter === "waiting_checker"
+      ? "waiting_checker"
+      : filter === "waiting_maker"
+        ? "waiting_maker"
+        : undefined;
+  const usesClientBucket = filter === "resolved";
 
   const casesQuery = useQuery({
     queryKey: [
@@ -229,6 +231,7 @@ export function CasesWorkspace() {
   }
 
   function handleClearFilters() {
+    commitSearch.cancel();
     setFilter("all");
     setSearchText("");
     setCommittedQuery("");

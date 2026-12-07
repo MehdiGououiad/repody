@@ -1,4 +1,3 @@
-import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
@@ -17,11 +16,12 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Next 16 blocks cross-origin HMR when UI is opened as 127.0.0.1 vs localhost.
   allowedDevOrigins,
-  experimental: {
-    // Proxy buffers request bodies and truncates past this size (default 10mb). Multipart
-    // case uploads carry several documents of up to 25 MiB each (100 MiB total cap).
-    proxyClientMaxBodySize: "100mb",
-    proxyTimeout: 120_000,
+  compiler: {
+    // Strip Sentry debug/tracing code paths cleanly without @sentry/nextjs build wrapper overhead.
+    define: {
+      __SENTRY_DEBUG__: "false",
+      __SENTRY_TRACING__: "false",
+    },
   },
   // Keep public health check and marketing site access-request URLs stable across the
   // Core-only BFF transition (both map cleanly to Core's public endpoints via /api/core/*).
@@ -39,12 +39,12 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: [
           { key: "X-Frame-Options", value: "DENY" },
-          // No framing, plugins or <base> tricks. Scripts, images and styles are not restricted
-          // here: the brand logo is any URL set at runtime, and model-written Markdown renders no
-          // images (document-markdown-preview.tsx).
+          // No framing, plugins, external form actions, or <base> tricks. Scripts, images and
+          // styles are not restricted here: the brand logo is any URL set at runtime, and
+          // model-written Markdown renders no images (document-markdown-preview.tsx).
           {
             key: "Content-Security-Policy",
-            value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+            value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
           },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -57,18 +57,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-// Official @sentry/nextjs build wrapper. Source-map upload disabled - Bugsink
-// is Sentry-SDK-compatible for events but not SaaS map upload.
-export default withSentryConfig(withNextIntl(nextConfig), {
-  silent: true,
-  sourcemaps: { disable: true },
-  // Errors only (Bugsink keeps no traces or replays): the SDK's tree-shaking flags drop the rest
-  // from the bundle, for Turbopack too (@sentry/nextjs `bundleSizeOptimizations`).
-  bundleSizeOptimizations: {
-    excludeDebugStatements: true,
-    excludeTracing: true,
-    excludeReplayIframe: true,
-    excludeReplayShadowDom: true,
-    excludeReplayWorker: true,
-  },
-});
+export default withNextIntl(nextConfig);

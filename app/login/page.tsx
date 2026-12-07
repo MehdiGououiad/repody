@@ -5,7 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { Button } from "@/components/ui/button";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { safeCallbackUrl } from "@/lib/auth/public-paths";
-import { accessToken, auth, KEYCLOAK, oidcEnabled } from "@/lib/auth/server";
+import { auth, KEYCLOAK, oidcEnabled, session } from "@/lib/auth/server";
 import { currentBrand } from "@/lib/theme/brand";
 
 export async function generateMetadata() {
@@ -21,7 +21,7 @@ export default async function LoginPage({
   const [{ callbackUrl, error }, t] = await Promise.all([searchParams, getTranslations("auth")]);
   const brand = currentBrand();
   const destination = safeCallbackUrl(callbackUrl);
-  if (oidcEnabled && !error && (await accessToken(await headers()))) {
+  if (oidcEnabled && !error && (await session(await headers()))) {
     redirect(destination);
   }
   // Better Auth sends sign-in failures here as `?error=<code>`.

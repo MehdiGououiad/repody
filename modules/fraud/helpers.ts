@@ -1,4 +1,4 @@
-import type { ArtifactRef, FraudAnalysisSummary, FraudFinding, FraudSeverity } from "./types";
+import type { ArtifactRef, FraudFinding, FraudSeverity } from "./types";
 
 export const FRAUD_SEVERITIES: readonly FraudSeverity[] = [
   "critical",
@@ -106,27 +106,6 @@ export function totalSeverityCount(counts: Record<string, number>): number {
     (counts.high ?? 0) +
     (counts.critical ?? 0)
   );
-}
-
-export function filterAnalyses(
-  items: readonly FraudAnalysisSummary[],
-  filters: {
-    severity?: FraudSeverity | null;
-    fourEyesOnly?: boolean;
-    q?: string | null;
-  },
-): FraudAnalysisSummary[] {
-  const needle = filters.q?.trim().toLowerCase() ?? "";
-  return items.filter((item) => {
-    if (filters.severity && item.severity !== filters.severity) return false;
-    if (filters.fourEyesOnly && !item.requires_four_eyes) return false;
-    if (needle) {
-      const haystacks = [item.id, item.case_id ?? "", ...(item.source_filenames ?? [])];
-      const matched = haystacks.some((value) => value.toLowerCase().includes(needle));
-      if (!matched) return false;
-    }
-    return true;
-  });
 }
 
 export type ArtifactPageItem = {

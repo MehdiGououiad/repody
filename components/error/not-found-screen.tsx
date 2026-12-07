@@ -17,7 +17,7 @@ export async function NotFoundScreen() {
         <Button size="sm" render={<Link href="/" />}>
           {t("dashboard")}
         </Button>
-        <Button size="sm" variant="ghost" render={<Link href="/audits" />}>
+        <Button size="sm" variant="ghost" render={<Link href="/cases" />}>
           {t("runs")}
         </Button>
       </div>

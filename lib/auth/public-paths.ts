@@ -21,11 +21,20 @@ const SAME_ORIGIN = "https://same-origin.invalid";
  * URL parsing drops tabs/newlines and reads `\` as `/`, so `/\evil.com` or `/<tab>/evil.com`
  * cannot leave the site.
  */
+const LOOP_CALLBACK_PREFIXES = ["/login", "/logout", "/api/auth/refresh"] as const;
+
 export function safeCallbackUrl(raw: string | null | undefined): string {
   if (!raw?.startsWith("/")) return "/";
   try {
     const url = new URL(raw, SAME_ORIGIN);
     if (url.origin !== SAME_ORIGIN) return "/";
+    if (
+      LOOP_CALLBACK_PREFIXES.some(
+        (prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
+      )
+    ) {
+      return "/";
+    }
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return "/";

@@ -1,9 +1,7 @@
 {
   "nav": {
     "hub": "Hub",
-    "dashboard": "Overview",
     "workflows": "Workflows",
-    "audits": "Runs",
     "fraud": "Fraud Shield",
     "cases": "Pipelines & Approvals",
     "settings": "Settings",
@@ -12,7 +10,6 @@
     "newPipeline": "New pipeline",
     "openMenu": "Open menu",
     "main": "Main",
-    "operations": "Control room",
     "admin": "Admin"
   },
   "auth": {
@@ -41,7 +38,6 @@
       "navigate": "Go to",
       "workflows": "Workflows",
       "actions": "Actions",
-      "runs": "Recent runs",
       "fraud": "Fraud scans",
       "cases": "Pipelines & Approvals"
     },
@@ -65,50 +61,20 @@
     "saveDraft": "Save draft",
     "cancel": "Cancel",
     "remove": "Remove",
-    "edit": "Edit",
-    "viewAll": "View all",
-    "deployWorkflow": "Deploy",
-    "redeployWorkflow": "Redeploy",
     "skipToContent": "Skip to main content",
-    "newWorkflow": "New workflow",
-    "copy": "Copy",
-    "copied": "Copied",
-    "backendOffline": "API unreachable",
     "saving": "Saving…",
     "deploying": "Deploying…",
     "saveFailed": "Could not save workflow",
     "deleteWarning": "This action cannot be undone.",
-    "copyFailed": "Could not copy",
-    "notAllowed": "Your role does not allow this.",
     "confirm": "Confirm"
   },
   "workflows": {
-    "status": {
-      "active": "Live",
-      "draft": "Draft"
-    },
-    "delete": {
-      "selectAll": "Select all",
-      "selectWorkflow": "Select {name}",
-      "selected": "{count} selected",
-      "deleteSelected": "Delete selected",
-      "confirmTitle": "Delete {count, plural, one {# workflow} other {# workflows}}?",
-      "confirmDescription": "{count, plural, one {# workflow leaves} other {# workflows leave}} your list. Runs and audit history are kept.",
-      "confirmDescriptionNamed": "Delete: {names}. Runs and audit history are kept.",
-      "confirmButton": "Delete",
-      "success": "{count, plural, one {# workflow deleted} other {# workflows deleted}}",
-      "select": "select"
-    },
     "builder": {
       "core": {
-        "newLegacy": "New legacy workflow",
-        "catalogTitle": "Core workflows",
         "catalogEmpty": "Create a workflow to save and publish it in Core.",
         "draft": "Draft",
         "published": "Version {version} published",
         "publishTitle": "Publish workflow",
-        "publishHint": "Publish this draft to make it available in the case drawer.",
-        "publishedHint": "Cases use an immutable published version. Publish again to release draft changes.",
         "publishAction": "Publish version",
         "publishing": "Publishing?",
         "previewTitle": "Test this draft",
@@ -127,52 +93,23 @@
         "duplicate": "Duplicate",
         "archive": "Archive",
         "archiveTitle": "Archive \"{name}\"?",
-        "archiveHint": "The workflow will be hidden from the catalog. Existing cases and versions remain intact."
+        "archiveHint": "The workflow will be hidden from the catalog. Existing cases and versions remain intact.",
+        "publishedHint": "Cases use an immutable published version. Publish again to release draft changes.",
+        "publishHint": "Publish this draft to make it available in the case drawer."
       },
       "steps": {
         "navTitle": "Steps",
         "blockedHint": "Add a field to a document first",
         "fields": "Fields",
         "rules": "Rules",
-        "previewPublish": "Preview & publish",
         "testDeploy": "Test & deploy",
         "continueBlockedSchema": "Add at least one field to a document to test it.",
         "backTo": "Back to {step}",
         "nextTo": "Next: {step}"
       },
-      "runChip": {
-        "running": "Running",
-        "passed": "Passed",
-        "warning": "Warnings",
-        "failed": "Failed"
-      },
       "namePlaceholder": "Untitled workflow",
       "backToWorkflows": "Workflows",
-      "statusLive": "Live",
       "statusDraft": "Draft",
-      "test": {
-        "sectionTitle": "Test",
-        "sectionHint": "Run every document with your rules and inspect the full report.",
-        "extractAndValidate": "Extract and validate",
-        "needSample": "Add at least one sample to run a test.",
-        "running": "Running…",
-        "viewReport": "Open report",
-        "openFullReport": "Open report",
-        "errorTitle": "The test did not run",
-        "progress": {
-          "starting": "Starting test run…"
-        },
-        "emptyTitle": "Results appear here",
-        "emptyHint": "Extract and validate reads each sample, checks your rules, and shows the verdict with every field and rule."
-      },
-      "deploy": {
-        "tabLabel": "Deploy",
-        "readyHint": "Deploying creates an API key; documents sent to it run this workflow.",
-        "liveTitle": "Live",
-        "liveHint": "Send documents to the endpoint below with the workflow's key.",
-        "untestedWarning": "No passing test yet. You can still deploy, or run a test first.",
-        "testNotPassedWarning": "The last test did not pass. You can still deploy, or fix the rules and test again."
-      },
       "ingestion": {
         "fileHint": "PDF, PNG, JPEG, WebP",
         "noDocsHint": "Name a document in the Fields step first.",
@@ -194,7 +131,6 @@
         "hideInstructions": "Hide instructions"
       },
       "schema": {
-        "description": "Describe each piece of information you want pulled out of the document and choose how the value should be formatted.",
         "addField": "Add field",
         "importTemplate": "Import template",
         "importTemplateTitle": "Import a JSON template",
@@ -496,51 +432,7 @@
         "removeRule": "Remove rule",
         "ruleActions": "Rule actions",
         "hasIssues": "This rule has problems",
-        "valid": "Ready",
-        "onSample": {
-          "passed": "Holds on the sample",
-          "failed": "Fails on the sample",
-          "skipped": "Not evaluated: a value is missing"
-        }
-      },
-      "api": {
-        "keyLabel": "Key",
-        "showKey": "Show API key",
-        "hideKey": "Hide API key",
-        "testUploadRequired": "Add a file for at least one document",
-        "pollHint": "POST starts a run and returns 202 with its runId. GET it with the same key until status is done (the report is in result: its status is passed, warning or failed, and documents[].fields holds the values) or failed (see error). Starting the model after idle time usually takes under a minute, up to 5 minutes the first time after an update.",
-        "runTest": "Try it with the key",
-        "runTestHint": "Runs exactly as an API client would, with this workflow's key.",
-        "processingHint": "Extracting fields and validating rules for {name}",
-        "parseStep": "Parsing document structure",
-        "backToApi": "API",
-        "viewFullReport": "Open report",
-        "keyUnavailable": "The full key is shown once, when you deploy. Redeploy to get a new one.",
-        "lang": {
-          "curl": "cURL",
-          "python": "Python",
-          "js": "JavaScript"
-        },
-        "runWithKey": "Run with the API key"
-      },
-      "documentMarkdown": {
-        "title": "Document markdown",
-        "subtitle": "{lines} lines · {chars} characters",
-        "hasTables": "tables detected",
-        "previewTab": "Preview",
-        "sourceTab": "Markdown source",
-        "copy": "Copy",
-        "copied": "Copied",
-        "copyFailed": "Could not copy to clipboard"
-      },
-      "jsonOutput": {
-        "title": "Structured extraction JSON",
-        "subtitle": "{lines} lines · {chars} characters",
-        "previewTab": "Formatted",
-        "sourceTab": "Raw",
-        "copy": "Copy",
-        "copied": "Copied",
-        "copyFailed": "Could not copy to clipboard"
+        "valid": "Ready"
       },
       "toasts": {
         "nameRequired": "Enter a workflow name before running a test.",
@@ -556,8 +448,7 @@
         "replace": "Replace",
         "removeSample": "Remove the sample",
         "addDocument": "Document",
-        "resize": "Resize the sample",
-        "found": "{found} of {total} found"
+        "resize": "Resize the sample"
       },
       "saved": "Saved",
       "unsaved": "Unsaved changes",
@@ -575,18 +466,6 @@
         "create": "Create workflow"
       }
     },
-    "row": {
-      "neverRun": "Never run"
-    },
-    "columns": {
-      "name": "Name",
-      "passRate": "Pass rate",
-      "lastRun": "Last run",
-      "documents": "Documents"
-    },
-    "emptyTitle": "No workflows yet",
-    "emptyHint": "A workflow names the documents you receive, the fields to read from them, and the rules they must pass.",
-    "count": "{count, plural, one {# workflow} other {# workflows}}",
     "searchPlaceholder": "Search workflows…",
     "filterStatus": "Filter by status",
     "filters": {
@@ -599,34 +478,6 @@
     "createFirst": "Create workflow"
   },
   "settings": {
-    "model": "Document model",
-    "ready": "Ready",
-    "unavailable": "Unavailable",
-    "onDemand": "On demand",
-    "runtimeTitle": "Limits",
-    "runtimeHint": "Set by the deployment's environment; a restart applies changes.",
-    "endpoint": "Inference endpoint",
-    "servedModel": "Served model",
-    "pagesPerDocument": "Pages per document",
-    "allPages": "All",
-    "uploadLimit": "Upload limit",
-    "uploadLimitValue": "{files} files / {size}",
-    "runTimeout": "Run timeout",
-    "minutes": "{count} min",
-    "modelTitle": "Document model",
-    "modelHint": "The model that reads documents.",
-    "brandTitle": "Brand",
-    "brandHint": "Set per deployment with the REPODY_BRAND_* variables of the web container.",
-    "brandName": "Product name",
-    "brandBase": "Base colour",
-    "brandAccent": "Accent colour",
-    "brandContrast": "Contrast",
-    "brandRadius": "Corner radius",
-    "palette": "Generated palette",
-    "paletteHint": "What the theme engine derives from the brand.",
-    "documents": "Document colours",
-    "status": "Statuses",
-    "actions": "Actions",
     "access": {
       "title": "Workspace access",
       "hint": "Your signed-in identity and effective capabilities in Repody Core.",
@@ -666,15 +517,12 @@
     "dashboard": "Dashboard",
     "notFoundTitle": "Nothing here",
     "notFoundHint": "The link is wrong, or what it pointed to was removed.",
-    "runs": "Runs",
-    "reported": "The error was reported. You can try again or refresh the page."
+    "runs": "Runs"
   },
   "shell": {
-    "running": "{count, plural, one {# running} other {# running}}",
     "recentWorkflows": "Recent workflows",
     "collapse": "Collapse sidebar",
     "expand": "Show sidebar",
-    "create": "Create",
     "search": "Search",
     "shortcuts": "Keyboard shortcuts",
     "shortcutsHint": "What the keyboard does on this page.",
@@ -819,10 +667,7 @@
     "close": "Close"
   },
   "pageHints": {
-    "dashboard": "How your documents did, and what needs a look.",
-    "operations": "Runs in progress, the model and errors, live.",
     "workflows": "Each workflow reads a set of documents and checks them with your rules.",
-    "audits": "Every document run, with its fields, rules and verdict.",
     "settings": "Your access, language and appearance.",
     "admin": "Clients, their users and credits."
   },
@@ -847,10 +692,6 @@
       "chainValid": "SHA-256 audit chain verified intact across {count} event(s).",
       "chainBroken": "Audit chain broken at event {id}.",
       "chainVerifyFailed": "Could not verify audit chain.",
-      "kpiIdpRuns": "Runs · 7 days",
-      "kpiIdpReview": "To review",
-      "kpiInFlight": "{count} in flight",
-      "openQueue": "Open review queue",
       "kpiFraudScans": "Forensic scans",
       "kpiFraudFlagged": "Four-Eyes flagged",
       "kpiHighRisk": "{count} high or critical",
@@ -862,7 +703,6 @@
       "sha256Ledger": "Immutable SHA-256 ledger",
       "modulesSection": "Licensed agents",
       "modulesHint": "Live operational status and direct launch actions for each active module.",
-      "activeQueue": "In flight",
       "newWorkflow": "New workflow",
       "newScan": "New scan",
       "newPipeline": "New pipeline",
@@ -879,7 +719,6 @@
   "fraud": {
     "title": "Fraud Shield",
     "subtitle": "On-prem zero-training document integrity, metadata forensics, and visual tampering localization.",
-    "permalink": "Open permalink",
     "copyPermalink": "Copy permalink",
     "permalinkCopied": "Analysis link copied.",
     "copyFailed": "Could not copy link.",
@@ -887,7 +726,6 @@
     "newScanTitle": "New forensic scan",
     "newScanDescription": "Upload a PDF or image for zero-training tampering, signature, and metadata forensics.",
     "uploadLabel": "Source files (PDF, PNG, JPEG, WebP)",
-    "uploadPlaceholder": "Select or drop document files to scan…",
     "uploadDropHint": "Drag and drop files here, or paste from clipboard",
     "uploadFormatsHint": "PDF, PNG, JPEG, or WebP",
     "uploadDescription": "Files are analyzed on-prem and never leave your environment.",
@@ -1007,7 +845,6 @@
     "sourceDocumentsLimit": "Case documents must total 25 MB or less.",
     "sourceDocumentsInvalid": "Choose PDF, PNG, JPEG, or WebP documents.",
     "idpWorkflowRequired": "Select an IDP workflow before launching.",
-    "pipelineReviewPending": "The pipeline will open an approval when a stage needs review.",
     "idpWorkflowLabel": "IDP workflow",
     "selectWorkflowPlaceholder": "Select a workflow…",
     "idpWorkflowHint": "Choose the document extraction and validation workflow to run.",
@@ -1157,6 +994,7 @@
       "approved": "Approved",
       "rejected": "Rejected",
       "failed": "Failed"
-    }
+    },
+    "pipelineReviewPending": "The pipeline will open an approval when a stage needs review."
   }
 }

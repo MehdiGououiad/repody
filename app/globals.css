@@ -192,13 +192,3 @@
     background-color: var(--warn-wash);
   }
 }
-
-/* The active step of a run in the control room: a highlight sweeping across its segment. */
-@keyframes sweep {
-  from {
-    translate: -100% 0;
-  }
-  to {
-    translate: 200% 0;
-  }
-}

@@ -52,9 +52,9 @@ async function waitForScan(accepted: FraudScanJob, signal?: AbortSignal): Promis
       if (signal?.aborted) throw error;
       if (error instanceof Error && "status" in error) {
         const status = (error as { status?: number }).status ?? 0;
-        if (status > 0 && status < 500) throw error;
+        if (status > 0 && status < 500 && status !== 429) throw error;
       }
-      // Transient 5xx or network hiccup: retry until deadline.
+      // Transient 429, 5xx, or network hiccup: back off and retry until deadline.
     }
     interval = Math.min(interval * 2, 5_000);
   }

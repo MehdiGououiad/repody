@@ -1,7 +1,6 @@
 "use client";
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { AlertTriangle, ChevronLeft, ChevronRight, Eye, Plus, RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
@@ -137,11 +136,6 @@ export function FraudWorkspace() {
   const [committedQuery, setCommittedQuery] = useState("");
   const [page, setPage] = useState(1);
 
-  useShortcut("c", () => setDrawerOpen(true), { description: t("newScan") });
-  useShortcut("/", () => searchInputRef.current?.focus(), {
-    description: t("filters.searchPlaceholder"),
-  });
-
   const commitSearch = useDebouncedCallback((next: string) => {
     setCommittedQuery(next.trim());
     setPage(1);
@@ -190,6 +184,7 @@ export function FraudWorkspace() {
   const hasFilters = Boolean(severity || fourEyesOnly || committedQuery);
 
   function clearFilters() {
+    commitSearch.cancel();
     setSeverity(null);
     setFourEyesOnly(false);
     setSearchInput("");

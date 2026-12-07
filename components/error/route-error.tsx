@@ -1,23 +1,23 @@
 "use client";
 
-import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { StatusGlyph } from "@/components/ui/status-glyph";
+import { reportClientError } from "@/lib/report-error";
 
 /** A page that failed to load: what happened, and the two ways on. */
 export default function RouteError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   const t = useTranslations("error");
   useEffect(() => {
-    Sentry.captureException(error);
+    reportClientError(error);
   }, [error]);
   return (
     <div className="mx-auto flex max-w-md flex-col gap-4 px-6 py-20">
@@ -27,7 +27,7 @@ export default function RouteError({
         <p className="mt-1 text-sm text-ink-3">{t("section")}</p>
       </div>
       <div className="flex gap-2">
-        <Button size="sm" onClick={() => reset()}>
+        <Button size="sm" onClick={() => retry()}>
           {t("retry")}
         </Button>
         <Button size="sm" variant="ghost" render={<Link href="/" />}>
