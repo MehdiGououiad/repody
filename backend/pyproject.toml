@@ -4,8 +4,9 @@ version = "1.0.0"
 description = "Repody — document audit platform backend"
 requires-python = ">=3.14"
 dependencies = [
-  # The contracts with Core (repody_common.contracts), shared through the uv workspace
+  # The contracts with Core (repody_common.contracts) and shared extraction (repody_idp)
   "repody-common",
+  "repody-idp",
   # HTTP API
   "fastapi>=0.162.3",
   "uvicorn[standard]>=0.55.0",
@@ -61,6 +62,7 @@ package = true
 
 [tool.uv.sources]
 repody-common = { workspace = true }
+repody-idp = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -1,0 +1,224 @@
+"""Unit tests for stateless IDP document extraction use case, error mapping, and Hatchet worker."""
+
+import hashlib
+import io
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from hatchet_sdk import DesiredWorkerLabel
+from hatchet_sdk.exceptions import NonRetryableException
+from PIL import Image
+
+from repody_common.contracts import (
+    IDP_CAPPED_EXTRACT_TASK,
+    IDP_EXTRACT_DOCUMENT_TASK,
+    ArtifactRef,
+    ExtractionMeta,
+    IdpCappedExtractDocumentInput,
+    IdpDocumentExtraction,
+    IdpExtractDocumentInput,
+)
+from repody_common.document_templates import DocumentDef, SchemaField
+from repody_common.storage import ObjectNotFoundError
+from repody_idp import worker
+from repody_idp.app.extract_document import extract_source_document
+from repody_idp.extraction.errors import ModelRequestError, PermanentExtractionError
+from repody_idp.extraction.fields import FieldValue
+from repody_idp.settings import IdpWorkerSettings
+
+
+class InMemoryReportStorage:
+    def __init__(self, bucket: str = "audit-documents") -> None:
+        self._bucket = bucket
+        self.objects: dict[str, bytes] = {}
+        self.ensure_called = False
+
+    @property
+    def bucket(self) -> str:
+        return self._bucket
+
+    async def ensure_bucket(self) -> None:
+        self.ensure_called = True
+
+    async def put_bytes(self, key: str, data: bytes, content_type: str) -> str:
+        self.objects[key] = data
+        return self._bucket
+
+    async def get_bytes(
+        self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
+    ) -> bytes:
+        if key not in self.objects:
+            raise ObjectNotFoundError("Missing object")
+        data = self.objects[key]
+        if max_bytes is not None and len(data) > max_bytes:
+            raise ValueError("Exceeds max_bytes")
+        return data
+
+
+def _png_bytes() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (64, 64), "white").save(out, format="PNG")
+    return out.getvalue()
+
+
+def _source(data: bytes, *, sha256: str | None = None) -> ArtifactRef:
+    return ArtifactRef(
+        artifact_id="art-src-1",
+        module="core",
+        kind="source_document",
+        storage_key="cases/c1/doc.png",
+        bucket="audit-documents",
+        sha256=sha256 or hashlib.sha256(data).hexdigest(),
+        mime_type="image/png",
+        byte_size=len(data),
+    )
+
+
+async def test_extract_source_document_persists_immutable_report_and_respects_page_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    storage = InMemoryReportStorage()
+    raw = _png_bytes()
+    src = _source(raw)
+    storage.objects[src.storage_key] = raw
+    seen_limits: list[int | None] = []
+
+    async def fake_extract(
+        _template: DocumentDef, _data: bytes, *, page_limit: int | None = None
+    ) -> tuple[list[FieldValue], ExtractionMeta]:
+        seen_limits.append(page_limit)
+        return (
+            [FieldValue(key="total", description="", type="number", value=120.5)],
+            ExtractionMeta(
+                extraction_ms=12,
+                fields_extracted=1,
+                pages_rendered=1,
+                pages_sent=1,
+                second_read="agreed",
+            ),
+        )
+
+    monkeypatch.setattr("repody_idp.app.extract_document.extract", fake_extract)
+    template = DocumentDef(id="inv", schema=[SchemaField(name="total", template_type="number")])
+    payload = IdpCappedExtractDocumentInput(
+        account_id="acc-1", source=src, template=template, page_limit=5
+    )
+
+    out = await extract_source_document(payload, storage=storage)
+    assert seen_limits == [5]
+    assert out.pages_processed == 1
+    assert out.requires_review is False
+    assert out.report.module == "idp"
+    assert out.report.kind == "json_report"
+    assert out.report.source_artifact_id == src.artifact_id
+    stored = IdpDocumentExtraction.model_validate_json(storage.objects[out.report.storage_key])
+    assert stored.fields == {"total": 120.5}
+
+
+async def test_extract_source_document_rejects_digest_mismatch() -> None:
+    storage = InMemoryReportStorage()
+    raw = _png_bytes()
+    src = _source(raw, sha256="0" * 64)
+    storage.objects[src.storage_key] = raw
+    template = DocumentDef(id="md", markdown_extraction=True)
+
+    with pytest.raises(PermanentExtractionError, match="SHA-256 mismatch"):
+        await extract_source_document(
+            IdpExtractDocumentInput(source=src, template=template), storage=storage
+        )
+
+
+async def test_worker_maps_permanent_errors_to_non_retryable_and_keeps_5xx_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = _png_bytes()
+    payload = IdpExtractDocumentInput(
+        source=_source(raw), template=DocumentDef(id="md", markdown_extraction=True)
+    )
+    storage = InMemoryReportStorage()
+    monkeypatch.setattr(worker, "get_s3_storage", lambda: storage)
+
+    # Missing S3 object -> NonRetryableException
+    with pytest.raises(NonRetryableException):
+        await worker._run_extraction(payload)
+
+    # PermanentExtractionError -> NonRetryableException
+    monkeypatch.setattr(
+        worker,
+        "extract_source_document",
+        AsyncMock(side_effect=PermanentExtractionError("locked pdf")),
+    )
+    with pytest.raises(NonRetryableException, match="locked pdf"):
+        await worker._run_extraction(payload)
+
+    # 4xx ModelRequestError -> NonRetryableException
+    monkeypatch.setattr(
+        worker,
+        "extract_source_document",
+        AsyncMock(side_effect=ModelRequestError("bad request", pages_sent=0, non_retryable=True)),
+    )
+    with pytest.raises(NonRetryableException, match="bad request"):
+        await worker._run_extraction(payload)
+
+    # 5xx/timeout ModelRequestError -> retryable (propagates ModelRequestError)
+    monkeypatch.setattr(
+        worker,
+        "extract_source_document",
+        AsyncMock(side_effect=ModelRequestError("upstream 503", pages_sent=1, non_retryable=False)),
+    )
+    with pytest.raises(ModelRequestError, match="upstream 503"):
+        await worker._run_extraction(payload)
+
+
+async def test_lifespan_ensures_bucket_and_closes_inference_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    storage = InMemoryReportStorage()
+    close_mock = AsyncMock()
+    monkeypatch.setattr(worker, "get_s3_storage", lambda: storage)
+    monkeypatch.setattr(worker.inference_client, "close", close_mock)
+
+    gen = worker.lifespan()
+    await anext(gen)
+    assert storage.ensure_called is True
+    with pytest.raises(StopAsyncIteration):
+        await anext(gen)
+    close_mock.assert_awaited_once()
+
+
+def test_worker_registers_v1_and_v2_idp_tasks_with_observability(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = Mock()
+    client.task.side_effect = lambda **options: lambda _task: options["name"]
+    obs_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    settings = IdpWorkerSettings(
+        deployment_environment="staging",
+        log_json=True,
+        worker_concurrency=3,
+        runs_in_progress_per_client=2,
+        runs_per_minute_per_client=10,
+    )
+    monkeypatch.setattr(worker, "hatchet", lambda: client)
+    monkeypatch.setattr(worker, "get_settings", lambda: settings)
+    monkeypatch.setattr(
+        worker, "setup_observability", lambda *args, **kwargs: obs_calls.append((args, kwargs))
+    )
+
+    worker.main()
+
+    assert len(obs_calls) == 1
+    assert obs_calls[0][0] == ("staging",)
+    assert obs_calls[0][1]["log_json"] is True
+    config = client.worker.call_args.kwargs
+    assert config["labels"] == {"pool": "idp"}
+    assert config["slots"] == 3
+    assert config["lifespan"] is worker.lifespan
+    assert set(config["workflows"]) == {IDP_EXTRACT_DOCUMENT_TASK, IDP_CAPPED_EXTRACT_TASK}
+    task_options = {call.kwargs["name"]: call.kwargs for call in client.task.call_args_list}
+    expected_labels = [DesiredWorkerLabel(key="pool", value="idp", required=True)]
+    assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["desired_worker_labels"] == expected_labels
+    assert task_options[IDP_CAPPED_EXTRACT_TASK]["desired_worker_labels"] == expected_labels
+    assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["concurrency"][0].max_runs == 2
+    assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["rate_limits"][0].limit == 10
+    client.worker.return_value.start.assert_called_once_with()

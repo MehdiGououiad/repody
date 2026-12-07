@@ -19,6 +19,7 @@ src = [
   "packages/repody-rules/src",
   "services/core/src",
   "services/fraud/src",
+  "services/idp/src",
 ]
 extend-exclude = ["services/core/alembic/versions", "services/fraud/alembic/versions"]
 

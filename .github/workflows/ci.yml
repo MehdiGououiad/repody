@@ -67,6 +67,7 @@ jobs:
               - 'packages/repody-rules/**'
               - 'services/core/**'
               - 'services/fraud/**'
+              - 'services/idp/**'
               - 'pyproject.toml'
               - 'uv.lock'
               - '.github/workflows/ci.yml'
@@ -140,6 +141,7 @@ jobs:
           uv sync --locked --no-install-workspace --no-build --package repody
           wheels="$(mktemp -d)"
           uv build --wheel --out-dir "$wheels" ../packages/repody-common
+          uv build --wheel --out-dir "$wheels" ../services/idp
           uv build --wheel --out-dir "$wheels" .
           uv pip install --no-deps --no-build "$wheels"/*.whl
       - name: Lint and format check (ruff)
@@ -195,6 +197,7 @@ jobs:
           uv sync --locked --no-install-workspace --no-build --package repody
           wheels="$(mktemp -d)"
           uv build --wheel --out-dir "$wheels" ../packages/repody-common
+          uv build --wheel --out-dir "$wheels" ../services/idp
           uv build --wheel --out-dir "$wheels" .
           uv pip install --no-deps --no-build "$wheels"/*.whl
       - name: Pytest (unit + integration, Postgres + Alembic)
@@ -243,12 +246,13 @@ jobs:
           uv build --wheel --out-dir "$wheels" packages/repody-rules
           uv build --wheel --out-dir "$wheels" services/core
           uv build --wheel --out-dir "$wheels" services/fraud
+          uv build --wheel --out-dir "$wheels" services/idp
           uv pip install --no-deps --no-build "$wheels"/*.whl
           rm -rf "$wheels"
       - name: Lint and format check (ruff)
         run: |
-          uv run --no-sync --no-build ruff format --check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud
-          uv run --no-sync --no-build ruff check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud
+          uv run --no-sync --no-build ruff format --check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud services/idp
+          uv run --no-sync --no-build ruff check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud services/idp
       - name: Typecheck (pyright)
         run: |
           uv run --no-sync --no-build pyright benchmarks/fraud
@@ -256,16 +260,18 @@ jobs:
           uv run --no-sync --no-build pyright -p packages/repody-rules
           uv run --no-sync --no-build pyright -p services/core
           uv run --no-sync --no-build pyright -p services/fraud
+          uv run --no-sync --no-build pyright -p services/idp
       - name: Layer contracts (import-linter)
         run: |
           uv run --no-sync --no-build --directory packages/repody-rules lint-imports
           uv run --no-sync --no-build --directory services/core lint-imports
           uv run --no-sync --no-build --directory services/fraud lint-imports
+          uv run --no-sync --no-build --directory services/idp lint-imports
       - name: Core OpenAPI drift check
         run: |
           uv run --no-sync --no-build --directory services/core python scripts/export_openapi.py
           git diff --exit-code lib/api/core-openapi.json
-      - name: Pytest (repody-common, repody-rules, repody-core, repody-fraud)
+      - name: Pytest (repody-common, repody-rules, repody-core, repody-fraud, repody-idp)
         run: |
           uv run --no-sync --no-build pytest -q --tb=short benchmarks/fraud
           uv run --no-sync --no-build --directory packages/repody-common pytest -q --tb=short
@@ -274,6 +280,7 @@ jobs:
           REPODY_TEST_HATCHET_EMBEDDED=1 \
             uv run --no-sync --no-build --directory services/core pytest -q --tb=short
           uv run --no-sync --no-build --directory services/fraud pytest -q --tb=short
+          uv run --no-sync --no-build --directory services/idp pytest -q --tb=short
 
   # ── Frontend (Next.js, repository root) ────────────────────────────────────────────────────
   # The frontend jobs also run for a backend change: the generated API types follow the backend.

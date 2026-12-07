@@ -44,13 +44,16 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --frozen --no-dev --no-install-workspace --no-build --package repody ${BACKEND_EXTRAS:+--extra $BACKEND_EXTRAS}
 
-# Layer 2: repody-common (the contracts with Core) and the IDP package, as non-editable wheels.
+# Layer 2: repody-common, repody-idp, and legacy backend as non-editable wheels.
 COPY packages/repody-common/pyproject.toml ./packages/repody-common/pyproject.toml
 COPY packages/repody-common/src/ ./packages/repody-common/src/
+COPY services/idp/pyproject.toml ./services/idp/pyproject.toml
+COPY services/idp/src/ ./services/idp/src/
 COPY backend/pyproject.toml ./backend/pyproject.toml
 COPY backend/src/ ./backend/src/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv build --wheel --out-dir /tmp/wheels packages/repody-common \
+    && uv build --wheel --out-dir /tmp/wheels services/idp \
     && uv build --wheel --out-dir /tmp/wheels backend \
     && uv pip install --python /opt/venv/bin/python --no-deps --no-build /tmp/wheels/*.whl \
     && rm -rf /tmp/wheels

@@ -8,6 +8,7 @@ members = [
     "repody-common",
     "repody-core",
     "repody-fraud",
+    "repody-idp",
     "repody-rules",
 ]
 
@@ -2300,6 +2301,7 @@ dependencies = [
     { name = "pypdfium2" },
     { name = "python-multipart" },
     { name = "repody-common" },
+    { name = "repody-idp" },
     { name = "sentry-sdk", extra = ["fastapi"] },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "structlog" },
@@ -2346,6 +2348,7 @@ requires-dist = [
     { name = "pypdfium2", specifier = ">=5.15.2" },
     { name = "python-multipart", specifier = ">=0.0.33" },
     { name = "repody-common", editable = "packages/repody-common" },
+    { name = "repody-idp", editable = "services/idp" },
     { name = "sentry-sdk", extras = ["fastapi"], specifier = ">=2.74.0,<3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.9" },
     { name = "structlog", specifier = ">=26.1.0" },
@@ -2491,6 +2494,42 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pydantic-settings", specifier = ">=2.16.2" },
     { name = "pyhanko", specifier = ">=0.38.2" },
+    { name = "pypdfium2", specifier = ">=5.15.2" },
+    { name = "repody-common", extras = ["observability", "s3"], editable = "packages/repody-common" },
+    { name = "repody-common", extras = ["otel"], marker = "extra == 'otel'", editable = "packages/repody-common" },
+    { name = "structlog", specifier = ">=26.1.0" },
+]
+provides-extras = ["otel"]
+
+[[package]]
+name = "repody-idp"
+version = "0.1.0"
+source = { editable = "services/idp" }
+dependencies = [
+    { name = "hatchet-sdk" },
+    { name = "json-repair" },
+    { name = "openai" },
+    { name = "pillow" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "pypdfium2" },
+    { name = "repody-common", extra = ["observability", "s3"] },
+    { name = "structlog" },
+]
+
+[package.optional-dependencies]
+otel = [
+    { name = "repody-common", extra = ["otel"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hatchet-sdk", specifier = ">=1.46.0,<2" },
+    { name = "json-repair", specifier = ">=0.64.9" },
+    { name = "openai", specifier = ">=3.49.0" },
+    { name = "pillow", specifier = ">=13.0.0" },
+    { name = "pydantic", specifier = ">=2.14.3" },
+    { name = "pydantic-settings", specifier = ">=2.16.2" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
     { name = "repody-common", extras = ["observability", "s3"], editable = "packages/repody-common" },
     { name = "repody-common", extras = ["otel"], marker = "extra == 'otel'", editable = "packages/repody-common" },
