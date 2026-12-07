@@ -42,7 +42,7 @@ from repody_idp.extraction.pipeline import (
     _with_pages as _with_pages,
 )
 
-from repody.extraction import render
+from repody.extraction import client, render
 from repody.extraction.fields import FieldValue
 from repody.schemas.run import ExtractionMeta, SecondRead
 from repody.schemas.workflow import DocumentDef
@@ -63,7 +63,11 @@ def _reads_twice(doc: DocumentDef, mime: str) -> bool:
 
 
 def request_tokens(doc: DocumentDef, page_pixels: Sequence[int]) -> int:
-    return _idp_pipeline.request_tokens(doc, page_pixels)  # pyright: ignore[reportArgumentType]
+    return _idp_pipeline.request_tokens(
+        doc,  # pyright: ignore[reportArgumentType]
+        page_pixels,
+        settings=get_settings(),
+    )
 
 
 def _compare(
@@ -84,6 +88,8 @@ async def extract(
             doc,  # pyright: ignore[reportArgumentType]
             data,
             mime,
+            chat_fn=client.chat,
+            settings=get_settings(),
         )
     except _IdpModelRequestError as exc:
         raise ModelRequestError(exc.pages_sent) from exc

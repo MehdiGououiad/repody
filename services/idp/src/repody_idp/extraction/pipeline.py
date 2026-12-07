@@ -11,9 +11,9 @@ import io
 import json
 import math
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from functools import cache
-from typing import Any
+from typing import Any, Protocol
 
 import openai
 import structlog
@@ -67,22 +67,43 @@ class _Answer(BaseModel):
     check_failed: bool = False
 
 
-def _reads_twice(doc: DocumentDef, mime: str) -> bool:
-    mode = get_settings().second_read
+class _PipelineSettings(Protocol):
+    @property
+    def inference_model(self) -> str: ...
+    @property
+    def max_output_tokens(self) -> int: ...
+    @property
+    def second_read(self) -> str: ...
+    @property
+    def max_pages_per_document(self) -> int | None: ...
+    @property
+    def inference_context_tokens(self) -> int | None: ...
+
+
+type ChatFn = Callable[[dict[str, Any]], Awaitable[client.Reply]]
+
+
+def _reads_twice(doc: DocumentDef, mime: str, *, settings: _PipelineSettings | None = None) -> bool:
+    mode = (settings or get_settings()).second_read
     return bool(doc.schema_fields) and (mode == "all" or (mode == "images" and mime != render.PDF))
 
 
-def _request(doc: DocumentDef) -> dict[str, Any]:
-    settings = get_settings()
-    model, max_tokens = settings.inference_model, settings.max_output_tokens
+def _request(doc: DocumentDef, *, settings: _PipelineSettings | None = None) -> dict[str, Any]:
+    cfg = settings or get_settings()
+    model, max_tokens = cfg.inference_model, cfg.max_output_tokens
     if doc.schema_fields:
         return nuextract.structured_request(doc, model, max_tokens=max_tokens)
     return nuextract.markdown_request(model, max_tokens=max_tokens)
 
 
-def request_tokens(doc: DocumentDef, page_pixels: Sequence[int]) -> int:
+def request_tokens(
+    doc: DocumentDef,
+    page_pixels: Sequence[int],
+    *,
+    settings: _PipelineSettings | None = None,
+) -> int:
     """Estimate total model context tokens: page images + prompt text + max output tokens."""
-    request = _request(doc)
+    request = _request(doc, settings=settings)
     images = sum(
         math.ceil(min(max(pixels, IMAGE_MIN_PIXELS), IMAGE_MAX_PIXELS) / TOKEN_PIXELS)
         for pixels in page_pixels
@@ -147,10 +168,14 @@ def document_slots() -> asyncio.Semaphore:
 
 
 def _inspect_and_validate(
-    doc: DocumentDef, data: bytes, *, page_limit: int | None
-) -> tuple[str, int, int]:
+    doc: DocumentDef,
+    data: bytes,
+    *,
+    page_limit: int | None,
+    settings: _PipelineSettings | None = None,
+) -> tuple[str, int, int | None]:
     """Validate source bytes, page limit, and context token budget before invoking the model."""
-    settings = get_settings()
+    cfg = settings or get_settings()
     try:
         info = render.inspect(io.BytesIO(data))
     except render.LockedPdfError as exc:
@@ -159,29 +184,35 @@ def _inspect_and_validate(
         raise PermanentExtractionError(
             "The file could not be opened as a supported PDF, PNG, JPEG, or WebP document."
         )
-    effective_max = settings.max_pages_per_document
+    effective_max: int | None = cfg.max_pages_per_document
     if page_limit is not None:
-        effective_max = min(effective_max, page_limit)
-    pages_to_send = min(info.pages, effective_max)
-    if settings.inference_context_tokens is not None:
-        estimated = request_tokens(doc, info.page_pixels[:pages_to_send])
-        if estimated > settings.inference_context_tokens:
+        effective_max = page_limit if effective_max is None else min(effective_max, page_limit)
+    pages_to_send = info.pages if effective_max is None else min(info.pages, effective_max)
+    if cfg.inference_context_tokens is not None:
+        estimated = request_tokens(doc, info.page_pixels[:pages_to_send], settings=cfg)
+        if estimated > cfg.inference_context_tokens:
             raise PermanentExtractionError(
                 f"Document requires ~{estimated} tokens, exceeding the configured "
-                f"{settings.inference_context_tokens}-token model context limit."
+                f"{cfg.inference_context_tokens}-token model context limit."
             )
     return info.mime, pages_to_send, effective_max
 
 
 async def _check_read(
-    request: dict[str, Any], data: bytes, mime: str, max_pages: int | None
+    request: dict[str, Any],
+    data: bytes,
+    mime: str,
+    max_pages: int | None,
+    *,
+    chat_fn: ChatFn | None = None,
 ) -> client.Reply | None:
     """The second read's reply, or None when it failed (the first read stands, unconfirmed)."""
+    ask = chat_fn or client.chat
     parts, _ = await asyncio.to_thread(
         nuextract.page_parts, data, mime, max_pages=max_pages, area=SECOND_READ_AREA
     )
     try:
-        return await client.chat(_with_pages(request, parts))
+        return await ask(_with_pages(request, parts))
     except Exception:
         log.warning("second_read_failed", exc_info=True)
         return None
@@ -195,12 +226,18 @@ async def _render_and_ask(
     max_pages: int | None,
     *,
     twice: bool = False,
+    chat_fn: ChatFn | None = None,
 ) -> _Answer:
+    ask = chat_fn or client.chat
     parts, total = await asyncio.to_thread(nuextract.page_parts, data, mime, max_pages=max_pages)
-    check_task = asyncio.create_task(_check_read(request, data, mime, max_pages)) if twice else None
+    check_task = (
+        asyncio.create_task(_check_read(request, data, mime, max_pages, chat_fn=ask))
+        if twice
+        else None
+    )
     try:
         try:
-            reply = await client.chat(_with_pages(request, parts))
+            reply = await ask(_with_pages(request, parts))
         except Exception as error:
             raise ModelRequestError(
                 f"The model request failed ({_pages_reached(error, len(parts))} pages sent): {error}",
@@ -233,18 +270,26 @@ async def extract(
     mime: str | None = None,
     *,
     page_limit: int | None = None,
+    chat_fn: ChatFn | None = None,
+    settings: _PipelineSettings | None = None,
 ) -> tuple[list[FieldValue], ExtractionMeta]:
     """Inspect, render, and extract one document into leaf values and extraction metadata."""
     _ = mime  # bytes decide via render.inspect()
     started = time.perf_counter()
     detected_mime, pages_to_send, effective_max = await asyncio.to_thread(
-        _inspect_and_validate, doc, data, page_limit=page_limit
+        _inspect_and_validate, doc, data, page_limit=page_limit, settings=settings
     )
-    twice = _reads_twice(doc, detected_mime)
-    request = _request(doc)
+    twice = _reads_twice(doc, detected_mime, settings=settings)
+    request = _request(doc, settings=settings)
     async with _page_budget().hold(pages_to_send * (2 if twice else 1)):
         answer = await _render_and_ask(
-            doc, data, detected_mime, request, effective_max, twice=twice
+            doc,
+            data,
+            detected_mime,
+            request,
+            effective_max,
+            twice=twice,
+            chat_fn=chat_fn,
         )
     elapsed = int((time.perf_counter() - started) * 1000)
 
