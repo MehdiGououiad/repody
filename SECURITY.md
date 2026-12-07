@@ -9,25 +9,26 @@ reproduce, and the impact you observed.
 
 ## Supported versions
 
-| Version | Supported |
-| ------- | --------- |
-| 1.x     | Yes       |
-| 0.x     | No        |
+| Version | Supported                          |
+| ------- | ---------------------------------- |
+| 2.x     | Yes                                |
+| 1.x     | Security fixes only during cutover |
+| 0.x     | No                                 |
 
 ## How the platform is protected
 
-| Area         | What is in place                                                                                                                                                                | Where                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Sign-in      | Keycloak (OIDC, PKCE) through Better Auth; the session and tokens live in encrypted, HTTP-only cookies, refreshed server-side                                                   | `lib/auth/`, `proxy.ts`                                    |
-| API access   | Keycloak access tokens verified with the realm JWKS (RS256, issuer, audience, `typ: Bearer`); workflow API keys stored as SHA-256 hashes, compared in constant time, shown once | `backend/src/repody/infra/auth.py`                         |
-| Permissions  | Role-based (`viewer`, `operator`, `admin`), checked on every route                                                                                                              | `backend/src/repody/api/deps.py`                           |
-| Uploads      | Size and count limits; a file's type is what PDFium or Pillow can open, not its name or declared type                                                                           | `backend/src/repody/app/runs.py`, `extraction/render.py`   |
-| Input        | Every request body is a bounded Pydantic model; unknown template types and impossible rules are refused on save                                                                 | `backend/src/repody/schemas/`                              |
-| Abuse        | Runs per minute per API key or user (sliding window), a queue cap                                                                                                               | `backend/src/repody/app/runs.py`                           |
-| Exports      | CSV cells that a spreadsheet would run as formulas are escaped (OWASP)                                                                                                          | `backend/src/repody/app/runs.py`                           |
-| Secrets      | Settings hold secrets as `SecretStr` (never in logs or error reports); deployments read them from a Secret (External Secrets / Vault)                                           | `backend/src/repody/settings.py`, `deploy/client/secrets/` |
-| Containers   | Non-root users, images pinned by digest, base images upgraded at build                                                                                                          | `backend/Dockerfile`, `Dockerfile.web`, `compose.yaml`     |
-| Supply chain | Locked dependencies; Dependabot for every ecosystem; Trivy in CI scans both lockfiles, secrets, IaC and the built images (CRITICAL/HIGH fail); actions pinned to commit SHAs    | `.github/`                                                 |
+| Area                | What is in place                                                                                                                                                                                                   | Where                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Sign-in & BFF       | Stateless Better Auth + Keycloak 26 (OIDC + PKCE + refresh-token reuse window); encrypted HTTP-only cookies; synchronous auth-first `proxy.ts`; `Sec-Fetch-Site` + `Origin` CSRF checks in BFF                     | `lib/auth/`, `proxy.ts`, `app/api/core/[...path]/route.ts`                                                         |
+| API access & RBAC   | Keycloak access tokens verified via JWKS (RS256, issuer, audience, `typ: Bearer`); fail-closed shared tenancy (`client-*` group required); fine-grained route permissions                                          | `packages/repody-common/src/repody_common/keycloak.py`, `services/core/src/repody_core/api/deps.py`                |
+| Database isolation  | PostgreSQL 18 `FORCE ROW LEVEL SECURITY` on all tenant tables; least-privilege `repody_core_app` (`NOBYPASSRLS`) separated from `repody_core_migrator` DDL owner; append-only trigger on `audit_events`            | `services/core/alembic/versions/0014_audit_chains_rls_and_leases.py`, `services/core/src/repody_core/infra/uow.py` |
+| Uploads & parsing   | FastAPI native `max_body_size`; bounded page/token budgets in IDP; isolated subprocess sandbox with `/proc/{pid}/statm` RSS watchdog, CPU timeout, bounded `zlib` decompression, and IPC byte caps in Fraud Shield | `services/core/src/repody_core/api/`, `services/idp/`, `services/fraud/src/repody_fraud/app/sandbox.py`            |
+| Abuse & rate limits | Per-account hourly Fraud scan guard, per-account Hatchet `GROUP_ROUND_ROBIN` concurrency, and rate-limited access requests checked _before_ outbound Cloudflare Turnstile verification                             | `services/core/src/repody_core/app/`                                                                               |
+| Secrets             | Pydantic `SecretStr` everywhere; zero secrets in process `argv` (stdin/env only for `psql` and `kcadm.sh`); runtime secrets from mode-600 `.env` (VPS) or External Secrets / Vault (K8s)                           | `services/*/src/*/settings.py`, `deploy/vps/compose.yaml`, `deploy/keycloak/setup-tester-client.sh`                |
+| Containers          | Non-root users, `cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true`, digest-pinned base and service images                                                                                              | `services/*/Dockerfile`, `Dockerfile.web`, `deploy/vps/compose.yaml`, `deploy/helm/repody/`                        |
+| Supply chain        | Locked `uv.lock` & `bun.lock`; keyless Sigstore cosign signatures + BuildKit SBOM/provenance; Trivy FS + image scans; CodeQL; SonarCloud; Dependabot; SHA-pinned GitHub Actions                                    | `.github/workflows/`, `.github/dependabot.yml`                                                                     |
+| Audit & DR          | Per-account SHA-256 hash chains + daily `audit_checkpoints`; encrypted off-site `restic` backups with byte-for-byte SHA-256 `restore-test`                                                                         | `services/core/`, `deploy/vps/backup.sh`                                                                           |
 
-The Compose stack and the Keycloak realm in `deploy/keycloak/` are for local development only:
-they use fixed demo credentials and must never be exposed to a network.
+The local Compose stack (`deploy/compose.local.yaml`) and dev Keycloak realm
+(`deploy/keycloak/realm-repody.json`) are for local development only and must never be exposed to a
+public network.

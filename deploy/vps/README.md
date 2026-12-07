@@ -45,10 +45,10 @@ Secrets never leave the server.
 - A VPS: Ubuntu 24.04 LTS, 4 vCPU, 8 GB RAM, 80 GB disk. One stack uses about 1.7 GB, or about
   2.5 GB with the `logs` and `errors` profiles (measured, below).
 - A domain on Cloudflare (free plan), and free Cloudflare Zero Trust and Tailscale accounts.
-- Published images. Every master commit whose CI passes publishes `repody-backend`,
-  `repody-web` and `repody-keycloak`, signed, tagged with the commit (`ci.yml` and
-  `images-ghcr.yml`). A release tag `v<version>` (for example `v1.0.0`) on such a commit promotes
-  those same images as `<version>` (`release.yml`).
+- Published images. Every master commit whose CI passes publishes `repody-core`, `repody-idp`,
+  `repody-fraud`, `repody-web`, and `repody-keycloak`, signed, tagged with the commit (`ci.yml` and
+  `images-ghcr.yml`). A release tag `v<version>` (for example `v2.0.0`) on such a commit promotes
+  those same verified digests as `<version>` (`release.yml`).
 - NuExtract3 on Modal, with its URL and a Proxy Token ([deploy/modal/README.md](../modal/README.md)).
 
 ## 1. Prepare the server (once)
@@ -370,11 +370,11 @@ Two kinds, for two failures:
 | Database dump (`pg_dumpall`)                                                  | `backups/` on the server, last 10 kept | before every deploy | a bad release or migration |
 | **Off-site** (`tools/backup.sh`): every database, Hatchet keys, and documents | Cloudflare R2, encrypted with restic   | every night         | losing the server          |
 
-Each run writes one atomic `recovery-set` snapshot: the Postgres cluster dumps (including
-`module-postgres` when running), Hatchet's encryption keys (`hatchet-config`), the SeaweedFS
-documents, and `manifest.json`. The off-site copy keeps 7 daily, 4 weekly and 12 monthly recovery
-sets. restic encrypts everything before it leaves the server, and runs from its pinned image:
-nothing is installed.
+Each run writes one atomic `recovery-set` snapshot: the single Postgres 18 cluster dump
+(`repody_core`, `keycloak`, `hatchet`, optional `bugsink`), Hatchet's encryption keys
+(`hatchet-config`), the SeaweedFS documents, and `manifest.json`. The off-site copy keeps 7 daily,
+4 weekly and 12 monthly recovery sets. restic encrypts everything before it leaves the server, and
+runs from its pinned image: nothing is installed.
 
 ### Setting it up (once per stack)
 
@@ -402,11 +402,11 @@ nothing is installed.
    bash tools/backup.sh restore-test
    ```
 
-   The restore test restores the latest `recovery-set` snapshot into a throwaway Postgres (and
-   `module-postgres` when present), counts Repody's workflows and runs, Keycloak's users, Hatchet's
-   tenants, and Core's cases and pipelines, verifies that `hatchet-config` is non-empty, and starts
-   an isolated SeaweedFS container to read back recent documents (checking SHA-256 and byte size for
-   Core artifacts).
+   The restore test restores the latest `recovery-set` snapshot into a throwaway Postgres 18
+   container, verifies `repody_core` (`workflows`, `cases`, `pipeline_runs`, `audit_events`),
+   Keycloak's users, Hatchet's tenants, and non-empty `hatchet-config`, and starts an isolated
+   SeaweedFS container to read back recent Core artifacts and verify SHA-256 and byte size byte for
+   byte.
 
 4. **Every night**, with `crontab -e` as `deploy`:
 
@@ -437,8 +437,7 @@ docker run --rm --env-file ~/.config/repody-backup.env -v "$PWD/restore:/restore
 Load `restore/data/dump/postgres.sql` into the new Postgres (`docker compose ... up -d postgres`,
 then `docker compose ... exec -T postgres psql -U repody -d postgres < restore/data/dump/postgres.sql`),
 copy `restore/data/dump/hatchet-config` into the `repody_hatchet-config` volume and
-`restore/data/documents` into the `repody_seaweedfs-data` volume (plus
-`restore/data/dump/module-postgres.sql` into `module-postgres` if used), and deploy.
+`restore/data/documents` into the `repody_seaweedfs-data` volume, and deploy.
 
 ## Resources
 

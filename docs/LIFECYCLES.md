@@ -3,21 +3,19 @@
 Every status in Repody is a small state machine with one owner. This page lists them, their
 transitions, and the code allowed to change each one. Decision: [ADR 010](./adr/010-explicit-lifecycles.md).
 
-**Rule of thumb:** a status changes only through the code named under "Owner". The backend owns
-the persisted states, enforces them with a transition table and Postgres CHECK constraints, and
-publishes them as enums in the OpenAPI schema (`lib/api/generated/schema.d.ts`). The frontend
-holds each async flow as one discriminated union, so a contradictory state cannot be built.
+**Rule of thumb:** a status changes only through the code named under "Owner". Core Spine owns
+every persisted state, enforces transitions with Postgres CHECK constraints and conditional
+updates, and publishes them as enums in the Core OpenAPI schema (`lib/api/generated/core-schema.d.ts`).
+The frontend holds each async flow as one discriminated union, so a contradictory state cannot be built.
 
-| State machine                             | States                                                                     | Owner                                                                          | Enforced by                                                               |
-| ----------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| [Run](#run)                               | queued · running · done · failed                                           | `backend/src/repody/app/lifecycle.py` (`move_run`)                             | `RUN_TRANSITIONS`, `ck_runs_status`, `ck_runs_outcome`                    |
-| [Workflow](#workflow)                     | draft · active · archived                                                  | `backend/src/repody/app/workflows.py` (`deploy_workflow`, `archive_workflows`) | `ck_workflows_status`; not writable by clients                            |
-| [Rule result](#rule-result)               | passed · failed · skipped                                                  | `backend/src/repody/rules/evaluate.py`                                         | `ck_rule_results_status`                                                  |
-| [Run progress step](#run-progress-step)   | pending · active · done                                                    | `backend/src/repody/app/progress.py` (`Tracker`)                               | `ProgressStep.status` enum                                                |
-| [Builder test run](#builder-test-run)     | idle · running · done · failed                                             | `lib/api/runs.ts` (`RunView`)                                                  | TypeScript union                                                          |
-| [Builder sync](#builder-sync)             | idle · saving · deploying                                                  | `components/workflow/builder/use-builder-workflow.ts` (`BuilderSync`)          | TypeScript union                                                          |
-| [Core pipeline](#core-pipeline)           | queued · running · waiting_approval · done · rejected · failed · cancelled | `services/core/src/repody_core/app/pipelines.py` & `infra/repos/pipelines.py`  | `ck_pipeline_runs_status`, `PipelineStatus`                               |
-| [Four-Eyes approval](#four-eyes-approval) | waiting_maker · waiting_checker · approved · rejected · returned_to_maker  | `services/core/src/repody_core/app/approvals.py` & `infra/repos/approvals.py`  | `ck_approval_tasks_status`, `ck_approval_tasks_four_eyes_distinct_actors` |
+| State machine                             | States                                                                          | Owner                                                                         | Enforced by                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [Core pipeline](#core-pipeline)           | queued · running · waiting_approval · completed · rejected · failed · cancelled | `services/core/src/repody_core/app/pipelines.py` & `infra/repos/pipelines.py` | `ck_pipeline_runs_status`, `PipelineStatus`                               |
+| [Four-Eyes approval](#four-eyes-approval) | waiting_maker · waiting_checker · approved · rejected · returned_to_maker       | `services/core/src/repody_core/app/approvals.py` & `infra/repos/approvals.py` | `ck_approval_tasks_status`, `ck_approval_tasks_four_eyes_distinct_actors` |
+| [Workflow](#workflow)                     | draft · published (`workflow_versions`) · archived                              | `services/core/src/repody_core/app/workflows.py` & `infra/repos/workflows.py` | `workflow_versions`, `archived_at`                                        |
+| [Rule result](#rule-result)               | passed · failed · skipped                                                       | `packages/repody-rules/src/repody_rules/evaluate.py`                          | `RuleResult.status`                                                       |
+| [Access request](#access-request)         | new · provisioning · approved · declined                                        | `services/core/src/repody_core/app/access.py` & `infra/repos/access.py`       | `ck_access_requests_valid_status`, provisioning lease                     |
+| [Builder sync](#builder-sync)             | idle · saving · publishing                                                      | `components/workflow/builder/use-builder-workflow.ts` (`BuilderSync`)         | TypeScript union                                                          |
 
 ## Run
 
@@ -141,6 +139,13 @@ One request to the server at a time: Save, Deploy and Redeploy are disabled outs
 autosave waits for `idle`. A double click therefore never issues two API keys, and a deploy never
 races a save.
 
+## Access request
+
+Public onboarding requests (`POST /v1/access-requests`) move `new -> provisioning -> approved` (or
+`new -> declined`). A 2-minute `provisioning_started_at` lease protects Keycloak user/group creation
+without holding a PostgreSQL lock across outbound HTTP calls; stale `provisioning` leases recover
+cleanly back to `new`.
+
 ## Adding or changing a state
 
 1. Backend: add it to the `Literal` in `schemas/` and, for runs, to `RUN_TRANSITIONS`; change
@@ -149,4 +154,4 @@ races a save.
    matching `CheckConstraint` in `infra/models.py`).
 3. `bun run codegen:core`, then let `bun check` show every `Record<Status, …>` and union that
    needs the new case.
-4. Update this page and the tests in `backend/tests/integration/test_lifecycle.py`.
+4. Update this page and the tests in `services/core/tests/`.

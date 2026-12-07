@@ -1,7 +1,8 @@
 # ADR 015: Agents keep no tables; Core owns workflows, runs and credits
 
-Completes [ADR 014](./014-core-orchestrates-agents.md), step 5 (IDP in the agent shape), and
-narrows its one exception: Fraud no longer keeps template fingerprints. Decided 3 December 2026.
+Completes [ADR 014](./014-core-orchestrates-agents.md), step 5 (IDP in the stateless worker shape),
+and narrows its one exception: Fraud keeps no database tables. Decided 3 December 2026; fully
+shipped and legacy `backend/` retired on 7 December 2026 (see [ADR 016](./016-golden-architecture-principles.md)).
 
 ## Context
 

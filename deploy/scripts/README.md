@@ -2,7 +2,7 @@
 
 The local platform CLI, the host llama-server, and the checks CI runs on deploy files.
 
-See [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md#scripts) for how this folder relates to `scripts/` and `backend/scripts/`.
+See [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md#scripts) for how this folder relates to `scripts/` and `services/core/scripts/`.
 
 | Area                        | Entry                                                                                          |
 | --------------------------- | ---------------------------------------------------------------------------------------------- |

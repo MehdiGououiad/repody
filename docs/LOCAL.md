@@ -23,42 +23,41 @@ and Linux. Every command: [COMMANDS.md](./COMMANDS.md).
    download them from [numind/NuExtract3-GGUF](https://huggingface.co/numind/NuExtract3-GGUF).
    Then set `LLAMACPP_MODEL` and `LLAMACPP_MMPROJ` in `deploy/llamacpp/paths.local.env`.
 
-`bun run platform` always sends extraction to `:8081` on the host: it rewrites
-`AUDIT_INFERENCE_BASE_URL` in `backend/.env` at each start, and the containers reach the host at
-`host.docker.internal:8081`. No GPU here? Run llama-server on another machine and forward its
-port to the host's `:8081` (for example `ssh -L 8081:localhost:8081 gpu-box`), then start with
-`--no-nuextract`. Without a model, everything but extraction works.
+`bun run platform` sends local IDP extraction to `:8081` on the host
+(`host.docker.internal:8081/v1`) unless `AUDIT_INFERENCE_BASE_URL` is set in `.env.platform.local`.
+No GPU here? Run llama-server on another machine and forward its port to the host's `:8081` (for
+example `ssh -L 8081:localhost:8081 gpu-box`), then start with `--no-nuextract`. Without a model,
+everything but extraction works.
 
 ## Start
 
 ```bash
 bun install
-bun run platform setup    # once: writes the env files, builds the images
-bun run platform          # checks everything (doctor), then starts the stack and the model
+bun run platform setup    # once: generates .env.platform.local and builds the 5 images
+bun run platform          # starts Core, IDP & Fraud workers, Web, Keycloak, Hatchet + model
 bun run platform status
 ```
 
-`setup` writes these files from templates, with local-only passwords:
+`setup` generates private local credentials and an ephemeral Ed25519 dev license automatically:
 
-| File                              | From                             | Holds                               |
-| --------------------------------- | -------------------------------- | ----------------------------------- |
-| `backend/.env`                    | `deploy/env/compose.env.example` | API, Compose and model settings     |
-| `.env.local`                      | `deploy/env.auth.example`        | The web app's sign-in (Better Auth) |
-| `deploy/llamacpp/paths.local.env` | its `.example`                   | Where the GGUF files are            |
+| File                              | Source                                 | Holds                                             |
+| --------------------------------- | -------------------------------------- | ------------------------------------------------- |
+| `.env.platform.local`             | `deploy/scripts/local-platform-env.py` | Local DB, S3, Hatchet, OIDC & dev license secrets |
+| `deploy/llamacpp/paths.local.env` | its `.example`                         | Where the GGUF files are                          |
 
 These defaults are for a trusted laptop only: do not expose the Compose ports to a network.
 
 ## Modular Compose profiles (Core + IDP + Fraud Shield)
 
-To run isolated product module combinations locally or on a single on-premises host with separate
-PostgreSQL databases (`repody_core`, `repody_idp`; Fraud keeps none), use
+To run isolated product module combinations locally or on a single on-premises host on one
+PostgreSQL 18 cluster (`repody_core` only; IDP and Fraud workers are stateless), use
 [`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml) with Compose profiles:
 
 ```bash
 # 1. Build the module images you need with Buildx Bake:
-docker buildx bake -f docker-bake.hcl platform --load      # core, backend, fraud, web, keycloak
+docker buildx bake -f docker-bake.hcl platform --load      # core, idp, fraud, web, keycloak
 docker buildx bake -f docker-bake.hcl fraud-only --load    # core, fraud, web, keycloak
-docker buildx bake -f docker-bake.hcl idp --load           # core, backend, web, keycloak
+docker buildx bake -f docker-bake.hcl idp-only --load      # core, idp, web, keycloak
 
 # 2. Pick the local module set (Core and the web run in all three modes):
 DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=fraud \
@@ -113,12 +112,11 @@ The optional `oidc` profile adds a bundled Keycloak. For Kubernetes/OpenShift mo
 Use **`localhost`, not `127.0.0.1`**, in the browser: the sign-in cookies are tied to the host
 name.
 
-The web app reaches the API through its own `/api/v1/*` proxy (`INTERNAL_API_URL`), and the
-API checks tokens against Keycloak on the Compose network, so the same images run in Compose
-and on a cluster.
+The web app reaches Core Spine through its `/api/core/v1/*` BFF (`INTERNAL_CORE_API_URL`), and Core
+checks tokens against Keycloak on the Compose network, so the same images run in Compose and on a
+cluster.
 
-To report errors to the local Bugsink, create a project there, set its DSN as `BUGSINK_DSN` in
-`backend/.env`, and run `bun run platform` again.
+To report errors to Bugsink, set `BUGSINK_DSN` in `.env.platform.local` and restart the stack.
 
 ## Work on the code
 

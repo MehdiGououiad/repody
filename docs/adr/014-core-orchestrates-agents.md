@@ -84,5 +84,4 @@ workflow. The result:
 2. Fraud becomes a worker only; `fraud-api` and its jobs are deleted.
 3. The frontend reads Fraud results through Core.
 4. Compose, Helm, release workflow and docs.
-5. IDP (`backend/`) moves to the same shape last: it has its own review screens, admin and
-   credits.
+5. IDP moves to the same shape last (`services/idp`, `pool=idp`) and legacy `backend/` is retired. _(Completed 2026-12-07; see [ADR 015](./015-agents-keep-no-tables.md) and [ADR 016](./016-golden-architecture-principles.md).)_

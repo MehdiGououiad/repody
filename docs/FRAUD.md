@@ -32,11 +32,11 @@ Every file is untrusted. Intake ([`detectors/intake.py`](../services/fraud/src/r
 
 A document with any of the first four codes is also marked `incomplete_page_coverage`. Bank statements restricted with a permissions password go to review too: an encrypted signed PDF hides its signature from the check, so it can't pass on its own. Once genuine documents are measured, this rule may narrow.
 
-All the parsing of one file (intake, previews, checks) runs in its own child process ([`app/sandbox.py`](../services/fraud/src/repody_fraud/app/sandbox.py)) with an address-space limit (`FRAUD_SANDBOX_MEMORY_MB`, 1.5 GB), a CPU-time limit (`FRAUD_SANDBOX_CPU_SECONDS`, 60 s) and a wall-clock kill (twice the CPU limit plus 5 s). A hostile file kills its child, not the worker: the file goes to review and the task carries on. A fresh child per file, forked from a fork server that has imported the parsers once, so a crash can't affect another file and memory stays under `FRAUD_WORKER_CONCURRENCY` × the limit. The limits are enforced on Linux only. On a Windows or macOS development machine, files are parsed in the worker process with a warning.
+All the parsing of one file (intake, previews, checks) runs in its own child process ([`app/sandbox.py`](../services/fraud/src/repody_fraud/app/sandbox.py)) with a virtual address-space ceiling (`FRAUD_SANDBOX_MEMORY_MB`, 4096 MiB), a true resident RSS watchdog (`FRAUD_SANDBOX_RSS_MB`, 768 MiB on VPS / 640 MiB on 2 GiB K8s pods via `/proc/{pid}/statm`), a CPU-time limit (`FRAUD_SANDBOX_CPU_SECONDS`, 60 s), and a wall-clock kill (twice the CPU limit plus 5 s). A hostile file kills its child, not the worker: the file goes to review and the task carries on. A fresh child per file, forked from a fork server that has imported the parsers once, so a crash can't affect another file and container RSS stays bounded (`250 + concurrency * child_rss + 256`). Limits are enforced on Linux only.
 
-The files of a case are read one after another, so a case of many costly files can reach the task's own timeout (5 minutes for `fraud.pre_check`, 10 for the others).
+Each file is inspected by a single stateless Hatchet task (`fraud.inspect_file.v1`, 3-minute timeout), fanned out in parallel by Core Spine (`aio_run_many`) and deduplicated by `(account_id, sha256, policy_version)`.
 
-Business checks on the extracted data (totals, VAT, dates, the same name or IBAN across documents) are IDP workflow rules (`backend/src/repody/rules`), not Fraud.
+Business checks on the extracted data (totals, VAT, dates, the same name or IBAN across documents) are evaluated by `packages/repody-rules` in Core Spine, not Fraud.
 
 [Fraud service](../services/fraud/src/repody_fraud/app/service.py) · [Review rule](../services/fraud/src/repody_fraud/app/scoring.py) · [pyHanko signature status](https://docs.pyhanko.eu/en/latest/lib-guide/validation/status.html)
 

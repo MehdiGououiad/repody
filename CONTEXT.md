@@ -1,188 +1,106 @@
-# Repody - architecture context
+# Repody — Architecture Context
 
-Single-page map for tech leads and new contributors. How-tos: [docs/README.md](./docs/README.md). Decisions: [docs/adr/](./docs/adr/).
+Single-page map for tech leads, auditors, and contributors. How-tos: [docs/README.md](./docs/README.md).
+Decisions: [docs/adr/](./docs/adr/README.md). Non-negotiable engineering standards:
+[ADR 016 (Golden Architecture Principles A1–A13)](./docs/adr/016-golden-architecture-principles.md).
 
-## Names (read once)
+## Workspace Map (One Control Plane, Two Stateless Workers, Two Shared Packages)
 
-| Name                | Where                                       | Meaning                                                     |
-| ------------------- | ------------------------------------------- | ----------------------------------------------------------- |
-| **Repody**          | Product, repo, npm package, Helm release    | Public name everywhere                                      |
-| **`repody`**        | `backend/src/repody/`                       | IDP Agent (workflows, extraction, rules, runs, admin)       |
-| **`repody_core`**   | `services/core/src/repody_core/`            | Core Spine control plane (cases, pipelines, Four-Eyes, API) |
-| **`repody_fraud`**  | `services/fraud/src/repody_fraud/`          | Fraud Shield Hatchet worker (`pool=fraud`, no HTTP API)     |
-| **`repody_common`** | `packages/repody-common/src/repody_common/` | Shared contracts, OIDC, Ed25519 licensing, DB/S3 adapters   |
-| **`AUDIT_*`**       | Env vars for `repody` (IDP)                 | Settings prefix (kept for stable ops config)                |
-| **`REPODY_CORE_*`** | Env vars for `repody_core`                  | Core control plane settings (`services/core/settings.py`)   |
-| **`FRAUD_*`**       | Env vars for `repody_fraud`                 | Fraud worker settings (`services/fraud/settings.py`)        |
-| **Next.js `app/`**  | Repo root `app/`, `components/`, `modules/` | App Router routes (thin pages) + isolated feature modules   |
+| Component           | Path / Image                       | Runtime Shape                                         | Owns                                                                                                                                                                                                 |
+| ------------------- | ---------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Core Spine**      | `services/core/` (`repody-core`)   | FastAPI HTTP API + Hatchet worker (`pool=core`)       | Single HTTP API, Postgres 18 owner (`repody_core`), cases, artifacts, workflows, pipelines, rules, Four-Eyes approvals, credits, tenants, access requests, tamper-evident audit chains & checkpoints |
+| **IDP Worker**      | `services/idp/` (`repody-idp`)     | Stateless Hatchet worker (`pool=idp`, zero HTTP/DB)   | `idp.extract_document`: renders PDFs/images under bounded page/token budgets, calls NuExtract3 VLM, writes JSON extraction reports to S3                                                             |
+| **Fraud Shield**    | `services/fraud/` (`repody-fraud`) | Stateless Hatchet worker (`pool=fraud`, zero HTTP/DB) | `fraud.inspect_file.v1`: sandboxed subprocess PDF/image tampering forensics (`pikepdf` + `pyhanko` + `pypdfium2` + `Pillow`), WebP previews & reports to S3                                          |
+| **`repody-common`** | `packages/repody-common/`          | Shared Python library                                 | Cross-service Hatchet contracts, OIDC/Keycloak admin client, Ed25519 offline entitlements, asyncpg DB & S3 adapters, Turnstile, unified `observability` (JSON structlog + Sentry/Bugsink + OTel)     |
+| **`repody-rules`**  | `packages/repody-rules/`           | Pure Python library (zero DB/HTTP/S3/Hatchet)         | Typed rule models, deterministic evaluation engine (`evaluate_rules`), and field/operator `catalog()`                                                                                                |
+| **Web Shell**       | Repo root (`repody-web`)           | Stateless Next.js 16 App Router + Better Auth         | Thin auth-first `proxy.ts`, streaming BFF `/api/core/[...path]`, typed `$core` OpenAPI client, isolated `modules/{core,fraud,pipelines}` workspaces                                                  |
 
-Document extraction: NuExtract3 on an OpenAI-compatible server: vLLM on Modal for the hosted demo,
-llama-server on a laptop ([docs/EXTRACTION.md](./docs/EXTRACTION.md)).
+## Domain Glossary
 
-## Domain glossary
+| Term                   | Meaning                                                                                                                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Case**               | Tenant-scoped container holding uploaded source documents (`artifacts`), pipeline executions, field overrides, and approvals                                                                    |
+| **Workflow**           | Versioned document extraction + validation rule template authored in Core; runs execute immutable published snapshots (`workflow_versions`)                                                     |
+| **Pipeline**           | Durable Hatchet workflow (`pipeline-execute`) chaining stages: `fraud_pre_check`, `idp_workflow` / `idp_documents`, `fraud_post_verify`, `fraud_scan`, and `four_eyes_gate`                     |
+| **Four-Eyes Approval** | Maker-Checker governance checkpoint (`approval_tasks`) enforcing `checker_sub != maker_sub`, optional field overrides with live `repody-rules` re-evaluation, and durable Hatchet event wake-up |
+| **Audit Chain**        | Append-only per-account SHA-256 hash chain (`audit_events`, protected by DB trigger `trg_audit_events_append_only`) anchored daily into `audit_checkpoints`                                     |
+| **Account / Tenant**   | Client company mapped from Keycloak group `client-<name>` and enforced at both application and PostgreSQL 18 `FORCE ROW LEVEL SECURITY` layers                                                  |
 
-| Term               | Meaning                                                                                                                        |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| **Workflow**       | Configured audit template: documents, field schema, validation rules                                                           |
-| **Run**            | One execution of a workflow against uploaded files (test or production)                                                        |
-| **Document model** | NuExtract3 on an OpenAI-compatible server: vLLM on Modal, or a local llama-server ([docs/EXTRACTION.md](./docs/EXTRACTION.md)) |
-| **Logic rule**     | Typed conditions on extracted fields (`rules/`); passed, failed or skipped                                                     |
-| **Audit**          | A done run: its report, with an outcome of passed, warning or failed                                                           |
-| **Lifecycle**      | The states of a run, workflow or builder flow, and their one owner: [docs/LIFECYCLES.md](./docs/LIFECYCLES.md)                 |
-
-## Request lifecycle
+## Request & Pipeline Lifecycle
 
 ```mermaid
 sequenceDiagram
-  participant UI as Next.js UI
-  participant API as FastAPI /v1
-  participant Store as S3 storage
-  participant Q as Hatchet
-  participant W as Worker
-  participant Inf as External VLM
-  participant DB as Postgres
+  participant UI as Next.js 16 Web Shell
+  participant API as Core API (FastAPI /v1)
+  participant S3 as S3 / SeaweedFS
+  participant PG as Postgres 18 (RLS)
+  participant HT as Hatchet v1
+  participant CW as Core Worker (pool=core)
+  participant FW as Fraud Worker (pool=fraud)
+  participant IW as IDP Worker (pool=idp)
+  participant VLM as NuExtract3 (Modal / llama.cpp)
 
-  UI->>API: POST /workflows/{id}/runs (multipart files)
-  API->>Store: put files
-  API->>Q: trigger process-run (run id)
-  Q->>W: assign the task (rate limit, round robin per client)
-  W->>Store: fetch PDF/image
-  W->>Inf: document-model chat completion
-  Inf-->>W: structured JSON fields
-  W->>W: check rules
-  W->>DB: save the report (Run, RuleResults)
-  UI->>API: GET /runs/{id} (poll until done)
+  UI->>API: POST /api/core/v1/cases/with-files (Bearer JWT + X-Request-ID)
+  API->>S3: Stream source files (outside DB transaction)
+  API->>PG: Commit case + artifacts + audit event (app.tenant_id RLS)
+  UI->>API: POST /api/core/v1/cases/{id}/pipelines
+  API->>PG: Reserve credits + persist PipelineRun + outbox
+  API->>HT: Trigger durable pipeline-execute
+  HT->>CW: Run durable orchestrator (zero direct DB/S3/rules I/O in durable body)
+  CW->>FW: Spawn fraud.inspect_file.v1 (isolated child RSS sandbox)
+  FW->>S3: Read source + write WebP previews & forensic report
+  CW->>IW: Spawn idp.extract_document (bounded page/token budget)
+  IW->>S3: Read source
+  IW->>VLM: OpenAI-compatible vision chat completion
+  VLM-->>IW: Structured JSON fields
+  IW->>S3: Write extraction report
+  CW->>CW: Spawn core.finalize_idp_stage (read reports, run repody-rules, settle credits)
+  CW->>PG: Persist StageResult + audit hash chain
+  UI->>API: Poll GET /api/core/v1/pipelines/{id}
 ```
 
-## Backend layers
+## Clean Architecture & Layer Contracts (`import-linter`)
 
-```
-backend/src/repody/
-├── main.py · worker.py  FastAPI app; Hatchet worker (process-run workflow, maintenance cron)
-├── api/               HTTP routes (workflows, runs, platform, credits, admin, access requests)
-│                      and caller dependencies (deps.py)
-├── app/               Use cases: workflows, runs, execute (worker), progress, lifecycle (the only
-│                      code that changes a run's status), credits, admin, access, dashboard,
-│                      operations, scope (who sees what), maintenance, seed
-├── extraction/        NuExtract requests, page rendering, model client, field values
-├── rules/             Typed conditions and their evaluation (no database, no settings)
-├── schemas/           Pydantic models: the API, and the stored workflow definition
-├── infra/             auth (Keycloak JWT, roles, API keys), queue (Hatchet client), models, db,
-│                      storage (S3), keycloak_admin, turnstile, observability (logs, errors)
-└── settings.py        Every AUDIT_* setting, in one place
-```
+Every Python service and package enforces unidirectional dependencies via `bun run architecture:check`:
 
-Dependencies point one way: entry points → `api` → `app` → `extraction` / `rules` → `infra` →
-`schemas` → `settings`.
-`app`, `extraction`, `rules`, `schemas` and `infra` never import FastAPI. import-linter checks both
-(`backend/pyproject.toml`, `bun run architecture:check`). The API and the worker are the same image
-with two commands, so they already deploy and scale apart; the model is an HTTP endpoint and
-storage is S3.
+- **Core Spine (`services/core/`):**
+  `main | worker` -> `bootstrap` -> `api | infra` -> `app` -> `schemas` -> `domain`
+  - `api/` never imports `infra/` or `sqlalchemy`; `app/`, `schemas/`, `domain/` stay framework- and infra-free; `domain/` is pure Python.
+  - `SqlUnitOfWork` binds transaction-local RLS context (`app.tenant_id`, `app.is_platform_admin`) and uses composed repositories (`CaseRepo`, `WorkflowRepo`, `PipelineRepo`, `ApprovalRepo`, `CreditRepo`, `AuditRepo`, `AccessRepo`).
+  - Canonical lock ordering (`Row locks -> credit_admission(account) -> audit_chain(account)`) prevents AB-BA deadlocks, and zero DB locks are ever held across S3 or Keycloak HTTP calls.
+- **IDP Worker (`services/idp/`):**
+  `worker` -> `app` -> `extraction` -> `infra` -> `settings` (forbidden: FastAPI, Starlette, SQLAlchemy, Alembic, PyJWT).
+- **Fraud Worker (`services/fraud/`):**
+  `worker` -> `app` -> `checks` -> `infra` -> `schemas` -> `settings` (forbidden: FastAPI, Starlette, SQLAlchemy, Alembic).
+- **Rules Engine (`packages/repody-rules/`):**
+  Pure Python + Pydantic only (zero database, S3, HTTP, or Hatchet imports).
 
-**Hot path:** `app/execute.py` `process_run`: claim (conditional UPDATE) -> extract each document -> check rules -> save the report ([ADR 009](./docs/adr/009-simple-backend.md)).
+## Database, Auth & Security Boundaries
 
-### Bounded contexts
+- **Single Postgres 18 cluster:** Hosts `repody_core`, `keycloak`, `hatchet`, and (optional) `bugsink`.
+- **Least-privilege DB roles:** `repody_core_migrator` owns `repody_core` and runs Alembic migrations; `repody_core_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`) runs API and workers under `FORCE ROW LEVEL SECURITY` with `ALTER DEFAULT PRIVILEGES`.
+- **100% Stateless Next.js 16 Web Auth:** Better Auth stores encrypted HTTP-only session cookies with zero Postgres DB in Next.js; `proxy.ts` performs synchronous auth-first checks with zero network I/O; `/api/core/[...path]/route.ts` refreshes OIDC tokens safely across replicas using Keycloak 26's refresh-token reuse grace window (`revokeRefreshToken: true`, `refreshTokenMaxReuse: 10`).
+- **Authorization:** Keycloak realm roles (`viewer`, `operator`, `admin`, `platform_admin`) map to fine-grained permissions in `repody_core.domain.identity`. When `REPODY_CORE_TENANCY=shared` (default), non-admin users must belong to exactly one `client-*` group or receive zero permissions (fail-closed).
+- **Observability:** All 4 Python services (`core-api`, `core-worker`, `idp-worker`, `fraud-worker`) share `repody_common.observability.setup_observability()` (JSON `structlog`, Bugsink/Sentry with `include_local_variables=False`, OTel + `HatchetInstrumentor`, `X-Request-ID`, quiet `/v1/healthz`).
 
-| Context                    | Responsibility                                       | Key modules                                                    |
-| -------------------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
-| **Workflow configuration** | Definition (documents + rules), deployment, API keys | `app/workflows.py`, `schemas/workflow.py`                      |
-| **Run execution**          | Start, queue, process, progress, upkeep              | `app/runs.py`, `app/execute.py`, `app/progress.py`, `queue.py` |
-| **Rules**                  | Typed conditions and their evaluation                | `rules/`                                                       |
-| **Clients and credits**    | Client companies, users, credits, access requests    | `app/admin.py`, `app/credits.py`, `app/access.py`              |
+## Deployment Lanes
 
-### Run pipeline
+| Lane                           | Path / Tool                                                                 | Guide                                          |
+| ------------------------------ | --------------------------------------------------------------------------- | ---------------------------------------------- |
+| Local laptop & contributor dev | `bun run platform` / `bun run platform dev` (`deploy/compose.modules.yaml`) | [docs/LOCAL.md](./docs/LOCAL.md)               |
+| Hosted VPS (staging & prod)    | `deploy/vps/compose.yaml`, `deploy.yml` (rollback-safe), `release.yml`      | [deploy/vps/README.md](./deploy/vps/README.md) |
+| Client Kubernetes / OpenShift  | Helm chart `deploy/helm/repody/`, CNPG, External Secrets                    | [docs/CLUSTER.md](./docs/CLUSTER.md)           |
+| External NuExtract3 GPU        | Modal vLLM (`deploy/modal/`) or host `llama-server` (`deploy/llamacpp/`)    | [docs/EXTRACTION.md](./docs/EXTRACTION.md)     |
 
-One Hatchet workflow, `process-run`, with one task (`process_run`). The API triggers it after the commit and keeps the Hatchet run id (`runs.task_run_id`, to cancel it); when Hatchet cannot take it, the run fails at once and the API answers 503. Hatchet enforces the timeouts (an hour to reach a worker, `AUDIT_RUN_TIMEOUT_MINUTES` to finish), the per-client rate limit and round robin, and calls the workflow's failure task when it gives up (a timeout, a lost worker), which fails the run. A Hatchet cron runs maintenance every minute: it fails the runs the queue lost, and deletes runs past their retention and declined access requests past theirs. [ADR 011](./docs/adr/011-hatchet.md). Every status change is a conditional UPDATE through `app/lifecycle.py`, so a duplicate delivery does nothing and a final run is never overwritten ([LIFECYCLES.md](./docs/LIFECYCLES.md)). Each run keeps its own copy of the workflow definition. Decision: [ADR 009](./docs/adr/009-simple-backend.md).
+## Tests & Verification
 
-## Extraction
-
-`extraction/pipeline.py` `extract` is the one entry point: it renders the pages
-(`extraction/render.py`, at least 3 MP each), sends one request per document to the model
-(`extraction/client.py`, the openai SDK) and turns the answer into one value per field
-(`extraction/fields.py`). With `AUDIT_SECOND_READ` (default `all`), a document with fields is
-read a second time at half the pixels; a field the two reads disagree on is flagged and the run
-needs review. Details: [docs/EXTRACTION.md](./docs/EXTRACTION.md).
-
-| Concern             | Configuration                                                                  |
-| ------------------- | ------------------------------------------------------------------------------ |
-| Document extraction | `AUDIT_INFERENCE_BASE_URL`, `AUDIT_INFERENCE_MODEL`, `AUDIT_INFERENCE_API_KEY` |
-| Second read         | `AUDIT_SECOND_READ` (`all`, `images` or `off`)                                 |
-
-## Platform services (ADR 013 / ADR 014)
-
-Repody is composed of one control plane (**Core Spine**), two independently deployable product
-modules (**IDP Agent** and **Fraud Shield**), and a shared contract/infrastructure package
-(**`repody-common`**):
-
-| Service          | Package / Image                   | Runtime shape                              | Owns                                                                                      |
-| ---------------- | --------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| **Core Spine**   | `services/core` (`repody-core`)   | FastAPI API + Hatchet worker (`pool=core`) | Cases, artifacts, durable pipelines, Four-Eyes approvals, SHA-256 audit ledger, Fraud API |
-| **IDP Agent**    | `backend` (`repody-backend`)      | FastAPI API + Hatchet worker (`pool=idp`)  | Workflows, NuExtract3 extraction, typed rules, runs, credits, Keycloak admin              |
-| **Fraud Shield** | `services/fraud` (`repody-fraud`) | Hatchet worker only (`pool=fraud`)         | PDF file checks (signatures, edit history, metadata), page previews; no database          |
-| **Web Shell**    | Root (`repody-web`)               | Next.js 16 App Router + Better Auth        | Runtime BFF proxy (`/api/core/v1/*` -> Core, `/api/v1/*` -> IDP), module workspaces       |
-
-Core is the single public entry point for Fraud scans and reports (`/v1/fraud/scans`,
-`/v1/fraud/analyses`, `/v1/fraud/analyses/{id}/artifacts/{artifact_id}`): `repody-fraud` exposes no
-HTTP API and shares DB/S3/contract primitives through `packages/repody-common`
-([ADR 014](./docs/adr/014-core-orchestrates-agents.md)).
-
-## Frontend layout
-
-Next.js 16 App Router at repo root:
-
-- `app/` — thin pages and route error boundaries
-- `components/` — shared UI (`@ui-sdk/react` primitives) and IDP workbench
-- `modules/` — isolated module surfaces (`modules/core/`, `modules/fraud/`, `modules/pipelines/`), enforced by `.oxlintrc.json`
-- `lib/api/` — typed OpenAPI clients (`schema.d.ts` for IDP, `core-schema.d.ts` for Core), `core-fetch.ts`, `core-server.ts`, and runtime BFF routing in `proxy.ts`
-
-## Deploy modules
-
-| Module     | Kubernetes shape                     | Purpose                                                              |
-| ---------- | ------------------------------------ | -------------------------------------------------------------------- |
-| control    | `repody-core` / `repody-core-worker` | Core Spine API + durable Hatchet pipeline orchestrator (`pool=core`) |
-| idp        | `repody-api` / `repody-worker`       | IDP workflows, extraction runs, uploads, maintenance cron            |
-| fraud      | `repody-fraud-worker`                | Fraud Shield CPU Hatchet workers (`pool=fraud`, no HTTP Service)     |
-| edge       | `repody-web`                         | Next.js UI & runtime BFF proxy                                       |
-| data plane | Postgres (pgvector), Hatchet, S3     | Durable state; Hatchet queues and orchestrates tasks                 |
-| auth       | External OIDC (Keycloak)             | Authentication & RBAC                                                |
-| inference  | External OpenAI-compatible           | NuExtract3 (IDP only; not in the Repody chart)                       |
-
-Daily local: Compose ([docs/LOCAL.md](./docs/LOCAL.md)). The hosted demo (app.repody.com) and its staging: one VPS with Compose, the model on Modal ([deploy/vps/README.md](./deploy/vps/README.md), [ADR 012](./docs/adr/012-hosted-demo-on-a-vps.md)). Client installations: Helm ([docs/CLUSTER.md](./docs/CLUSTER.md)). Packaging: [ADR 004](./docs/adr/004-cloud-kubernetes-packaging.md) · [ADR 005](./docs/adr/005-kubernetes-only-external-inference.md).
-
-| Lane                           | Command                                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------------------------- |
-| Run the product locally        | `bun run platform`                                                                                |
-| Develop from source            | `bun run platform dev`                                                                            |
-| Release the hosted demo        | Merge (staging), then `git tag v1.2.3` ([deploy/vps/README.md](./deploy/vps/README.md#releasing)) |
-| Client Kubernetes installation | [docs/CLUSTER.md](./docs/CLUSTER.md)                                                              |
-| Release to client              | `bun run images:release`                                                                          |
-
-## Authorization
-
-Keycloak realm roles -> `infra/auth.py` (`ROLE_PERMISSIONS`). Routes declare `require("workflow:write")` and similar. When `AUDIT_OIDC_ENABLED=false`, API uses a `platform_admin` dev principal. A platform admin manages client companies and their users in the app's Admin area; the Keycloak admin console is for everything else.
-
-| Role             | Typical access                                                      |
-| ---------------- | ------------------------------------------------------------------- |
-| `viewer`         | Read workflows, runs and audits                                     |
-| `operator`       | Viewer + write workflows, start runs, dashboard and platform config |
-| `admin`          | Operator + delete workflows                                         |
-| `platform_admin` | Admin + grant credits; sees every client                            |
-
-Roles say what a user may do; their **account** says on what (`app/scope.py`). A Keycloak group `client-<name>` makes the user's client company their account: they see and change only its workflows and runs, and shared workflows (no account) read-only. Users outside any client group see everything. **Credits** (`app/credits.py`, `credit_entries`): every run is metered by pages sent to the model and, with `AUDIT_CREDITS_ENFORCED`, refused (402) when its account cannot pay. Setup and sizing: [deploy/ENV.md](deploy/ENV.md#credits). **Admin area** (`app/admin.py`, `/admin`): platform admins manage clients, users and credits in Keycloak through the `repody-admin` service account (`infra/keycloak_admin.py`); every change goes to the `admin_events` audit log. Setup: [deploy/ENV.md](deploy/ENV.md#admin-area).
-
-## Tests
-
-| Layer                                  | Command                  |
-| -------------------------------------- | ------------------------ |
-| Python services & packages             | `bun run test:services`  |
-| Full platform Playwright E2E           | `bun run test:platform`  |
-| Playwright smoke (sign-in, navigation) | `bun run test:e2e:smoke` |
+| Layer                                                           | Command                  |
+| --------------------------------------------------------------- | ------------------------ |
+| Full static verification (both languages)                       | `bun run verify`         |
+| Python packages, services & benchmarks                          | `bun run test:services`  |
+| Deploy manifests (Helm, kubeconform, CNPG, Compose, bake, docs) | `bun run deploy:check`   |
+| Frontend unit tests                                             | `bun test`               |
+| Full platform Playwright E2E                                    | `bun run test:platform`  |
+| Playwright smoke (sign-in, navigation)                          | `bun run test:e2e:smoke` |
 
 Full command list: [docs/COMMANDS.md](./docs/COMMANDS.md). Engineering notes: [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md).
-
-## Further reading
-
-- [docs/README.md](./docs/README.md) - docs hub
-- [docs/EXTRACTION.md](./docs/EXTRACTION.md) - document models
-- [docs/LIFECYCLES.md](./docs/LIFECYCLES.md) - every state machine and its owner
-- [docs/adr/](./docs/adr/README.md) - ADRs

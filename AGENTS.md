@@ -23,8 +23,8 @@ Do **not** write logs to workspace files.
 Production and staging run on one VPS with Docker Compose ([deploy/vps/README.md](./deploy/vps/README.md)): production in `/opt/repody`, staging in `/home/deploy/repody-staging`. Read their logs over Tailscale, never their `.env` (do not run `docker compose config` there, it prints it):
 
 ```powershell
-tailscale ssh deploy@repody-vps "docker logs --since 30m repody-api-1"
-tailscale ssh deploy@repody-vps "docker logs --since 30m repody-staging-worker-1"
+tailscale ssh deploy@repody-vps "docker logs --since 30m repody-core-api-1"
+tailscale ssh deploy@repody-vps "docker logs --since 30m repody-staging-core-worker-1"
 ```
 
 Grafana (Loki) and Bugsink on the server hold older logs and the errors ([deploy/vps/README.md](./deploy/vps/README.md#logs)).
@@ -32,8 +32,16 @@ Grafana (Loki) and Bugsink on the server hold older logs and the errors ([deploy
 A client's Kubernetes installation (Helm, a reference, [docs/CLUSTER.md](./docs/CLUSTER.md)):
 
 ```powershell
-kubectl -n repody logs -f deploy/repody-api
+kubectl -n repody logs -f deploy/repody-core
 ```
+
+## Golden Architecture Principles (A1–A13)
+
+Every change and audit must uphold [ADR 016](./docs/adr/016-golden-architecture-principles.md):
+
+- **Official-Docs-First (A11):** Before implementing or auditing any library/framework feature, read vendored docs (`node_modules/next/dist/docs/`, `node_modules/@ui-sdk/react/docs/`), fetch official live markdown docs (e.g. Hatchet `docs.hatchet.run`), or search current official docs and the codebase first — never rely on stale training memory or duplicate existing helpers.
+- **Core-Only Control Plane (A1–A4):** `services/core` is the sole HTTP API and Postgres 18 owner (`repody_core_migrator` + `repody_core_app NOBYPASSRLS` + `FORCE ROW LEVEL SECURITY`); `services/idp` and `services/fraud` remain 100% stateless Hatchet workers; zero direct DB/S3/rules I/O inside `@durable_task` bodies.
+- **Zero Hand-Built Infra & Clean Code (A2, A5–A8, A12–A13):** Prefer native framework features, keep Next.js 100% stateless + React Compiler clean, enforce resource/memory math and GPU cost caps, and keep every deploy rollback-safe with digest-pinned signed images.
 
 ## Hard rules
 

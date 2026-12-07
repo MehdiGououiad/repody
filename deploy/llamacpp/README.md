@@ -59,8 +59,8 @@ documented sampling.
 ## 4. Point Repody at the server
 
 ```powershell
-# backend/.env: AUDIT_INFERENCE_BASE_URL=http://127.0.0.1:8081/v1 (Compose: host.docker.internal)
-docker compose --env-file backend/.env --profile workers restart worker
+# .env.platform.local: AUDIT_INFERENCE_BASE_URL=http://host.docker.internal:8081/v1
+bun run platform stop && bun run platform
 ```
 
 See `deploy/llamacpp/repody-llamacpp.env.example`.
@@ -79,7 +79,6 @@ Each slot gets its own context window. Match `LLAMACPP_PARALLEL` to the worker c
 
 ```powershell
 bun run llamacpp:restart
-docker compose --env-file backend/.env --profile workers restart worker
 ```
 
 ## Troubleshooting

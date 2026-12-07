@@ -237,7 +237,7 @@ digests to pin in values. Before a client handoff,
 signed them:
 
 ```bash
-cosign verify ghcr.io/yourorg/repody-backend:1.2.3 --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity 'https://github.com/yourorg/repody/.github/workflows/images-ghcr.yml@refs/heads/master'
+cosign verify ghcr.io/yourorg/repody-core:2.0.0 --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity 'https://github.com/yourorg/repody/.github/workflows/images-ghcr.yml@refs/heads/master'
 ```
 
 Registry notes (GHCR, Harbor, other OCI registries): [deploy/registry/README.md](../deploy/registry/README.md).
@@ -289,14 +289,14 @@ Lower the pool settings when Postgres `max_connections` is tight (or put PgBounc
 
 ## Troubleshooting
 
-| Symptom                           | Check                                                                                                                                                                                     |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pods `CreateContainerConfigError` | `repody-runtime-secrets` (and any per-service DB Secret) exists and has the keys above                                                                                                    |
-| Migrations Job fails              | `AUDIT_DATABASE_URL` or `REPODY_CORE_DATABASE_URL` reachable from the namespace                                                                                                           |
-| Workers cannot extract            | `AUDIT_INFERENCE_BASE_URL` reachable; 401 means `AUDIT_INFERENCE_API_KEY`                                                                                                                 |
-| Upload fails                      | `AUDIT_MAX_UPLOAD_BYTES` and the Ingress body size limit                                                                                                                                  |
-| Sign-in loops / 401               | Issuer and JWKS reachable from API and web pods (`web.internalIssuer`)                                                                                                                    |
-| `ImagePullBackOff`                | Pull secret; repository includes the registry host                                                                                                                                        |
-| Run waits `queued`                | Hatchet's dashboard: workers connected, the client's rate limit and round robin (`AUDIT_RUNS_PER_MINUTE_PER_CLIENT`, `AUDIT_RUNS_IN_PROGRESS_PER_CLIENT`); after an hour Hatchet fails it |
-| Run long `running`                | Worker logs; model endpoint; Hatchet fails it after `AUDIT_RUN_TIMEOUT_MINUTES`                                                                                                           |
-| Progress not updating             | The worker is running and reaches Postgres; `GET /api/v1/runs/{id}` answers                                                                                                               |
+| Symptom                           | Check                                                                                                                      |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Pods `CreateContainerConfigError` | `repody-runtime-secrets` (and any per-service DB Secret) exists and has the keys above                                     |
+| Migrations Job fails              | `REPODY_CORE_DATABASE_URL` (or `migrations.database`) reachable from the namespace                                         |
+| Workers cannot extract            | `AUDIT_INFERENCE_BASE_URL` reachable; 401 means `AUDIT_INFERENCE_API_KEY`                                                  |
+| Upload fails                      | `AUDIT_MAX_UPLOAD_BYTES` and the Ingress body size limit                                                                   |
+| Sign-in loops / 401               | Issuer and JWKS reachable from Core and web pods (`web.internalIssuer`)                                                    |
+| `ImagePullBackOff`                | Pull secret; repository includes the registry host                                                                         |
+| Pipeline waits `queued`           | Hatchet's dashboard: `core-worker`, `idp-worker`, and `fraud-worker` connected; per-account round-robin concurrency limits |
+| Pipeline long `running`           | Worker logs; model endpoint; Hatchet enforces explicit per-task execution timeouts                                         |
+| Progress not updating             | `core-worker` is running and reaches Postgres; `GET /api/core/v1/pipelines/{id}` answers                                   |

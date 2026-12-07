@@ -1,9 +1,9 @@
 import { SITE } from "@/lib/site";
 
-const ENDPOINT = `${SITE.appUrl}/api/v1`;
+const ENDPOINT = `${SITE.appUrl}/api/core/v1`;
 const NEXT_LINE = " \\";
 
-/** The two calls of the API, as the product's API panel writes them, and what each returns. */
+/** The two calls of the Core Spine REST API and what each returns. */
 export function ApiExample({ t }: { t: { send: string; read: string } }) {
   const calls = [
     {
@@ -11,33 +11,37 @@ export function ApiExample({ t }: { t: { send: string; read: string } }) {
       method: "POST",
       code: [
         `curl -X POST "${ENDPOINT}/workflows/wf-3c7a52d0/runs"${NEXT_LINE}`,
-        `  -H "Authorization: Bearer $REPODY_KEY"${NEXT_LINE}`,
-        `  -F "documents=Facture" -F "files=@facture.pdf"${NEXT_LINE}`,
-        `  -F "documents=Bon de commande" -F "files=@commande.pdf"`,
+        `  -H "Authorization: Bearer $REPODY_TOKEN"${NEXT_LINE}`,
+        `  -F "documents=doc-invoice" -F "files=@facture.pdf"${NEXT_LINE}`,
+        `  -F "documents=doc-po" -F "files=@commande.pdf"`,
       ],
-      response: ["HTTP/1.1 202 Accepted", "", `{ "runId": "run-01a1d3", "status": "queued" }`],
+      response: [
+        "HTTP/1.1 202 Accepted",
+        "",
+        `{ "id": "pipe-01a1d3", "case_id": "case-9f42b1", "status": "queued" }`,
+      ],
     },
     {
       title: t.read,
       method: "GET",
       code: [
-        `curl "${ENDPOINT}/runs/run-01a1d3"${NEXT_LINE}`,
-        `  -H "Authorization: Bearer $REPODY_KEY"`,
+        `curl "${ENDPOINT}/pipelines/pipe-01a1d3"${NEXT_LINE}`,
+        `  -H "Authorization: Bearer $REPODY_TOKEN"`,
       ],
       response: [
         "HTTP/1.1 200 OK",
         "",
         "{",
-        `  "status": "done",`,
-        `  "result": {`,
-        `    "status": "warning",`,
-        `    "summary": {`,
-        `      "total": 6, "passed": 5, "failed": 1,`,
-        `      "fieldsExtracted": 18`,
-        "    },",
-        `    "documents": [ … ],`,
-        `    "ruleResults": [ … ]`,
-        "  }",
+        `  "status": "completed",`,
+        `  "case_id": "case-9f42b1",`,
+        `  "stage_results": [`,
+        `    { "stage_kind": "fraud_pre_check", "status": "passed" },`,
+        `    {`,
+        `      "stage_kind": "published_idp_workflow",`,
+        `      "status": "warning",`,
+        `      "requires_four_eyes": true`,
+        "    }",
+        "  ]",
         "}",
       ],
     },
