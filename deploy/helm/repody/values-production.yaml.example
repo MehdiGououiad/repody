@@ -4,7 +4,7 @@
 #
 # The Secret named by existingSecret must exist first (External Secrets / Vault / SOPS) with:
 #   REPODY_CORE_DATABASE_URL          postgresql+asyncpg://repody_core_app:…@postgres-rw.repody-data.svc:5432/repody_core
-#   REPODY_CORE_MIGRATOR_DATABASE_URL (optional DDL owner for pre-upgrade Job)
+#   REPODY_CORE_MIGRATOR_DATABASE_URL DDL owner for pre-upgrade Job (set migrations.database.secretKey to REPODY_CORE_DATABASE_URL only if using a single role)
 #   HATCHET_CLIENT_TOKEN              a Hatchet API token
 #   AUDIT_S3_ACCESS_KEY               AUDIT_S3_SECRET_KEY
 #   AUTH_SECRET                       (openssl rand -base64 32)

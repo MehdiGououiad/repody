@@ -13,6 +13,10 @@ const allowedDevOrigins = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Repody uses plain <img> elements (zero next/image usages); exclude sharp/@img (~37 MB) from standalone output.
+  outputFileTracingExcludes: {
+    "*": ["node_modules/@img/**", "node_modules/sharp/**"],
+  },
   poweredByHeader: false,
   // Next 16 blocks cross-origin HMR when UI is opened as 127.0.0.1 vs localhost.
   allowedDevOrigins,

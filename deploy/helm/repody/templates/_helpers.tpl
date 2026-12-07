@@ -99,10 +99,11 @@ envFrom:
 {{- $licSecret := include "repody.secretName" (dict "root" . "override" .Values.license.existingSecret) -}}
 {{- $licTokenKey := default "REPODY_LICENSE_TOKEN" .Values.license.tokenKey -}}
 {{- $licPubKey := default "REPODY_LICENSE_PUBLIC_KEY" .Values.license.publicKeyKey -}}
-{{- $s3Secret := include "repody.secretName" (dict "root" . "override" .Values.fraud.s3.existingSecret) -}}
-{{- $s3AccessKey := default "AUDIT_S3_ACCESS_KEY" .Values.fraud.s3.accessKeySecretKey -}}
-{{- $s3SecretKey := default "AUDIT_S3_SECRET_KEY" .Values.fraud.s3.secretKeySecretKey -}}
-{{- $s3Endpoint := default (index .Values.config "AUDIT_S3_ENDPOINT_URL") .Values.fraud.s3.endpointUrl -}}
+{{- $coreS3 := .Values.core.s3 | default dict -}}
+{{- $s3Secret := include "repody.secretName" (dict "root" . "override" $coreS3.existingSecret) -}}
+{{- $s3AccessKey := default "AUDIT_S3_ACCESS_KEY" $coreS3.accessKeySecretKey -}}
+{{- $s3SecretKey := default "AUDIT_S3_SECRET_KEY" $coreS3.secretKeySecretKey -}}
+{{- $s3Endpoint := default (index .Values.config "AUDIT_S3_ENDPOINT_URL") $coreS3.endpointUrl -}}
 - name: REPODY_CORE_DEPLOYMENT_ENVIRONMENT
   value: {{ index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
 - name: REPODY_CORE_LOG_JSON
@@ -117,7 +118,7 @@ envFrom:
   value: {{ . | toString | quote }}
 {{- end }}
 - name: REPODY_CORE_S3_REGION
-  value: {{ .Values.fraud.s3.region | default "us-east-1" | quote }}
+  value: {{ $coreS3.region | default "us-east-1" | quote }}
 - name: REPODY_CORE_S3_BUCKET
   value: {{ index .Values.config "AUDIT_S3_BUCKET" | default "audit-documents" | toString | quote }}
 {{- if .Values.modules.fraud.enabled }}
@@ -207,8 +208,10 @@ envFrom:
 - name: AUDIT_INFERENCE_API_KEY
   valueFrom:
     secretKeyRef: { name: {{ $secret }}, key: AUDIT_INFERENCE_API_KEY, optional: true }
+{{- if .Values.modules.fraud.enabled }}
 - name: AUDIT_S3_SOURCE_BUCKETS
   value: {{ .Values.fraud.s3.bucket | default "fraud-artifacts" | quote }}
+{{- end }}
 - name: SENTRY_DSN
   valueFrom:
     secretKeyRef: { name: {{ $secret }}, key: BUGSINK_DSN, optional: true }

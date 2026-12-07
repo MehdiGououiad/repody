@@ -18,7 +18,8 @@ the repository variable `CODE_SCANNING` is `true` (it needs code scanning on the
 
 Released images also carry BuildKit SBOM and provenance attestations and a cosign keyless
 signature ([`.github/workflows/images-ghcr.yml`](../../.github/workflows/images-ghcr.yml));
-[`release-promote.yml`](../../.github/workflows/release-promote.yml) verifies the signatures.
+[`release.yml`](../../.github/workflows/release.yml) and [`deploy.yml`](../../.github/workflows/deploy.yml)
+verify those signatures by digest before promoting or deploying.
 
 ## Run locally
 

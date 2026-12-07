@@ -234,8 +234,7 @@ commit's images are built by [`images-ghcr.yml`](../.github/workflows/images-ghc
 BuildKit SBOM and provenance attestations, and their digests are signed with cosign (keyless). A
 release tag `v1.2.3` promotes that build, by digest, as `1.2.3`
 ([`release.yml`](../.github/workflows/release.yml)), and uploads `helm-images.yaml` with the
-digests to pin in values. Before a client handoff,
-[`release-promote.yml`](../.github/workflows/release-promote.yml) verifies that master's build
+digests to pin in values. Before a client handoff, verify with `cosign` that master's build
 signed them:
 
 ```bash

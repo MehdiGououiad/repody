@@ -83,16 +83,24 @@ migrations:
   # Pre-install/pre-upgrade Job running `alembic upgrade head` for Core Spine.
   enabled: true
   backoffLimit: 3
-  # Optional dedicated Secret/key for the DDL migrator role (repody_core_migrator).
+  activeDeadlineSeconds: 600
+  # Dedicated Secret/key for the DDL migrator role (repody_core_migrator). Set secretKey to
+  # REPODY_CORE_DATABASE_URL only if using a single role that owns the schema.
   database:
     existingSecret: ""
-    secretKey: ""
+    secretKey: REPODY_CORE_MIGRATOR_DATABASE_URL
 
 # Core Spine (always rendered): single HTTP API, Postgres owner, Four-Eyes approvals, audit chain.
 core:
   replicas: 2
   oidcAudience: ""
   approvalSlaHours: 72
+  s3:
+    endpointUrl: ""
+    region: us-east-1
+    existingSecret: ""
+    accessKeySecretKey: AUDIT_S3_ACCESS_KEY
+    secretKeySecretKey: AUDIT_S3_SECRET_KEY
   database:
     existingSecret: ""
     secretKey: REPODY_CORE_DATABASE_URL
@@ -175,9 +183,11 @@ ingress:
   className: ""
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
   host: app.example.com
   # Optional: expose Core Spine API on a dedicated host (integrators call /v1/... directly).
-  apiHost: api.example.com
+  # Disabled by default so the Core API is only reachable through the web BFF unless opted in.
+  apiHost: ""
   tls:
     enabled: true
     secretName: repody-tls

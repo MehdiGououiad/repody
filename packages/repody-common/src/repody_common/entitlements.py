@@ -3,7 +3,6 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Self
 
-import jwt
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 
 ModuleId = Literal["idp", "fraud", "operator"]
@@ -58,6 +57,8 @@ class EntitlementState(BaseModel):
 
 def sign_license_token(claims: LicenseClaims, private_key_pem: str) -> str:
     """Sign an offline Ed25519 (``EdDSA``) license JWT."""
+    import jwt
+
     iat = int(claims.issued_at.timestamp())
     payload = {
         "iss": LICENSE_ISSUER,
@@ -93,6 +94,8 @@ def verify_license_token(
             status="unconfigured",
             warning="No offline license token or public key is configured.",
         )
+
+    import jwt
 
     try:
         decoded = jwt.decode(

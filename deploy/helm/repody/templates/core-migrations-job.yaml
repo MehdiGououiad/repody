@@ -2,7 +2,7 @@
 {{- $ctx := dict "root" . "component" "core-migrations" }}
 {{- $migratorSecretOverride := default .Values.core.database.existingSecret .Values.migrations.database.existingSecret }}
 {{- $dbSecret := include "repody.secretName" (dict "root" . "override" $migratorSecretOverride) }}
-{{- $dbKey := default (default "REPODY_CORE_DATABASE_URL" .Values.core.database.secretKey) .Values.migrations.database.secretKey }}
+{{- $dbKey := default "REPODY_CORE_MIGRATOR_DATABASE_URL" .Values.migrations.database.secretKey }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -16,6 +16,7 @@ metadata:
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
   backoffLimit: {{ .Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds | default 600 }}
   template:
     metadata:
       labels:

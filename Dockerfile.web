@@ -24,17 +24,16 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN bun run build
 
-FROM node:26.14.0-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS runner
+# Clean Alpine runner: copies only the pinned Node binary (omits npm/yarn/corepack from node:26-alpine).
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-# npm ships brace-expansion, tar, ip-address, and undici. The server only needs node.
 RUN apk upgrade --no-cache --available \
-  && apk add --no-cache libc6-compat 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
-  && rm -rf /usr/local/lib/node_modules/npm \
-  && rm -f /usr/local/bin/npm /usr/local/bin/npx \
+  && apk add --no-cache libatomic libstdc++ libgcc libc6-compat 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
   && addgroup -g 10001 -S repody \
   && adduser -u 10001 -S -G repody -H -s /sbin/nologin repody
+COPY --from=builder /usr/local/bin/node /usr/local/bin/node
 # Listen on every interface (Next.js standalone binds to $HOSTNAME, which Docker sets to the
 # container id): probes and port mappings reach it.
 ENV PORT=3000 \

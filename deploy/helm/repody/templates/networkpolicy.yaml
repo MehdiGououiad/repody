@@ -1,8 +1,10 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- $fullname := include "repody.fullname" . }}
+{{- $nonDbPorts := without .Values.networkPolicy.egressPorts 5432 }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "repody.fullname" . }}
+  name: {{ $fullname }}
   labels:
     {{- include "repody.labels" . | nindent 4 }}
 spec:
@@ -16,12 +18,6 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/instance: {{ .Release.Name }}
-      ports:
-        - { protocol: TCP, port: 3000 }
-        - { protocol: TCP, port: 8000 }
-    # Ingress controller / route traffic to web (3000) and any exposed API services (8000).
-    - from:
-        - namespaceSelector: {}
       ports:
         - { protocol: TCP, port: 3000 }
         - { protocol: TCP, port: 8000 }
@@ -46,14 +42,79 @@ spec:
         - { protocol: TCP, port: 53 }
         - { protocol: UDP, port: 5353 }
         - { protocol: TCP, port: 5353 }
-    # External services for IDP, Core Spine, and Fraud Shield (Postgres, S3, Hatchet, OIDC, VLM).
+    # External non-DB services (S3, Hatchet, OIDC, VLM). Postgres (:5432) is restricted below
+    # to Core Spine components only so stateless web/IDP/Fraud pods never get DB egress.
     {{- range .Values.networkPolicy.egressCidrs }}
     - to:
         - ipBlock:
             cidr: {{ . | quote }}
       ports:
-        {{- range $.Values.networkPolicy.egressPorts }}
+        {{- range $nonDbPorts }}
         - { protocol: TCP, port: {{ . }} }
         {{- end }}
     {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-web-ingress
+  labels:
+    {{- include "repody.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: web
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - { protocol: TCP, port: 3000 }
+{{- if and .Values.ingress.enabled .Values.ingress.apiHost }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-core-ingress
+  labels:
+    {{- include "repody.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: core
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - { protocol: TCP, port: 8000 }
+{{- end }}
+{{- if and (has 5432 .Values.networkPolicy.egressPorts) .Values.networkPolicy.egressCidrs }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-core-db-egress
+  labels:
+    {{- include "repody.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [core, core-worker, core-migrations]
+  policyTypes: [Egress]
+  egress:
+    {{- range .Values.networkPolicy.egressCidrs }}
+    - to:
+        - ipBlock:
+            cidr: {{ . | quote }}
+      ports:
+        - { protocol: TCP, port: 5432 }
+    {{- end }}
+{{- end }}
 {{- end }}

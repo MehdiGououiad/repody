@@ -103,13 +103,31 @@ services:
   postgres:
     <<: *hardening
     image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
-    # Connections budget: Hatchet 30, Keycloak 20, core-api 14, core-worker 14, Bugsink/backups ~10 <= 150.
+    # Connections budget: Hatchet 30, Keycloak 20, core-api 14, core-worker 14, Bugsink/backups ~10 <= 120.
     command:
       - postgres
       - -c
       - shared_buffers=256MB
       - -c
-      - max_connections=150
+      - effective_cache_size=640MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=120
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - wal_compression=lz4
+      - -c
+      - max_wal_size=512MB
+      - -c
+      - min_wal_size=128MB
+      - -c
+      - io_workers=2
       - -c
       - shared_preload_libraries=pg_stat_statements
       - -c
@@ -191,6 +209,7 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - >-
+        if [ -s /token/token ]; then exit 0; fi;
         /hatchet-admin token create --config /config --tenant-id 707d0855-80ab-4e1f-a156-f1c4546cbf52
         --name repody --expiresIn 87600h > /token/token.new && mv /token/token.new /token/token
     depends_on:
@@ -203,7 +222,7 @@ services:
       - hatchet-token:/token
 
   seaweedfs:
-    <<: *hardening
+    <<: *app-container
     image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     configs:
@@ -222,7 +241,7 @@ services:
         limits: { memory: 512M }
 
   keycloak:
-    <<: *hardening
+    <<: [*hardening, *no-capabilities]
     image: ${REPODY_KEYCLOAK_IMAGE:-${REPODY_REGISTRY:?}/repody-keycloak:${REPODY_VERSION:?}}
     depends_on:
       postgres:
@@ -416,7 +435,7 @@ services:
         limits: { memory: 2048M }
 
   cloudflared:
-    <<: [*hardening, *no-capabilities]
+    <<: *app-container
     image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
@@ -475,7 +494,7 @@ services:
 
   # Errors with tracebacks (Sentry SDK in all 4 Python services + web), behind Cloudflare Access.
   bugsink-init:
-    <<: *hardening
+    <<: *app-container
     profiles: [errors]
     image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
     restart: "no"
@@ -538,7 +557,7 @@ services:
         limits: { memory: 768M }
 
   loki:
-    <<: [*hardening, *no-capabilities]
+    <<: *app-container
     profiles: [logs]
     image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     command: ["-config.file=/etc/loki/config.yaml"]
@@ -560,7 +579,7 @@ services:
         limits: { memory: 1G }
 
   alloy:
-    <<: [*hardening, *no-capabilities]
+    <<: *app-container
     profiles: [logs]
     image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
     command: ["run", "--storage.path=/alloy", "--disable-reporting", "/etc/alloy/config.alloy"]

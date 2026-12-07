@@ -101,9 +101,25 @@ services:
     command:
       - postgres
       - -c
-      - max_connections=200
-      - -c
       - shared_buffers=256MB
+      - -c
+      - effective_cache_size=640MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=120
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - wal_compression=lz4
+      - -c
+      - io_workers=2
+      - -c
+      - shared_preload_libraries=pg_stat_statements
       - -c
       - log_parameter_max_length=0
     shm_size: 256mb
@@ -182,6 +198,7 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - >-
+        if [ -s /token/token ]; then exit 0; fi;
         /hatchet-admin token create --config /config --tenant-id 707d0855-80ab-4e1f-a156-f1c4546cbf52
         --name repody-modular --expiresIn 87600h > /token/token.new && mv /token/token.new /token/token
     depends_on:

@@ -39,7 +39,9 @@ CARD_FLAGS = [
     *["--chat-template-content-format", "openai"],
     *["--generation-config", "vllm"],
     *["--max-model-len", "131072"],
-    *["--speculative-config", '{"method": "qwen3_next_mtp", "num_speculative_tokens": 2}'],
+    *["--max-num-seqs", "8"],
+    *["--mm-processor-cache-gb", "0"],
+    *["--speculative-config", '{"method": "mtp", "num_speculative_tokens": 2}'],
 ]
 # Pixel bounds for the image processor (see --mm-processor-kwargs below).
 IMAGE_SIZE = {"shortest_edge": 1024 * 1024, "longest_edge": 16_777_216}
@@ -88,12 +90,10 @@ def download() -> None:
 
 @app.cls(
     image=image,
-    # Tried in order: L4 (24 GB, $0.80/h), else A10 (24 GB, $1.10/h), else L40S (48 GB, $1.95/h; the
-    # same Ada architecture as the L4). A T4 has no BF16. Not L4 alone: on 19 November staging
-    # waited 3-11 minutes for a free L4; and on 26 November, with neither an L4 nor an A10 free,
-    # one start waited 52 minutes. L40S is billed only when both are taken. Each GPU type has its
-    # own memory snapshots, built after a deploy (README).
-    gpu=["L4", "A10", "L40S"],
+    # Tried in order: L4 (24 GB, $0.80/h), else A10 (24 GB, $1.10/h). A T4 has no BF16, and L40S
+    # ($1.95/h) risks un-snapshotted cold-miss timeouts. Each GPU type has its own memory snapshots,
+    # built after a deploy (README).
+    gpu=["L4", "A10"],
     volumes={HF_CACHE: hf_cache, VLLM_CACHE: vllm_cache},
     # Scale to zero, and one container at most: a second GPU would double the cost.
     min_containers=0,

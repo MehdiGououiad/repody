@@ -29,7 +29,13 @@ def main() -> None:
         name: hashlib.sha256(config.get("content", "").encode()).hexdigest()
         for name, config in stack.get("configs", {}).items()
     }
-    previous = json.loads(STATE.read_text()) if STATE.exists() else {}
+    if not STATE.exists():
+        # First run right after `docker compose up -d`: record baseline hashes without recreating.
+        STATE.write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n")
+        STATE.chmod(0o600)
+        print("recorded baseline config hashes")
+        return
+    previous = json.loads(STATE.read_text())
     changed = {name for name, digest in hashes.items() if previous.get(name) != digest}
     services = sorted(
         name
