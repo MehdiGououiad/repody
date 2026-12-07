@@ -1,6 +1,5 @@
-import { SITE } from "@/lib/site";
-
-const ENDPOINT = `${SITE.apiUrl}/v1`;
+/** Your installation's Core API host (Helm `ingress.apiHost`): the hosted app has no public API route. */
+const ENDPOINT = "https://$REPODY_HOST/v1";
 const NEXT_LINE = " \\";
 
 /** The two calls of the Core Spine REST API and what each returns. */
