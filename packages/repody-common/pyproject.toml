@@ -16,7 +16,7 @@ otel = [
   "opentelemetry-instrumentation-fastapi>=0.66b2",
   "opentelemetry-instrumentation-httpx>=0.66b2",
 ]
-s3 = ["boto3>=1.44.16"]
+s3 = ["boto3>=1.44.18"]
 
 [build-system]
 requires = ["hatchling"]
