@@ -28,10 +28,10 @@ export function FraudWorkbench({ analysis }: { analysis: FraudAnalysis }) {
   const queryClient = useQueryClient();
   const wide = useMediaQuery("(min-width: 1024px)");
   const { copied, copy } = useCopyToClipboard();
+  const findings = analysis.findings ?? [];
+  const generatedArtifacts = analysis.generated_artifacts ?? [];
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [selectedFinding, setSelectedFinding] = useState<FraudFinding | null>(
-    analysis.findings[0] ?? null,
-  );
+  const [selectedFinding, setSelectedFinding] = useState<FraudFinding | null>(findings[0] ?? null);
 
   useShortcut("escape", () => router.push("/fraud"), { description: t("title") });
   useShortcut("c", () => setDrawerOpen(true), { description: t("newScan") });
@@ -56,7 +56,7 @@ export function FraudWorkbench({ analysis }: { analysis: FraudAnalysis }) {
         <span className="inline-flex items-center gap-2 font-mono text-xs text-ink-3">
           <span>{analysis.id}</span>
           <span>·</span>
-          <span>{t("findingsCount", { count: analysis.findings.length })}</span>
+          <span>{t("findingsCount", { count: findings.length })}</span>
         </span>
       }
       status={
@@ -98,8 +98,8 @@ export function FraudWorkbench({ analysis }: { analysis: FraudAnalysis }) {
           <ResizablePanel defaultSize={58} minSize={35} className="min-w-0">
             <ForensicViewer
               analysisId={analysis.id}
-              artifacts={analysis.generated_artifacts}
-              findings={analysis.findings}
+              artifacts={generatedArtifacts}
+              findings={findings}
               selectedFinding={selectedFinding}
               onSelectFinding={setSelectedFinding}
             />
@@ -122,8 +122,8 @@ export function FraudWorkbench({ analysis }: { analysis: FraudAnalysis }) {
           <div className="min-h-[420px] border-b border-line">
             <ForensicViewer
               analysisId={analysis.id}
-              artifacts={analysis.generated_artifacts}
-              findings={analysis.findings}
+              artifacts={generatedArtifacts}
+              findings={findings}
               selectedFinding={selectedFinding}
               onSelectFinding={setSelectedFinding}
             />

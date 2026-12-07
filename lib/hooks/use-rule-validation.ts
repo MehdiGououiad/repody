@@ -4,13 +4,15 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { dequal } from "dequal";
 import { useMemo } from "react";
 import { useDebounce } from "use-debounce";
-import { $api } from "@/lib/api/browser";
+import { $core } from "@/lib/api/core-client";
 import type { DocumentDef, RuleCheck, WorkflowRule } from "@/lib/types";
 
 const DEBOUNCE_MS = 400;
 
-/** API feedback on the draft rules (what blocks saving, each condition as text), by rule id.
- * The query key is the draft itself, so an unchanged draft is never checked twice. */
+/**
+ * Core API feedback on draft rules (blocking issues + readable condition summaries), keyed by rule ID.
+ * The query key is the debounced draft itself, so an unchanged draft is never checked twice.
+ */
 export function useRuleValidation(
   documents: DocumentDef[],
   rules: WorkflowRule[],
@@ -20,7 +22,7 @@ export function useRuleValidation(
     DEBOUNCE_MS,
     { equalityFn: dequal },
   );
-  const { data } = $api.useQuery(
+  const { data } = $core.useQuery(
     "post",
     "/v1/workflows/check-rules",
     { body },

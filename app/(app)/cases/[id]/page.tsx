@@ -49,7 +49,7 @@ export default async function CaseDetailPage({
     notFound();
   }
 
-  let approval = directApproval;
+  let approval = directApproval?.case_id === caseRecord.id ? directApproval : null;
   if (!approval && caseLookup) {
     const matched = caseLookup.items.find((item) => item.id === caseRecord.id);
     if (matched?.approval_id) {

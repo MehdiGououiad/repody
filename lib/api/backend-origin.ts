@@ -1,21 +1,17 @@
 /**
- * Upstream service origins for server-side calls (RSC, route proxies).
- * Prefer INTERNAL_*_API_URL (in-cluster / Compose DNS) over public/host URLs.
- * Never bake these into next.config rewrites - read at runtime only.
+ * Upstream Core API origin for server-side calls (RSC and `/api/core/*` Route Handler BFF).
+ * Prefer `INTERNAL_CORE_API_URL` (in-cluster / Compose DNS) over public/host URLs.
+ * Never bake this into `next.config.ts` rewrites — read at runtime only so images stay portable.
  */
 function normalizeOrigin(raw: string | undefined): string | null {
   const trimmed = raw?.trim();
   return trimmed ? trimmed.replace(/\/+$/, "") : null;
 }
 
-export function backendOrigin(): string {
+export function coreOrigin(): string {
   return (
-    normalizeOrigin(process.env.INTERNAL_API_URL) ??
-    normalizeOrigin(process.env.BACKEND_URL) ??
-    "http://127.0.0.1:8000"
+    normalizeOrigin(process.env.INTERNAL_CORE_API_URL) ??
+    normalizeOrigin(process.env.CORE_API_URL) ??
+    "http://127.0.0.1:8100"
   );
-}
-
-export function coreOrigin(): string | null {
-  return normalizeOrigin(process.env.INTERNAL_CORE_API_URL ?? process.env.CORE_API_URL);
 }

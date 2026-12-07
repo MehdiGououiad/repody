@@ -1,4 +1,4 @@
-/** The message of a FastAPI error body: `{"detail": "..."}` or a list of validation errors. */
+/** Parse RFC 9457 Problem Details (`detail`/`title`) or FastAPI validation error bodies. */
 export function apiErrorMessage(body: unknown): string {
   if (typeof body === "string") {
     try {
@@ -7,18 +7,22 @@ export function apiErrorMessage(body: unknown): string {
       return body.trim();
     }
   }
-  const detail = (body as { detail?: unknown } | null)?.detail;
-  if (typeof detail === "string") return detail;
-  if (!Array.isArray(detail)) return "";
-  return detail
-    .map((error: { msg?: string; loc?: unknown[] }) => {
-      const loc = error.loc?.filter(Boolean).join(".");
-      return loc ? `${loc}: ${error.msg}` : String(error.msg);
-    })
-    .join("; ");
+  if (!body || typeof body !== "object") return "";
+  const record = body as { detail?: unknown; title?: unknown };
+  if (typeof record.detail === "string" && record.detail.trim()) return record.detail.trim();
+  if (Array.isArray(record.detail)) {
+    return record.detail
+      .map((error: { msg?: string; loc?: unknown[] }) => {
+        const loc = error.loc?.filter(Boolean).join(".");
+        return loc ? `${loc}: ${error.msg}` : String(error.msg);
+      })
+      .join("; ");
+  }
+  if (typeof record.title === "string" && record.title.trim()) return record.title.trim();
+  return "";
 }
 
-/** A failed API call, with its HTTP status so callers can tell "not found" from an outage. */
+/** A failed API call, with its HTTP status so callers can tell 402/404 from outages. */
 export class ApiError extends Error {
   readonly status: number;
 

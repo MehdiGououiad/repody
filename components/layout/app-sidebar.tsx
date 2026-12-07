@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts";
 import { PanelLeft, Plus, Search } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -13,9 +14,14 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { Tooltip } from "@/components/ui/tooltip";
-import { $api } from "@/lib/api/browser";
-import { reviewCount } from "@/lib/audits/review";
-import { CASES_NAV_ITEMS, FRAUD_NAV_ITEMS, HUB_NAV_ITEMS, isNavActive } from "@/lib/navigation";
+import { listWorkflows, WORKFLOWS_QUERY_KEY } from "@/lib/api/core-workflows";
+import {
+  CASES_NAV_ITEMS,
+  FRAUD_NAV_ITEMS,
+  HUB_NAV_ITEMS,
+  isNavActive,
+  type MainNavItem,
+} from "@/lib/navigation";
 import { useBrand } from "@/lib/theme/brand-context";
 import { cn } from "@/lib/utils";
 import { useEntitlements, useHasCore, useHasModule } from "@/modules/core/entitlement-context";
@@ -25,7 +31,7 @@ import { WorkspaceSwitcher } from "@/modules/core/workspace-switcher";
 import { BackendStatus } from "./backend-status";
 import { openCommandPalette } from "./command-palette";
 
-const LIVE_MS = 15_000;
+const LIVE_MS = 30_000;
 
 /** The brand: the client's logo when set, else a simple mark and the product name. */
 export function BrandMark() {
@@ -83,11 +89,12 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const hasCore = useHasCore();
   const activeWorkspace = resolveActiveWorkspace(pathname, entitlements);
 
-  // Its own cache entry (`{}`, not the page's `undefined`): the layout renders before the
-  // dashboard page's HydrationBoundary, and a shared entry created here would keep the page's
-  // streamed prefetch from hydrating (its Suspense query then fails on the server).
+  const canReadWorkflows = useCan("workflow:read");
+  const canWriteWorkflow = useCan("workflow:write");
+  const canManageClients = useCan("clients:manage");
   const idpNavItems = useNavItems();
-  const navItems =
+
+  const rawNavItems: MainNavItem[] =
     activeWorkspace === "fraud"
       ? FRAUD_NAV_ITEMS
       : activeWorkspace === "cases"
@@ -96,35 +103,36 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           ? HUB_NAV_ITEMS
           : idpNavItems;
 
-  const canReadMetrics = useCan("metrics:read");
-  const canWriteWorkflow = useCan("workflow:write");
+  const navItems = rawNavItems.filter((item) => {
+    if (item.href === "/workflows" && (!hasIdp || !canReadWorkflows)) return false;
+    if (item.href === "/fraud" && !hasFraud) return false;
+    if (item.href === "/admin" && !canManageClients) return false;
+    return true;
+  });
 
   const quickCreate =
     activeWorkspace === "idp" && hasIdp && canWriteWorkflow
       ? { href: "/workflows/new", label: t("newWorkflow") }
       : activeWorkspace === "fraud" && hasFraud
         ? { href: "/fraud?new=1", label: t("newScan") }
-        : (activeWorkspace === "cases" || activeWorkspace === "hub") && hasCore
+        : hasCore
           ? { href: "/cases?new=1", label: t("newPipeline") }
           : null;
 
-  const dashboard = $api.useQuery(
-    "get",
-    "/v1/dashboard",
-    {},
-    { refetchInterval: LIVE_MS, enabled: hasIdp && activeWorkspace === "idp" && canReadMetrics },
-  ).data;
-  const fraudSummary = useFraudSummary(hasFraud && activeWorkspace === "fraud").data;
-  const coreSummary = usePlatformSummary(
-    hasCore && (activeWorkspace === "cases" || activeWorkspace === "hub"),
-  ).data;
+  const workflowsQuery = useQuery({
+    queryKey: WORKFLOWS_QUERY_KEY,
+    queryFn: ({ signal }) => listWorkflows(signal),
+    refetchInterval: LIVE_MS,
+    retry: false,
+    enabled: hasIdp && activeWorkspace === "idp" && canReadWorkflows,
+  });
+  const fraudSummary = useFraudSummary(hasFraud).data;
+  const coreSummary = usePlatformSummary(hasCore).data;
 
-  const toReview = dashboard ? reviewCount(dashboard.performanceSeries) : 0;
-  const running = (dashboard?.queue.runningRuns ?? 0) + (dashboard?.queue.queuedRuns ?? 0);
   const fraudFlagged = fraudSummary?.requires_four_eyes_count ?? 0;
   const waitingChecker = coreSummary?.waiting_checker ?? 0;
   const pendingMaker = coreSummary?.pending_maker ?? 0;
-  const recent = activeWorkspace === "idp" ? (dashboard?.workflows ?? []).slice(0, 5) : [];
+  const recent = activeWorkspace === "idp" ? (workflowsQuery.data ?? []).slice(0, 5) : [];
 
   return (
     <div className="flex h-full flex-col gap-3 px-2 py-2.5">
@@ -176,7 +184,6 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                 aria-hidden
               />
               <span className="truncate">{t(labelKey)}</span>
-              {labelKey === "dashboard" ? <Count value={toReview} tone="fail" /> : null}
               {labelKey === "fraud" ? <Count value={fraudFlagged} tone="fail" /> : null}
               {labelKey === "cases" ? (
                 waitingChecker > 0 ? (
@@ -184,18 +191,6 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                 ) : (
                   <Count value={pendingMaker} tone="neutral" />
                 )
-              ) : null}
-              {labelKey === "operations" && running ? (
-                <span
-                  className="ms-auto flex shrink-0 items-center gap-1.5 text-2xs font-semibold tabular-nums text-accent-ink"
-                  title={tShell("running", { count: running })}
-                >
-                  <span className="relative flex size-1.5">
-                    <span className="absolute inset-0 animate-ping rounded-full bg-accent opacity-60 motion-reduce:hidden" />
-                    <span className="relative size-1.5 rounded-full bg-accent" />
-                  </span>
-                  {running}
-                </span>
               ) : null}
             </Link>
           );
@@ -206,7 +201,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <div className="flex min-h-0 flex-col gap-px">
           <p className="px-2 pb-1 text-xs font-medium text-ink-3">{tShell("recentWorkflows")}</p>
           {recent.map((workflow) => {
-            const href = `/workflows/${workflow.id}/edit`;
+            const href = `/workflows/${encodeURIComponent(workflow.id)}/edit`;
             const active = pathname.startsWith(`/workflows/${workflow.id}`);
             return (
               <Link
@@ -219,11 +214,11 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                   active ? "bg-selected text-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
                 )}
               >
-                <StatusGlyph status={workflow.status === "active" ? "live" : "draft"} />
+                <StatusGlyph status={workflow.published_version != null ? "live" : "draft"} />
                 <span className="truncate">{workflow.name}</span>
-                {workflow.totalRuns ? (
-                  <span className="ms-auto text-2xs tabular-nums text-ink-3">
-                    {Math.round(workflow.successRate * 100)}%
+                {workflow.published_version != null ? (
+                  <span className="ms-auto font-mono text-2xs tabular-nums text-ink-3">
+                    v{workflow.published_version}
                   </span>
                 ) : null}
               </Link>

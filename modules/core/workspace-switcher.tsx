@@ -11,7 +11,6 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCan } from "@/components/auth/access-context";
 import {
   Menu,
   MenuContent,
@@ -21,8 +20,6 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
-import { $api } from "@/lib/api/browser";
-import { reviewCount } from "@/lib/audits/review";
 import { cn } from "@/lib/utils";
 import {
   useEntitlements,
@@ -65,21 +62,13 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
   const hasIdp = useHasModule("idp");
   const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
-  const canReadMetrics = useCan("metrics:read");
   const t = useTranslations("workspaces");
 
-  const dashboard = $api.useQuery(
-    "get",
-    "/v1/dashboard",
-    {},
-    { refetchInterval: 15_000, enabled: showSwitcher && hasIdp && canReadMetrics },
-  ).data;
   const fraudSummary = useFraudSummary(showSwitcher && hasFraud).data;
   const coreSummary = usePlatformSummary(showSwitcher && hasCore).data;
 
   if (!showSwitcher) return null;
 
-  const idpAttention = dashboard ? reviewCount(dashboard.performanceSeries) : 0;
   const fraudAttention = fraudSummary?.requires_four_eyes_count ?? 0;
   const coreAttention = (coreSummary?.waiting_checker ?? 0) + (coreSummary?.pending_maker ?? 0);
   const coreUrgent = (coreSummary?.waiting_checker ?? 0) > 0;
@@ -113,12 +102,11 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
           </MenuItem>
           {hasIdp ? (
             <MenuItem
-              render={<Link href="/dashboard" onClick={onNavigate} />}
+              render={<Link href="/workflows" onClick={onNavigate} />}
               className={cn(active === "idp" && "bg-selected")}
             >
               <FileSearch className="size-3.5 text-ink-3" aria-hidden />
               <span className="flex-1 truncate">{t("idp")}</span>
-              <AttentionBadge value={idpAttention} tone="fail" />
               {active === "idp" ? <Check className="size-3.5 shrink-0 text-accent-ink" /> : null}
             </MenuItem>
           ) : null}

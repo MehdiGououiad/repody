@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/file-input";
 import { Textarea } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { analyzeDocument, fetchAuditExtractedJson } from "./api";
+import { analyzeDocument } from "./api";
 import { validateExtractedJson } from "./helpers";
 import type { FraudAnalysis } from "./types";
 
@@ -46,7 +46,6 @@ type NewScanDrawerProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: (analysis: FraudAnalysis) => void;
-  fromAuditId?: string | null;
   initialExtractedJson?: string | null;
   caseId?: string | null;
 };
@@ -55,7 +54,6 @@ export function NewScanDrawer({
   open,
   onOpenChange,
   onSuccess,
-  fromAuditId = null,
   initialExtractedJson = null,
   caseId = null,
 }: NewScanDrawerProps) {
@@ -63,30 +61,12 @@ export function NewScanDrawer({
   const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [extractedJson, setExtractedJson] = useState(initialExtractedJson ?? "");
-  const [seenInitialJson, setSeenInitialJson] = useState(initialExtractedJson);
   const [jsonOpen, setJsonOpen] = useState(Boolean(initialExtractedJson?.trim()));
   const [running, setRunning] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const scanRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => scanRequest.current?.abort(), []);
-
-  if (open && initialExtractedJson?.trim() && initialExtractedJson !== seenInitialJson) {
-    setSeenInitialJson(initialExtractedJson);
-    setExtractedJson(initialExtractedJson);
-    setJsonOpen(true);
-  }
-
-  useEffect(() => {
-    if (!open || !fromAuditId || initialExtractedJson?.trim()) return;
-    const controller = new AbortController();
-    void fetchAuditExtractedJson(fromAuditId, controller.signal).then((json) => {
-      if (!json || controller.signal.aborted) return;
-      setExtractedJson(json);
-      setJsonOpen(true);
-    });
-    return () => controller.abort();
-  }, [open, fromAuditId, initialExtractedJson]);
 
   const jsonValidation = validateExtractedJson(extractedJson);
   const hasInput = files.length > 0 || Boolean(extractedJson.trim());

@@ -1,7 +1,13 @@
 import dynamic from "next/dynamic";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { Section } from "@/components/layout/page";
 import { BuilderShellLoader } from "@/components/workflow/builder-shell-loader";
-import { fetchWorkflow } from "@/lib/api/server";
+import { readCoreWorkflow } from "@/lib/api/core-server";
+import { workflowForEditor } from "@/lib/workflow/core-editor";
+import { newWorkflow } from "@/lib/workflow/new-items";
+import { hasModule } from "@/modules/core/entitlements";
+import { fetchEntitlements } from "@/modules/core/server-entitlements";
 
 const EditWorkflowBuilder = dynamic(
   () =>
@@ -12,9 +18,22 @@ const EditWorkflowBuilder = dynamic(
 );
 
 export default async function WorkflowBuilderPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const workflow = await fetchWorkflow(id);
-  if (!workflow) notFound();
-
+  const [entitlements, { id }] = await Promise.all([fetchEntitlements(), params]);
+  if (!hasModule(entitlements, "idp")) {
+    notFound();
+  }
+  const draft = await readCoreWorkflow(id);
+  if (!draft) notFound();
+  const workflow = workflowForEditor(draft, newWorkflow());
+  if (!workflow) {
+    const t = await getTranslations("workflows.builder.core");
+    return (
+      <div className="p-6">
+        <Section title={draft.name}>
+          <p className="text-sm text-ink-3">{t("advancedRules")}</p>
+        </Section>
+      </div>
+    );
+  }
   return <EditWorkflowBuilder workflow={workflow} />;
 }

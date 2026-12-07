@@ -121,22 +121,21 @@ export function FraudWorkspace() {
   useListKeys(listRef);
 
   const shouldAutoOpen = searchParams.get("new") === "1";
-  const fromAuditId = searchParams.get("fromAudit");
   const prefillJson = searchParams.get("extractedJson");
   const linkedCaseId = searchParams.get("caseId");
 
-  const [drawerOpen, setDrawerOpen] = useState(shouldAutoOpen);
-  const [seenAutoOpen, setSeenAutoOpen] = useState(shouldAutoOpen);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [dismissedAutoOpen, setDismissedAutoOpen] = useState(false);
+  const drawerOpen = manualOpen || (shouldAutoOpen && !dismissedAutoOpen);
+  const setDrawerOpen = (next: boolean) => {
+    setManualOpen(next);
+    if (!next && shouldAutoOpen) setDismissedAutoOpen(true);
+  };
   const [severity, setSeverity] = useState<FraudSeverity | null>(null);
   const [fourEyesOnly, setFourEyesOnly] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [committedQuery, setCommittedQuery] = useState("");
   const [page, setPage] = useState(1);
-
-  if (shouldAutoOpen !== seenAutoOpen) {
-    setSeenAutoOpen(shouldAutoOpen);
-    if (shouldAutoOpen) setDrawerOpen(true);
-  }
 
   useShortcut("c", () => setDrawerOpen(true), { description: t("newScan") });
   useShortcut("/", () => searchInputRef.current?.focus(), {
@@ -394,9 +393,9 @@ export function FraudWorkspace() {
       </div>
 
       <NewScanDrawer
+        key={`${prefillJson ?? ""}|${linkedCaseId ?? ""}`}
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
-        fromAuditId={fromAuditId}
         initialExtractedJson={prefillJson}
         caseId={linkedCaseId}
         onSuccess={(created) => {

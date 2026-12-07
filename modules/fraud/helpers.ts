@@ -98,8 +98,14 @@ export function severityBadgeClass(severity: FraudSeverity): string {
   }
 }
 
-export function totalSeverityCount(counts: Record<FraudSeverity, number>): number {
-  return counts.clean + counts.low + counts.medium + counts.high + counts.critical;
+export function totalSeverityCount(counts: Record<string, number>): number {
+  return (
+    (counts.clean ?? 0) +
+    (counts.low ?? 0) +
+    (counts.medium ?? 0) +
+    (counts.high ?? 0) +
+    (counts.critical ?? 0)
+  );
 }
 
 export function filterAnalyses(
@@ -115,7 +121,7 @@ export function filterAnalyses(
     if (filters.severity && item.severity !== filters.severity) return false;
     if (filters.fourEyesOnly && !item.requires_four_eyes) return false;
     if (needle) {
-      const haystacks = [item.id, item.case_id ?? "", ...item.source_filenames];
+      const haystacks = [item.id, item.case_id ?? "", ...(item.source_filenames ?? [])];
       const matched = haystacks.some((value) => value.toLowerCase().includes(needle));
       if (!matched) return false;
     }

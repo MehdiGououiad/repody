@@ -25,21 +25,13 @@ async function readAvailability(origin: string): Promise<Availability | null> {
       return { ...state, modules: state.modules.filter(isModuleInstalled) };
     }
   } catch {
-    // Core is authoritative for module licenses when it is configured.
+    // Core is authoritative for module licenses.
   }
   return null;
 }
 
 export function moduleAvailability(): Promise<Availability> {
   const origin = coreOrigin();
-  if (!origin) {
-    const configured = process.env.REPODY_ENABLED_MODULES;
-    return Promise.resolve({
-      status: "active",
-      modules: configured === undefined ? ["idp"] : parseEnvModules(configured),
-    });
-  }
-
   const now = Date.now();
   if (snapshot && snapshot.expiresAt > now) return Promise.resolve(snapshot.value);
   refreshing ??= readAvailability(origin).then((fresh) => {

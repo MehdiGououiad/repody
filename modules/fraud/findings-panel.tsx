@@ -33,7 +33,8 @@ export function FindingsPanel({
 }) {
   const t = useTranslations("fraud");
   const showModuleSwitcher = useShowModuleSwitcher();
-  const grouped = groupFindingsByTier(analysis.findings);
+  const findings = analysis.findings ?? [];
+  const grouped = groupFindingsByTier(findings);
   const activeTiers = ([1, 2, 3] as const).filter((tier) => grouped[tier].length > 0);
   const defaultOpenTiers = activeTiers.map((tier) => String(tier));
 
@@ -118,7 +119,7 @@ export function FindingsPanel({
         ) : null}
       </section>
 
-      {analysis.findings.length === 0 ? (
+      {findings.length === 0 ? (
         <div className="flex items-center gap-2.5 rounded-xl bg-raised p-4 text-[13px] text-ink-2 shadow-panel">
           <StatusGlyph status="passed" />
           <span>{t("noFindings")}</span>

@@ -30,6 +30,9 @@ describe("fraud helpers", () => {
         severity: "low",
         title: "Low",
         detail: "Detail",
+        signal_class: "contextual",
+        signal_family: "pdf_structure",
+        confidence: 0.7,
       },
       {
         detector: "pdf_revision_diff",
@@ -38,6 +41,9 @@ describe("fraud helpers", () => {
         severity: "critical",
         title: "Crit",
         detail: "Detail",
+        signal_class: "hard",
+        signal_family: "revision",
+        confidence: 0.99,
       },
       {
         detector: "visual_classical",
@@ -46,6 +52,9 @@ describe("fraud helpers", () => {
         severity: "high",
         title: "High",
         detail: "Detail",
+        signal_class: "corroborating",
+        signal_family: "ela",
+        confidence: 0.85,
       },
     ];
 
@@ -93,7 +102,9 @@ describe("fraud helpers", () => {
       {
         id: "frd-000001",
         case_id: "case-alpha",
+        pipeline_id: "pipe-1",
         mode: "standalone",
+        document_type: "generic",
         created_at: "2026-11-27T10:00:00Z",
         source_filenames: ["wire_transfer.pdf"],
         risk_score: 88,
@@ -105,8 +116,10 @@ describe("fraud helpers", () => {
       },
       {
         id: "frd-000002",
-        case_id: null,
+        case_id: "case-beta",
+        pipeline_id: "pipe-2",
         mode: "pre_check",
+        document_type: "payslip",
         created_at: "2026-11-27T09:00:00Z",
         source_filenames: ["payslip.png"],
         risk_score: 8,
@@ -197,6 +210,9 @@ describe("fraud helpers", () => {
       page: 1,
       source_artifact_id: "src-b",
       bbox: [0.1, 0.1, 0.4, 0.4],
+      signal_class: "corroborating",
+      signal_family: "ela",
+      confidence: 0.85,
     };
 
     expect(

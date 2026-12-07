@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import {
   Command,
   CommandEmpty,
@@ -30,7 +31,7 @@ import { useCan, useNavItems } from "@/components/auth/access-context";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { popupItem, popupLabel } from "@/components/ui/popup";
 import { StatusGlyph } from "@/components/ui/status-glyph";
-import { $api } from "@/lib/api/browser";
+import { listWorkflows, WORKFLOWS_QUERY_KEY } from "@/lib/api/core-workflows";
 import {
   CASES_NAV_ITEMS,
   FRAUD_NAV_ITEMS,
@@ -74,12 +75,11 @@ function caseGlyph(status: CoreCaseListItem["status"]) {
   return "waiting" as const;
 }
 
-/** ⌘K: go to any page, workflow, run, fraud scan or pipeline; launch quick actions; switch theme. */
+/** ⌘K: go to any page, Core workflow, fraud scan or case; launch quick actions; switch theme. */
 export function CommandPalette() {
   const router = useRouter();
   const tNav = useTranslations("nav");
   const tBar = useTranslations("topbar");
-  const tAudits = useTranslations("audits");
   const tFraud = useTranslations("fraud");
   const tWorkspaces = useTranslations("workspaces");
   const { setTheme } = useTheme();
@@ -91,7 +91,7 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const canWriteWorkflow = useCan("workflow:write");
   const canReadWorkflows = useCan("workflow:read");
-  const canReadRuns = useCan("run:read");
+  const canManageClients = useCan("clients:manage");
   const canCreateWorkflow = hasIdp && canWriteWorkflow;
 
   const extraItems: MainNavItem[] = [
@@ -102,6 +102,9 @@ export function CommandPalette() {
   const seenHrefs = new Set<string>();
   const navItems: MainNavItem[] = [...(hasIdp ? idpNavItems : []), ...extraItems].filter(
     (entry) => {
+      if (entry.href === "/workflows" && (!hasIdp || !canReadWorkflows)) return false;
+      if (entry.href === "/fraud" && !hasFraud) return false;
+      if (entry.href === "/admin" && !canManageClients) return false;
       if (seenHrefs.has(entry.href)) return false;
       seenHrefs.add(entry.href);
       return true;
@@ -113,15 +116,12 @@ export function CommandPalette() {
   }
 
   const workflows =
-    $api.useQuery("get", "/v1/workflows", {}, { enabled: open && hasIdp && canReadWorkflows }).data
-      ?.workflows ?? [];
-  const runs =
-    $api.useQuery(
-      "get",
-      "/v1/audits",
-      { params: { query: { limit: 8, offset: 0 } } },
-      { enabled: open && hasIdp && canReadRuns },
-    ).data?.audits ?? [];
+    useQuery({
+      queryKey: WORKFLOWS_QUERY_KEY,
+      queryFn: ({ signal }) => listWorkflows(signal),
+      enabled: open && hasIdp && canReadWorkflows,
+      retry: false,
+    }).data ?? [];
   const fraudAnalyses = useRecentFraudAnalyses(open && hasFraud, 6).data?.items ?? [];
   const recentCases = useRecentCases(open && hasCore, 6).data?.items ?? [];
 
@@ -203,28 +203,28 @@ export function CommandPalette() {
                   </CommandItem>
                 ) : null}
                 {hasCore ? (
-                  <>
-                    <CommandItem
-                      value="new-pipeline"
-                      keywords={[tNav("newPipeline"), tNav("cases")]}
-                      className={item}
-                    >
-                      <CommandItemIcon>
-                        <GitCompareArrows />
-                      </CommandItemIcon>
-                      {tNav("newPipeline")}
-                    </CommandItem>
-                    <CommandItem
-                      value="verify-audit-chain"
-                      keywords={[tWorkspaces("hubLive.verifyChain"), "sha256", "audit"]}
-                      className={item}
-                    >
-                      <CommandItemIcon>
-                        <ShieldCheck />
-                      </CommandItemIcon>
-                      {tWorkspaces("hubLive.verifyChain")}
-                    </CommandItem>
-                  </>
+                  <CommandItem
+                    value="new-pipeline"
+                    keywords={[tNav("newPipeline"), tNav("cases")]}
+                    className={item}
+                  >
+                    <CommandItemIcon>
+                      <GitCompareArrows />
+                    </CommandItemIcon>
+                    {tNav("newPipeline")}
+                  </CommandItem>
+                ) : null}
+                {hasCore && canManageClients ? (
+                  <CommandItem
+                    value="verify-audit-chain"
+                    keywords={[tWorkspaces("hubLive.verifyChain"), "sha256", "audit"]}
+                    className={item}
+                  >
+                    <CommandItemIcon>
+                      <ShieldCheck />
+                    </CommandItemIcon>
+                    {tWorkspaces("hubLive.verifyChain")}
+                  </CommandItem>
                 ) : null}
               </CommandGroup>
             ) : null}
@@ -249,33 +249,17 @@ export function CommandPalette() {
                 {workflows.map((workflow) => (
                   <CommandItem
                     key={workflow.id}
-                    value={`/workflows/${workflow.id}/edit`}
+                    value={`/workflows/${encodeURIComponent(workflow.id)}/edit`}
                     keywords={[workflow.name, workflow.id]}
                     className={item}
                   >
-                    <StatusGlyph status={workflow.status === "active" ? "live" : "draft"} />
+                    <StatusGlyph status={workflow.published_version != null ? "live" : "draft"} />
                     <span className="truncate">{workflow.name}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            ) : null}
-            {runs.length ? (
-              <CommandGroup>
-                <CommandGroupLabel className={popupLabel}>
-                  {tBar("commandGroups.runs")}
-                </CommandGroupLabel>
-                {runs.map((audit) => (
-                  <CommandItem
-                    key={audit.id}
-                    value={`/audits/${audit.id}`}
-                    keywords={[audit.workflowName, audit.id]}
-                    className={item}
-                  >
-                    <StatusGlyph status={audit.status} label={tAudits(`status.${audit.status}`)} />
-                    <span className="truncate">{audit.workflowName}</span>
-                    <span className="ms-auto font-mono text-xs text-ink-3">
-                      {audit.id.slice(-6)}
-                    </span>
+                    {workflow.published_version != null ? (
+                      <span className="ms-auto font-mono text-xs text-ink-3">
+                        v{workflow.published_version}
+                      </span>
+                    ) : null}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -286,7 +270,7 @@ export function CommandPalette() {
                   {tBar("commandGroups.fraud")}
                 </CommandGroupLabel>
                 {fraudAnalyses.map((analysis) => {
-                  const title = analysis.source_filenames[0] || analysis.id.slice(-8);
+                  const title = analysis.source_filenames?.[0] || analysis.id.slice(-8);
                   return (
                     <CommandItem
                       key={analysis.id}

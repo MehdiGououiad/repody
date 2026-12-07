@@ -239,7 +239,7 @@ export function FourEyesDrawer({
       title: decisionTitle,
       description: t("confirmDecisionDescription", {
         ref: caseRef,
-        overrides: approval.overrides.length,
+        overrides: (approval.overrides ?? []).length,
         hash: approval.payload_sha256.slice(0, 12),
       }),
       confirmLabel,
@@ -459,10 +459,10 @@ export function FourEyesDrawer({
         </Collapsible>
       ) : null}
 
-      {approval.overrides.length > 0 ? (
+      {(approval.overrides ?? []).length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <h3 className="eyebrow text-ink-2">
-            {t("recordedOverrides", { count: approval.overrides.length })}
+            {t("recordedOverrides", { count: (approval.overrides ?? []).length })}
           </h3>
           <div className="overflow-x-auto rounded-lg border border-line bg-raised">
             <table className="w-full text-start text-xs">
@@ -475,7 +475,7 @@ export function FourEyesDrawer({
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {approval.overrides.map((ov) => (
+                {(approval.overrides ?? []).map((ov) => (
                   <tr key={ov.id}>
                     <td className="px-3 py-2 font-mono text-ink">{ov.field_path}</td>
                     <td className="px-3 py-2 font-mono text-ink-3 line-through">

@@ -1,11 +1,10 @@
-import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { ClientPage } from "@/components/admin/client-page";
-import { requirePermission } from "@/lib/api/server";
-
-const ACCOUNT = /^client-[a-z0-9][a-z0-9-]*$/;
+import { requireCoreAdmin } from "@/lib/api/core-server";
 
 export async function generateMetadata({ params }: { params: Promise<{ account: string }> }) {
-  return { title: (await params).account };
+  const [{ account }, t] = await Promise.all([params, getTranslations("admin")]);
+  return { title: `${decodeURIComponent(account)} · ${t("title")}` };
 }
 
 export default async function AdminClientPage({
@@ -13,8 +12,7 @@ export default async function AdminClientPage({
 }: {
   params: Promise<{ account: string }>;
 }) {
-  await requirePermission("clients:manage");
+  await requireCoreAdmin();
   const { account } = await params;
-  if (!ACCOUNT.test(account)) notFound();
-  return <ClientPage account={account} />;
+  return <ClientPage account={decodeURIComponent(account)} />;
 }

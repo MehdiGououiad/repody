@@ -14,106 +14,53 @@ import {
 } from "@/components/ui/popover";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { cn } from "@/lib/utils";
-import { useHasCore, useHasModule, useOidcEnabled } from "@/modules/core/entitlement-context";
+import { useOidcEnabled } from "@/modules/core/entitlement-context";
 
 const REFRESH_MS = 30_000;
 
-type ServiceId = "idp" | "core";
-
 type ServiceProbe = {
-  id: ServiceId;
+  id: "core";
   serviceName: string;
   ok: boolean;
   latencyMs: number | null;
 };
 
-type ServiceSpec = {
-  id: ServiceId;
-  serviceName: string;
-  url: string;
-};
-
-async function probeService(spec: ServiceSpec): Promise<ServiceProbe> {
+async function probeCore(): Promise<ServiceProbe> {
   const started = performance.now();
   try {
-    const response = await fetch(spec.url, { cache: "no-store" });
+    const response = await fetch("/api/core/v1/healthz/live", { cache: "no-store" });
     const latencyMs = Math.max(1, Math.round(performance.now() - started));
-    return {
-      id: spec.id,
-      serviceName: spec.serviceName,
-      ok: response.ok,
-      latencyMs,
-    };
+    return { id: "core", serviceName: "repody-core", ok: response.ok, latencyMs };
   } catch {
-    return {
-      id: spec.id,
-      serviceName: spec.serviceName,
-      ok: false,
-      latencyMs: null,
-    };
+    return { id: "core", serviceName: "repody-core", ok: false, latencyMs: null };
   }
 }
 
-async function probeAll(specs: ServiceSpec[]): Promise<ServiceProbe[]> {
-  const settled = await Promise.allSettled(specs.map((spec) => probeService(spec)));
-  return specs.map((spec, index) => {
-    const entry = settled[index];
-    if (entry?.status === "fulfilled") return entry.value;
-    return { id: spec.id, serviceName: spec.serviceName, ok: false, latencyMs: null };
-  });
-}
-
-/** Quiet sidebar footer health indicator that opens a live per-service liveness popover. */
+/** Quiet sidebar footer health indicator that opens a live Core liveness popover. */
 export function BackendStatus() {
   const t = useTranslations("shell.health");
-  const hasIdp = useHasModule("idp");
-  const hasCore = useHasCore();
   const oidcEnabled = useOidcEnabled();
 
-  const specs: ServiceSpec[] = [
-    ...(hasIdp
-      ? [{ id: "idp" as const, serviceName: "repody-idp", url: "/api/v1/healthz/live" }]
-      : []),
-    ...(hasCore
-      ? [{ id: "core" as const, serviceName: "repody-core", url: "/api/core/v1/healthz/live" }]
-      : []),
-  ];
-
   const {
-    data: probes,
+    data: probe,
     isFetching,
     refetch,
   } = useQuery({
-    queryKey: ["service-health", hasIdp, hasCore],
-    queryFn: () => probeAll(specs),
+    queryKey: ["service-health", "core"],
+    queryFn: probeCore,
     refetchInterval: REFRESH_MS,
     retry: false,
-    enabled: specs.length > 0,
   });
 
-  if (specs.length === 0) return null;
-
-  const list: ServiceProbe[] =
-    probes ??
-    specs.map((spec) => ({
-      id: spec.id,
-      serviceName: spec.serviceName,
-      ok: true,
-      latencyMs: null,
-    }));
-
-  const healthyCount = list.filter((item) => item.ok).length;
-  const state: "operational" | "degraded" | "offline" =
-    healthyCount === list.length ? "operational" : healthyCount > 0 ? "degraded" : "offline";
-
-  const dotClass =
-    state === "operational" ? "bg-pass" : state === "degraded" ? "bg-warn" : "bg-fail";
-  const labelClass =
-    state === "operational"
-      ? "text-ink-3 group-hover:text-ink-2"
-      : state === "degraded"
-        ? "text-warn-ink"
-        : "text-fail-ink";
+  const service: ServiceProbe = probe ?? {
+    id: "core",
+    serviceName: "repody-core",
+    ok: true,
+    latencyMs: null,
+  };
+  const state: "operational" | "offline" = service.ok ? "operational" : "offline";
+  const dotClass = service.ok ? "bg-pass" : "bg-fail";
+  const labelClass = service.ok ? "text-ink-3 group-hover:text-ink-2" : "text-fail-ink";
 
   return (
     <Popover>
@@ -123,11 +70,6 @@ export function BackendStatus() {
       >
         <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden />
         <span className={cn("truncate transition-colors", labelClass)}>{t(state)}</span>
-        {specs.length > 1 ? (
-          <span className="ms-auto font-mono text-2xs tabular-nums text-ink-3">
-            {healthyCount}/{list.length}
-          </span>
-        ) : null}
       </PopoverTrigger>
       <PopoverContent side="top" align="start" sideOffset={8} className="w-68">
         <div className="flex items-start justify-between gap-2">
@@ -153,27 +95,22 @@ export function BackendStatus() {
         </div>
 
         <ul className="mt-3 divide-y divide-line rounded-md border border-line bg-panel">
-          {list.map((service) => (
-            <li
-              key={service.id}
-              className="flex h-8 items-center justify-between gap-2 px-2.5 text-xs"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <StatusGlyph
-                  status={service.ok ? "passed" : "failed"}
-                  label={service.ok ? t("online") : t("serviceOffline")}
-                />
-                <span className="truncate font-mono text-ink">{service.serviceName}</span>
-              </span>
-              <span className="shrink-0 font-mono text-2xs tabular-nums text-ink-3">
-                {service.ok
-                  ? service.latencyMs != null
-                    ? t("latency", { ms: service.latencyMs })
-                    : t("online")
-                  : t("serviceOffline")}
-              </span>
-            </li>
-          ))}
+          <li className="flex h-8 items-center justify-between gap-2 px-2.5 text-xs">
+            <span className="flex min-w-0 items-center gap-2">
+              <StatusGlyph
+                status={service.ok ? "passed" : "failed"}
+                label={service.ok ? t("online") : t("serviceOffline")}
+              />
+              <span className="truncate font-mono text-ink">{service.serviceName}</span>
+            </span>
+            <span className="shrink-0 font-mono text-2xs tabular-nums text-ink-3">
+              {service.ok
+                ? service.latencyMs != null
+                  ? t("latency", { ms: service.latencyMs })
+                  : t("online")
+                : t("serviceOffline")}
+            </span>
+          </li>
         </ul>
 
         <div className="mt-2.5 flex items-center justify-between">

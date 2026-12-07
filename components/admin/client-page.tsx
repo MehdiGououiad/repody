@@ -1,8 +1,8 @@
 "use client";
 
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import { Coins, MoreHorizontal, UserPlus } from "lucide-react";
-import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { EventsSection } from "@/components/admin/admin-area";
@@ -19,9 +19,13 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { confirmAction } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusGlyph } from "@/components/ui/status-glyph";
-import { $api } from "@/lib/api/browser";
+import {
+  ADMIN_QUERY,
+  coreAdmin,
+  type ClientUser,
+  type TemporaryPassword,
+} from "@/lib/api/core-admin";
 import { errorMessage } from "@/lib/query/get-query-client";
-import type { ClientDetail, ClientUser, LedgerEntry, TemporaryPassword } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const th = "h-8 px-3 text-start text-xs font-medium text-ink-3";
@@ -29,69 +33,89 @@ const td = "h-9 px-3 text-[13px]";
 
 export function ClientPage({ account }: { account: string }) {
   const t = useTranslations("admin");
-  const detail = $api.useQuery("get", "/v1/admin/clients/{account}", {
-    params: { path: { account } },
+  const format = useFormatter();
+  const members = useInfiniteQuery({
+    queryKey: [ADMIN_QUERY, "members", account],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => coreAdmin.members(account, pageParam),
+    getNextPageParam: (page) => page.next_offset,
+  });
+  const credits = useQuery({
+    queryKey: [ADMIN_QUERY, "credits", account],
+    queryFn: () => coreAdmin.credits(account),
   });
   const [inviting, setInviting] = useState(false);
   const [granting, setGranting] = useState(false);
   const [password, setPassword] = useState<TemporaryPassword | null>(null);
-  const data = detail.data;
+  const users = members.data?.pages.flatMap((page) => page.members);
+  const usage = credits.data;
   return (
     <Page
       trail={<Crumb href="/admin">{t("title")}</Crumb>}
       title={account}
       actions={
-        data ? (
+        members.data ? (
           <>
             <Button size="sm" onClick={() => setGranting(true)}>
               <Coins aria-hidden />
               {t("grantCredits")}
             </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={!data.summary.inKeycloak}
-              onClick={() => setInviting(true)}
-            >
+            <Button size="sm" variant="primary" onClick={() => setInviting(true)}>
               <UserPlus aria-hidden />
               {t("inviteUser")}
             </Button>
-            <ClientMenu account={account} data={data} />
           </>
         ) : null
       }
     >
-      {data ? (
-        <div className="flex flex-col gap-8">
-          <Balance data={data} />
-          <Section title={t("users")} count={data.users.length}>
-            <UsersTable account={account} users={data.users} onPassword={setPassword} />
-          </Section>
-          <Section title={t("ledger")} hint={t("ledgerHint")}>
-            <Ledger entries={data.ledger} />
-          </Section>
-          <Section title={t("workflows")} count={data.workflows.length}>
-            {data.workflows.length ? (
-              <ul className="divide-y divide-line rounded-lg shadow-panel">
-                {data.workflows.map((wf) => (
-                  <li key={wf.id} className="flex h-9 items-center px-3 text-[13px]">
-                    <Link href={`/workflows/${wf.id}`} className="text-ink hover:underline">
-                      {wf.name || wf.id}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-[13px] text-ink-3">{t("noClientWorkflows")}</p>
-            )}
-          </Section>
-          <EventsSection account={account} />
-        </div>
-      ) : detail.error ? (
-        <p className="text-[13px] text-fail-ink">{errorMessage(detail.error, t("failed"))}</p>
-      ) : (
-        <Skeleton.Lines count={8} />
-      )}
+      <div className="flex flex-col gap-8">
+        <Section title={t("credits")}>
+          {credits.error ? (
+            <p className="text-[13px] text-fail-ink">{errorMessage(credits.error, t("failed"))}</p>
+          ) : credits.isPending ? (
+            <Skeleton.Lines count={2} />
+          ) : (
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-line shadow-panel sm:grid-cols-4">
+              {(
+                [
+                  [t("balance"), usage?.balance ?? 0],
+                  [t("coreAvailable"), usage?.available ?? 0],
+                  [t("coreHeld"), usage?.held ?? 0],
+                  [t("corePages"), usage?.pages_charged ?? 0],
+                ] as const
+              ).map(([label, value]) => (
+                <div key={label} className="bg-panel px-4 py-3">
+                  <dt className="text-xs text-ink-3">{label}</dt>
+                  <dd className="mt-1 text-[22px] font-semibold tabular-nums text-ink">
+                    {format.number(value)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </Section>
+        <Section title={t("users")}>
+          {members.error ? (
+            <p className="text-[13px] text-fail-ink">{errorMessage(members.error, t("failed"))}</p>
+          ) : null}
+          {users ? (
+            <UsersTable account={account} users={users} onPassword={setPassword} />
+          ) : !members.error ? (
+            <Skeleton.Lines count={4} />
+          ) : null}
+          {members.hasNextPage ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={members.isFetchingNextPage}
+              onClick={() => void members.fetchNextPage()}
+            >
+              {t("loadMore")}
+            </Button>
+          ) : null}
+        </Section>
+        <EventsSection account={account} />
+      </div>
       <InviteUserDialog
         account={account}
         open={inviting}
@@ -101,83 +125,6 @@ export function ClientPage({ account }: { account: string }) {
       <GrantDialog account={account} open={granting} onOpenChange={setGranting} />
       <PasswordDialog result={password} onClose={() => setPassword(null)} />
     </Page>
-  );
-}
-
-function Balance({ data }: { data: ClientDetail }) {
-  const t = useTranslations("admin");
-  const format = useFormatter();
-  const { summary } = data;
-  return (
-    <div className="flex flex-wrap items-end gap-x-8 gap-y-2">
-      <div>
-        <p className="text-xs text-ink-3">{t("balance")}</p>
-        <p className="flex items-center gap-2 text-[22px] font-semibold tracking-[-0.02em] tabular-nums text-ink">
-          {summary.lowBalance ? <StatusGlyph status="warning" className="size-4" /> : null}
-          {format.number(summary.balance)}
-        </p>
-      </div>
-      <p className="text-[13px] text-ink-2 tabular-nums">
-        {t("detailStats", {
-          held: summary.held,
-          runs: summary.recentRuns,
-          pages: summary.recentPages,
-        })}
-      </p>
-    </div>
-  );
-}
-
-function ClientMenu({ account, data }: { account: string; data: ClientDetail }) {
-  const t = useTranslations("admin");
-  const tCommon = useTranslations("common");
-  const refresh = useRefreshAdmin();
-  const onError = (e: unknown) => toast.error(errorMessage(e, t("failed")));
-  const disable = $api.useMutation("post", "/v1/admin/clients/{account}/disable", {
-    onSuccess: () => {
-      toast.success(t("clientDisabled"));
-      void refresh();
-    },
-    onError,
-  });
-  const enable = $api.useMutation("post", "/v1/admin/clients/{account}/enable", {
-    onSuccess: () => {
-      toast.success(t("clientEnabled"));
-      void refresh();
-    },
-    onError,
-  });
-  const path = { params: { path: { account } } };
-  return (
-    <Menu>
-      <MenuTrigger
-        render={<Button size="icon-sm" variant="ghost" aria-label={t("clientActions")} />}
-      >
-        <MoreHorizontal aria-hidden />
-      </MenuTrigger>
-      <MenuContent>
-        <MenuItem disabled={!data.summary.inKeycloak} onClick={() => enable.mutate(path)}>
-          {t("enableAll")}
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem
-          danger
-          disabled={!data.summary.inKeycloak}
-          onClick={async () => {
-            const yes = await confirmAction({
-              title: t("disableTitle", { account }),
-              description: t("disableHint"),
-              confirmLabel: t("disableAll"),
-              cancelLabel: tCommon("cancel"),
-              danger: true,
-            });
-            if (yes) disable.mutate(path);
-          }}
-        >
-          {t("disableAll")}
-        </MenuItem>
-      </MenuContent>
-    </Menu>
   );
 }
 
@@ -229,23 +176,25 @@ function UserRow({
   const tCommon = useTranslations("common");
   const refresh = useRefreshAdmin();
   const onError = (e: unknown) => toast.error(errorMessage(e, t("failed")));
-  const path = { params: { path: { account, user_id: user.id } } };
-  const change = $api.useMutation("patch", "/v1/admin/clients/{account}/users/{user_id}", {
+  const change = useMutation({
+    mutationFn: (body: Parameters<typeof coreAdmin.changeMember>[2]) =>
+      coreAdmin.changeMember(account, user.id, body),
     onSuccess: () => void refresh(),
     onError,
   });
-  const reset = $api.useMutation("post", "/v1/admin/clients/{account}/users/{user_id}/password", {
-    onSuccess: onPassword,
+  const reset = useMutation({
+    mutationFn: async () => onPassword(await coreAdmin.resetPassword(account, user.id)),
     onError,
   });
-  const remove = $api.useMutation("delete", "/v1/admin/clients/{account}/users/{user_id}", {
+  const remove = useMutation({
+    mutationFn: () => coreAdmin.removeMember(account, user.id),
     onSuccess: () => {
       toast.success(t("userRemoved", { email: user.email }));
       void refresh();
     },
     onError,
   });
-  const name = [user.firstName, user.lastName].filter(Boolean).join(" ");
+  const name = [user.first_name, user.last_name].filter(Boolean).join(" ");
   return (
     <tr className="hover:bg-hover">
       <td className={cn(td, "text-ink")}>{user.email}</td>
@@ -255,7 +204,16 @@ function UserRow({
           value={user.role ?? undefined}
           label={t("roleOf", { email: user.email })}
           disabled={change.isPending}
-          onValueChange={(role) => change.mutate({ ...path, body: { role } })}
+          onValueChange={async (role) => {
+            if (role === user.role) return;
+            const yes = await confirmAction({
+              title: t("roleConfirmTitle", { email: user.email }),
+              description: t("roleConfirmHint", { role: t(`roles.${role}`) }),
+              confirmLabel: tCommon("confirm"),
+              cancelLabel: tCommon("cancel"),
+            });
+            if (yes) change.mutate({ role });
+          }}
         />
       </td>
       <td className={td}>
@@ -281,11 +239,33 @@ function UserRow({
           <MenuContent>
             <MenuItem
               data-agent-confirm={t("resetConfirm", { email: user.email })}
-              onClick={() => reset.mutate(path)}
+              onClick={async () => {
+                const yes = await confirmAction({
+                  title: t("resetPassword"),
+                  description: t("resetConfirm", { email: user.email }),
+                  confirmLabel: t("resetPassword"),
+                  cancelLabel: tCommon("cancel"),
+                  danger: true,
+                });
+                if (yes) reset.mutate();
+              }}
             >
               {t("resetPassword")}
             </MenuItem>
-            <MenuItem onClick={() => change.mutate({ ...path, body: { enabled: !user.enabled } })}>
+            <MenuItem
+              onClick={async () => {
+                const yes = await confirmAction({
+                  title: user.enabled ? t("disable") : t("enable"),
+                  description: t(user.enabled ? "disableConfirm" : "enableConfirm", {
+                    email: user.email,
+                  }),
+                  confirmLabel: user.enabled ? t("disable") : t("enable"),
+                  cancelLabel: tCommon("cancel"),
+                  danger: user.enabled,
+                });
+                if (yes) change.mutate({ enabled: !user.enabled });
+              }}
+            >
               {user.enabled ? t("disable") : t("enable")}
             </MenuItem>
             <MenuSeparator />
@@ -299,7 +279,7 @@ function UserRow({
                   cancelLabel: tCommon("cancel"),
                   danger: true,
                 });
-                if (yes) remove.mutate(path);
+                if (yes) remove.mutate();
               }}
             >
               {t("remove")}
@@ -308,60 +288,5 @@ function UserRow({
         </Menu>
       </td>
     </tr>
-  );
-}
-
-function Ledger({ entries }: { entries: LedgerEntry[] }) {
-  const t = useTranslations("admin");
-  const format = useFormatter();
-  if (!entries.length) return <p className="text-[13px] text-ink-3">{t("noLedger")}</p>;
-  return (
-    <div className="overflow-x-auto rounded-lg shadow-panel">
-      <table className="w-full border-collapse">
-        <thead className="border-b border-line bg-raised">
-          <tr>
-            <th className={th}>{t("when")}</th>
-            <th className={th}>{t("entry")}</th>
-            <th className={cn(th, "text-end")}>{t("credits")}</th>
-            <th className={cn(th, "text-end")}>{t("pages")}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line">
-          {entries.map((entry) => (
-            <tr key={entry.id}>
-              <td className={cn(td, "text-xs text-ink-3 tabular-nums")}>
-                {format.dateTime(new Date(entry.createdAt), {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}
-              </td>
-              <td className={cn(td, "text-ink-2")}>
-                {entry.kind === "grant" ? (
-                  <>
-                    {t("grantEntry")}
-                    {entry.note ? <span className="ms-2 text-ink-3">{entry.note}</span> : null}
-                  </>
-                ) : entry.runId ? (
-                  <Link href={`/audits/${entry.runId}`} className="hover:underline">
-                    {entry.pending ? t("runHeld") : t("runEntry")}
-                  </Link>
-                ) : (
-                  t("runEntry")
-                )}
-              </td>
-              <td
-                className={`${td} text-end tabular-nums ${entry.amount < 0 ? "text-ink" : "text-pass-ink"}`}
-              >
-                {entry.amount > 0 ? "+" : ""}
-                {format.number(entry.amount)}
-              </td>
-              <td className={cn(td, "text-end text-ink-3 tabular-nums")}>
-                {entry.kind === "run" ? format.number(entry.pages) : ""}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }

@@ -392,13 +392,13 @@ export function CaseInspector({
             )}
           </div>
 
-          {initialCase.artifacts.length > 0 ? (
+          {(initialCase.artifacts ?? []).length > 0 ? (
             <div className="flex flex-col gap-2">
               <h3 className="eyebrow text-ink-2">
-                {t("artifactsTitle", { count: initialCase.artifacts.length })}
+                {t("artifactsTitle", { count: (initialCase.artifacts ?? []).length })}
               </h3>
               <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
-                {initialCase.artifacts.map((art) => (
+                {(initialCase.artifacts ?? []).map((art) => (
                   <li
                     key={art.id}
                     className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs"

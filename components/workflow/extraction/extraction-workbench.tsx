@@ -14,11 +14,8 @@ import { useCan } from "@/components/auth/access-context";
 import { DocChip } from "@/components/shared/doc-chip";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
-import type { TestRun } from "@/components/workflow/builder/use-test-run";
 import { DocumentCard } from "@/components/workflow/documents/document-card";
-import type { FieldResult } from "@/components/workflow/documents/schema-table";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
-import { fieldKey } from "@/lib/rules/field-key";
 import type { DocumentDef } from "@/lib/types";
 import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { newDocument } from "@/lib/workflow/new-items";
@@ -55,7 +52,6 @@ function SamplePane({
         if (accepted) onFileChange(accepted);
       }}
     >
-      {/* The whole pane takes a drop; the visible buttons open the picker. */}
       <FileInputDropzone className="group relative flex h-full min-h-0 flex-col bg-canvas outline-none">
         {file && url ? (
           <>
@@ -110,11 +106,13 @@ function SamplePane({
 
 export function ExtractionWorkbench({
   documents,
-  test,
+  files,
+  onFileChange,
   onChange,
 }: {
   documents: DocumentDef[];
-  test: TestRun;
+  files: Record<string, File>;
+  onFileChange: (docId: string, file: File | null) => void;
   onChange: (documents: DocumentDef[]) => void;
 }) {
   const t = useTranslations("workflows.builder.workbench");
@@ -125,58 +123,27 @@ export function ExtractionWorkbench({
   const wide = useMediaQuery("(min-width: 1024px)");
   const canEdit = useCan("workflow:write");
 
-  const results = useMemo(() => {
-    const byDoc = new Map<string, Map<string, FieldResult>>();
-    if (test.run.phase !== "done") return byDoc;
-    for (const doc of documents) {
-      const found = test.run.result.documents.find(
-        (d) => d.documentType.trim() === doc.documentType.trim(),
-      );
-      if (!found) continue;
-      byDoc.set(
-        doc.id,
-        new Map(
-          found.fields.map((f) => [fieldKey(f.key), { extracted: f.extracted, value: f.value }]),
-        ),
-      );
-    }
-    return byDoc;
-  }, [test.run, documents]);
-  const stale = new Set(active?.schema.filter(test.isStale).map((f) => f.id) ?? []);
-  const activeResults = active ? results.get(active.id) : undefined;
-  const found = activeResults ? [...activeResults.values()].filter((r) => r.extracted).length : 0;
-
   if (!active) return null;
   const updateDoc = (patch: Partial<DocumentDef>) =>
     onChange(documents.map((d) => (d.id === active.id ? { ...d, ...patch } : d)));
   const setFile = (file: File | null) => {
-    test.setFile(active.id, file);
+    onFileChange(active.id, file);
     if (file && !active.documentType.trim()) updateDoc({ documentType: nameFromFile(file.name) });
   };
 
   const fieldsPane = (
-    // Read-only roles see the schema with every control disabled (the API refuses saves too).
     <fieldset disabled={!canEdit} className="contents">
       <DocumentCard
         key={active.id}
         doc={active}
         index={activeIndex}
         canRemove={documents.length > 1}
-        results={activeResults}
-        staleFields={stale}
         onChange={updateDoc}
         onRemove={() => {
           const rest = documents.filter((d) => d.id !== active.id);
           onChange(rest);
           setActiveId(rest[0]?.id);
         }}
-        actions={
-          activeResults ? (
-            <span className="shrink-0 text-xs tabular-nums text-ink-3">
-              {t("found", { found, total: activeResults.size })}
-            </span>
-          ) : undefined
-        }
       />
     </fieldset>
   );
@@ -197,7 +164,7 @@ export function ExtractionWorkbench({
               <span className="text-xs tabular-nums text-ink-4">
                 {doc.schema.filter((f) => f.name.trim()).length}
               </span>
-              {test.files[doc.id] ? (
+              {files[doc.id] ? (
                 <span className="size-1.5 rounded-full bg-pass" aria-hidden />
               ) : null}
             </TabsTab>
@@ -231,7 +198,7 @@ export function ExtractionWorkbench({
             minSize={wide ? 26 : 20}
             className="min-h-0 min-w-0 overflow-hidden"
           >
-            <SamplePane key={active.id} file={test.files[active.id]} onFileChange={setFile} />
+            <SamplePane key={active.id} file={files[active.id]} onFileChange={setFile} />
           </ResizablePanel>
           <ResizableHandle
             aria-label={t("resize")}

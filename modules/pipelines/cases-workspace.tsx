@@ -134,12 +134,13 @@ export function CasesWorkspace() {
   const fraudAnalysisId = searchParams.get("fraudAnalysisId") ?? searchParams.get("fraudId");
   const auditId = searchParams.get("auditId") ?? searchParams.get("fromAudit");
 
-  const [drawerOpen, setDrawerOpen] = useState(shouldAutoOpen);
-  const [prevAutoOpen, setPrevAutoOpen] = useState(shouldAutoOpen);
-  if (shouldAutoOpen !== prevAutoOpen) {
-    setPrevAutoOpen(shouldAutoOpen);
-    if (shouldAutoOpen) setDrawerOpen(true);
-  }
+  const [manualOpen, setManualOpen] = useState(false);
+  const [dismissedAutoOpen, setDismissedAutoOpen] = useState(false);
+  const drawerOpen = manualOpen || (shouldAutoOpen && !dismissedAutoOpen);
+  const setDrawerOpen = (next: boolean) => {
+    setManualOpen(next);
+    if (!next && shouldAutoOpen) setDismissedAutoOpen(true);
+  };
   const [filter, setFilter] = useState<WorklistFilter>("all");
   const [searchText, setSearchText] = useState("");
   const [committedQuery, setCommittedQuery] = useState("");
@@ -461,6 +462,7 @@ export function CasesWorkspace() {
       </Page>
 
       <NewPipelineDrawer
+        key={`${initialRef ?? ""}|${fraudAnalysisId ?? ""}|${auditId ?? ""}`}
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
         initialRef={initialRef}

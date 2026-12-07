@@ -5,16 +5,6 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
-/** A run duration: "850ms", "4.2s", "3m 5s", "6h 29m" (units are universal, no locale needed). */
-export function formatDurationMs(ms: number | null | undefined): string {
-  if (ms == null) return "—";
-  if (ms < 1000) return `${ms}ms`;
-  const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(1)}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s`;
-  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
-}
-
 /** Byte size with Intl unit formatting, e.g. "0.5 kB", "300 kB", "25 MB". */
 export function formatBytes(bytes: number, locale: string): string {
   const [value, unit] =

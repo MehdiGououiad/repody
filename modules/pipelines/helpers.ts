@@ -1,11 +1,30 @@
 import type {
   ApprovalStatus,
   ApprovalTask,
+  CaseArtifact,
   CaseRecord,
   CaseStatus,
   CaseSummaryItem,
   WorklistFilter,
 } from "./types";
+
+export function workflowSourceAssignments(
+  artifacts: readonly Pick<CaseArtifact, "id" | "kind" | "position">[],
+  templateIds: readonly (string | null)[],
+) {
+  const sources = new Map(
+    artifacts
+      .filter(({ kind }) => kind === "source_document")
+      .map(({ position, id }) => [position, id]),
+  );
+  const documents = [];
+  for (const [position, template_id] of templateIds.entries()) {
+    const artifact_id = sources.get(position);
+    if (!template_id || !artifact_id) return null;
+    documents.push({ artifact_id, template_id });
+  }
+  return documents;
+}
 
 export type FourEyesGuard = {
   canMake: boolean;
@@ -147,30 +166,23 @@ export function matchesWorklistFilter(
 }
 
 const FRAUD_ID_KEYS = ["fraud_analysis_id", "fraudAnalysisId", "fraudId"] as const;
-const AUDIT_ID_KEYS = ["audit_id", "auditId", "fromAudit"] as const;
 
 export function extractCrossModuleLinks(
   caseRecord: Pick<CaseRecord, "input_payload" | "artifacts">,
 ): CrossModuleLink[] {
   const seen = new Set<string>();
   const links: CrossModuleLink[] = [];
-  const push = (kind: "fraud" | "idp", raw: unknown) => {
-    if (typeof raw !== "string") return;
+  for (const key of FRAUD_ID_KEYS) {
+    const raw = caseRecord.input_payload[key];
+    if (typeof raw !== "string") continue;
     const id = raw.trim();
-    if (!id) return;
-    const key = `${kind}:${id}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
     links.push({
-      kind,
+      kind: "fraud",
       id,
-      href:
-        kind === "fraud" ? `/fraud/${encodeURIComponent(id)}` : `/audits/${encodeURIComponent(id)}`,
+      href: `/fraud/${encodeURIComponent(id)}`,
     });
-  };
-
-  for (const key of FRAUD_ID_KEYS) push("fraud", caseRecord.input_payload[key]);
-  for (const key of AUDIT_ID_KEYS) push("idp", caseRecord.input_payload[key]);
-
+  }
   return links;
 }

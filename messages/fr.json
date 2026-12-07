@@ -79,201 +79,8 @@
     "saveFailed": "Impossible d'enregistrer le workflow",
     "deleteWarning": "Cette action est irréversible.",
     "copyFailed": "Copie impossible",
-    "notAllowed": "Votre rôle ne le permet pas."
-  },
-  "runProgress": {
-    "queueWaiting": "En attente dans la file…",
-    "queueOrdered": "Elle démarre dès qu'un worker est libre ; les exécutions de chaque client passent à tour de rôle avec celles des autres.",
-    "steps": {
-      "queue": "En attente d'un worker",
-      "model": "Réveil du modèle",
-      "modelWaking": "Démarrage du GPU",
-      "modelReady": "Modèle prêt",
-      "modelStarted": "GPU démarré",
-      "modelWakingHint": "Démarrage du modèle : généralement moins d'une minute, jusqu'à 5 minutes la première fois après une mise à jour.",
-      "modelStartedHint": "Le GPU était en veille ; il reste actif une minute après le dernier document.",
-      "waiting": "En attente d'un worker…",
-      "complete": "Toutes les étapes sont terminées",
-      "document": "Document",
-      "extract": "Extraction · {document}",
-      "rules": "{count, plural, one {Vérifier # règle} other {Vérifier # règles}}",
-      "finalize": "Enregistrer le rapport d'audit",
-      "extracted": "{count, plural, =0 {Aucun champ extrait} one {# champ extrait} other {# champs extraits}}",
-      "extractFailed": "Échec de l'extraction — le rapport en donne la raison"
-    }
-  },
-  "dashboard": {
-    "title": "Vue d'ensemble",
-    "offlineTitle": "L'API est injoignable",
-    "offlineHint": "Les exécutions et les chiffres s'affichent dès que l'API répond. Les workflows restent modifiables.",
-    "offlineCta": "Ouvrir les workflows",
-    "viewAll": "Tout voir",
-    "workflows": {
-      "neverRun": "Pas encore exécuté"
-    },
-    "kpi": {
-      "deltaPoints": "{delta} pts",
-      "vsLastWeek": "par rapport à la semaine dernière",
-      "same": "Comme la semaine dernière"
-    },
-    "getStarted": {
-      "title": "Créez votre premier workflow",
-      "cta": "Créer un workflow"
-    },
-    "nothingToReview": "Rien à examiner",
-    "queueTitle": "À examiner",
-    "queueHint": "Exécutions rejetées ou à vérifier, les plus récentes d’abord.",
-    "toReview": "à examiner",
-    "pulse": {
-      "running": "{count, plural, =0 {Aucune exécution en cours} one {# en cours} other {# en cours}}",
-      "queued": "{count, plural, one {# en attente} other {# en attente}}",
-      "modelAwake": "Modèle éveillé",
-      "modelAsleep": "Modèle en veille",
-      "modelDown": "Modèle injoignable",
-      "updated": "Mis à jour"
-    },
-    "stats": {
-      "runs": "Exécutions · 7 jours",
-      "passRate": "Taux de réussite",
-      "toReview": "À examiner · 7 jours",
-      "duration": "Durée médiane",
-      "p95": "p95 {value}",
-      "extraction": "extraction {value}",
-      "api": "Via l’API",
-      "apiSplit": "{api} API · {test} tests",
-      "reviewSplit": "{failed} rejetées · {warning} à vérifier",
-      "noRunsYet": "Aucun traitement cette semaine"
-    },
-    "volume": {
-      "title": "Volume · 14 jours",
-      "hint": "Chaque jour par résultat. Cliquez sur un jour pour ses exécutions.",
-      "passed": "Réussies",
-      "warning": "À examiner",
-      "failed": "Échouées",
-      "bar": "{day} : {runs, plural, =0 {aucune exécution} one {# exécution} other {# exécutions}}"
-    },
-    "activity": {
-      "title": "Activité récente",
-      "empty": "Aucune exécution pour l’instant."
-    },
-    "workflowsTable": {
-      "title": "Workflows",
-      "activity": "7 jours",
-      "runs": "Exécutions",
-      "passRate": "Réussite",
-      "duration": "Durée",
-      "lastRun": "Dernière"
-    },
-    "hours": {
-      "title": "Heures d’activité",
-      "hint": "Exécutions par heure, 7 derniers jours, à votre heure locale.",
-      "less": "Moins",
-      "more": "Plus",
-      "cell": "{day} {hour} h : {runs, plural, =0 {aucune exécution} one {# exécution} other {# exécutions}}",
-      "peak": "Pic : {day} vers {hour} h"
-    },
-    "documents": {
-      "title": "Documents lus",
-      "hint": "7 derniers jours.",
-      "documents": "{count, plural, one {# document} other {# documents}}",
-      "pages": "{count, plural, one {# page} other {# pages}}",
-      "empty": "Aucun document lu cette semaine."
-    }
-  },
-  "audits": {
-    "title": "Exécutions",
-    "report": {
-      "exportPdf": "Imprimer",
-      "exportCsv": "CSV",
-      "api": "API",
-      "extractedData": "Champs",
-      "validationRules": "Règles",
-      "passed": "Validée",
-      "failed": "Échouée",
-      "skipped": "Ignorée",
-      "fieldsExtracted": "{count, plural, one {# champ} other {# champs}}",
-      "rulesPassed": "{passed} sur {total, plural, one {# règle respectée} other {# règles respectées}}",
-      "fieldsToCheck": "{count, plural, one {# champ à vérifier} other {# champs à vérifier}}",
-      "allRulesPassed": "Conforme",
-      "validationFailed": "Rejeté",
-      "reviewRequired": "À examiner",
-      "intra": "Dans un document",
-      "cross": "Entre deux documents",
-      "reject": "Rejeter",
-      "flag": "Signaler",
-      "docExtracted": "{done} sur {total} trouvés",
-      "extractionFailed": "Le document n'a pas pu être lu",
-      "unconfirmed": "Lu autrement à la seconde lecture : {value}",
-      "diffCell": "ligne {row}, {column} : {value}",
-      "diffItem": "élément {item} : {value}",
-      "diffRows": "{second, plural, one {# ligne} other {# lignes}} au lieu de {first}",
-      "diffItems": "{second, plural, one {# élément} other {# éléments}} au lieu de {first}",
-      "diffMore": "et {count} de plus",
-      "diffJoin": " ; ",
-      "toCheck": "À vérifier",
-      "secondReadFailed": "Non revérifié : la seconde lecture de ce document a échoué, vérifiez ses valeurs.",
-      "viaApi": "via l'API",
-      "viaTest": "test",
-      "notFound": "Introuvable",
-      "pagesTruncated": "Seulement {sent, plural, one {# page analysée} other {# pages analysées}} sur {total}",
-      "timing": {
-        "model": "Modèle et file",
-        "extraction": "Extraction",
-        "rules": "Règles"
-      },
-      "pages": "{count, plural, one {# page} other {# pages}}",
-      "page": "Page {page}",
-      "copyId": "Copier l’identifiant",
-      "copied": "Identifiant copié",
-      "noPreview": "Aperçu indisponible",
-      "resize": "Redimensionner le document",
-      "rawOutput": "Sortie brute du modèle",
-      "openInFraud": "Analyse fraude",
-      "startPipeline": "Pipeline d'approbation"
-    },
-    "table": {
-      "empty": "Aucune exécution correspondante",
-      "total": "{total, plural, =0 {Aucune exécution} one {# exécution} other {# exécutions}}",
-      "page": "Page {page} sur {pages}",
-      "previous": "Page précédente",
-      "next": "Page suivante"
-    },
-    "filters": {
-      "searchPlaceholder": "Rechercher",
-      "status": "Statut",
-      "allStatuses": "Toutes",
-      "workflow": "Workflow",
-      "clearAll": "Effacer les filtres",
-      "day": "Jour",
-      "clearSearch": "Effacer la recherche",
-      "remove": "Retirer le filtre",
-      "review": "À examiner"
-    },
-    "status": {
-      "passed": "Réussie",
-      "failed": "Échouée",
-      "warning": "À examiner"
-    },
-    "exportCsv": "Exporter en CSV",
-    "row": {
-      "fields": "{count, plural, one {# champ} other {# champs}}",
-      "noFields": "Aucun champ extrait",
-      "unchecked": "Non vérifiée : {rule}",
-      "unconfirmed": "{count, plural, one {# champ à vérifier} other {# champs à vérifier}}",
-      "source": {
-        "api": "API",
-        "test": "Test"
-      }
-    },
-    "emptyTitle": "Aucune exécution",
-    "emptyHint": "Les exécutions apparaissent ici quand un workflow traite des documents, en test ou via l'API.",
-    "emptyCta": "Ouvrir les workflows",
-    "emptyFilteredHint": "Aucune exécution ne correspond à ces filtres.",
-    "groups": {
-      "today": "Aujourd'hui",
-      "yesterday": "Hier"
-    },
-    "live": "Mis à jour en direct"
+    "notAllowed": "Votre rôle ne le permet pas.",
+    "confirm": "Confirmer"
   },
   "workflows": {
     "status": {
@@ -293,11 +100,41 @@
       "select": "sélectionner"
     },
     "builder": {
+      "core": {
+        "newLegacy": "Nouveau workflow IDP h?rit?",
+        "catalogTitle": "Workflows Core",
+        "catalogEmpty": "Cr?ez un workflow pour l?enregistrer et le publier dans Core.",
+        "draft": "Brouillon",
+        "published": "Version {version} publi?e",
+        "publishTitle": "Publier le workflow",
+        "publishHint": "Publiez ce brouillon pour le rendre disponible dans le formulaire de cr?ation de dossier.",
+        "publishedHint": "Les dossiers utilisent une version publi?e immuable. Publiez ? nouveau pour appliquer les modifications du brouillon.",
+        "publishAction": "Publier la version",
+        "publishing": "Publication?",
+        "previewTitle": "Tester ce brouillon",
+        "previewHint": "Joignez un exemple pour chaque mod?le. Core enregistre les r?sultats dans un dossier accessible depuis cet ?cran.",
+        "previewName": "Test du workflow ? {name}",
+        "previewAction": "Lancer le test",
+        "previewStarting": "D?marrage du test?",
+        "openPreview": "Ouvrir le dossier de test",
+        "previewFilesMissing": "Core n?a pas renvoy? les exemples n?cessaires ? ce test.",
+        "advancedRules": "Ce workflow utilise des r?gles que l??diteur ne peut pas repr?senter. Modifiez la d?finition via l?API Core.",
+        "copyName": "{name} (copie)",
+        "duplicated": "Copie créée : {name}",
+        "archived": "Workflow archivé : {name}",
+        "revision": "rév. {revision}",
+        "actionsFor": "Actions pour {name}",
+        "duplicate": "Dupliquer",
+        "archive": "Archiver",
+        "archiveTitle": "Archiver « {name} » ?",
+        "archiveHint": "Le workflow n’apparaîtra plus dans le catalogue, mais les dossiers déjà traités restent intacts."
+      },
       "steps": {
         "navTitle": "Étapes",
         "blockedHint": "Ajoutez d'abord un champ à un document",
         "fields": "Champs",
         "rules": "Règles",
+        "previewPublish": "Tester et publier",
         "testDeploy": "Tester et déployer",
         "continueBlockedSchema": "Ajoutez au moins un champ à un document pour le tester.",
         "backTo": "Retour : {step}",
@@ -749,7 +586,17 @@
     },
     "emptyTitle": "Aucun workflow",
     "emptyHint": "Un workflow nomme les documents que vous recevez, les champs à y lire et les règles qu'ils doivent respecter.",
-    "count": "{count, plural, one {# workflow} other {# workflows}}"
+    "count": "{count, plural, one {# workflow} other {# workflows}}",
+    "searchPlaceholder": "Rechercher des workflows…",
+    "filterStatus": "Filtrer par statut",
+    "filters": {
+      "all": "Tous",
+      "published": "Publiés",
+      "draft": "Brouillons"
+    },
+    "edit": "Modifier",
+    "noMatches": "Aucun workflow ne correspond à ces filtres.",
+    "createFirst": "Créer un workflow"
   },
   "settings": {
     "model": "Modèle de document",
@@ -781,32 +628,10 @@
     "status": "Statuts",
     "actions": "Actions",
     "access": {
-      "title": "Vos accès",
-      "hint": "Ce que votre rôle vous permet de faire. Votre administrateur gère les rôles dans Keycloak.",
-      "role": "Rôle",
-      "noRole": "Aucun",
-      "allowed": "Autorisé",
-      "notAllowed": "Non autorisé",
-      "account": "Client",
-      "credits": "Crédits",
-      "creditsLeft": "{balance, plural, one {# page restante} other {# pages restantes}}",
-      "permissions": {
-        "workflow:read": "Voir les workflows",
-        "workflow:write": "Créer et modifier des workflows",
-        "workflow:deploy": "Publier des workflows",
-        "workflow:delete": "Supprimer des workflows",
-        "run:read": "Voir les exécutions et les rapports",
-        "run:execute": "Lancer des documents et arrêter des exécutions",
-        "metrics:read": "Voir la vue d'ensemble et les détails de la plateforme",
-        "credits:grant": "Donner des crédits aux clients",
-        "clients:manage": "Gérer les clients et leurs utilisateurs"
-      },
-      "roles": {
-        "viewer": "Lecteur",
-        "operator": "Opérateur",
-        "admin": "Administrateur",
-        "platform_admin": "Administrateur plateforme"
-      }
+      "title": "Accès à l’espace",
+      "hint": "Votre identité et vos permissions effectives dans Repody Core.",
+      "subject": "Identifiant",
+      "capabilities": "Permissions"
     },
     "entitlements": {
       "title": "Modules sous licence",
@@ -824,6 +649,14 @@
       "idp": "Agent IDP",
       "fraud": "Fraud Shield",
       "pipelines": "Pipelines & Approbations"
+    },
+    "credits": {
+      "title": "Crédits d’extraction",
+      "hint": "Solde et consommation enregistrés par Repody Core pour votre compte.",
+      "balance": "Solde",
+      "available": "Disponible",
+      "held": "Réservé",
+      "pagesCharged": "Pages facturées"
     }
   },
   "error": {
@@ -870,45 +703,9 @@
       "close": "Fermer l'état des services"
     }
   },
-  "operations": {
-    "live": "En direct",
-    "inFlight": "En cours",
-    "inFlightHint": "Exécutions en file ou en traitement, avec leur étape.",
-    "nothingInFlight": "Aucune exécution en cours. Les nouvelles apparaissent ici dès leur envoi.",
-    "errors": "Erreurs · 24 h",
-    "errorsHint": "Exécutions qui n’ont pas pu aller au bout.",
-    "noErrors": "Aucune erreur ces dernières 24 heures.",
-    "throughput": "Débit · 24 h",
-    "throughputHint": "Exécutions terminées par heure.",
-    "model": "Modèle",
-    "modelAwake": "Éveillé",
-    "modelAsleep": "En veille, démarre à la demande",
-    "modelDown": "Injoignable",
-    "running": "En traitement",
-    "queued": "En attente",
-    "median": "Durée médiane",
-    "p95": "p95",
-    "waiting": "En attente depuis",
-    "done": "Terminées",
-    "failed": "En erreur",
-    "cancel": "Arrêter",
-    "cancelTitle": "Arrêter cette exécution ?",
-    "cancelHint": "Elle passe en erreur avec votre nom. Les fichiers déjà envoyés restent liés à l’exécution.",
-    "cancelled": "Exécution arrêtée",
-    "keep": "Laisser tourner",
-    "cancelFailed": "Impossible d’arrêter l’exécution"
-  },
   "admin": {
     "title": "Administration",
-    "notConfigured": "Gérer les clients nécessite le compte repody-admin de Keycloak (AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET). Les crédits et les dépenses fonctionnent sans. Voir deploy/ENV.md, Admin area.",
-    "spend": "Dépenses GPU",
-    "spendHint": "Depuis le {since}, d'après le temps de modèle à {rate} $/h : une estimation ; la facture Modal fait foi.",
-    "spendDollars": "Coût estimé",
-    "spendRuns": "Exécutions",
-    "spendPages": "Pages lues",
-    "spendModel": "Minutes de modèle",
     "clients": "Clients",
-    "clientsHint": "Chaque client est un groupe Keycloak : ses utilisateurs ne voient que son travail et dépensent ses crédits. Un avertissement apparaît sous {threshold} crédits.",
     "newClient": "Nouveau client",
     "newClientHint": "Crée le groupe Keycloak auquel ses utilisateurs appartiendront.",
     "clientSlug": "Nom",
@@ -916,39 +713,20 @@
     "create": "Créer",
     "clientCreated": "{account} créé",
     "noClients": "Aucun client. Créez-en un, invitez ses utilisateurs, puis donnez-lui des crédits.",
-    "client": "Client",
     "users": "Utilisateurs",
     "balance": "Solde",
-    "recentRuns": "Exécutions, 30 jours",
-    "recentPages": "Pages, 30 jours",
-    "workflows": "Workflows",
-    "noGroup": "pas de groupe Keycloak",
-    "activeOf": "{active} actifs sur {total}",
-    "heldShort": "{held} réservés",
-    "workflowsTitle": "Propriétaires des workflows",
-    "workflowsHint": "Les workflows partagés sont en lecture seule pour tous les clients. Donnez-en un à un client pour que ses utilisateurs puissent le modifier et le lancer.",
-    "noWorkflows": "Aucun workflow.",
-    "shared": "Partagé (lecture seule)",
-    "assignTo": "Propriétaire de {name}",
-    "assigned": "{name} appartient maintenant à {account}",
-    "unassigned": "Le workflow est de nouveau partagé",
     "auditLog": "Journal d'audit",
     "auditLogHint": "Chaque modification faite ici : qui, pour quel client, et quand.",
     "noEvents": "Rien pour l'instant.",
     "actions": {
       "client_created": "Client créé",
-      "client_disabled": "Client désactivé",
-      "client_enabled": "Client réactivé",
       "user_invited": "Utilisateur invité",
-      "user_role_changed": "Rôle modifié",
-      "user_disabled": "Utilisateur désactivé",
-      "user_enabled": "Utilisateur réactivé",
       "user_password_reset": "Mot de passe réinitialisé",
       "user_removed": "Utilisateur retiré",
       "credits_granted": "Crédits donnés",
-      "workflow_assigned": "Propriétaire du workflow modifié",
       "request_approved": "Demande approuvée",
-      "request_declined": "Demande refusée"
+      "request_declined": "Demande refusée",
+      "user_updated": "Utilisateur modifi?"
     },
     "roles": {
       "viewer": "Lecteur",
@@ -956,16 +734,12 @@
       "admin": "Administrateur"
     },
     "grantCredits": "Donner des crédits",
-    "grantHint": "1 crédit correspond à une page lue par le modèle, plus le forfait par exécution. Un montant négatif retire des crédits.",
     "credits": "Crédits",
-    "creditsHint": "200 crédits coûtent environ 1 $ de GPU au plus.",
     "note": "Note",
     "notePlaceholder": "Essai, facture 2026-14, remboursement…",
     "grant": "Donner",
-    "takeBack": "Retirer",
     "less": "Moins",
     "more": "Plus",
-    "granted": "{account} a maintenant {balance} crédits",
     "inviteUser": "Inviter un utilisateur",
     "inviteHint": "Il rejoint {account}. Vous obtenez un mot de passe temporaire à lui transmettre ; à sa première connexion, il choisit le sien.",
     "email": "E-mail",
@@ -980,24 +754,6 @@
     "copyPassword": "Copier le mot de passe",
     "copied": "Copié",
     "passwordDone": "Terminé",
-    "clientActions": "Actions du client",
-    "enableAll": "Réactiver tous les utilisateurs",
-    "disableAll": "Désactiver tous les utilisateurs",
-    "disableTitle": "Désactiver tous les utilisateurs de {account} ?",
-    "disableHint": "Personne de ce client ne peut se connecter tant que vous ne les réactivez pas. Son travail et ses crédits sont conservés.",
-    "clientDisabled": "Tous les utilisateurs sont désactivés",
-    "clientEnabled": "Tous les utilisateurs sont réactivés",
-    "detailStats": "{held} réservés par des exécutions en cours · {runs} exécutions et {pages} pages en 30 jours",
-    "ledger": "Historique des crédits",
-    "ledgerHint": "Dons et exécutions, du plus récent au plus ancien. Une exécution réserve son estimation jusqu'à sa fin.",
-    "noLedger": "Aucun crédit donné ni dépensé.",
-    "when": "Quand",
-    "entry": "Opération",
-    "pages": "Pages",
-    "grantEntry": "Crédits donnés",
-    "runEntry": "Exécution",
-    "runHeld": "Exécution en cours (réservé)",
-    "noClientWorkflows": "Aucun workflow à lui. Donnez-lui-en un dans Administration, Propriétaires des workflows.",
     "noUsers": "Aucun utilisateur.",
     "name": "Nom",
     "status": "Statut",
@@ -1018,12 +774,13 @@
     "inviteConfirm": "Crée un utilisateur dans {account} et affiche son mot de passe temporaire",
     "resetConfirm": "Remplace le mot de passe de {email} par un mot de passe temporaire",
     "requests": "Demandes d'accès",
-    "requestsHint": "Depuis le formulaire du site. Approuver crée le client (ou le réutilise), invite la personne avec un mot de passe temporaire et donne des crédits de départ.",
+    "requestsHint": "Examinez les demandes du formulaire de contact et accordez l?acc?s.",
     "noRequests": "Aucune demande pour l'instant.",
     "requestStatus": {
       "new": "En attente",
       "approved": "Approuvée",
-      "declined": "Refusée"
+      "declined": "Refusée",
+      "provisioning": "Création en cours"
     },
     "approve": "Approuver",
     "approveFor": "Approuver {company}",
@@ -1036,11 +793,21 @@
     "approvedInto": "Approuvée dans {account}",
     "declinedNote": "Refusée : {note}",
     "approveTitle": "Approuver {company}",
-    "approveHint": "{email} obtient un compte dans ce client, avec un mot de passe temporaire à lui transmettre.",
+    "approveHint": "Configurez l?acc?s pour {email}. Un nouvel utilisateur re?oit un mot de passe provisoire.",
     "approveSlugHint": "Un client existant de ce nom est réutilisé : ses crédits s'ajoutent.",
     "startingCredits": "Crédits de départ",
-    "approveSubmit": "Créer le compte",
-    "approveConfirm": "Crée le client {company}, son premier utilisateur et ses crédits"
+    "approveSubmit": "Approuver la demande",
+    "approveConfirm": "Approuve la demande d?acc?s de {company}",
+    "coreAvailable": "Disponibles",
+    "coreHeld": "R?serv?s",
+    "corePages": "Pages factur?es",
+    "coreGrantHint": "Un cr?dit couvre une page d?extraction.",
+    "coreGranted": "{amount} cr?dits ajout?s ? {account}",
+    "loadMore": "Afficher plus",
+    "roleConfirmTitle": "Changer le rôle de {email} ?",
+    "roleConfirmHint": "Le rôle sera défini sur {role}.",
+    "disableConfirm": "Désactiver le compte de {email} ? Cette personne ne pourra plus se connecter.",
+    "enableConfirm": "Réactiver le compte de {email} ?"
   },
   "credits": {
     "low": "Il reste {balance} crédits. Les exécutions s'arrêtent quand ils sont épuisés : contactez-nous pour en obtenir.",
@@ -1050,12 +817,6 @@
     "contactForm": "Formulaire de contact",
     "whatsapp": "WhatsApp",
     "close": "Fermer"
-  },
-  "shared": {
-    "example": "Exemple partagé",
-    "exampleHint": "Modifiez-le librement : votre copie est créée à l’enregistrement.",
-    "copyName": "{name} (ma copie)",
-    "copied": "Votre copie est enregistrée"
   },
   "pageHints": {
     "dashboard": "Comment se sont passés vos documents, et ce qui demande un coup d'œil.",
@@ -1110,7 +871,9 @@
       "approved": "Approuvés",
       "serviceOnline": "En ligne",
       "serviceOffline": "Service injoignable",
-      "coreOfflineHint": "Le service Pipelines & Approbations est actuellement injoignable. Réessayez bientôt ou ouvrez l'espace directement."
+      "coreOfflineHint": "Le service Pipelines & Approbations est actuellement injoignable. Réessayez bientôt ou ouvrez l'espace directement.",
+      "workflowsTotal": "Workflows",
+      "workflowsPublished": "Publiés"
     }
   },
   "fraud": {
@@ -1248,7 +1011,12 @@
     "idpWorkflowLabel": "Workflow IDP",
     "selectWorkflowPlaceholder": "Sélectionner un workflow…",
     "idpWorkflowHint": "Choisissez le workflow d'extraction et de validation documentaire à exécuter.",
-    "workflowsOfflineHint": "Catalogue IDP indisponible ; saisissez un identifiant de workflow manuellement.",
+    "workflowsOfflineHint": "Le catalogue de workflows est indisponible. R?essayez.",
+    "loadingWorkflows": "Chargement des workflows?",
+    "workflowTemplateForFile": "Mod?le du fichier {number} ? {name}",
+    "workflowTemplatePlaceholder": "S?lectionner un mod?le de document?",
+    "workflowAssignmentsRequired": "Attribuez un mod?le ? chaque fichier et utilisez chaque mod?le au moins une fois.",
+    "workflowAssignmentsFailed": "Core n?a pas renvoy? les documents n?cessaires ? ces attributions.",
     "noWorkflowsHint": "Aucun workflow IDP trouvé.",
     "createWorkflowLink": "Créer un workflow",
     "initialFieldsTitle": "Champs initiaux du dossier",

@@ -210,30 +210,76 @@ export function ForensicViewer({
           ? "diff"
           : "original";
 
-  const [activeTab, setActiveTab] = useState<ViewerTab>(initialTab);
+  const locatedForSelected = useMemo(
+    () =>
+      selectedFinding
+        ? locateFindingEvidence(
+            selectedFinding,
+            { heatmap: heatmaps, diff: diffs, original: sources },
+            legacySingleSource,
+          )
+        : null,
+    [selectedFinding, heatmaps, diffs, sources, legacySingleSource],
+  );
+
+  const [tabOverride, setTabOverride] = useState<{
+    finding: FraudFinding | null;
+    tab: ViewerTab;
+  } | null>(null);
   const [opacity, setOpacity] = useState(75);
   const [showBoxes, setShowBoxes] = useState(true);
-  const [heatmapIndex, setHeatmapIndex] = useState(0);
-  const [diffIndex, setDiffIndex] = useState(0);
-  const [sourceIndex, setSourceIndex] = useState(0);
-  const [seenFinding, setSeenFinding] = useState<FraudFinding | null>(selectedFinding);
+  const [heatmapOverride, setHeatmapOverride] = useState<{
+    finding: FraudFinding | null;
+    index: number;
+  } | null>(null);
+  const [diffOverride, setDiffOverride] = useState<{
+    finding: FraudFinding | null;
+    index: number;
+  } | null>(null);
+  const [sourceOverride, setSourceOverride] = useState<{
+    finding: FraudFinding | null;
+    index: number;
+  } | null>(null);
 
-  if (selectedFinding !== seenFinding) {
-    setSeenFinding(selectedFinding);
-    if (selectedFinding) {
-      const located = locateFindingEvidence(
-        selectedFinding,
-        { heatmap: heatmaps, diff: diffs, original: sources },
-        legacySingleSource,
-      );
-      if (located) {
-        setActiveTab(located.tab);
-        if (located.tab === "diff") setDiffIndex(located.index);
-        else if (located.tab === "heatmap") setHeatmapIndex(located.index);
-        else setSourceIndex(located.index);
-      }
-    }
-  }
+  const activeTab: ViewerTab =
+    tabOverride?.finding === selectedFinding
+      ? tabOverride.tab
+      : (locatedForSelected?.tab ?? initialTab);
+  const heatmapIndex =
+    heatmapOverride?.finding === selectedFinding
+      ? heatmapOverride.index
+      : locatedForSelected?.tab === "heatmap"
+        ? locatedForSelected.index
+        : 0;
+  const diffIndex =
+    diffOverride?.finding === selectedFinding
+      ? diffOverride.index
+      : locatedForSelected?.tab === "diff"
+        ? locatedForSelected.index
+        : 0;
+  const sourceIndex =
+    sourceOverride?.finding === selectedFinding
+      ? sourceOverride.index
+      : locatedForSelected?.tab === "original"
+        ? locatedForSelected.index
+        : 0;
+
+  const setActiveTab = (tab: ViewerTab) => setTabOverride({ finding: selectedFinding, tab });
+  const setHeatmapIndex = (next: number | ((prev: number) => number)) =>
+    setHeatmapOverride({
+      finding: selectedFinding,
+      index: typeof next === "function" ? next(heatmapIndex) : next,
+    });
+  const setDiffIndex = (next: number | ((prev: number) => number)) =>
+    setDiffOverride({
+      finding: selectedFinding,
+      index: typeof next === "function" ? next(diffIndex) : next,
+    });
+  const setSourceIndex = (next: number | ((prev: number) => number)) =>
+    setSourceOverride({
+      finding: selectedFinding,
+      index: typeof next === "function" ? next(sourceIndex) : next,
+    });
 
   const activeHeatmap = heatmaps[Math.min(heatmapIndex, Math.max(0, heatmaps.length - 1))] ?? null;
   const activeDiff = diffs[Math.min(diffIndex, Math.max(0, diffs.length - 1))] ?? null;
