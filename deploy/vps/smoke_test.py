@@ -134,7 +134,9 @@ def invoice_pdf() -> bytes:
 
 async def top_up() -> None:
     async with SqlUnitOfWork(is_platform_admin=True) as store:
-        usage = await store.list_credit_usage(account_id=ACCOUNT, include_all=False, limit=1)
+        usage = await store.list_credit_usage(
+            account_id=ACCOUNT, include_all=False, limit=1, offset=0
+        )
         available = usage[0].available if usage else 0
         if available < TOP_UP_BELOW:
             await store.grant_credits(
