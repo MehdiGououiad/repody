@@ -39,7 +39,13 @@ function kubeconform(manifests) {
   if (local.status === 0) {
     return run("kubeconform", args, manifests);
   }
-  const dockerArgs = ["run", "--rm", "-i", "ghcr.io/yannh/kubeconform:v0.7.0", ...args];
+  const dockerArgs = [
+    "run",
+    "--rm",
+    "-i",
+    "ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c",
+    ...args,
+  ];
   let result = run("docker", dockerArgs, manifests);
   for (let attempt = 1; attempt < 3 && result.status !== 0; attempt += 1) {
     result = run("docker", dockerArgs, manifests);
@@ -156,15 +162,24 @@ function stackGate() {
   return config.status === 0 ? run(PYTHON, ["deploy/vps/check_compose.py"], config.stdout) : config;
 }
 
-/** The gate itself refuses a stack that reaches outside (a privileged service, the host's paths). */
+/** The gate itself refuses a stack that reaches outside (a privileged service, host paths, public ports, missing hardening). */
 function gateRefuses() {
   const escaping = JSON.stringify({
     services: {
-      web: { privileged: true, volumes: [{ type: "bind", source: "/var/run/docker.sock" }] },
+      web: {
+        privileged: true,
+        ports: [{ published: "3000", target: 3000 }],
+        volumes: [{ type: "bind", source: "/var/run/docker.sock" }],
+      },
     },
   });
   const result = run(PYTHON, ["deploy/vps/check_compose.py"], escaping);
-  return result.status === 1 && result.stderr.includes("docker.sock")
+  const ok =
+    result.status === 1 &&
+    result.stderr.includes("docker.sock") &&
+    result.stderr.includes("no-new-privileges:true") &&
+    result.stderr.includes("non-loopback");
+  return ok
     ? { status: 0 }
     : {
         status: 1,

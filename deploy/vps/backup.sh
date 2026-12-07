@@ -15,6 +15,7 @@
 #   AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
 #   HEALTHCHECK_URL=...   (optional)
 set -euo pipefail
+umask 077
 
 IMAGE="restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510"
 # The restore test loads the dumps and serves the documents with the images the stack runs.
@@ -82,7 +83,9 @@ backup() {
   started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   restic cat config > /dev/null 2>&1 || restic init || return
   # Dump the single Postgres 18 cluster first (documents are append-only).
-  "${compose[@]}" exec -T postgres pg_dumpall -U repody > "${work}/postgres.sql" || return
+  # --clean --if-exists lets DR restores overwrite an initialized cluster cleanly.
+  "${compose[@]}" exec -T postgres pg_dumpall -U repody --clean --if-exists > "${work}/postgres.sql" || return
+  chmod 600 "${work}/postgres.sql"
   [[ -s "${work}/postgres.sql" ]] || return
   # Hatchet's volume is root-owned mode 0600; stage a readable copy owned by the current user.
   mkdir -p "${work}/hatchet-config"

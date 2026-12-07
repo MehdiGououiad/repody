@@ -27,6 +27,10 @@ create_role_and_db "repody_core_migrator" "${REPODY_CORE_MIGRATOR_PASSWORD:?REPO
 create_role_and_db "hatchet"              "${HATCHET_DB_PASSWORD:?HATCHET_DB_PASSWORD must be set}"                     "hatchet"
 create_role_and_db "keycloak"             "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD must be set}"                   "keycloak"
 
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+SQL
+
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "repody_core" \
   --set=app_password="${REPODY_CORE_APP_PASSWORD:?REPODY_CORE_APP_PASSWORD must be set}" <<'SQL'
 SELECT format('CREATE ROLE repody_core_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'app_password')
@@ -41,4 +45,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE repody_core_migrator IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO repody_core_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE repody_core_migrator IN SCHEMA public
   GRANT EXECUTE ON FUNCTIONS TO repody_core_app;
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 SQL

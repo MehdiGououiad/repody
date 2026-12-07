@@ -7,9 +7,13 @@
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": false,
   "revokeRefreshToken": true,
-  "refreshTokenMaxReuse": 10,
+  "refreshTokenMaxReuse": 2,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
   "bruteForceProtected": true,
   "failureFactor": 10,
+  "waitIncrementSeconds": 900,
   "eventsEnabled": true,
   "eventsExpiration": 7776000,
   "enabledEventTypes": [
@@ -47,6 +51,9 @@
         "name": "admin"
       },
       {
+        "name": "checker"
+      },
+      {
         "name": "operator"
       },
       {
@@ -65,7 +72,9 @@
       "redirectUris": ["${REPODY_APP_URL}/api/auth/callback/keycloak"],
       "webOrigins": ["${REPODY_APP_URL}"],
       "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
       "protocol": "openid-connect",
       "fullScopeAllowed": false,
       "protocolMappers": [
@@ -97,7 +106,7 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "${REPODY_APP_URL}/*"
+        "post.logout.redirect.uris": "${REPODY_APP_URL}/login"
       }
     },
     {
@@ -154,7 +163,7 @@
   "scopeMappings": [
     {
       "client": "repody-web",
-      "roles": ["platform_admin", "admin", "operator", "viewer"]
+      "roles": ["platform_admin", "admin", "checker", "operator", "viewer"]
     }
   ],
   "passwordPolicy": "length(12) and notUsername and passwordHistory(3)",

@@ -17,6 +17,9 @@
         "name": "admin"
       },
       {
+        "name": "checker"
+      },
+      {
         "name": "operator"
       },
       {
@@ -195,7 +198,7 @@
   "scopeMappings": [
     {
       "client": "repody-web",
-      "roles": ["platform_admin", "admin", "operator", "viewer"]
+      "roles": ["platform_admin", "admin", "checker", "operator", "viewer"]
     },
     {
       "client": "repody-e2e",

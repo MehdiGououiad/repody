@@ -14,6 +14,7 @@ import sys
 
 ESCALATIONS = ("privileged", "cap_add", "devices", "userns_mode")
 HOST_NAMESPACES = ("pid", "ipc", "network_mode", "uts")
+LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
 # The one exception: the log collector reads the server's journal, read only, and keeps only
 # its own stack's lines (its `matches` in compose.yaml).
 JOURNAL_READER = "alloy"
@@ -35,6 +36,18 @@ def _service_problems(name: str, service: dict) -> list[str]:
         if volume.get("type") == "bind" and not _allowed_bind(name, volume)
     ]
     found += [f"{name}: sets {key}" for key in ESCALATIONS if service.get(key)]
+    security_opt = service.get("security_opt") or []
+    if "no-new-privileges:true" not in security_opt:
+        found.append(f"{name}: missing security_opt no-new-privileges:true")
+    for port in service.get("ports", []):
+        if isinstance(port, dict):
+            host_ip = str(port.get("host_ip") or "")
+            if host_ip not in LOOPBACK_HOSTS:
+                found.append(
+                    f"{name}: publishes port {port.get('published')} on non-loopback host {host_ip or '*'}"
+                )
+        else:
+            found.append(f"{name}: publishes port {port} without loopback host_ip")
     for key in HOST_NAMESPACES:
         value = str(service.get(key) or "")
         if value == "host" or value.startswith(("container:", "service:")):

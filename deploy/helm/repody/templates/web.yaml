@@ -48,7 +48,12 @@ spec:
             - name: AUTH_KEYCLOAK_INTERNAL_ISSUER
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.web.authUrl }}
+            {{- $authUrl := .Values.web.authUrl }}
+            {{- if and (not $authUrl) .Values.ingress.host }}
+            {{- $scheme := ternary "https" "http" .Values.ingress.tls.enabled }}
+            {{- $authUrl = printf "%s://%s" $scheme .Values.ingress.host }}
+            {{- end }}
+            {{- with $authUrl }}
             - name: BETTER_AUTH_URL
               value: {{ . | quote }}
             {{- end }}
@@ -60,6 +65,8 @@ spec:
             - name: BUGSINK_DSN
               valueFrom:
                 secretKeyRef: { name: {{ $.Values.existingSecret }}, key: BUGSINK_DSN, optional: true }
+            - name: BUGSINK_ENVIRONMENT
+              value: {{ index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
             - name: SENTRY_RELEASE
               value: {{ .Values.images.web.tag | default .Chart.AppVersion | quote }}
           readinessProbe:

@@ -33,28 +33,26 @@ const DIR = path.join(ROOT, "deploy/llamacpp");
 const LOG_DIR = path.join(DIR, "logs");
 const env = { ...parseEnvFile(path.join(DIR, "paths.local.env")), ...process.env };
 
-const MODELS = {
-  nuextract: {
-    title: "NuExtract3",
-    prefix: "LLAMACPP",
-    hfRepo: "numind/NuExtract3-GGUF",
-    port: "8081",
-    alias: "nuextract3-q8_0",
-    context: "32768",
-    backendEnv: "AUDIT_INFERENCE",
-  },
+const SPEC = {
+  name: "nuextract",
+  title: "NuExtract3",
+  prefix: "LLAMACPP",
+  hfRepo: "numind/NuExtract3-GGUF",
+  port: "8081",
+  alias: "nuextract3-q8_0",
+  context: "32768",
+  backendEnv: "AUDIT_INFERENCE",
 };
 
-const name = process.argv[3] || "nuextract";
-const spec = MODELS[name];
-if (!spec) {
-  console.error(`Unknown model ${name}: use ${Object.keys(MODELS).join(" or ")}`);
+const name = process.argv[3] || SPEC.name;
+if (name !== SPEC.name) {
+  console.error(`Unknown model ${name}: use ${SPEC.name}`);
   process.exit(2);
 }
-const get = (key, fallback = "") => env[`${spec.prefix}_${key}`]?.trim() || fallback;
+const get = (key, fallback = "") => env[`${SPEC.prefix}_${key}`]?.trim() || fallback;
 const exe = get("EXE") || env.LLAMACPP_EXE?.trim() || findExecutable("llama-server");
-const port = Number(get("PORT", spec.port));
-const alias = get("MODEL_ALIAS", spec.alias);
+const port = Number(get("PORT", SPEC.port));
+const alias = get("MODEL_ALIAS", SPEC.alias);
 const pidFile = path.join(LOG_DIR, `${name}-llama-server.pid`);
 
 /** The weights: local files (MODEL + MMPROJ), or a Hugging Face repo:quant that llama.cpp fetches. */
@@ -74,7 +72,7 @@ function buildArgs() {
     alias,
     "--jinja",
     "-c",
-    get("CONTEXT", spec.context),
+    get("CONTEXT", SPEC.context),
     "-np",
     get("PARALLEL", "1"),
     // llama.cpp's own advice for this vision model ("if you encounter problems with accuracy, try
@@ -91,10 +89,10 @@ function missingPaths() {
   const missing = [];
   if (!exe || !fs.existsSync(exe)) missing.push("LLAMACPP_EXE (or llama-server on PATH)");
   if (get("MODEL")) {
-    if (!fs.existsSync(get("MODEL"))) missing.push(`${spec.prefix}_MODEL`);
-    if (!get("MMPROJ") || !fs.existsSync(get("MMPROJ"))) missing.push(`${spec.prefix}_MMPROJ`);
+    if (!fs.existsSync(get("MODEL"))) missing.push(`${SPEC.prefix}_MODEL`);
+    if (!get("MMPROJ") || !fs.existsSync(get("MMPROJ"))) missing.push(`${SPEC.prefix}_MMPROJ`);
   } else if (!get("HF")) {
-    missing.push(`${spec.prefix}_MODEL and ${spec.prefix}_MMPROJ`);
+    missing.push(`${SPEC.prefix}_MODEL and ${SPEC.prefix}_MMPROJ`);
   }
   return missing;
 }
@@ -102,16 +100,16 @@ function missingPaths() {
 async function verify() {
   const url = `http://127.0.0.1:${port}/v1/models`;
   const res = await fetchJson(url).catch((err) => {
-    console.error(`${spec.title} not reachable at ${url}: ${err}`);
+    console.error(`${SPEC.title} not reachable at ${url}: ${err}`);
     process.exit(1);
   });
   if (!res.ok) {
-    console.error(`${spec.title} not ready at ${url}: HTTP ${res.status}`);
+    console.error(`${SPEC.title} not ready at ${url}: HTTP ${res.status}`);
     process.exit(1);
   }
   const ids = (res.body?.data || []).map((m) => m.id).filter(Boolean);
   const multimodal = (res.body?.models?.[0]?.capabilities || []).includes("multimodal");
-  console.log(`${spec.title} OK — ${url}`);
+  console.log(`${SPEC.title} OK — ${url}`);
   console.log(`  models: ${ids.join(", ") || "(none)"}  multimodal: ${multimodal}`);
   const failures = [];
   if (!multimodal) failures.push("multimodal capability missing (mmproj not loaded?)");
@@ -131,14 +129,14 @@ async function serve() {
     process.exit(1);
   }
   if ((await fetchJson(`http://127.0.0.1:${port}/v1/models`).catch(() => ({}))).ok) {
-    console.log(`${spec.title} llama-server already listening on :${port}`);
+    console.log(`${SPEC.title} llama-server already listening on :${port}`);
     await verify();
     return;
   }
 
   fs.mkdirSync(LOG_DIR, { recursive: true });
   const args = buildArgs();
-  console.log(`Starting ${spec.title} on :${port}...`);
+  console.log(`Starting ${SPEC.title} on :${port}...`);
   console.log(`  args: ${args.join(" ")}`);
   console.log(`  logs: ${LOG_DIR}`);
   const child = spawn(exe, args, {
@@ -155,13 +153,13 @@ async function serve() {
 
   // The first start may download the weights (-hf).
   if (!(await waitForLlamaServer(port, { timeoutMs: 1_800_000 }))) {
-    console.error(`Timed out waiting for ${spec.title} llama-server. Check logs in`, LOG_DIR);
+    console.error(`Timed out waiting for ${SPEC.title} llama-server. Check logs in`, LOG_DIR);
     process.exit(1);
   }
-  console.log(`${spec.title} llama-server is up.`);
+  console.log(`${SPEC.title} llama-server is up.`);
   await verify();
-  console.log(`  ${spec.backendEnv}_BASE_URL=http://host.docker.internal:${port}/v1`);
-  console.log(`  ${spec.backendEnv}_MODEL=${spec.alias}`);
+  console.log(`  ${SPEC.backendEnv}_BASE_URL=http://host.docker.internal:${port}/v1`);
+  console.log(`  ${SPEC.backendEnv}_MODEL=${alias}`);
 }
 
 /** Guards against a stale PID file whose PID the OS has since reused. */
@@ -188,23 +186,17 @@ function stop() {
     }
   }
   fs.rmSync(pidFile, { force: true });
-  console.log(`Stopped ${spec.title} on :${port} (if it was running).`);
+  console.log(`Stopped ${SPEC.title} on :${port} (if it was running).`);
 }
 
 /** NuExtract3 GGUFs into deploy/llamacpp/models. */
 function download() {
-  if (!spec.hfRepo) {
-    console.log(
-      `${spec.title} is downloaded by llama-server itself on first start (-hf ${spec.hf}).`,
-    );
-    return;
-  }
   const dest = path.join(DIR, "models");
   fs.mkdirSync(dest, { recursive: true });
-  console.log(`Downloading ${spec.hfRepo} into ${dest} …`);
+  console.log(`Downloading ${SPEC.hfRepo} into ${dest} …`);
   const result = spawnSync(
     resolveExecutable("hf"),
-    ["download", spec.hfRepo, "--local-dir", dest],
+    ["download", SPEC.hfRepo, "--local-dir", dest],
     {
       stdio: "inherit",
       shell: false,
@@ -217,7 +209,7 @@ function download() {
     process.exit(result.status || 1);
   }
   console.log(
-    `Done. Point ${spec.prefix}_MODEL / ${spec.prefix}_MMPROJ at the .gguf files under ${dest}`,
+    `Done. Point ${SPEC.prefix}_MODEL / ${SPEC.prefix}_MMPROJ at the .gguf files under ${dest}`,
   );
 }
 

@@ -9,7 +9,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     VIRTUAL_ENV=/opt/venv \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
-    UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=0 \
     MALLOC_ARENA_MAX=2 \
@@ -49,11 +48,13 @@ COPY packages/repody-common/pyproject.toml ./packages/repody-common/pyproject.to
 COPY packages/repody-common/src/ ./packages/repody-common/src/
 COPY services/idp/pyproject.toml ./services/idp/pyproject.toml
 COPY services/idp/src/ ./services/idp/src/
+# Install workspace wheels and keep only botocore's S3 model (~29 MB saved).
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv build --wheel --out-dir /tmp/wheels packages/repody-common \
     && uv build --wheel --out-dir /tmp/wheels services/idp \
     && uv pip install --python /opt/venv/bin/python --no-deps --no-build /tmp/wheels/*.whl \
-    && rm -rf /tmp/wheels
+    && rm -rf /tmp/wheels \
+    && find /opt/venv/lib/python3.14/site-packages/botocore/data -mindepth 1 -maxdepth 1 -type d ! -name s3 -exec rm -rf {} +
 
 FROM runtime-base AS idp
 

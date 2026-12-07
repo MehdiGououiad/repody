@@ -10,16 +10,3 @@ vulnerabilities:
       needs a Keycloak release. Keycloak is reached only through the Cloudflare Tunnel, behind its
       brute-force protection. Update Keycloak (Dependabot) as soon as a release has it.
     expired_at: 2026-12-31
-  - id: CVE-2026-119373
-    statement: &keycloak-sqlite >-
-      sqlite-libs in the Keycloak 26.8.2 base image (UBI 9 micro, no package manager); the fix
-      (3.34.1-12.el9_9) needs a rebuilt upstream image. Keycloak stores everything in Postgres and
-      never opens a SQLite file or runs the sqlite shell. Bump the image digest as soon as quay.io
-      publishes one.
-    expired_at: 2026-12-15
-  - id: CVE-2026-119379
-    statement: *keycloak-sqlite
-    expired_at: 2026-12-15
-  - id: CVE-2026-119586
-    statement: *keycloak-sqlite
-    expired_at: 2026-12-15
