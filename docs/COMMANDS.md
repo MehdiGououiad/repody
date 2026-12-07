@@ -82,7 +82,7 @@ The hosted demo is released with a git tag, not a command:
 
 ## The marketing site
 
-A separate project in `site/` with its own lockfile. Plan: [site/plan.md](./site/plan.md).
+A separate Next.js static-export project in `site/` with its own lockfile.
 
 | Command                     | What it does                           |
 | --------------------------- | -------------------------------------- |

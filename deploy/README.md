@@ -32,6 +32,6 @@ $env:REPODY_IMAGE_TAG="1.0.0"
 bun run images:release
 ```
 
-Helm `images.*.repository` = `{registry}/repody-backend` (not `{registry}/repody/repody-backend` when registry already includes the project).
+Helm `images.*.repository` = `{registry}/repody-core` (plus `repody-idp`, `repody-fraud`, `repody-web`; not `{registry}/repody/repody-core` when registry already includes the project).
 
 Production tags must be **immutable** - never `latest`.

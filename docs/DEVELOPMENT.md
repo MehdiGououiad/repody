@@ -6,24 +6,31 @@ How the code is laid out, how to test it, and where scripts live. Start the stac
 
 ## Layout
 
-| Path                  | What it is                                                                                                  |
-| --------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `app/`                | Next.js routes (thin pages)                                                                                 |
-| `components/`         | The web app's UI, by area (`audit/`, `workflow/`, `admin/`, …); `ui/` wraps ui-sdk parts                    |
-| `lib/`                | Typed API clients (`lib/api/`, generated from the OpenAPI document), hooks, helpers                         |
-| `messages/`, `i18n/`  | English and French text (next-intl)                                                                         |
-| `backend/src/repody/` | The Python package: API, use cases, extraction, rules, infrastructure                                       |
-| `backend/alembic/`    | Database migrations                                                                                         |
-| `deploy/`             | The VPS stack, the Modal model app, Keycloak, Helm, observability ([deploy/README.md](../deploy/README.md)) |
-| `e2e/`                | Playwright tests and their sample documents                                                                 |
-| `site/`               | The marketing site, a separate Next.js project                                                              |
-| `benchmarks/ocr/`     | The extraction accuracy benchmark (run by hand)                                                             |
+| Path                      | What it is                                                                                                  |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `app/`                    | Next.js routes (thin pages)                                                                                 |
+| `components/`             | The web app's UI, by area (`audit/`, `workflow/`, `admin/`, …); `ui/` wraps ui-sdk parts                    |
+| `lib/`                    | Typed API clients (`lib/api/`, generated from the OpenAPI document), hooks, helpers                         |
+| `messages/`, `i18n/`      | English and French text (next-intl)                                                                         |
+| `services/core/`          | Core Spine FastAPI API, Hatchet worker, domain, use cases, composed repos, Alembic migrations               |
+| `services/idp/`           | Stateless IDP extraction Hatchet worker (`pool=idp`, zero DB/HTTP API)                                      |
+| `services/fraud/`         | Stateless Fraud Shield forensics Hatchet worker (`pool=fraud`, zero DB/HTTP API)                            |
+| `packages/repody-common/` | Shared contracts, OIDC/Keycloak admin, Ed25519 licensing, DB/S3, unified observability                      |
+| `packages/repody-rules/`  | Pure typed rule engine and operator catalog                                                                 |
+| `deploy/`                 | The VPS stack, the Modal model app, Keycloak, Helm, observability ([deploy/README.md](../deploy/README.md)) |
+| `e2e/`                    | Playwright tests and their sample documents                                                                 |
+| `site/`                   | The marketing site, a separate Next.js project                                                              |
+| `benchmarks/ocr/`         | The extraction accuracy benchmark (run by hand)                                                             |
 
-The backend's layers and what each module owns: [CONTEXT.md](../CONTEXT.md#backend-layers).
+The services' layers and what each module owns:
+[CONTEXT.md](../CONTEXT.md#clean-architecture--layer-contracts-import-linter).
 Import rules between them are checked by import-linter (`bun run architecture:check`).
 
-The hot path: `app/execute.py` `process_run` → `extraction/pipeline.py` `extract` →
-`rules/evaluate.py` `evaluate_rules` ([ADR 009](./adr/009-simple-backend.md)).
+The hot path: Core Spine (`services/core/src/repody_core/worker.py` `pipeline-execute`) →
+Fraud Shield (`services/fraud/`, `fraud.inspect_file.v1`) →
+IDP Worker (`services/idp/`, `idp.extract_document`) →
+Rules evaluation (`packages/repody-rules/`, `evaluate_rules`) and credit settlement
+([ADR 016](./adr/016-golden-architecture-principles.md)).
 
 ## The API contract
 
@@ -36,19 +43,21 @@ bun run codegen:core
 It writes `lib/api/core-openapi.json`, `lib/api/generated/core-schema.d.ts` and `lib/api/catalog.json`.
 CI fails when any of the three differs from the code (OpenAPI drift).
 
-A schema change needs a new Alembic revision (`backend/alembic/versions/`); never edit one that
-has shipped.
+A schema change needs a new Alembic revision (`services/core/alembic/versions/`); never edit one
+that has shipped.
 
 ## Tests
 
-| Where                        | What                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| `backend/tests/unit/`        | Pure code: rendering, the model request, rules, settings                     |
-| `backend/tests/integration/` | The app on Postgres, each run processed inline (no Hatchet), the model faked |
-| `backend/tests/live/`        | A running stack (`E2E_API_URL`)                                              |
-| `services/core/tests/`       | Core's API and use cases on Postgres, with Hatchet and object storage faked  |
-| `lib/**/*.test.ts`           | Frontend helpers (`bun test`)                                                |
-| `e2e/tests/`                 | Playwright, in the browser, against the local stack                          |
+| Where                           | What                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| `packages/repody-common/tests/` | Contracts, OIDC/Keycloak admin, licensing, observability, Turnstile                  |
+| `packages/repody-rules/tests/`  | Pure typed rule evaluation, tables, normalization, catalog                           |
+| `services/core/tests/`          | Core API, RLS, lock hierarchy, durable pipelines on real Postgres 18 & Hatchet embed |
+| `services/fraud/tests/`         | Fraud Shield forensics, RSS sandbox, single-open parsing                             |
+| `services/idp/tests/`           | IDP worker extraction pipeline, budgets, NonRetryableException mapping               |
+| `benchmarks/fraud/`             | 11-specimen file-forensic recall benchmark                                           |
+| `lib/**/*.test.ts`              | Frontend helpers (`bun test`)                                                        |
+| `e2e/tests/`                    | Playwright, in the browser, against the Core-only stack                              |
 
 The IDP integration tests and the Core tests create, migrate, and remove a unique database per
 session (`repody_test_*`, `repody_core_test_*`). Set `REPODY_TEST_POSTGRES_URL` to use a dedicated test Postgres with a role that
@@ -61,12 +70,12 @@ Playwright against a Compose stack: set `E2E_API_URL`, `E2E_WEB_URL=http://local
 
 ## Scripts
 
-| Where              | What                                                  |
-| ------------------ | ----------------------------------------------------- |
-| `scripts/`         | Node helpers that `package.json` calls                |
-| `deploy/scripts/`  | The local platform CLI, llama-server, deploy checks   |
-| `deploy/vps/`      | The VPS's own tools (deploy, backups, smoke test)     |
-| `backend/scripts/` | Python tools, run with `uv run --directory backend …` |
+| Where                    | What                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `scripts/`               | Node helpers that `package.json` calls                                                           |
+| `deploy/scripts/`        | The local platform CLI, llama-server, deploy checks                                              |
+| `deploy/vps/`            | The VPS's own tools (deploy, backups, smoke test)                                                |
+| `services/core/scripts/` | OpenAPI + catalog exporter (`uv run --directory services/core python scripts/export_openapi.py`) |
 
 ## Versions
 

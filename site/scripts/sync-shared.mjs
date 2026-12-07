@@ -10,8 +10,8 @@ mkdirSync(out, { recursive: true });
 
 copyFileSync(path.join(root, "lib/theme/generate.ts"), path.join(out, "theme-generate.ts"));
 
-// The backend's catalog, as the product reads it (lib/api/catalog.json, generated from
-// backend/src/repody/schemas/catalog.py with the OpenAPI schema).
+// The catalog, as the product reads it (lib/api/catalog.json, exported from
+// packages/repody-rules via services/core/scripts/export_openapi.py).
 const catalog = JSON.parse(readFileSync(path.join(root, "lib/api/catalog.json"), "utf8"));
 const types = catalog.templateTypes.map(({ value, group }) => ({ value, group }));
 

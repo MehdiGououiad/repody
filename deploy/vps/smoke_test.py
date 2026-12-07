@@ -134,7 +134,9 @@ def invoice_pdf() -> bytes:
 
 async def top_up() -> None:
     async with SqlUnitOfWork(is_platform_admin=True) as store:
-        usage = await store.list_credit_usage(account_id=ACCOUNT, include_all=False, limit=1)
+        usage = await store.list_credit_usage(
+            account_id=ACCOUNT, include_all=False, limit=1, offset=0
+        )
         available = usage[0].available if usage else 0
         if available < TOP_UP_BELOW:
             await store.grant_credits(
@@ -224,39 +226,49 @@ def main() -> None:
     state: dict = {}
     while True:
         polled = api.get(f"/pipelines/{pipeline_id}")
-        check(polled.status_code == 200, f"pipeline {pipeline_id} readable ({polled.status_code})")
+        if polled.status_code != 200:
+            check(False, f"pipeline {pipeline_id} readable ({polled.status_code})")
         state = polled.json()
-        if state["status"] in ("completed", "failed", "cancelled") or time.monotonic() > deadline:
+        if (
+            state.get("status") in ("done", "rejected", "failed", "cancelled")
+            or time.monotonic() > deadline
+        ):
             break
         time.sleep(5)
 
     check(
-        state.get("status") == "completed",
-        f"pipeline {pipeline_id} completed ({state.get('status')}: {state.get('error') or 'no error'})",
+        state.get("status") == "done",
+        f"pipeline {pipeline_id} done ({state.get('status')}: {state.get('error') or 'no error'})",
     )
     stages = {item["stage_kind"]: item for item in state.get("stage_results", [])}
     fraud_stage = stages.get("fraud_pre_check")
     check(
-        fraud_stage is not None and fraud_stage.get("status") in ("passed", "warning"),
+        fraud_stage is not None and fraud_stage.get("status") in ("completed", "passed", "warning"),
         f"fraud_pre_check completed ({fraud_stage.get('status') if fraud_stage else 'missing'})",
     )
     idp_stage = stages.get("published_idp_workflow")
     check(
-        idp_stage is not None and idp_stage.get("status") in ("passed", "warning"),
+        idp_stage is not None and idp_stage.get("status") in ("passed", "warning", "completed"),
         f"idp_workflow completed ({idp_stage.get('status') if idp_stage else 'missing'})",
     )
     if idp_stage is None:
         sys.exit(1)
     idp_docs = (idp_stage.get("output") or {}).get("documents") or []
     check(bool(idp_docs), "idp stage produced an extraction report")
-    report_id = idp_docs[0].get("report_artifact_id")
+    report_id = (idp_docs[0].get("report") or {}).get("artifact_id")
     check(bool(report_id), "idp report artifact recorded")
     report_res = api.get(f"/cases/{case_id}/artifacts/{report_id}")
     check(report_res.status_code == 200, f"idp report downloadable ({report_res.status_code})")
     report = report_res.json()
-    fields = {f["name"]: f.get("value") for f in report.get("fields", [])}
-    print(f"      extracted {fields}", flush=True)
-    check(not report.get("error"), "extracted without error")
+    raw_fields = report.get("fields") or {}
+    fields = (
+        raw_fields
+        if isinstance(raw_fields, dict)
+        else {f.get("key") or f.get("name"): f.get("value") for f in raw_fields}
+    )
+    meta = report.get("meta") or {}
+    print(f"      extracted {fields} in {meta.get('extractionMs')} ms", flush=True)
+    check(not meta.get("error"), "extracted without error")
     check(fields.get("total_amount") is not None, "the model read total_amount")
 
     after = get_account_credits(api)
@@ -266,11 +278,11 @@ def main() -> None:
     # Tenant isolation & least-privilege checks (Postgres RLS + RBAC).
     listed_cases = api.get("/cases", params={"limit": 100})
     check(listed_cases.status_code == 200, "cases listable")
-    cases = listed_cases.json()
+    cases = listed_cases.json().get("items") or []
     check(any(c["id"] == case_id for c in cases), "smoke case is visible in own account")
     check(all(c.get("account_id") == ACCOUNT for c in cases), "cases are own company's only")
     check(api.get("/admin/requests").status_code == 403, "admin requests refused for operator")
-    check(api.get("/audit/verify").status_code == 403, "audit verify refused for operator")
+    check(api.get("/audit-events/verify").status_code == 403, "audit verify refused for operator")
     check(api.get("/cases/case-not-its-own").status_code == 404, "unknown case returns 404")
 
     print(f"smoke test passed in {round(time.monotonic() - started)} s", flush=True)

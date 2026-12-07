@@ -23,11 +23,12 @@ signs each digest with cosign:
 
 The packages are private. Pull them after `docker login ghcr.io` with a token that has
 `read:packages`. To run a release on a laptop:
-`REPODY_BACKEND_IMAGE=ghcr.io/mehdigououiad/repody-backend:1.2.3 REPODY_WEB_IMAGE=ghcr.io/mehdigououiad/repody-web:1.2.3 bun run platform`
+`REPODY_IMAGE_REGISTRY=ghcr.io/mehdigououiad REPODY_IMAGE_TAG=2.0.0 bun run platform`
 (plain `bun run platform` builds from the checkout, [docs/LOCAL.md](../../docs/LOCAL.md)).
 
-The images hold the API, the worker (the same backend image), the web app and Keycloak. The
-model is not in them: inference is an external endpoint by design
+The five release images hold Core Spine (`repody-core`), stateless IDP worker (`repody-idp`),
+stateless Fraud worker (`repody-fraud`), the web shell (`repody-web`), and Keycloak
+(`repody-keycloak`). The model is not in them: inference is an external endpoint by design
 ([ADR 005](../../docs/adr/005-kubernetes-only-external-inference.md)), such as the Modal app
 ([deploy/modal/README.md](../modal/README.md)).
 
@@ -87,8 +88,11 @@ bun run images:release
 
 Images:
 
-- `harbor.example.com/repody/repody-backend:1.0.0`
-- `harbor.example.com/repody/repody-web:1.0.0`
+- `harbor.example.com/repody/repody-core:2.0.0`
+- `harbor.example.com/repody/repody-idp:2.0.0`
+- `harbor.example.com/repody/repody-fraud:2.0.0`
+- `harbor.example.com/repody/repody-web:2.0.0`
+- `harbor.example.com/repody/repody-keycloak:2.0.0`
 
 ### Client OpenShift pull
 
@@ -103,7 +107,7 @@ oc -n repody create secret docker-registry registry-pull-secret \
 # Or via External Secrets — deploy/client/secrets/registry-pull.externalsecret.example.yaml
 ```
 
-Helm values: point `images.*.repository` at `harbor.example.com/repody/repody-backend` (and `repody-web`) and add `imagePullSecrets: [{ name: registry-pull-secret }]`.
+Helm values: point `images.*.repository` at `harbor.example.com/repody/repody-{core,idp,fraud,web}` and add `imagePullSecrets: [{ name: registry-pull-secret }]`.
 
 **TLS:** Production Harbor should use HTTPS. For HTTP-only registries, OpenShift must list the
 host under `image.config.openshift.io/cluster` -> `spec.registrySources.insecureRegistries`
@@ -132,13 +136,13 @@ Then start the client's GitOps values from
 
 ## Image Options
 
-Default release images are intentionally small in number:
+Default release images:
 
-- `repody-backend` runs the API and worker roles.
-- `repody-web` runs Next.js.
-- `repody-keycloak` is Keycloak with Repody's realm built in.
-
-The backend image includes `otel` extras by default.
+- `repody-core` runs the Core Spine API, migrations, and durable Hatchet worker (`pool=core`).
+- `repody-idp` runs the stateless IDP extraction Hatchet worker (`pool=idp`).
+- `repody-fraud` runs the stateless Fraud Shield Hatchet worker (`pool=fraud`).
+- `repody-web` runs stateless Next.js 16.
+- `repody-keycloak` is Keycloak 26 with Repody's realm built in.
 
 Build one image when iterating:
 

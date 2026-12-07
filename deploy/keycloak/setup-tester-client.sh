@@ -30,8 +30,8 @@ docker compose --env-file .env --env-file release.env exec -T -e SECRET="${secre
   -e UI_EMAIL="${ui_email}" -e UI_PASSWORD="${ui_password}" keycloak \
   sh -eu -c "$(cat <<'KCADM'
 kc=/opt/keycloak/bin/kcadm.sh
-# Feed admin password over stdin (never --password on argv).
-printf '%s\n' "$KC_BOOTSTRAP_ADMIN_PASSWORD" | $kc config credentials \
+# Pass admin password via Keycloak 26's native KC_CLI_PASSWORD env var (never --password on argv).
+KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" $kc config credentials \
   --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" >/dev/null
 
 id=$($kc get clients -r repody -q clientId=repody-tester --fields id --format csv --noquotes)

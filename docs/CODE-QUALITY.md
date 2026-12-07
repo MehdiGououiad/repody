@@ -42,28 +42,30 @@ is made an error on purpose.
   third-party framework demands (Starlette middleware, SDK adapters). Behaviour
   lives in module-level functions that take their state explicitly. A
   swappable dependency is a `typing.Protocol` with one real implementation
-  and a test fake - see `Store` in `backend/src/repody/infra/storage.py`.
+  and a test fake — see `CaseArtifactStorage` in `services/core/src/repody_core/app/ports.py`.
 - **No pass-through re-exports.** Import from the module that defines a symbol.
   A barrel is acceptable only for a types-only module that is erased at compile
   time, such as `lib/types.ts`.
-- **Raise `AppError` for application failures.** Use cases raise
-  `AppError(status, message, retry_after=...)` (`backend/src/repody/app/errors.py`, plain Python
-  so the use cases stay framework-free); one handler in `backend/src/repody/main.py` answers
-  it with the status, `detail` and `Retry-After`. Inside `except`, raise `... from exc`.
+- **Raise typed `CoreError` subclasses for application failures.** Use cases raise
+  `CoreError` subclasses (`services/core/src/repody_core/domain/errors.py`, plain Python
+  so the use cases stay framework-free); one handler in `services/core/src/repody_core/main.py`
+  answers RFC 9457 `application/problem+json`. Inside `except`, raise `... from exc`.
 - **Shared helpers have one home.** Display formatting (durations, bytes) lives in
   `lib/utils.ts`, numbers and percentages go through next-intl's formatter; dates render through
   `components/shared/date-time.tsx` and `components/shared/relative-time.tsx`; clipboard copy lives
   in `lib/hooks/use-copy-to-clipboard.ts`; Core client/server fetchers live in
-  `lib/api/core-fetch.ts` and `lib/api/core-server.ts`; shared Python DB/S3/OIDC/contract helpers
+  `lib/api/core-client.ts` and `lib/api/core-server.ts`; shared Python DB/S3/OIDC/contract helpers
   live in `packages/repody-common`.
 - **One source per contract.** Status values are Python `Literal`s; the database CHECKs, the
   OpenAPI schema and the generated TypeScript types all come from Core Spine (`bun run codegen:core`).
   The rule operators each field type takes come from the API's catalog, generated into
   `lib/api/catalog.json`, not a hand-written frontend copy.
-- **Layer enforcement across all three services.** `bun run architecture:check` runs import-linter
-  on `backend`, `services/core`, and `services/fraud` (including enforcing that `repody_fraud` stays
-  FastAPI-free per [ADR 014](./adr/014-core-orchestrates-agents.md)), while `.oxlintrc.json`
-  enforces frontend module isolation across `modules/core`, `modules/fraud`, and `modules/pipelines`.
+- **Layer enforcement across all Python services and packages.** `bun run architecture:check` runs
+  `import-linter` on `packages/repody-rules`, `services/core`, `services/fraud`, and `services/idp`
+  (enforcing Clean Architecture in Core and stateless worker isolation per
+  [ADR 014](./adr/014-core-orchestrates-agents.md) and [ADR 016](./adr/016-golden-architecture-principles.md)),
+  while `.oxlintrc.json` enforces frontend module isolation across `modules/core`, `modules/fraud`,
+  and `modules/pipelines`.
 
 ## Backend Layers
 
