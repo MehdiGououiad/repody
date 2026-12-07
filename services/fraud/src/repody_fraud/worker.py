@@ -1,5 +1,6 @@
 """Hatchet worker for the Fraud Shield agent pool (``pool=fraud``, ADR 014)."""
 
+from collections.abc import AsyncGenerator
 from datetime import timedelta
 from typing import Any
 
@@ -13,134 +14,87 @@ from hatchet_sdk import (
 from hatchet_sdk.exceptions import NonRetryableException
 from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone
 
-from repody_common.contracts import (
-    FraudPostVerifyInput,
-    FraudPostVerifyOutput,
-    FraudPreCheckInput,
-    FraudPreCheckOutput,
-    FraudScanInput,
-    FraudScanOutput,
-)
+from repody_common.contracts import FraudInspectFileInput, FraudInspectFileOutput
+from repody_common.observability import setup_observability
+from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_fraud.app.service import FraudService
-from repody_fraud.infra.queue import (
-    FRAUD_POST_VERIFY_TASK,
-    FRAUD_PRE_CHECK_TASK,
-    FRAUD_SCAN_TASK,
-    hatchet,
-)
+from repody_fraud.infra.queue import FRAUD_INSPECT_FILE_TASK, hatchet
 from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.settings import get_settings
 
-# A case's files are checked one after another, each in a sandbox bounded at about two minutes.
-# Shutdown grace (compose stop_grace_period, Helm terminationGracePeriodSeconds) stays above this,
-# so a deploy lets a running scan finish; a normal scan takes seconds, so draining is quick.
-_TASK_TIMEOUT = timedelta(minutes=10)
+# Each task inspects a single source file inside an isolated sandbox (~2 min wall budget).
+_TASK_TIMEOUT = timedelta(minutes=3)
 _FRAUD_POOL = [DesiredWorkerLabel(key="pool", value="fraud", required=True)]
-_FRAUD_ACCOUNT_LIMIT = [
-    ConcurrencyExpression(
-        expression=(
-            "has(input.case.account_id) && input.case.account_id != null "
-            "&& input.case.account_id != '' ? 'account:' + input.case.account_id : 'system'"
-        ),
-        max_runs=1,
-        limit_strategy=ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
-        name="repody-fraud-per-account",
-        is_tenant_scoped=True,
-    )
-]
 
 
 def _service() -> FraudService:
     return FraudService(storage=get_s3_storage())
 
 
-def build_pre_check_workflow(
+async def lifespan() -> AsyncGenerator[None]:
+    """Ensure the Fraud preview bucket exists before accepting Hatchet tasks."""
+    await get_s3_storage().ensure_bucket()
+    yield
+
+
+def build_inspect_file_workflow(
     client: Hatchet,
-) -> Standalone[FraudPreCheckInput, FraudPreCheckOutput]:
-    """Register ``fraud.pre_check``."""
+) -> Standalone[FraudInspectFileInput, FraudInspectFileOutput]:
+    """Register ``fraud.inspect_file.v1`` (single-file stateless forensic inspection)."""
+    settings = get_settings()
+    concurrency = [
+        ConcurrencyExpression(
+            expression=(
+                "has(input.account_id) && input.account_id != null "
+                "&& input.account_id != '' ? 'account:' + input.account_id : 'system'"
+            ),
+            max_runs=settings.max_runs_per_account,
+            limit_strategy=ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
+            name="repody-fraud-per-account",
+            is_tenant_scoped=True,
+        )
+    ]
 
     @client.task(
-        name=FRAUD_PRE_CHECK_TASK,
-        input_validator=FraudPreCheckInput,
+        name=FRAUD_INSPECT_FILE_TASK,
+        input_validator=FraudInspectFileInput,
         execution_timeout=_TASK_TIMEOUT,
         retries=2,
         backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
         backoff_max_seconds=30,
         desired_worker_labels=_FRAUD_POOL,
-        concurrency=_FRAUD_ACCOUNT_LIMIT,
+        concurrency=concurrency,
     )
-    async def pre_check(input: FraudPreCheckInput, _ctx: Context) -> FraudPreCheckOutput:
+    async def inspect_file_task(
+        input: FraudInspectFileInput, _ctx: Context
+    ) -> FraudInspectFileOutput:
         try:
-            return await _service().run_pre_check(input)
-        except ValidationError as exc:
-            raise NonRetryableException(exc.detail) from exc
+            return await _service().inspect(input)
+        except (ValidationError, ObjectNotFoundError, ObjectAccessDeniedError) as exc:
+            detail = exc.detail if isinstance(exc, ValidationError) else str(exc)
+            raise NonRetryableException(detail) from exc
 
-    return pre_check
-
-
-def build_post_verify_workflow(
-    client: Hatchet,
-) -> Standalone[FraudPostVerifyInput, FraudPostVerifyOutput]:
-    """Register ``fraud.post_verify``."""
-
-    @client.task(
-        name=FRAUD_POST_VERIFY_TASK,
-        input_validator=FraudPostVerifyInput,
-        execution_timeout=_TASK_TIMEOUT,
-        retries=2,
-        backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
-        backoff_max_seconds=30,
-        desired_worker_labels=_FRAUD_POOL,
-        concurrency=_FRAUD_ACCOUNT_LIMIT,
-    )
-    async def post_verify(input: FraudPostVerifyInput, _ctx: Context) -> FraudPostVerifyOutput:
-        try:
-            return await _service().run_post_verify(input)
-        except ValidationError as exc:
-            raise NonRetryableException(exc.detail) from exc
-
-    return post_verify
-
-
-def build_case_scan_workflow(
-    client: Hatchet,
-) -> Standalone[FraudScanInput, FraudScanOutput]:
-    """Register ``fraud.scan_case`` (single-pass full forensic scan invoked by Core)."""
-
-    @client.task(
-        name=FRAUD_SCAN_TASK,
-        input_validator=FraudScanInput,
-        execution_timeout=_TASK_TIMEOUT,
-        retries=2,
-        backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
-        backoff_max_seconds=30,
-        desired_worker_labels=_FRAUD_POOL,
-        concurrency=_FRAUD_ACCOUNT_LIMIT,
-    )
-    async def scan_case(input: FraudScanInput, _ctx: Context) -> FraudScanOutput:
-        try:
-            return await _service().run_scan(input)
-        except ValidationError as exc:
-            raise NonRetryableException(exc.detail) from exc
-
-    return scan_case
+    return inspect_file_task
 
 
 def main() -> None:
     """Start the Fraud Shield Hatchet worker."""
     settings = get_settings()
+    setup_observability(
+        settings.deployment_environment,
+        log_json=settings.log_json,
+        debug=settings.debug,
+        quiet_health_paths=(),
+    )
     client = hatchet()
-    workflows: list[BaseWorkflow[Any]] = [
-        build_pre_check_workflow(client),
-        build_post_verify_workflow(client),
-        build_case_scan_workflow(client),
-    ]
+    workflows: list[BaseWorkflow[Any]] = [build_inspect_file_workflow(client)]
     worker = client.worker(
         "repody-fraud-worker",
         slots=settings.worker_concurrency,
         labels={"pool": "fraud"},
         workflows=workflows,
+        lifespan=lifespan,
     )
     worker.start()
 

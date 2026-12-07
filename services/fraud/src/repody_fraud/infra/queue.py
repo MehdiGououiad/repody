@@ -5,13 +5,7 @@ from functools import cache
 from hatchet_sdk import Hatchet
 
 from repody_common.contracts import (
-    FRAUD_POST_VERIFY_TASK as FRAUD_POST_VERIFY_TASK,
-)
-from repody_common.contracts import (
-    FRAUD_PRE_CHECK_TASK as FRAUD_PRE_CHECK_TASK,
-)
-from repody_common.contracts import (
-    FRAUD_SCAN_TASK as FRAUD_SCAN_TASK,
+    FRAUD_INSPECT_FILE_TASK as FRAUD_INSPECT_FILE_TASK,
 )
 
 

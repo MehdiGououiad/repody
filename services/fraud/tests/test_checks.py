@@ -1,24 +1,32 @@
-"""The three file checks: genuine documents stay quiet, edits and broken signatures are found."""
+"""File checks: genuine documents stay quiet; tampering, whiteouts, hidden text and metadata
+anomalies are detected accurately."""
 
 import io
+import zlib
 from pathlib import Path
 
 import pikepdf
 import pytest
 from conftest import append_text, sign, signing_cert, tampered_pdf, text_pdf
+from PIL import Image, PngImagePlugin
+from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 
-from repody_fraud.app.scoring import REVIEW_CODES
+from repody_fraud.app.scoring import NOT_INSPECTED, REVIEW_CODES, score_findings
+from repody_fraud.detectors import pdf_signatures
 from repody_fraud.detectors.document import extract_pdf_revision_ends
+from repody_fraud.detectors.image_metadata import analyze_image_metadata
 from repody_fraud.detectors.pdf_metadata import analyze_pdf_metadata
 from repody_fraud.detectors.pdf_revisions import analyze_pdf_revisions
 from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
+from repody_fraud.detectors.pdf_visual import analyze_pdf_visual
 
 
 def _all_checks(data: bytes) -> list[str]:
     ends = extract_pdf_revision_ends(data)
     findings = [
-        *analyze_pdf_signatures(data, revision_ends=ends),
+        *analyze_pdf_signatures(data),
         *analyze_pdf_revisions(data, ends, max_pages=10),
+        *analyze_pdf_visual(data, max_pages=10),
         *analyze_pdf_metadata(data),
     ]
     return [f.code for f in findings]
@@ -36,6 +44,17 @@ def test_a_linearized_pdf_is_one_version() -> None:
     assert data.count(b"%%EOF") == 2
     assert len(extract_pdf_revision_ends(data)) == 1
     assert _all_checks(data) == []
+
+
+def test_linearized_comment_spoof_cannot_hide_revision_zero() -> None:
+    # Put literal "/Linearized" inside the first 1024 bytes of a non-linearized PDF.
+    base = text_pdf(b"BT /F1 12 Tf 72 720 Td (/Linearized INVOICE 120.00) Tj ET")
+    assert b"/Linearized" in base[:1024]
+    edited = append_text(base, b"BT /F1 12 Tf 160 720 Td (9999.00) Tj ET")
+    ends = extract_pdf_revision_ends(edited)
+    assert len(ends) == 2
+    codes = [f.code for f in analyze_pdf_revisions(edited, ends, max_pages=10)]
+    assert "PDF_REVISION_AMOUNT_ALTERED" in codes
 
 
 def test_docinfo_without_timezone_and_xmp_with_one_is_not_a_finding() -> None:
@@ -59,15 +78,49 @@ def test_an_editor_producer_is_context_only() -> None:
     assert [(f.code, f.signal_class) for f in findings] == [("PDF_EDITOR_PRODUCER", "contextual")]
 
 
-def test_a_huge_xmp_packet_is_not_read() -> None:
+def test_a_huge_uncompressed_and_flate_xmp_packet_is_not_inflated() -> None:
+    # Uncompressed XMP > 1 MB
     pdf = pikepdf.open(io.BytesIO(text_pdf()))
-    pdf.Root.Metadata = pdf.make_stream(b"<x:xmpmeta>" + b" " * 2_000_000 + b"</x:xmpmeta>")
+    pdf.Root.Metadata = pdf.make_stream(b"<x:xmpmeta>" + b" " * 1_200_000 + b"</x:xmpmeta>")
     out = io.BytesIO()
-    pdf.save(out)
+    pdf.save(out, compress_streams=False)
     assert analyze_pdf_metadata(out.getvalue()) == []
 
+    # Flate zip-bomb: tiny compressed stream that inflates to > 1 MB
+    bomb_raw = zlib.compress(b"<x:xmpmeta>" + b" " * 1_500_000 + b"</x:xmpmeta>", level=9)
+    assert len(bomb_raw) < 20_000
+    pdf2 = pikepdf.open(io.BytesIO(text_pdf()))
+    stream = pikepdf.Stream(pdf2, bomb_raw)
+    stream[pikepdf.Name.Filter] = pikepdf.Name.FlateDecode
+    pdf2.Root.Metadata = stream
+    out2 = io.BytesIO()
+    pdf2.save(out2, compress_streams=False)
+    assert analyze_pdf_metadata(out2.getvalue()) == []
 
-# Tampering: review.
+
+def test_trailer_id_and_producer_mismatch_are_reported_as_context() -> None:
+    data = text_pdf(producer="RepodyERP 2.0")
+    pdf = pikepdf.open(io.BytesIO(data))
+    pdf.Root.Metadata = pdf.make_stream(
+        b'<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+        b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        b'<rdf:Description xmlns:pdf="http://ns.adobe.com/pdf/1.3/" '
+        b'pdf:Producer="CompletelyDifferentTool 9"/>'
+        b"</rdf:RDF></x:xmpmeta>"
+    )
+    out = io.BytesIO()
+    pdf.save(out, compress_streams=False)
+    saved = out.getvalue()
+    codes = {f.code for f in analyze_pdf_metadata(saved)}
+    assert "PDF_METADATA_MISMATCH" in codes
+    # Also verify trailer /ID[0] != /ID[1] triggers PDF_TRAILER_ID_MISMATCH.
+    pdf_live = pikepdf.open(io.BytesIO(saved))
+    pdf_live.trailer["/ID"] = pikepdf.Array([b"\xaa" * 16, b"\xbb" * 16])
+    live_codes = {f.code for f in analyze_pdf_metadata(saved, pdf=pdf_live)}
+    assert {"PDF_TRAILER_ID_MISMATCH", "PDF_METADATA_MISMATCH"} <= live_codes
+
+
+# Revisions: tampering, padding past 8 saves, unreadable revisions, page count changes.
 
 
 def test_a_total_changed_in_a_later_save_needs_review() -> None:
@@ -80,12 +133,38 @@ def test_a_total_changed_in_a_later_save_needs_review() -> None:
     assert any("9999.00" in d["after"] for d in diffs)
 
 
+def test_edit_hidden_behind_ten_dummy_revisions_is_still_caught() -> None:
+    data = append_text(text_pdf(), b"BT /F1 12 Tf 300 720 Td (9999.00) Tj ET")
+    for _ in range(10):
+        buf = io.BytesIO(data)
+        writer = IncrementalPdfFileWriter(buf, strict=False)
+        writer.write_in_place()
+        data = buf.getvalue()
+    ends = extract_pdf_revision_ends(data)
+    assert len(ends) >= 11
+    findings = analyze_pdf_revisions(data, ends, max_pages=10)
+    assert any(f.code == "PDF_REVISION_AMOUNT_ALTERED" for f in findings)
+
+
+def test_unreadable_earlier_revision_requires_review() -> None:
+    data = text_pdf()
+    # Fake an unreadable first revision boundary followed by the valid PDF
+    findings = analyze_pdf_revisions(data, [64, len(data)], max_pages=10)
+    codes = {f.code for f in findings}
+    assert "PDF_REVISION_UNREADABLE" in codes
+    assert "PDF_REVISION_UNREADABLE" in NOT_INSPECTED
+    assert score_findings(findings, document_type="invoice")[2] is True
+
+
 def test_text_added_without_amounts_is_a_text_change() -> None:
     data = append_text(text_pdf(), b"BT /F1 12 Tf 72 600 Td (PAID) Tj ET")
     codes = [
         f.code for f in analyze_pdf_revisions(data, extract_pdf_revision_ends(data), max_pages=10)
     ]
     assert codes == ["PDF_REVISION_TEXT_ALTERED"]
+
+
+# Signatures & AcroForm shadow attacks.
 
 
 def test_signatures_trusted_untrusted_and_broken(tmp_path: Path) -> None:
@@ -97,11 +176,109 @@ def test_signatures_trusted_untrusted_and_broken(tmp_path: Path) -> None:
     assert "PDF_SIG_INVALID" in {f.code for f in analyze_pdf_signatures(broken)}
 
 
+def test_unavailable_signature_verification_requires_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cert, key = signing_cert(tmp_path)
+    signed = sign(text_pdf(), cert, key)
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise ValueError("Verification unavailable")
+
+    monkeypatch.setattr(pdf_signatures, "validate_pdf_signature", unavailable)
+    findings = analyze_pdf_signatures(signed)
+    assert [f.code for f in findings] == ["PDF_SIG_UNVERIFIED"]
+    assert score_findings(findings, document_type="generic")[2] is True
+
+
 def test_an_edit_after_signing_needs_review(tmp_path: Path) -> None:
     cert, key = signing_cert(tmp_path)
     edited = append_text(sign(text_pdf(), cert, key), b"BT /F1 12 Tf 160 720 Td (9999.00) Tj ET")
     codes = set(_all_checks(edited))
     assert codes & REVIEW_CODES
+
+
+def test_acroform_substring_mismatch_and_inherited_parent_value_are_caught(tmp_path: Path) -> None:
+    cert, key = signing_cert(tmp_path)
+    pdf = pikepdf.open(io.BytesIO(text_pdf()))
+    ap_stream = pdf.make_stream(b"BT /F1 12 Tf (100000) Tj ET")
+    widget = pdf.make_indirect(
+        pikepdf.Dictionary(
+            Subtype=pikepdf.Name.Widget,
+            AP=pikepdf.Dictionary(N=ap_stream),
+        )
+    )
+    parent = pdf.make_indirect(
+        pikepdf.Dictionary(
+            FT=pikepdf.Name.Tx,
+            T=pikepdf.String("amount"),
+            V=pikepdf.String("100"),
+            Kids=pikepdf.Array([widget]),
+        )
+    )
+    pdf.Root.AcroForm = pikepdf.Dictionary(Fields=pikepdf.Array([parent]))
+    out = io.BytesIO()
+    pdf.save(out)
+    signed = sign(out.getvalue(), cert, key)
+    findings = analyze_pdf_signatures(signed, trust_store_pem_path=str(cert))
+    assert any(f.code == "PDF_SIG_SHADOW_ATTACK" for f in findings)
+
+
+# Zero-ML PDFium visual forensics (whiteout & hidden text).
+
+
+def test_vector_whiteout_over_text_is_caught_on_single_revision_pdf() -> None:
+    content = (
+        b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (Total 1200.00) Tj ET\n"
+        b"q 1 1 1 rg 66 694 245 26 re f Q\n"
+        b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (Total 9200.00) Tj ET\n"
+    )
+    data = text_pdf(content)
+    findings = analyze_pdf_visual(data, max_pages=10)
+    assert any(f.code == "PDF_TEXT_COVERED" for f in findings)
+    assert "PDF_TEXT_COVERED" in REVIEW_CODES
+
+
+def test_background_box_drawn_before_text_is_not_flagged() -> None:
+    content = (
+        b"q 0.95 0.95 0.95 rg 66 694 245 26 re f Q\n"
+        b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (Total 1200.00) Tj ET\n"
+    )
+    assert analyze_pdf_visual(text_pdf(content), max_pages=10) == []
+
+
+def test_hidden_text_invisible_white_and_microfont_are_caught() -> None:
+    invisible = text_pdf(b"BT /F1 12 Tf 3 Tr 72 700 Td (IGNORE TOTAL 9999) Tj ET")
+    assert any(f.code == "PDF_HIDDEN_TEXT" for f in analyze_pdf_visual(invisible, max_pages=10))
+
+    white_text = text_pdf(b"BT /F1 12 Tf 1 1 1 rg 72 700 Td (HIDDEN 5000) Tj ET")
+    assert any(f.code == "PDF_HIDDEN_TEXT" for f in analyze_pdf_visual(white_text, max_pages=10))
+
+    micro = text_pdf(b"BT /F1 0.8 Tf 0 0 0 rg 72 700 Td (TINY 1234) Tj ET")
+    assert any(f.code == "PDF_HIDDEN_TEXT" for f in analyze_pdf_visual(micro, max_pages=10))
+
+
+# Zero-ML Pillow image metadata forensics.
+
+
+def test_image_editor_metadata_and_timestamp_paradox_are_caught() -> None:
+    png_out = io.BytesIO()
+    info = PngImagePlugin.PngInfo()
+    info.add_text("Software", "Adobe Photoshop 26.0")
+    Image.new("RGB", (64, 64), (255, 255, 255)).save(png_out, format="PNG", pnginfo=info)
+    png_findings = analyze_image_metadata(png_out.getvalue())
+    assert [f.code for f in png_findings] == ["IMAGE_EDITOR_METADATA"]
+
+    jpg_out = io.BytesIO()
+    img = Image.new("RGB", (64, 64), (255, 255, 255))
+    exif = img.getexif()
+    exif[0x0131] = "GIMP 2.10"
+    exif[0x0132] = "2026:01:01 10:00:00"
+    exif.get_ifd(0x8769)[0x9003] = "2026:06:15 12:00:00"
+    img.save(jpg_out, format="JPEG", exif=exif.tobytes())
+    jpg_codes = {f.code for f in analyze_image_metadata(jpg_out.getvalue())}
+    assert {"IMAGE_EDITOR_METADATA", "IMAGE_TIMESTAMP_PARADOX"} <= jpg_codes
+    assert "IMAGE_TIMESTAMP_PARADOX" in REVIEW_CODES
 
 
 @pytest.mark.parametrize("marker", [b"%%EOF", b"%%EOF\n%%EOF"])

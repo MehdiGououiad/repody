@@ -6,12 +6,8 @@ from typing import Any, Protocol
 from repody_common.contracts import (
     FourEyesApprovalEvent,
     FourEyesDecision,
-    FraudPostVerifyInput,
-    FraudPostVerifyOutput,
-    FraudPreCheckInput,
-    FraudPreCheckOutput,
-    FraudScanInput,
-    FraudScanOutput,
+    FraudInspectFileInput,
+    FraudInspectFileOutput,
     FraudSeverity,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
@@ -237,6 +233,13 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         account: str | None,
     ) -> list[PipelineRunResponse]: ...
 
+    async def count_recent_fraud_scans(
+        self,
+        *,
+        account: str,
+        since: datetime,
+    ) -> int: ...
+
     async def list_fraud_analyses(
         self,
         *,
@@ -380,13 +383,9 @@ class StageInvoker(Protocol):
         self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
     ) -> list[IdpExtractDocumentOutput]: ...
 
-    async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput: ...
-
-    async def run_fraud_post_verify(
-        self, payload: FraudPostVerifyInput
-    ) -> FraudPostVerifyOutput: ...
-
-    async def run_fraud_scan(self, payload: FraudScanInput) -> FraudScanOutput: ...
+    async def inspect_files(
+        self, files: list[FraudInspectFileInput], *, stage_id: str | None
+    ) -> list[FraudInspectFileOutput]: ...
 
 
 class TokenVerifier(Protocol):

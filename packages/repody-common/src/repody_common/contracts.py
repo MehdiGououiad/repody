@@ -17,9 +17,7 @@ IDP_EXTRACT_DOCUMENT_TASK = "idp.extract_document.v1"
 IDP_CAPPED_EXTRACT_TASK = "idp.extract_document.v2"
 MAX_TASK_PAYLOAD_BYTES = 256 * 1024
 MAX_IDP_REPORT_BYTES = 2 * 1024 * 1024
-FRAUD_PRE_CHECK_TASK = "fraud.pre_check"
-FRAUD_POST_VERIFY_TASK = "fraud.post_verify"
-FRAUD_SCAN_TASK = "fraud.scan_case"
+FRAUD_INSPECT_FILE_TASK = "fraud.inspect_file.v1"
 
 ModuleSource = Literal["core", "idp", "fraud", "operator"]
 ArtifactKind = Literal[
@@ -86,38 +84,39 @@ class FraudFinding(BaseModel):
     evidence_data: dict[str, Any] | None = None
 
 
-class FraudPreCheckInput(BaseModel):
-    """Input to ``fraud.pre_check`` before expensive VLM extraction."""
+class FraudInspectFileInput(BaseModel):
+    """Input to ``fraud.inspect_file.v1``: stateless forensic inspection of one source file."""
 
     contract_version: str = CONTRACT_VERSION
-    case: CaseRef
-    artifacts: list[ArtifactRef]
+    account_id: str | None = None
+    source: ArtifactRef
     document_type: str = "generic"
-    stage_id: str | None = None
+
+    @model_validator(mode="after")
+    def validate_task_input(self) -> Self:
+        if self.source.kind != "source_document":
+            raise ValueError("Fraud inspection requires a source document.")
+        if len(self.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
+            raise ValueError("The fraud task exceeds the 256 KiB payload limit.")
+        return self
 
 
-class _FraudReportBase(BaseModel):
-    """Common forensic report fields returned by Fraud Shield tasks."""
+class FraudInspectFileOutput(BaseModel):
+    """Single-file forensic report returned by ``fraud.inspect_file.v1``."""
 
     contract_version: str = CONTRACT_VERSION
-    analysis_id: str
-    risk_score: int = Field(ge=0, le=100)
-    severity: FraudSeverity
-    requires_four_eyes: bool = False
+    source_artifact_id: str
+    file_sha256: str
+    policy_version: str
+    document_type: str = "generic"
+    page_count: int = Field(default=0, ge=0)
     incomplete_page_coverage: bool = False
-    document_type: str = "generic"
-    policy_version: str | None = None
-    decision_band: str | None = None
-    score_breakdown: dict[str, Any] | None = None
-    source_filenames: list[str] = Field(default_factory=list)
+    requires_review: bool = False
+    review_codes: list[str] = Field(default_factory=list)
+    risk_score: int = Field(default=0, ge=0, le=100)
+    severity: FraudSeverity = "clean"
     findings: list[FraudFinding] = Field(default_factory=list)
-    generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
-
-
-class FraudPreCheckOutput(_FraudReportBase):
-    """Deterministic Tier-1 PDF, signature, and template-reuse result."""
-
-    short_circuit_recommended: bool = False
+    previews: list[ArtifactRef] = Field(default_factory=list)
 
 
 SecondRead = Literal["agreed", "disagreed", "failed"]
@@ -214,42 +213,6 @@ class IdpStageOutput(BaseModel):
     document_context: dict[str, IdpDocumentContext] = Field(default_factory=dict)
     flagged_fields: list[str] = Field(default_factory=list)
     pages_processed: int = Field(default=0, ge=0)
-
-
-class FraudPostVerifyInput(BaseModel):
-    """Input to ``fraud.post_verify`` (Tier-2 math/logic + Tier-3 visual localization)."""
-
-    contract_version: str = CONTRACT_VERSION
-    case: CaseRef
-    artifacts: list[ArtifactRef]
-    extracted_data: dict[str, Any] = Field(default_factory=dict)
-    document_context: dict[str, IdpDocumentContext] = Field(default_factory=dict)
-    pre_check_analysis_id: str | None = None
-    document_type: str = "generic"
-    stage_id: str | None = None
-
-
-class FraudPostVerifyOutput(_FraudReportBase):
-    """Post-extraction verification and visual tampering localization output."""
-
-
-class FraudScanInput(BaseModel):
-    """Input to ``fraud.scan_case`` (single-pass full Tier 1-3 forensic scan)."""
-
-    contract_version: str = CONTRACT_VERSION
-    case: CaseRef
-    artifacts: list[ArtifactRef] = Field(default_factory=list)
-    extracted_data: dict[str, Any] = Field(default_factory=dict)
-    document_context: dict[str, IdpDocumentContext] = Field(default_factory=dict)
-    document_type: str = "generic"
-    locale: str | None = None
-    stage_id: str | None = None
-
-
-class FraudScanOutput(_FraudReportBase):
-    """Full single-pass Fraud Shield report returned to Core."""
-
-    short_circuit_recommended: bool = False
 
 
 class FourEyesApprovalEvent(BaseModel):

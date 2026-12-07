@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ids import new_id
-from repody_core.infra.models import ApprovalTask, AuditEvent, Case, TenantMemberOp
+from repody_core.infra.models import ApprovalTask, AuditCheckpoint, AuditEvent, Case, TenantMemberOp
 from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
 from repody_core.schemas.errors import ConflictError
 from repody_core.schemas.hashing import GENESIS_HASH, compute_event_hash
@@ -215,3 +215,78 @@ class AuditRepo:
             returned_to_maker=by_status.get("returned_to_maker", 0),
             audit_events_total=audit_events_total,
         )
+
+    async def anchor_audit_checkpoints(self) -> list[dict[str, Any]]:
+        """Write latest per-chain audit tips into ``audit_checkpoints`` for external anchoring."""
+        max_event_seq = (
+            select(
+                AuditEvent.chain_key,
+                func.max(AuditEvent.chain_seq).label("max_seq"),
+            )
+            .group_by(AuditEvent.chain_key)
+            .subquery()
+        )
+        latest_checkpoints = (
+            select(
+                AuditCheckpoint.chain_key,
+                func.max(AuditCheckpoint.up_to_seq).label("last_seq"),
+            )
+            .group_by(AuditCheckpoint.chain_key)
+            .subquery()
+        )
+        rows = (
+            await self._session.execute(
+                select(
+                    AuditEvent.chain_key,
+                    AuditEvent.chain_seq,
+                    AuditEvent.event_hash,
+                )
+                .join(
+                    max_event_seq,
+                    (AuditEvent.chain_key == max_event_seq.c.chain_key)
+                    & (AuditEvent.chain_seq == max_event_seq.c.max_seq),
+                )
+                .outerjoin(
+                    latest_checkpoints,
+                    latest_checkpoints.c.chain_key == AuditEvent.chain_key,
+                )
+                .where(
+                    or_(
+                        latest_checkpoints.c.last_seq.is_(None),
+                        AuditEvent.chain_seq > latest_checkpoints.c.last_seq,
+                    )
+                )
+            )
+        ).all()
+        if not rows:
+            return []
+        now = datetime.now(UTC)
+        anchored: list[dict[str, Any]] = []
+        for chain_key, chain_seq, event_hash in rows:
+            checkpoint_id = new_id("chk")
+            inserted = await self._session.scalar(
+                insert(AuditCheckpoint)
+                .values(
+                    id=checkpoint_id,
+                    chain_key=str(chain_key),
+                    up_to_seq=int(chain_seq),
+                    tip_hash=str(event_hash),
+                    created_at=now,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[AuditCheckpoint.chain_key, AuditCheckpoint.up_to_seq]
+                )
+                .returning(AuditCheckpoint.id)
+            )
+            if inserted is not None:
+                anchored.append(
+                    {
+                        "checkpoint_id": str(inserted),
+                        "chain_key": str(chain_key),
+                        "up_to_seq": int(chain_seq),
+                        "tip_hash": str(event_hash),
+                        "anchored_at": now.isoformat(),
+                    }
+                )
+        await self._session.commit()
+        return anchored

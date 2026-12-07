@@ -1,20 +1,21 @@
 """PDF edit history: saves appended after creation, and the text each one changed.
 
-An incremental update alone is context: signing or filling a form appends one. Text that differs
-between two saved versions sends the document to review, with the before and after.
+An incremental update alone is context: signing or filling a form appends one. Text or page-count
+differences between saved versions send the document to review, with the before and after.
+Uses ``pypdfium2`` directly (no ``pdfplumber`` / ``pdfminer.six`` dependency).
 """
 
 from __future__ import annotations
 
 import difflib
-import io
 import re
+from contextlib import closing
 from typing import Any
 
-import pdfplumber
-from pdfminer.pdfparser import PDFSyntaxError
+import pypdfium2 as pdfium
 
 from repody_common.contracts import FraudFinding
+from repody_fraud.detectors.document import PDFIUM_LOCK
 
 # Amounts, IBAN-like identifiers and numbers of three or more digits.
 _AMOUNT_OR_ID_RE = re.compile(
@@ -22,8 +23,8 @@ _AMOUNT_OR_ID_RE = re.compile(
     r"|(?:[€$£¥]|EUR|USD|GBP|CHF)?\s*[+-]?\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d{2})\b"
     r"|\b\d{3,}\b"
 )
-_SIGNATURE_MARKERS = (b"/ByteRange", b"/Type /Sig", b"/Type/Sig", b"/DSS", b"/DocTimeStamp")
 _MAX_COMPARED_REVISIONS = 8
+_MAX_CHARS_PER_PAGE = 50_000
 
 Word = tuple[str, tuple[float, float, float, float]]
 
@@ -32,31 +33,69 @@ def _clamp(value: float, limit: float) -> float:
     return round(min(1.0, max(0.0, value / limit)), 4) if limit > 0 else 0.0
 
 
-def _page_words(revision: bytes, *, max_pages: int) -> list[list[Word]]:
-    """Words and their normalized boxes, per page, of one saved version."""
-    try:
-        with pdfplumber.open(io.BytesIO(revision)) as pdf:
-            pages: list[list[Word]] = []
-            for page in pdf.pages[:max_pages]:
-                width, height = float(page.width or 0), float(page.height or 0)
-                pages.append(
-                    [
-                        (
-                            str(w["text"]).strip(),
-                            (
-                                _clamp(float(w["x0"]), width),
-                                _clamp(float(w["top"]), height),
-                                _clamp(float(w["x1"]), width),
-                                _clamp(float(w["bottom"]), height),
-                            ),
-                        )
-                        for w in page.extract_words() or []
-                        if str(w.get("text") or "").strip()
-                    ]
+def _extract_page_words(page: pdfium.PdfPage) -> list[Word]:
+    """Extract whitespace-delimited words and normalized top-origin bounding boxes via PDFium."""
+    width, height = page.get_size()
+    with closing(page.get_textpage()) as textpage:
+        n_chars = min(textpage.count_chars(), _MAX_CHARS_PER_PAGE)
+        if n_chars <= 0:
+            return []
+        text = textpage.get_text_range(0, n_chars)
+        words: list[Word] = []
+        length = min(len(text), n_chars)
+        idx = 0
+        while idx < length:
+            while idx < length and text[idx].isspace():
+                idx += 1
+            if idx >= length:
+                break
+            start = idx
+            while idx < length and not text[idx].isspace():
+                idx += 1
+            token = text[start:idx].strip()
+            if not token:
+                continue
+            left = float("inf")
+            bottom = float("inf")
+            right = float("-inf")
+            top = float("-inf")
+            for pos in range(start, idx):
+                try:
+                    c_left, c_bottom, c_right, c_top = textpage.get_charbox(pos)
+                except pdfium.PdfiumError:
+                    continue
+                if c_left < left:
+                    left = c_left
+                if c_bottom < bottom:
+                    bottom = c_bottom
+                if c_right > right:
+                    right = c_right
+                if c_top > top:
+                    top = c_top
+            if left <= right and bottom <= top:
+                bbox = (
+                    _clamp(left, width),
+                    _clamp(height - top, height),
+                    _clamp(right, width),
+                    _clamp(height - bottom, height),
                 )
+            else:
+                bbox = (0.0, 0.0, 0.0, 0.0)
+            words.append((token, bbox))
+        return words
+
+
+def _page_words(revision: bytes, *, max_pages: int) -> list[list[Word]] | None:
+    """Words and their normalized boxes, per page, of one saved version (``None`` if unreadable)."""
+    try:
+        with PDFIUM_LOCK, closing(pdfium.PdfDocument(revision)) as pdf:
+            pages: list[list[Word]] = []
+            for index in range(min(len(pdf), max_pages)):
+                with closing(pdf[index]) as page:
+                    pages.append(_extract_page_words(page))
             return pages
-    except (PDFSyntaxError, ValueError, KeyError, TypeError):
-        return []
+    except (pdfium.PdfiumError, ValueError, RuntimeError):
+        return None
 
 
 def _diff(before: list[Word], after: list[Word], page: int) -> list[dict[str, Any]]:
@@ -78,6 +117,28 @@ def _diff(before: list[Word], after: list[Word], page: int) -> list[dict[str, An
                 "after": new,
                 "bbox": list(anchor[0][1]) if anchor else None,
                 "amount_or_id": bool(_AMOUNT_OR_ID_RE.search(old) or _AMOUNT_OR_ID_RE.search(new)),
+            }
+        )
+    return changes
+
+
+def _compare_revisions(
+    prev_words: list[list[Word]], curr_words: list[list[Word]]
+) -> list[dict[str, Any]]:
+    changes: list[dict[str, Any]] = [
+        change
+        for page in range(min(len(prev_words), len(curr_words)))
+        for change in _diff(prev_words[page], curr_words[page], page + 1)
+    ]
+    if len(prev_words) != len(curr_words):
+        changes.append(
+            {
+                "page": min(len(prev_words), len(curr_words)) + 1,
+                "op": "insert" if len(curr_words) > len(prev_words) else "delete",
+                "before": f"{len(prev_words)} page(s)",
+                "after": f"{len(curr_words)} page(s)",
+                "bbox": None,
+                "amount_or_id": False,
             }
         )
     return changes
@@ -117,7 +178,29 @@ def _text_change_finding(
     )
 
 
-def _updates_finding(total: int, signature_only: bool) -> FraudFinding:
+def _unreadable_revision_finding(unreadable_revs: list[int], total: int) -> FraudFinding:
+    return FraudFinding(
+        detector="pdf_revisions",
+        tier=1,
+        code="PDF_REVISION_UNREADABLE",
+        severity="medium",
+        signal_class="contextual",
+        signal_family="pdf_revisions",
+        confidence=0.85,
+        title="An earlier PDF revision could not be read",
+        detail=(
+            f"Revision(s) {', '.join(str(r) for r in unreadable_revs)} of {total} could not be "
+            "parsed for comparison. A person should review the document."
+        ),
+        evidence_data={
+            "kind": "revision_unreadable",
+            "revision_count": total,
+            "unreadable_revisions": unreadable_revs,
+        },
+    )
+
+
+def _updates_finding(total: int) -> FraudFinding:
     return FraudFinding(
         detector="pdf_revisions",
         tier=1,
@@ -126,16 +209,11 @@ def _updates_finding(total: int, signature_only: bool) -> FraudFinding:
         signal_class="contextual",
         signal_family="pdf_revisions",
         confidence=0.5,
-        title=(
-            "Saved again after creation (signatures only)"
-            if signature_only
-            else "Saved again after creation"
-        ),
-        detail=f"The PDF has {total} saved versions; no visible text changed between them.",
+        title="Saved again after creation",
+        detail=f"The PDF has {total} saved versions; no text changes were detected in the comparison.",
         evidence_data={
             "kind": "incremental_revisions",
             "revision_count": total,
-            "signature_only": signature_only,
         },
     )
 
@@ -143,34 +221,37 @@ def _updates_finding(total: int, signature_only: bool) -> FraudFinding:
 def analyze_pdf_revisions(
     data: bytes, revision_ends: list[int], *, max_pages: int
 ) -> list[FraudFinding]:
-    """Compare the text of the last eight saved versions, two at a time."""
+    """Compare original vs final revision and the last eight adjacent saved versions."""
     total = len(revision_ends)
     if total < 2:
         return []
-    findings: list[FraudFinding] = []
-    signature_only = True
+
     first = max(0, total - _MAX_COMPARED_REVISIONS)
-    prev_bytes = data[: revision_ends[first]]
-    prev_words = _page_words(prev_bytes, max_pages=max_pages)
-    for index in range(first + 1, total):
-        curr_bytes = data[: revision_ends[index]]
-        curr_words = _page_words(curr_bytes, max_pages=max_pages)
-        delta = curr_bytes[len(prev_bytes) :]
-        is_signature = any(marker in delta for marker in _SIGNATURE_MARKERS)
-        signature_only &= is_signature
-        changes = [
-            change
-            for page in range(min(len(prev_words), len(curr_words)))
-            for change in _diff(prev_words[page], curr_words[page], page + 1)
-        ]
-        # A signature's visible stamp ("Digitally signed by ...") only adds words.
-        if is_signature and all(change["op"] == "insert" for change in changes):
-            changes = []
+    indices_needed = sorted({0, *range(first, total)})
+    cache: dict[int, list[list[Word]] | None] = {
+        idx: _page_words(data[: revision_ends[idx]], max_pages=max_pages) for idx in indices_needed
+    }
+    unreadable = [idx + 1 for idx in indices_needed if cache[idx] is None]
+
+    pairs: list[tuple[int, int]] = [(idx, idx + 1) for idx in range(first, total - 1)]
+    if first > 0:
+        # Always compare rev 0 -> rev -1 so appending > 8 dummy saves cannot hide an early edit.
+        pairs.insert(0, (0, total - 1))
+
+    findings: list[FraudFinding] = []
+    for left, right in pairs:
+        prev_words = cache[left]
+        curr_words = cache[right]
+        if prev_words is None or curr_words is None:
+            continue
+        changes = _compare_revisions(prev_words, curr_words)
         if changes:
             findings.append(
-                _text_change_finding(changes, from_rev=index, to_rev=index + 1, total=total)
+                _text_change_finding(changes, from_rev=left + 1, to_rev=right + 1, total=total)
             )
-        prev_bytes, prev_words = curr_bytes, curr_words
+
+    if unreadable:
+        findings.append(_unreadable_revision_finding(unreadable, total))
     if not findings:
-        findings.append(_updates_finding(total, signature_only))
+        findings.append(_updates_finding(total))
     return findings

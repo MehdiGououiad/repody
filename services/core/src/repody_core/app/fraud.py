@@ -1,5 +1,6 @@
 """Core-owned Fraud Shield scan submission and report read use cases (ADR 014)."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from repody_common.contracts import FraudSeverity
@@ -25,6 +26,7 @@ from repody_core.schemas.pipelines import (
     PipelineRunResponse,
     StartPipelineRequest,
 )
+from repody_core.settings import get_settings
 
 
 def _pipeline_to_scan_job(run: PipelineRunResponse) -> FraudScanJobResponse:
@@ -102,6 +104,15 @@ async def submit_fraud_scan(
     )
     if existing is not None:
         return _pipeline_to_scan_job(existing)
+
+    hourly_limit = get_settings().fraud_scans_per_hour
+    if scan_account is not None and not is_platform_admin and hourly_limit > 0:
+        recent_count = await store.count_recent_fraud_scans(
+            account=scan_account,
+            since=datetime.now(UTC) - timedelta(hours=1),
+        )
+        if recent_count >= hourly_limit:
+            raise CoreError(429, "Hourly fraud scan limit reached for this account.")
 
     created_new_case = case is None
     if case is None:

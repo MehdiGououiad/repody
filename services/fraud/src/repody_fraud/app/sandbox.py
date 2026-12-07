@@ -1,17 +1,14 @@
 """Parse an untrusted file in a child process that a hostile file can only kill itself.
 
-Each document runs in a fresh child with an address-space limit, a CPU-time limit and a
-wall-clock kill. A fresh process per document, rather than a pool:
+Each document runs in a fresh child with a virtual address-space ceiling (``RLIMIT_AS``), a true
+resident-memory watchdog (``/proc/{pid}/statm`` polling on Linux), a CPU-time limit, an IPC
+payload cap, and a wall-clock kill. A fresh process per document, rather than a pool:
 
 - ``RLIMIT_CPU`` counts a process's whole life, so a reused child would eventually be killed on
   an innocent file;
 - a pool child that dies breaks the whole pool (``BrokenProcessPool``) and fails every document
   in flight, not just the hostile one;
-- ``ProcessPoolExecutor`` can't kill one hung child for the wall-clock limit.
-
-Documents run one after another within a task, so a worker runs at most ``FRAUD_WORKER_CONCURRENCY``
-children at once: memory stays under that many times ``FRAUD_SANDBOX_MEMORY_MB``. The children
-fork from a fork server that has imported the parsers once, so a child starts in milliseconds.
+- ``ProcessPoolExecutor`` can't kill one hung child for the wall-clock limit or cancel cleanly.
 
 Only Linux enforces these limits. Elsewhere (a Windows or macOS development machine) the work runs
 in the worker's own process, with a warning.
@@ -19,13 +16,20 @@ in the worker's own process, with a warning.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import multiprocessing
+import os
+import pickle
 import sys
+import time
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
-from multiprocessing.connection import Connection
+from multiprocessing.connection import Connection, wait
+from multiprocessing.process import BaseProcess
+from pathlib import Path
 from typing import Any, Literal
 
 import structlog
@@ -35,14 +39,18 @@ log = structlog.get_logger(__name__)
 # The fork server imports these once (pikepdf, pyHanko, PDFium, Pillow); every child inherits them.
 _PRELOAD = ["repody_fraud.app.service"]
 _JOIN_SECONDS = 5.0
+_RSS_POLL_SECONDS = 0.05
+_PAGE_SIZE = int(os.sysconf("SC_PAGE_SIZE")) if sys.platform == "linux" else 4096
 
 
 @dataclass(frozen=True, slots=True)
 class SandboxLimits:
     """What one child may use."""
 
-    memory_mb: int
-    cpu_seconds: int
+    memory_mb: int = 4096
+    cpu_seconds: int = 60
+    rss_mb: int = 768
+    ipc_max_bytes: int = 16 * 1024 * 1024
 
     @property
     def wall_seconds(self) -> float:
@@ -69,21 +77,38 @@ def _apply_limits(limits: SandboxLimits) -> None:
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))  # a crash never dumps a document to disk
 
 
+def _child_rss_bytes(pid: int | None) -> int | None:
+    if sys.platform != "linux" or pid is None:
+        return None
+    try:
+        parts = Path(f"/proc/{pid}/statm").read_text(encoding="ascii").split()
+        if len(parts) >= 2:
+            return int(parts[1]) * _PAGE_SIZE
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def _child(conn: Connection, limits: SandboxLimits, target: Callable[[], Any]) -> None:
     # The limits apply after the child has started, so they bound the document, not the imports.
-    message: tuple[str, Any]
+    message: tuple[str, Any, str | None]
     try:
         _apply_limits(limits)
-        message = ("ok", target())
+        value = target()
+        encoded = pickle.dumps(("ok", value, None), protocol=pickle.HIGHEST_PROTOCOL)
+        if len(encoded) > limits.ipc_max_bytes:
+            message = ("limit", "ipc", None)
+        else:
+            message = ("ok", value, None)
     except MemoryError:
-        message = ("limit", "memory")
+        message = ("limit", "memory", None)
     except BaseException as exc:  # anything the parsers raise is reported back
-        message = ("crash", type(exc).__name__)
+        message = ("crash", type(exc).__name__, traceback.format_exc(limit=12))
     try:
         try:
             conn.send(message)
         except MemoryError:  # the result itself didn't fit: pickling fails before writing
-            conn.send(("limit", "memory"))
+            conn.send(("limit", "memory", None))
     finally:
         conn.close()
 
@@ -104,10 +129,13 @@ def _exit_failure(exitcode: int | None) -> SandboxFailure:
     return SandboxFailure("crash", f"exit code {exitcode}")
 
 
-def _run_inline(target: Callable[[], Any]) -> Any:
+def _run_inline(target: Callable[[], Any], *, limits: SandboxLimits) -> Any:
     _warn_unsandboxed()
     try:
-        return target()
+        value = target()
+        if len(pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL)) > limits.ipc_max_bytes:
+            return SandboxFailure("limit", "ipc")
+        return value
     except MemoryError:
         return SandboxFailure("limit", "memory")
     except Exception as exc:  # the same outcome as a crashed child
@@ -124,45 +152,119 @@ def _warn_unsandboxed() -> None:
     )
 
 
-def run_isolated(target: Callable[[], Any], *, limits: SandboxLimits) -> Any:
+def _reap_process(process: BaseProcess, *, wait_for_exit: bool) -> int | None:
+    try:
+        if process.pid is None:
+            return None
+        process.join(_JOIN_SECONDS if wait_for_exit else 0)
+        if process.is_alive():
+            process.kill()
+            process.join()
+        return process.exitcode
+    finally:
+        process.close()
+
+
+def _wait_for_child(
+    process: BaseProcess,
+    receiver: Connection,
+    cancelled: Connection | None,
+    limits: SandboxLimits,
+) -> tuple[tuple[str, Any, str | None] | None, SandboxFailure | None, bool]:
+    """Wait for child output while enforcing wall clock, RSS cap, and cooperative cancellation."""
+    connections = [receiver, cancelled] if cancelled is not None else [receiver]
+    rss_limit_bytes = limits.rss_mb * 1024 * 1024
+    deadline = time.monotonic() + limits.wall_seconds
+
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None, SandboxFailure("limit", "wall clock"), False
+        ready = wait(connections, timeout=min(_RSS_POLL_SECONDS, remaining))
+        if cancelled is not None and cancelled in ready:
+            return None, None, False
+        if receiver in ready:
+            message: tuple[str, Any, str | None] | None = None
+            with contextlib.suppress(EOFError):  # EOF: the child died before answering
+                message = receiver.recv()
+            return message, None, True
+        rss = _child_rss_bytes(process.pid)
+        if rss is not None and rss > rss_limit_bytes:
+            return None, SandboxFailure("limit", "memory"), False
+
+
+def run_isolated(
+    target: Callable[[], Any],
+    *,
+    limits: SandboxLimits,
+    cancelled: Connection | None = None,
+) -> Any:
     """``target()`` in a limited child process, or a ``SandboxFailure``. Blocks: run in a thread.
 
     ``target`` and its result must pickle (a module-level function, or a ``functools.partial``
     of one, returning plain data).
     """
     if sys.platform != "linux":
-        return _run_inline(target)
+        return _run_inline(target, limits=limits)
     ctx = _context()
     receiver, sender = ctx.Pipe(duplex=False)
     process = ctx.Process(target=_child, args=(sender, limits, target), daemon=True)
-    process.start()
-    sender.close()  # the child holds the only writer: its death ends the pipe
-    message: tuple[str, Any] | None = None
+    message: tuple[str, Any, str | None] | None = None
     failure: SandboxFailure | None = None
+    wait_for_exit = False
+    was_cancelled = False
     try:
-        # Read before joining: a result larger than the pipe buffer blocks the child until read.
-        if receiver.poll(limits.wall_seconds):
-            with contextlib.suppress(EOFError):  # EOF: the child died before answering
-                message = receiver.recv()
-        else:
-            failure = SandboxFailure("limit", "wall clock")
+        if cancelled is not None and cancelled.poll():
+            was_cancelled = True
+            return None
+        process.start()
+        sender.close()  # the child holds the only writer: its death ends the pipe
+        message, failure, wait_for_exit = _wait_for_child(process, receiver, cancelled, limits)
+        if message is None and failure is None and not wait_for_exit:
+            was_cancelled = True
+            return None
     finally:
+        sender.close()
         receiver.close()
-        process.join(0 if failure is not None else _JOIN_SECONDS)  # a dead child exits soon
-        if process.is_alive():
-            process.kill()
-            process.join()
-        exitcode = process.exitcode
-        process.close()
+        exitcode = _reap_process(process, wait_for_exit=wait_for_exit)
+    if was_cancelled:
+        return None
     if failure is not None:
-        log.warning("fraud_sandbox_timeout", wall_seconds=limits.wall_seconds)
+        log.warning(
+            "fraud_sandbox_limit_hit",
+            detail=failure.detail,
+            wall_seconds=limits.wall_seconds,
+            rss_mb=limits.rss_mb,
+        )
         return failure
     if message is None:
         failure = _exit_failure(exitcode)
         log.warning("fraud_sandbox_child_died", exitcode=exitcode, reason=failure.reason)
         return failure
-    status, value = message
+    status, value, tb = message
     if status == "ok":
         return value
-    log.warning("fraud_sandbox_child_failed", status=status, detail=value)
+    log.warning("fraud_sandbox_child_failed", status=status, detail=value, child_traceback=tb)
     return SandboxFailure("limit" if status == "limit" else "crash", str(value))
+
+
+async def inspect_isolated(target: Callable[[], Any], *, limits: SandboxLimits) -> Any:
+    """Release the Linux sandbox when the calling Hatchet task is cancelled."""
+    if sys.platform != "linux":
+        return await asyncio.to_thread(run_isolated, target, limits=limits)
+
+    receiver, sender = _context().Pipe(duplex=False)
+
+    def run() -> Any:
+        with receiver:
+            return run_isolated(target, limits=limits, cancelled=receiver)
+
+    with sender:
+        task = asyncio.create_task(asyncio.to_thread(run))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            sender.close()  # EOF wakes the thread, which owns and reaps the parser child.
+            with contextlib.suppress(Exception):
+                await asyncio.shield(task)
+            raise

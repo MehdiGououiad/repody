@@ -5,7 +5,7 @@ if [ -z "${LD_PRELOAD:-}" ]; then
   for lib in /usr/lib/*-linux-gnu/libjemalloc.so.2 /usr/lib/libjemalloc.so.2; do
     if [ -r "$lib" ]; then
       export LD_PRELOAD="$lib"
-      export MALLOC_CONF="${MALLOC_CONF:-dirty_decay_ms:5000,muzzy_decay_ms:5000}"
+      export MALLOC_CONF="${MALLOC_CONF:-narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:1000}"
       break
     fi
   done
