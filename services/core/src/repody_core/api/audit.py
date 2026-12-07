@@ -16,7 +16,7 @@ router = APIRouter(prefix="/audit-events", tags=["audit"])
 async def list_audit_events(
     store: StoreDep,
     user: Annotated[CoreUser, require("audit:read")],
-    case_id: Annotated[str | None, Query()] = None,
+    case_id: Annotated[str | None, Query(max_length=128)] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
 ) -> list[AuditEventResponse]:
     """List hash-chained regulatory audit events visible to the caller."""

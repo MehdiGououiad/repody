@@ -8,8 +8,20 @@ import structlog
 
 from repody_common.contracts import FourEyesApprovalEvent
 from repody_common.ids import new_id
-from repody_core.app.lifecycle import assert_approval_transition
 from repody_core.app.ports import CoreStore, EventPublisher
+from repody_core.domain.errors import (
+    ConflictError,
+    FourEyesViolationError,
+    InvalidInputError,
+    NotFoundError,
+)
+from repody_core.domain.hashing import (
+    GENESIS_HASH,
+    AuditChainItem,
+    canonical_sha256,
+    verify_audit_chain,
+)
+from repody_core.domain.lifecycle import assert_approval_transition
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
     ApprovalStatus,
@@ -20,20 +32,46 @@ from repody_core.schemas.approvals import (
     MakerSubmitRequest,
 )
 from repody_core.schemas.audit import AuditChainVerificationResponse, AuditEventResponse
-from repody_core.schemas.errors import (
-    ConflictError,
-    FourEyesViolationError,
-    InvalidInputError,
-    NotFoundError,
-)
-from repody_core.schemas.hashing import (
-    GENESIS_HASH,
-    AuditChainItem,
-    canonical_sha256,
-    verify_audit_chain,
-)
 
 log = structlog.get_logger(__name__)
+
+
+def _apply_field_override_in_place(
+    target: dict[str, Any],
+    field_path: str,
+    after_value: Any,
+) -> Any:
+    """Mutate ``target`` in place at ``field_path`` and return a copy of the replaced value."""
+    parts = field_path.split(".")
+    if not field_path or any(not part for part in parts):
+        raise InvalidInputError(f"Override path {field_path!r} has an empty segment.")
+
+    cursor: Any = target
+    for depth, segment in enumerate(parts):
+        last = depth == len(parts) - 1
+        where = ".".join(parts[: depth + 1])
+        if isinstance(cursor, list):
+            items = cast(list[Any], cursor)
+            if not segment.isdigit() or int(segment) >= len(items):
+                raise InvalidInputError(f"Override path {where!r} is not an item of the list.")
+            index = int(segment)
+            if last:
+                before_value = deepcopy(items[index])
+                items[index] = deepcopy(after_value)
+                return before_value
+            cursor = items[index]
+        elif isinstance(cursor, dict):
+            fields = cast(dict[str, Any], cursor)
+            if last:
+                before_value = deepcopy(fields.get(segment))
+                fields[segment] = deepcopy(after_value)
+                return before_value
+            if segment not in fields:
+                raise InvalidInputError(f"Override path {where!r} does not exist.")
+            cursor = fields[segment]
+        else:
+            raise InvalidInputError(f"Override path {where!r} goes inside a single value.")
+    raise AssertionError("unreachable: the loop returns on the last segment")
 
 
 def apply_field_override(
@@ -49,36 +87,8 @@ def apply_field_override(
     field the extraction missed).
     """
     updated = deepcopy(snapshot)
-    parts = field_path.split(".")
-    if not field_path or any(not part for part in parts):
-        raise InvalidInputError(f"Override path {field_path!r} has an empty segment.")
-
-    cursor: Any = updated
-    for depth, segment in enumerate(parts):
-        last = depth == len(parts) - 1
-        where = ".".join(parts[: depth + 1])
-        if isinstance(cursor, list):
-            items = cast(list[Any], cursor)
-            if not segment.isdigit() or int(segment) >= len(items):
-                raise InvalidInputError(f"Override path {where!r} is not an item of the list.")
-            index = int(segment)
-            if last:
-                before_value = deepcopy(items[index])
-                items[index] = after_value
-                return updated, before_value
-            cursor = items[index]
-        elif isinstance(cursor, dict):
-            fields = cast(dict[str, Any], cursor)
-            if last:
-                before_value = deepcopy(fields.get(segment))
-                fields[segment] = after_value
-                return updated, before_value
-            if segment not in fields:
-                raise InvalidInputError(f"Override path {where!r} does not exist.")
-            cursor = fields[segment]
-        else:
-            raise InvalidInputError(f"Override path {where!r} goes inside a single value.")
-    raise AssertionError("unreachable: the loop returns on the last segment")
+    before_value = _apply_field_override_in_place(updated, field_path, after_value)
+    return updated, before_value
 
 
 async def create_approval(
@@ -139,7 +149,7 @@ async def submit_maker_review(
     snapshot = deepcopy(task.payload_snapshot)
     recorded_overrides = []
     for item in request.overrides:
-        snapshot, before_value = apply_field_override(snapshot, item.field_path, item.after_value)
+        before_value = _apply_field_override_in_place(snapshot, item.field_path, item.after_value)
         recorded_overrides.append((item, before_value))
 
     case = await store.get_case(task.case_id, account=account_id)
@@ -266,47 +276,50 @@ async def verify_stored_audit_chain(
     expected_seq_by_chain: dict[str, int] = {}
     checked_total = 0
 
-    while True:
-        events = await store.list_audit_events(
-            account_id=None, after_seq=after_seq, limit=batch_size
-        )
-        if not events:
-            break
-        for event in events:
-            chain_key = event.chain_key
-            expected_seq = expected_seq_by_chain.get(chain_key, 1)
-            if event.chain_seq > 0 and event.chain_seq != expected_seq:
-                return AuditChainVerificationResponse(
-                    valid=False,
-                    checked_count=checked_total + 1,
-                    first_broken_id=event.id,
-                )
-            expected_prev = expected_prev_by_chain.get(chain_key, GENESIS_HASH)
-            item = AuditChainItem(
-                id=event.id,
-                actor_sub=event.actor_sub,
-                account_id=event.account_id,
-                module=event.module,
-                action=event.action,
-                resource_id=event.resource_id,
-                detail=event.detail,
-                created_at_iso=event.created_at.isoformat(),
-                prev_hash=event.prev_hash,
-                event_hash=event.event_hash,
+    async with store.read_only_snapshot():
+        while True:
+            events = await store.list_audit_events(
+                account_id=None, after_seq=after_seq, limit=batch_size
             )
-            valid, checked, broken_id = verify_audit_chain([item], initial_prev_hash=expected_prev)
-            checked_total += checked
-            if not valid:
-                return AuditChainVerificationResponse(
-                    valid=False,
-                    checked_count=checked_total,
-                    first_broken_id=broken_id,
+            if not events:
+                break
+            for event in events:
+                chain_key = event.chain_key
+                expected_seq = expected_seq_by_chain.get(chain_key, 1)
+                if event.chain_seq > 0 and event.chain_seq != expected_seq:
+                    return AuditChainVerificationResponse(
+                        valid=False,
+                        checked_count=checked_total + 1,
+                        first_broken_id=event.id,
+                    )
+                expected_prev = expected_prev_by_chain.get(chain_key, GENESIS_HASH)
+                item = AuditChainItem(
+                    id=event.id,
+                    actor_sub=event.actor_sub,
+                    account_id=event.account_id,
+                    module=event.module,
+                    action=event.action,
+                    resource_id=event.resource_id,
+                    detail=event.detail,
+                    created_at_iso=event.created_at.isoformat(),
+                    prev_hash=event.prev_hash,
+                    event_hash=event.event_hash,
                 )
-            expected_prev_by_chain[chain_key] = event.event_hash
-            expected_seq_by_chain[chain_key] = expected_seq + 1
-        after_seq = events[-1].seq
-        if len(events) < batch_size:
-            break
+                valid, checked, broken_id = verify_audit_chain(
+                    [item], initial_prev_hash=expected_prev
+                )
+                checked_total += checked
+                if not valid:
+                    return AuditChainVerificationResponse(
+                        valid=False,
+                        checked_count=checked_total,
+                        first_broken_id=broken_id,
+                    )
+                expected_prev_by_chain[chain_key] = event.event_hash
+                expected_seq_by_chain[chain_key] = expected_seq + 1
+            after_seq = events[-1].seq
+            if len(events) < batch_size:
+                break
 
     return AuditChainVerificationResponse(
         valid=True,

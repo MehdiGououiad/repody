@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Path, Query
 
 from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
 from repody_core.app import pipelines as app_pipelines
@@ -13,19 +13,24 @@ from repody_core.schemas.pipelines import (
 )
 
 router = APIRouter(tags=["pipelines"])
+ResourceId = Annotated[str, Path(min_length=1, max_length=128)]
 
 
 @router.get("/cases/{case_id}/pipelines")
 async def list_case_pipelines(
-    case_id: str,
+    case_id: ResourceId,
     store: StoreDep,
     user: Annotated[CoreUser, require("case:read")],
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[PipelineRunResponse]:
     """List pipeline runs attached to a case ordered newest first."""
     return await app_pipelines.list_case_pipelines(
         store,
         case_id=case_id,
         account_id=user.account,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -35,7 +40,7 @@ async def list_case_pipelines(
     responses={402: {"description": "The account cannot reserve credits for extraction."}},
 )
 async def start_pipeline(
-    case_id: str,
+    case_id: ResourceId,
     body: StartPipelineRequest,
     store: StoreDep,
     dispatcher: DispatcherDep,
@@ -57,7 +62,7 @@ async def start_pipeline(
 
 @router.get("/pipelines/{pipeline_id}")
 async def get_pipeline(
-    pipeline_id: str,
+    pipeline_id: ResourceId,
     store: StoreDep,
     user: Annotated[CoreUser, require("case:read")],
 ) -> PipelineRunResponse:
@@ -71,7 +76,7 @@ async def get_pipeline(
 
 @router.post("/pipelines/{pipeline_id}/cancel")
 async def cancel_pipeline(
-    pipeline_id: str,
+    pipeline_id: ResourceId,
     store: StoreDep,
     dispatcher: DispatcherDep,
     user: Annotated[CoreUser, require("case:write")],

@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query
 
 from repody_core.api.deps import PublisherDep, StoreDep, require
 from repody_core.app import approvals as app_approvals
@@ -17,6 +17,7 @@ from repody_core.schemas.approvals import (
 )
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
+ApprovalId = Annotated[str, Path(min_length=1, max_length=128)]
 
 
 @router.get("")
@@ -54,7 +55,7 @@ async def create_approval(
 
 @router.get("/{approval_id}")
 async def get_approval(
-    approval_id: str,
+    approval_id: ApprovalId,
     store: StoreDep,
     user: Annotated[CoreUser, require("approval:read")],
 ) -> ApprovalTaskResponse:
@@ -68,7 +69,7 @@ async def get_approval(
 
 @router.post("/{approval_id}/make")
 async def submit_maker_review(
-    approval_id: str,
+    approval_id: ApprovalId,
     body: MakerSubmitRequest,
     store: StoreDep,
     user: Annotated[CoreUser, require("approval:make")],
@@ -85,7 +86,7 @@ async def submit_maker_review(
 
 @router.post("/{approval_id}/check")
 async def submit_checker_decision(
-    approval_id: str,
+    approval_id: ApprovalId,
     body: CheckerDecisionRequest,
     store: StoreDep,
     publisher: PublisherDep,

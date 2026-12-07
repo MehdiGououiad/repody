@@ -14,13 +14,16 @@ worker. Fraud keeps no state (ADR 015): Core owns cases, multi-file aggregation,
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
+from collections.abc import Callable
 from contextlib import nullcontext
 from functools import partial
 from typing import Any
 
 import pikepdf
+import structlog
 from PIL import Image
 
 from repody_common.contracts import (
@@ -75,6 +78,26 @@ def _coverage_finding(doc: Document, detail: str) -> FraudFinding:
     )
 
 
+def _run_detector_safely(
+    name: str,
+    doc: Document,
+    fn: Callable[[], list[FraudFinding]],
+) -> list[FraudFinding]:
+    """Isolate one detector so an unexpected parser crash never erases earlier findings."""
+    try:
+        return fn()
+    except Exception as exc:
+        structlog.get_logger(__name__).warning(
+            "fraud_detector_failed", detector=name, error=type(exc).__name__, exc_info=True
+        )
+        return [
+            _coverage_finding(
+                doc,
+                f"the {name} check failed unexpectedly ({type(exc).__name__}); review required.",
+            )
+        ]
+
+
 def inspect_document(
     doc: Document,
     *,
@@ -85,7 +108,9 @@ def inspect_document(
     """The file checks for one document that passed intake."""
     if not doc.is_pdf:
         findings = [
-            *analyze_image_metadata(doc.raw_bytes),
+            *_run_detector_safely(
+                "image_metadata", doc, lambda: analyze_image_metadata(doc.raw_bytes)
+            ),
             _coverage_finding(
                 doc, "images have metadata checks only; a person should review pixel authenticity."
             ),
@@ -95,10 +120,24 @@ def inspect_document(
         ]
 
     findings = [
-        *analyze_pdf_signatures(doc.raw_bytes, trust_store_pem_path=trust_store, pdf=pdf),
-        *analyze_pdf_revisions(doc.raw_bytes, doc.revision_ends, max_pages=max_pages),
-        *analyze_pdf_visual(doc.raw_bytes, max_pages=max_pages),
-        *analyze_pdf_metadata(doc.raw_bytes, pdf=pdf),
+        *_run_detector_safely(
+            "pdf_signatures",
+            doc,
+            lambda: analyze_pdf_signatures(
+                doc.raw_bytes, trust_store_pem_path=trust_store, pdf=pdf
+            ),
+        ),
+        *_run_detector_safely(
+            "pdf_revisions",
+            doc,
+            lambda: analyze_pdf_revisions(doc.raw_bytes, doc.revision_ends, max_pages=max_pages),
+        ),
+        *_run_detector_safely(
+            "pdf_visual", doc, lambda: analyze_pdf_visual(doc.raw_bytes, max_pages=max_pages)
+        ),
+        *_run_detector_safely(
+            "pdf_metadata", doc, lambda: analyze_pdf_metadata(doc.raw_bytes, pdf=pdf)
+        ),
     ]
     if doc.page_count > max_pages:
         findings.append(
@@ -277,10 +316,14 @@ class FraudService:
             ref, raw, max_pages=settings.max_pages
         )
         prefix = preview_storage_prefix(payload.account_id, ref.sha256.lower())
-        previews = [
-            await self._store_preview(prefix, item, ref, page)
-            for page, item in enumerate(generated, start=1)
-        ]
+        previews = list(
+            await asyncio.gather(
+                *(
+                    self._store_preview(prefix, item, ref, page)
+                    for page, item in enumerate(generated, start=1)
+                )
+            )
+        )
         doc_type = resolve_document_type(payload.document_type)
         score, severity, requires_review, breakdown = score_findings(
             findings, document_type=doc_type

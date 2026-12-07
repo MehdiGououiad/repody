@@ -105,6 +105,7 @@ def verify_license_token(
             options={
                 "verify_exp": False,
                 "verify_nbf": False,
+                "verify_iat": False,
                 "require": ["iss", "aud", "sub", "iat", "nbf", "exp", "modules"],
             },
         )
@@ -121,7 +122,7 @@ def verify_license_token(
         if not isinstance(raw_grace, int) or isinstance(raw_grace, bool) or raw_grace < 0:
             raise ValueError("grace_days must be a non-negative integer.")
         grace_days = raw_grace
-    except (jwt.PyJWTError, ValidationError, ValueError, TypeError) as exc:
+    except (jwt.PyJWTError, ValidationError, ValueError, TypeError, OverflowError, OSError) as exc:
         return EntitlementState(status="invalid", warning=f"Invalid license: {exc}")
 
     current = (now or datetime.now(UTC)).astimezone(UTC)

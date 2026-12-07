@@ -16,6 +16,7 @@ from typing import Any
 
 import defusedxml.ElementTree as DefusedET
 import pikepdf
+from defusedxml import DefusedXmlException
 
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.metadata_dates import parse_iso_datetime, parse_pdf_datetime
@@ -70,8 +71,11 @@ def _docinfo(pdf: pikepdf.Pdf, key: str) -> str:
 
 def _read_bounded_xmp_stream(stream: pikepdf.Stream) -> bytes | None:
     """Read an XMP metadata stream with a strict decompressed-size bound against Flate bombs."""
-    declared_len = int(stream.get("/Length", 0))
-    if declared_len > _MAX_XMP_BYTES:
+    try:
+        declared_len = int(stream.get("/Length", 0))
+    except (TypeError, ValueError):
+        return None
+    if declared_len < 0 or declared_len > _MAX_XMP_BYTES:
         return None
     filt = stream.get("/Filter")
     try:
@@ -97,7 +101,8 @@ def _read_bounded_xmp_stream(stream: pikepdf.Stream) -> bytes | None:
             out = decomp.decompress(raw, _MAX_XMP_BYTES + 1)
             if len(out) > _MAX_XMP_BYTES or decomp.unconsumed_tail:
                 return None
-            out += decomp.flush()
+            if not decomp.eof:
+                out += decomp.flush(max(1, _MAX_XMP_BYTES - len(out) + 1))
             return out if out.strip() and len(out) <= _MAX_XMP_BYTES else None
         except zlib.error:
             return None
@@ -122,8 +127,8 @@ def _xmp_values(xmp: bytes | None) -> tuple[dict[str, str], list[dict[str, str]]
     if not xmp:
         return {}, []
     try:
-        root = DefusedET.fromstring(xmp)
-    except DefusedET.ParseError:
+        root = DefusedET.fromstring(xmp, forbid_dtd=True)
+    except (DefusedET.ParseError, DefusedXmlException, ValueError):
         return {}, []
     wanted = {"Producer", "CreatorTool", "CreateDate", "ModifyDate"}
     values: dict[str, str] = {}

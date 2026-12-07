@@ -70,7 +70,7 @@ async def test_keycloak_errors_become_clear_statuses():
 async def test_a_refused_admin_account_is_a_502():
     kc = keycloak(lambda _request: httpx.Response(401, json={"error": "unauthorized_client"}))
     with pytest.raises(KeycloakError, match="refused"):
-        await kc.groups("client-")
+        await kc.group_page("client-", first=0, limit=10)
 
 
 async def test_retries_once_on_401_and_adds_new_role_before_deleting_stale():

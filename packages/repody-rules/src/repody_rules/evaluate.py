@@ -272,7 +272,16 @@ def _legacy_sum(node: Aggregate, env: Env) -> Decimal:
         rows = [r for r in rows if needle in str(_cell(r, node.filter_column) or "").casefold()]
     if node.fn == "count_rows_where":
         return Decimal(len(rows))
-    cells = (number(_cell(row, node.column)) for row in rows)
+
+    def _cell_num(raw: Any) -> Decimal | None:
+        if isinstance(raw, str) and env.reader.locale:
+            try:
+                return env.reader.amount(raw)
+            except ValueError:
+                return None
+        return number(raw)
+
+    cells = (_cell_num(_cell(row, node.column)) for row in rows)
     return sum((cell for cell in cells if cell is not None), Decimal(0))
 
 
@@ -377,6 +386,10 @@ def _close(a: Decimal, b: Decimal, tolerance: Tolerance) -> bool:
 
 
 def _equal(a: Any, b: Any, env: Env) -> bool:
+    if isinstance(a, Decimal) and isinstance(b, (int, float)) and not isinstance(b, bool):
+        b = number(b)
+    elif isinstance(b, Decimal) and isinstance(a, (int, float)) and not isinstance(a, bool):
+        a = number(a)
     if isinstance(a, Decimal) and isinstance(b, Decimal):
         return _close(a, b, env.tolerance or DEFAULT_TOLERANCE)
     if isinstance(a, str) and isinstance(b, str):

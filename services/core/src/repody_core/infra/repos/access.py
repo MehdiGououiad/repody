@@ -1,5 +1,6 @@
 """Core's public intake, decisions, and retention."""
 
+import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select, text
@@ -7,12 +8,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ids import new_id
+from repody_core.domain.errors import ConflictError, NotFoundError
 from repody_core.infra.models import AccessRequest, AccessRequestWindow
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.infra.repos.credits import CreditsRepo
 from repody_core.schemas.access import AccessRequestInput, AccessRequestView, AccessStatus
 from repody_core.schemas.credits import CreditGrantRequest
-from repody_core.schemas.errors import ConflictError, NotFoundError
 
 
 class AccessRepo:
@@ -106,24 +107,35 @@ class AccessRepo:
 
     async def claim_access_request_for_approval(
         self, request_id: str, *, lease_seconds: int = 120
-    ) -> AccessRequestView:
+    ) -> tuple[AccessRequestView, str]:
         """Transition ``new -> provisioning`` in a short DB txn so Keycloak HTTP holds no lock."""
         now = datetime.now(UTC)
+        token = secrets.token_hex(16)
         row = await self._pending_access_request(
             request_id, stale_before=now - timedelta(seconds=lease_seconds)
         )
         row.status = "provisioning"
         row.provisioning_started_at = now
+        row.lease_token = token
         await self._session.commit()
-        return AccessRequestView.model_validate(row)
+        return AccessRequestView.model_validate(row), token
 
-    async def release_access_request_claim(self, request_id: str) -> None:
+    async def release_access_request_claim(
+        self, request_id: str, *, lease_token: str | None = None
+    ) -> None:
+        if self._session.in_transaction():
+            await self._session.rollback()
         row = await self._session.get(
             AccessRequest, request_id, with_for_update=True, populate_existing=True
         )
-        if row is not None and row.status == "provisioning":
+        if (
+            row is not None
+            and row.status == "provisioning"
+            and (lease_token is None or row.lease_token == lease_token)
+        ):
             row.status = "new"
             row.provisioning_started_at = None
+            row.lease_token = None
         await self._session.commit()
 
     async def approve_access_request(
@@ -135,10 +147,18 @@ class AccessRepo:
         user_id: str,
         credits: int,
         invited: bool,
+        lease_token: str | None = None,
     ) -> AccessRequestView:
         row = await self._pending_access_request(request_id, allow_provisioning=True)
+        if (
+            lease_token is not None
+            and row.status == "provisioning"
+            and row.lease_token != lease_token
+        ):
+            raise ConflictError("The access request approval lease was superseded.")
         row.status, row.account_id = "approved", account_id
         row.provisioning_started_at = None
+        row.lease_token = None
         row.decided_by, row.decided_at = actor_sub, datetime.now(UTC)
         if credits:
             await self._credits.grant_credits_uncommitted(

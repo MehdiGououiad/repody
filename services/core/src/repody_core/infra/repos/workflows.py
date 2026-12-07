@@ -6,9 +6,9 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ids import new_id
+from repody_core.domain.errors import ConflictError, NotFoundError
 from repody_core.infra.models import Workflow, WorkflowVersion
 from repody_core.infra.repos.audit import AuditRepo
-from repody_core.schemas.errors import ConflictError, NotFoundError
 from repody_core.schemas.workflows import (
     UpdateWorkflowDraft,
     WorkflowDefinition,

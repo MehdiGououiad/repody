@@ -13,7 +13,7 @@ from repody_core.app.document_rules import (
     validate_documents_stage,
 )
 from repody_core.app.ports import CaseArtifactStorage
-from repody_core.schemas.errors import CoreError
+from repody_core.domain.errors import CoreError
 from repody_core.schemas.pipelines import IdpDocumentsStage
 from repody_rules import RULES_ENGINE_VERSION, Document
 

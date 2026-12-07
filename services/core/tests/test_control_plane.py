@@ -55,7 +55,8 @@ async def test_fraud_scan_submission_is_idempotent_and_serves_stage_results_and_
         )
         assert first.status_code == 202, first.text
         job = first.json()
-        assert first.headers["location"] == f"/v1/fraud/scans/{job['id']}"
+        assert first.headers["location"] == f"scans/{job['id']}"
+        assert first.url.join(first.headers["location"]).path == f"/v1/fraud/scans/{job['id']}"
         assert len(core_gateway.dispatched) == 1
         assert core_gateway.dispatched[0].stages[0].kind == "fraud_scan"
 

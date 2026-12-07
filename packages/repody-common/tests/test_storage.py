@@ -1,7 +1,7 @@
 """Unit tests for the shared S3ObjectStore adapter."""
 
 import io
-from typing import Any, BinaryIO
+from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
@@ -27,8 +27,6 @@ class _FakeS3Client:
         self.fail_create_with_owned = False
         self.last_body: _FakeBody | None = None
         self.reported_length: int | None = None
-        self.delete_batches: list[list[str]] = []
-        self.upload_content_type: str | None = None
         self.denied_key: str | None = None
 
     def head_bucket(self, **kwargs: Any) -> None:
@@ -51,27 +49,12 @@ class _FakeS3Client:
             raise ClientError({"Error": {"Code": "NoSuchBucket"}}, "PutObject")
         self.objects[(bucket, key)] = bytes(kwargs["Body"])
 
-    def upload_fileobj(
-        self,
-        file: BinaryIO,
-        bucket: str,
-        key: str,
-        **kwargs: dict[str, str],
-    ) -> None:
-        self.objects[(bucket, key)] = file.read()
-        self.upload_content_type = kwargs["ExtraArgs"]["ContentType"]
-
-    def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
+    def delete_object(self, **kwargs: Any) -> None:
         bucket = str(kwargs["Bucket"])
-        keys = [obj["Key"] for obj in kwargs["Delete"]["Objects"]]
-        self.delete_batches.append(keys)
-        errors = []
-        for key in keys:
-            if key == self.denied_key:
-                errors.append({"Key": key, "Code": "AccessDenied"})
-            else:
-                self.objects.pop((bucket, key), None)
-        return {"Errors": errors}
+        key = str(kwargs["Key"])
+        if bucket not in self.buckets:
+            raise ClientError({"Error": {"Code": "NoSuchBucket"}}, "DeleteObject")
+        self.objects.pop((bucket, key), None)
 
     def get_object(self, **kwargs: Any) -> dict[str, Any]:
         bucket = str(kwargs["Bucket"])
@@ -137,12 +120,11 @@ async def test_put_bytes_creates_missing_bucket_and_get_enforces_limits(
         await store.get_bytes("doc.bin", bucket="unauthorized")
 
 
-async def test_managed_upload_and_inaccurate_content_length(
+async def test_inaccurate_content_length_still_enforces_limit_and_delete_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store, fake = _make_store(monkeypatch)
-    await store.put_file("doc.pdf", io.BytesIO(b"pdf"), "application/pdf")
-    assert fake.upload_content_type == "application/pdf"
+    await store.put_bytes("doc.pdf", b"pdf", "application/pdf")
     assert await store.get_bytes("doc.pdf", max_bytes=3) == b"pdf"
 
     fake.reported_length = 1
@@ -151,17 +133,9 @@ async def test_managed_upload_and_inaccurate_content_length(
     assert fake.last_body is not None
     assert fake.last_body.closed_flag
 
-
-async def test_delete_keys_batches_and_returns_per_key_failures(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store, fake = _make_store(monkeypatch)
-    fake.denied_key = "doc-2"
-    keys = [f"doc-{i}" for i in range(1001)]
-
-    assert await store.delete_keys([]) == []
-    assert await store.delete_keys(keys) == [{"Key": "doc-2", "Code": "AccessDenied"}]
-    assert fake.delete_batches == [keys[:1000], keys[1000:]]
+    await store.delete_key("doc.pdf")
+    with pytest.raises(storage_mod.ObjectNotFoundError):
+        await store.get_bytes("doc.pdf")
 
 
 async def test_get_bytes_maps_missing_and_access_denied_errors(

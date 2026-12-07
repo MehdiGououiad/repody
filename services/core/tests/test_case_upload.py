@@ -6,7 +6,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 
-from repody_core.api.cases import MAX_CASE_BYTES
+from repody_core.api.cases import MAX_MULTIPART_BODY_BYTES
 from repody_core.api.deps import (
     get_case_storage,
     get_dispatcher,
@@ -33,7 +33,11 @@ async def test_case_upload_rejects_oversized_body_before_storage(core_store: Any
             "/v1/cases/with-files",
             data={"case": "{}"},
             files={
-                "files": ("oversized.pdf", b"0" * (MAX_CASE_BYTES + 128 * 1024), "application/pdf")
+                "files": (
+                    "oversized.pdf",
+                    b"0" * (MAX_MULTIPART_BODY_BYTES + 1),
+                    "application/pdf",
+                )
             },
         )
     assert response.status_code == 413

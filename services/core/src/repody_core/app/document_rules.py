@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from repody_common.contracts import MAX_IDP_REPORT_BYTES, ArtifactRef, IdpDocumentExtraction
 from repody_common.document_templates import DocumentDef
 from repody_core.app.ports import CaseArtifactStorage
-from repody_core.schemas.errors import CoreError
+from repody_core.domain.errors import CoreError
 from repody_core.schemas.pipelines import IdpExtractionStage
 from repody_core.schemas.workflows import WorkflowDefinition, WorkflowRuleCheck, WorkflowRuleChecks
 from repody_rules import RULES_ENGINE_VERSION, Definition, Document, RuleResult, describe, evaluate

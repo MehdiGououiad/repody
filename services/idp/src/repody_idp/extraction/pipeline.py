@@ -162,12 +162,6 @@ def _page_budget() -> _PageBudget:
     return _PageBudget(PAGES_IN_FLIGHT)
 
 
-@cache
-def document_slots() -> asyncio.Semaphore:
-    """Bound in-flight document loads and extractions in this worker process."""
-    return asyncio.Semaphore(max(1, get_settings().worker_concurrency))
-
-
 def _inspect_and_validate(
     doc: DocumentDef,
     data: bytes,
@@ -209,10 +203,10 @@ async def _check_read(
 ) -> client.Reply | None:
     """The second read's reply, or None when it failed (the first read stands, unconfirmed)."""
     ask = chat_fn or client.chat
-    parts, _ = await asyncio.to_thread(
-        nuextract.page_parts, data, mime, max_pages=max_pages, area=SECOND_READ_AREA
-    )
     try:
+        parts, _ = await asyncio.to_thread(
+            nuextract.page_parts, data, mime, max_pages=max_pages, area=SECOND_READ_AREA
+        )
         return await ask(_with_pages(request, parts))
     except Exception:
         log.warning("second_read_failed", exc_info=True)

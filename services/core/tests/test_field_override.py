@@ -3,7 +3,7 @@
 import pytest
 
 from repody_core.app.approvals import apply_field_override
-from repody_core.schemas.errors import InvalidInputError
+from repody_core.domain.errors import InvalidInputError
 
 _DATA = {
     "invoice": {"total": "120.00", "line_items": [{"amount": "100.00"}, {"amount": "20.00"}]},

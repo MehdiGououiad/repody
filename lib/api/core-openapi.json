@@ -101,29 +101,6 @@
         "summary": "Get Entitlements",
         "description": "Return the verified offline Ed25519 license state and active modules.",
         "operationId": "get_entitlements_v1_platform_entitlements_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -145,7 +122,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/v1/platform/me": {
@@ -156,29 +138,6 @@
         "summary": "Get Actor",
         "description": "Return the caller's subject and platform capabilities.",
         "operationId": "get_actor_v1_platform_me_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -200,7 +159,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/v1/platform/summary": {
@@ -211,29 +175,6 @@
         "summary": "Get Platform Summary",
         "description": "Return operational case/approval/audit counts and verified license status.",
         "operationId": "get_platform_summary_v1_platform_summary_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -255,7 +196,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/v1/cases": {
@@ -308,7 +254,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 256
                 },
                 {
                   "type": "null"
@@ -338,22 +285,6 @@
               "minimum": 0,
               "default": 0,
               "title": "Offset"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -390,24 +321,6 @@
         "security": [
           {
             "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "requestBody": {
@@ -464,23 +377,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Case Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -528,6 +427,8 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Case Id"
             }
           },
@@ -537,23 +438,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Artifact Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -587,38 +474,15 @@
         "summary": "Upload Case",
         "description": "Create a case and store its source documents in the configured bucket.",
         "operationId": "upload_case_v1_cases_with_files_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
         "requestBody": {
-          "required": true,
           "content": {
             "multipart/form-data": {
               "schema": {
                 "$ref": "#/components/schemas/Body_upload_case_v1_cases_with_files_post"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "201": {
@@ -640,7 +504,12 @@
           "422": {
             "description": "Case metadata or the multipart fields are invalid."
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/v1/cases/{case_id}/pipelines": {
@@ -663,23 +532,32 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Case Id"
             }
           },
           {
-            "name": "x-dev-user",
-            "in": "header",
+            "name": "limit",
+            "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
             }
           }
         ],
@@ -729,23 +607,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Case Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -806,23 +670,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Pipeline Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -870,23 +720,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Pipeline Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -971,22 +807,6 @@
               "title": "For New Case"
             },
             "description": "Only workflows for the account a new case would use."
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "responses": {
@@ -1025,24 +845,6 @@
         "security": [
           {
             "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "requestBody": {
@@ -1086,38 +888,15 @@
         ],
         "summary": "Check Rules",
         "operationId": "check_rules_v1_workflows_check_rules_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkflowDefinition-Input"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -1140,7 +919,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/v1/workflows/{workflow_id}": {
@@ -1162,23 +946,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Workflow Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -1223,23 +993,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Workflow Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -1279,23 +1035,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Workflow Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -1352,23 +1094,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Workflow Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -1425,23 +1153,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Workflow Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -1499,6 +1213,8 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Workflow Id"
             }
           },
@@ -1517,22 +1233,6 @@
                 }
               ],
               "title": "Idempotency-Key"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -1601,6 +1301,8 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Workflow Id"
             }
           },
@@ -1610,23 +1312,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "minimum": 1,
               "title": "Version"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -1708,22 +1395,6 @@
               "default": 0,
               "title": "Offset"
             }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "responses": {
@@ -1773,22 +1444,6 @@
               "minLength": 1,
               "maxLength": 128,
               "title": "Idempotency-Key"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -1865,22 +1520,6 @@
               "default": 50,
               "title": "Limit"
             }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "responses": {
@@ -1930,22 +1569,6 @@
               "maxLength": 64,
               "pattern": "^client-[a-z0-9][a-z0-9-]*$",
               "title": "Account Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -2020,22 +1643,6 @@
               "default": 50,
               "title": "Limit"
             }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "responses": {
@@ -2083,22 +1690,6 @@
               "maxLength": 64,
               "pattern": "^client-[a-z0-9][a-z0-9-]*$",
               "title": "Account Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -2170,22 +1761,6 @@
               "pattern": "^[A-Za-z0-9:_-]{1,128}$",
               "title": "User Id"
             }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "requestBody": {
@@ -2254,22 +1829,6 @@
               "pattern": "^[A-Za-z0-9:_-]{1,128}$",
               "title": "User Id"
             }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "responses": {
@@ -2322,22 +1881,6 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9:_-]{1,128}$",
               "title": "User Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -2406,22 +1949,6 @@
               "minimum": 1,
               "default": 50,
               "title": "Limit"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -2560,22 +2087,6 @@
               "default": 0,
               "title": "Offset"
             }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "responses": {
@@ -2628,22 +2139,6 @@
               "type": "string",
               "maxLength": 64,
               "title": "Request Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -2703,22 +2198,6 @@
               "type": "string",
               "maxLength": 64,
               "title": "Request Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -2786,22 +2265,6 @@
               ],
               "title": "Idempotency-Key"
             }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "requestBody": {
@@ -2856,23 +2319,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Job Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -2944,7 +2393,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 256
                 },
                 {
                   "type": "null"
@@ -2990,22 +2440,6 @@
               "minimum": 0,
               "default": 0,
               "title": "Offset"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -3053,23 +2487,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Analysis Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -3117,6 +2537,8 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Analysis Id"
             }
           },
@@ -3126,23 +2548,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Artifact Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -3231,22 +2639,6 @@
               "default": 0,
               "title": "Offset"
             }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "responses": {
@@ -3282,24 +2674,6 @@
         "security": [
           {
             "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
           }
         ],
         "requestBody": {
@@ -3356,23 +2730,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Approval Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -3420,23 +2780,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Approval Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -3494,23 +2840,9 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "title": "Approval Id"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -3569,7 +2901,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 128
                 },
                 {
                   "type": "null"
@@ -3588,22 +2921,6 @@
               "minimum": 1,
               "default": 200,
               "title": "Limit"
-            }
-          },
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
             }
           }
         ],
@@ -3643,29 +2960,6 @@
         "summary": "Verify Audit Chain",
         "description": "Verify SHA-256 hash-chain integrity across all stored audit events.",
         "operationId": "verify_audit_chain_v1_audit_events_verify_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3687,7 +2981,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     }
   },
@@ -5725,6 +5024,7 @@
           },
           "note": {
             "type": "string",
+            "maxLength": 4000,
             "title": "Note",
             "default": ""
           },
@@ -6126,11 +5426,13 @@
         "properties": {
           "case_id": {
             "type": "string",
+            "maxLength": 128,
             "minLength": 1,
             "title": "Case Id"
           },
           "stage_name": {
             "type": "string",
+            "maxLength": 128,
             "minLength": 1,
             "title": "Stage Name"
           },
@@ -6933,6 +6235,7 @@
         "properties": {
           "field_path": {
             "type": "string",
+            "maxLength": 256,
             "minLength": 1,
             "title": "Field Path"
           },
@@ -6941,6 +6244,7 @@
           },
           "reason": {
             "type": "string",
+            "maxLength": 2000,
             "minLength": 1,
             "title": "Reason"
           }
@@ -8034,10 +7338,12 @@
               "$ref": "#/components/schemas/FieldOverrideInput"
             },
             "type": "array",
+            "maxItems": 100,
             "title": "Overrides"
           },
           "note": {
             "type": "string",
+            "maxLength": 4000,
             "title": "Note",
             "default": ""
           }

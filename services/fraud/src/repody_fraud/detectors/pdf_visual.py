@@ -124,6 +124,7 @@ def _inspect_page_objects(
     width, height = page.get_size()
     page_area = max(1.0, width * height)
     seen_texts: list[_TextRecord] = []
+    dark_backgrounds: list[tuple[float, float, float, float]] = []
     covered_hits: list[dict[str, Any]] = []
     covered_indices: set[int] = set()
     has_full_page_image = False
@@ -141,6 +142,7 @@ def _inspect_page_objects(
                 i_left, i_bottom, i_right, i_top = bounds
                 if (max(0.0, i_right - i_left) * max(0.0, i_top - i_bottom)) / page_area >= 0.60:
                     has_full_page_image = True
+                dark_backgrounds.append(bounds)
                 continue
 
             if obj_type == raw.FPDF_PAGEOBJ_TEXT:
@@ -161,19 +163,27 @@ def _inspect_page_objects(
                 )
                 continue
 
-            if obj_type == raw.FPDF_PAGEOBJ_PATH and _is_opaque_filled_path(obj, bounds, page_area):
-                for idx, rec in enumerate(seen_texts):
-                    if idx in covered_indices or rec.render_mode == _TEXT_RENDER_INVISIBLE:
-                        continue
-                    if _overlaps_meaningfully(rec.bounds, bounds):
-                        covered_indices.add(idx)
-                        covered_hits.append(
-                            {
-                                "page": page_number,
-                                "covered_text": rec.text[:80],
-                                "bbox": list(_norm_bbox(rec.bounds, width, height)),
-                            }
-                        )
+            if obj_type == raw.FPDF_PAGEOBJ_PATH:
+                rgba = _read_fill_rgba(obj)
+                if (
+                    rgba is not None
+                    and rgba[3] >= _MIN_OPAQUE_ALPHA
+                    and min(rgba[0], rgba[1], rgba[2]) < _WHITE_RGB_THRESHOLD
+                ):
+                    dark_backgrounds.append(bounds)
+                if _is_opaque_filled_path(obj, bounds, page_area):
+                    for idx, rec in enumerate(seen_texts):
+                        if idx in covered_indices or rec.render_mode == _TEXT_RENDER_INVISIBLE:
+                            continue
+                        if _overlaps_meaningfully(rec.bounds, bounds):
+                            covered_indices.add(idx)
+                            covered_hits.append(
+                                {
+                                    "page": page_number,
+                                    "covered_text": rec.text[:80],
+                                    "bbox": list(_norm_bbox(rec.bounds, width, height)),
+                                }
+                            )
 
     hidden_hits: list[dict[str, Any]] = []
     for rec in seen_texts:
@@ -189,6 +199,7 @@ def _inspect_page_objects(
             and rec.fill_rgba[0] >= _WHITE_RGB_THRESHOLD
             and rec.fill_rgba[1] >= _WHITE_RGB_THRESHOLD
             and rec.fill_rgba[2] >= _WHITE_RGB_THRESHOLD
+            and not any(_overlaps_meaningfully(rec.bounds, bg) for bg in dark_backgrounds)
         ):
             reason = "white_fill_text"
         if reason is not None:

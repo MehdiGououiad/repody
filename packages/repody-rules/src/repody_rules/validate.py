@@ -380,7 +380,7 @@ def _validate_definition_header(definition: Definition) -> list[Issue]:
 
 
 def _validate_rule_issues(rule: Any, schema: Schema) -> list[Issue]:
-    # Names resolve against every document, as in 1.0 (evaluation reads only appliesTo's).
+    # As in 1.0, cross-document rules may read fields from any document regardless of applies_to.
     scope = Scope(schema, list(schema.documents))
     found: list[Found] = []
     if not rule.conditions:

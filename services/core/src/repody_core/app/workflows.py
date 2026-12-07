@@ -6,7 +6,7 @@ from repody_common.contracts import MAX_TASK_PAYLOAD_BYTES
 from repody_common.document_templates import DocumentDef
 from repody_core.app.document_rules import validate_workflow
 from repody_core.app.ports import WorkflowStore
-from repody_core.schemas.errors import ConflictError, CoreError, NotFoundError
+from repody_core.domain.errors import ConflictError, CoreError, NotFoundError
 from repody_core.schemas.pipelines import (
     IdpDocumentAssignment,
     IdpWorkflowStageRequest,

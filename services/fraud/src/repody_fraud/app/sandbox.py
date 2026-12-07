@@ -191,7 +191,9 @@ def _wait_for_child(
         if receiver in ready:
             message: tuple[str, Any, str | None] | None = None
             with contextlib.suppress(EOFError):  # EOF: the child died before answering
-                message = pickle.loads(receiver.recv_bytes())  # noqa: S301 - internal forkserver pipe
+                message = pickle.loads(  # noqa: S301 - internal forkserver pipe
+                    receiver.recv_bytes(maxlength=limits.ipc_max_bytes + 4096)
+                )
             return message, None, True
         rss = _child_rss_bytes(process.pid)
         if rss is not None and rss > rss_limit_bytes:

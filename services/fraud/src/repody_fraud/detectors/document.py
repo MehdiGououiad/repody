@@ -12,7 +12,7 @@ from threading import Lock
 
 import pikepdf
 import pypdfium2 as pdfium
-from PIL import Image
+from PIL import Image, ImageOps
 
 from repody_common.contracts import ArtifactRef
 from repody_fraud.detectors.intake import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, file_type
@@ -110,9 +110,11 @@ def _image_preview(data: bytes) -> GeneratedEvidence:
                 ratio = math.sqrt(_PREVIEW_PAGE_PIXELS / (width * height))
                 size = (max(1, int(width * ratio)), max(1, int(height * ratio)))
                 img.draft("RGB", size)  # JPEG decodes at a lower scale: no full-size bitmap
-                rgb = img.convert("RGB").resize(size, Image.Resampling.LANCZOS)
+                upright = ImageOps.exif_transpose(img)
+                rgb = upright.convert("RGB").resize(size, Image.Resampling.LANCZOS)
             else:
-                rgb = img.convert("RGB")
+                upright = ImageOps.exif_transpose(img)
+                rgb = upright.convert("RGB")
             with rgb:
                 return _preview(rgb, 1)
     except Image.DecompressionBombError as exc:
@@ -121,11 +123,21 @@ def _image_preview(data: bytes) -> GeneratedEvidence:
         raise ValueError("The image can't be read.") from exc
 
 
+def _is_inside_pdf_comment(data: bytes, offset: int) -> bool:
+    """Return True if ``offset`` lies on a PDF ``%`` comment line."""
+    line_start = max(data.rfind(b"\n", 0, offset), data.rfind(b"\r", 0, offset)) + 1
+    return b"%" in data[line_start:offset]
+
+
 def _skip_stream(data: bytes, stream_at: int) -> int:
     after = stream_at + 6
     eol = 2 if data[after : after + 2] == b"\r\n" else 1 if data[after : after + 1] == b"\n" else 0
     preceded_ok = stream_at == 0 or data[stream_at - 1] in _STREAM_PRECEDING_BYTES
-    if not preceded_ok or eol == 0:
+    if not preceded_ok or eol == 0 or _is_inside_pdf_comment(data, stream_at):
+        return after
+    # A valid PDF stream immediately follows a stream dictionary (`>>`).
+    preceding = data[max(0, stream_at - 32) : stream_at].rstrip()
+    if not preceding.endswith(b">>"):
         return after
     body = after + eol
     declared = list(_DIRECT_LENGTH_RE.finditer(data[max(0, stream_at - 256) : stream_at]))
@@ -189,7 +201,7 @@ def load_document(
     """Read a PDF or an image once. Raises ``ValueError`` for a file that can't be read."""
     if not data:
         raise ValueError("The document is empty.")
-    sha256 = hashlib.sha256(data).hexdigest()
+    sha256 = artifact.sha256 or hashlib.sha256(data).hexdigest()
     if file_type(data) == "pdf":  # the bytes decide, not the declared MIME type
         try:
             page_count, previews = _pdf_previews(

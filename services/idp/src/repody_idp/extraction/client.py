@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
+import httpx
 from openai import AsyncOpenAI
 
+from repody_idp.extraction.errors import ModelRequestError
 from repody_idp.settings import get_settings
 
 
@@ -23,7 +25,7 @@ def _client() -> AsyncOpenAI:
     return AsyncOpenAI(
         base_url=settings.inference_base_url,
         api_key=settings.inference_api_key.get_secret_value() or "unused",
-        timeout=settings.inference_timeout_seconds,
+        timeout=httpx.Timeout(settings.inference_timeout_seconds, connect=10.0, write=30.0),
         max_retries=0,
     )
 
@@ -38,6 +40,8 @@ async def chat(request: dict[str, Any]) -> Reply:
     """The first choice of ``chat.completions.create(**request)`` from the NuExtract server."""
     async with _slots():
         response = await _client().chat.completions.create(**request)
+    if not response.choices:
+        raise ModelRequestError("The model server returned no completion choices.")
     choice = response.choices[0]
     return Reply(
         text=(choice.message.content or "").strip(),

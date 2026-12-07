@@ -9,13 +9,18 @@ from fastapi import (
     Form,
     Header,
     HTTPException,
+    Path,
     Query,
     Response,
     UploadFile,
 )
 
 from repody_common.contracts import FraudSeverity
-from repody_core.api.cases import MAX_CASE_BYTES, MAX_CASE_FILES, read_case_uploads
+from repody_core.api.cases import (
+    MAX_CASE_FILES,
+    MAX_MULTIPART_BODY_BYTES,
+    read_case_uploads,
+)
 from repody_core.api.deps import DispatcherDep, EntitlementDep, StorageDep, StoreDep, require
 from repody_core.app import fraud as app_fraud
 from repody_core.domain.identity import CoreUser
@@ -27,6 +32,7 @@ from repody_core.schemas.fraud import (
 )
 
 router = APIRouter(prefix="/fraud", tags=["fraud"])
+ResourceId = Annotated[str, Path(min_length=1, max_length=128)]
 
 
 def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
@@ -51,7 +57,7 @@ def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
         415: {"description": "An uploaded file type is unsupported."},
         422: {"description": "A source document is required, or the scan input is invalid."},
     },
-    max_body_size=MAX_CASE_BYTES + 64 * 1024,  # NOSONAR(S930)
+    max_body_size=MAX_MULTIPART_BODY_BYTES,  # NOSONAR(S930)
 )
 async def submit_fraud_scan(
     response: Response,
@@ -86,13 +92,14 @@ async def submit_fraud_scan(
         idempotency_key=idempotency_key,
         is_platform_admin=user.is_platform_admin,
     )
-    response.headers["Location"] = f"/v1/fraud/scans/{job.id}"
+    # Relative reference resolves cleanly behind both direct Core URLs and the web proxy.
+    response.headers["Location"] = f"scans/{job.id}"
     return job
 
 
 @router.get("/scans/{job_id}")
 async def get_fraud_scan_job(
-    job_id: str,
+    job_id: ResourceId,
     store: StoreDep,
     user: Annotated[CoreUser, require("case:read")],
 ) -> FraudScanJobResponse:
@@ -105,7 +112,7 @@ async def list_fraud_analyses(
     store: StoreDep,
     user: Annotated[CoreUser, require("case:read")],
     severity: Annotated[FraudSeverity | None, Query()] = None,
-    q: Annotated[str | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=256)] = None,
     requires_four_eyes: Annotated[bool | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -124,7 +131,7 @@ async def list_fraud_analyses(
 
 @router.get("/analyses/{analysis_id}")
 async def get_fraud_analysis(
-    analysis_id: str,
+    analysis_id: ResourceId,
     store: StoreDep,
     user: Annotated[CoreUser, require("case:read")],
 ) -> FraudAnalysisDetail:
@@ -136,8 +143,8 @@ async def get_fraud_analysis(
 
 @router.get("/analyses/{analysis_id}/artifacts/{artifact_id}")
 async def download_fraud_artifact(
-    analysis_id: str,
-    artifact_id: str,
+    analysis_id: ResourceId,
+    artifact_id: ResourceId,
     store: StoreDep,
     storage: StorageDep,
     user: Annotated[CoreUser, require("case:read")],

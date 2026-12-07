@@ -1,19 +1,14 @@
 """Four-Eyes (Maker-Checker) approval schemas."""
 
+import json
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from repody_common.contracts import FourEyesDecision
-
-ApprovalStatus = Literal[
-    "waiting_maker",
-    "waiting_checker",
-    "approved",
-    "rejected",
-    "returned_to_maker",
-]
+from repody_core.domain.lifecycle import ApprovalState as ApprovalStatus
+from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES
 
 ApprovalStatusFilter = ApprovalStatus | Literal["pending_maker"]
 
@@ -21,31 +16,41 @@ ApprovalStatusFilter = ApprovalStatus | Literal["pending_maker"]
 class FieldOverrideInput(BaseModel):
     """Human field correction proposed during Maker review."""
 
-    field_path: str = Field(min_length=1)
+    field_path: str = Field(min_length=1, max_length=256)
     after_value: Any
-    reason: str = Field(min_length=1)
+    reason: str = Field(min_length=1, max_length=2000)
 
 
 class CreateApprovalRequest(BaseModel):
     """Open a Four-Eyes approval checkpoint for a case."""
 
-    case_id: str = Field(min_length=1)
-    stage_name: str = Field(min_length=1)
+    case_id: str = Field(min_length=1, max_length=128)
+    stage_name: str = Field(min_length=1, max_length=128)
     payload_snapshot: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("payload_snapshot")
+    @classmethod
+    def _bound_payload_snapshot(cls, value: dict[str, Any]) -> dict[str, Any]:
+        encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        if len(encoded) > MAX_INPUT_PAYLOAD_BYTES:
+            raise ValueError(
+                f"payload_snapshot exceeds the {MAX_INPUT_PAYLOAD_BYTES // 1024} KiB limit."
+            )
+        return value
 
 
 class MakerSubmitRequest(BaseModel):
     """Maker review submission (with optional audited field overrides)."""
 
-    overrides: list[FieldOverrideInput] = Field(default_factory=list)
-    note: str = ""
+    overrides: list[FieldOverrideInput] = Field(default_factory=list, max_length=100)
+    note: str = Field(default="", max_length=4000)
 
 
 class CheckerDecisionRequest(BaseModel):
     """Independent Checker decision (must be a distinct actor from Maker)."""
 
     decision: FourEyesDecision
-    note: str = ""
+    note: str = Field(default="", max_length=4000)
     expected_updated_at: datetime | None = None
 
 
@@ -83,11 +88,8 @@ class ApprovalTaskResponse(BaseModel):
     overrides: list[FieldOverrideResponse] = Field(default_factory=list)
 
 
-ApprovalOut = ApprovalTaskResponse
-
-
 class ApprovalListResponse(BaseModel):
     """Paginated list of Four-Eyes approval tasks ordered newest first."""
 
-    items: list[ApprovalOut]
+    items: list[ApprovalTaskResponse]
     total: int

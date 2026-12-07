@@ -3310,9 +3310,7 @@ export interface operations {
     get_entitlements_v1_platform_entitlements_get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3341,9 +3339,7 @@ export interface operations {
     get_actor_v1_platform_me_get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3372,9 +3368,7 @@ export interface operations {
     get_platform_summary_v1_platform_summary_get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3408,9 +3402,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3439,9 +3431,7 @@ export interface operations {
     create_case_v1_cases_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3474,9 +3464,7 @@ export interface operations {
     get_case_v1_cases__case_id__get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 case_id: string;
             };
@@ -3507,9 +3495,7 @@ export interface operations {
     download_case_artifact_v1_cases__case_id__artifacts__artifact_id__get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 case_id: string;
                 artifact_id: string;
@@ -3541,9 +3527,7 @@ export interface operations {
     upload_case_v1_cases_with_files_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3587,10 +3571,11 @@ export interface operations {
     };
     list_case_pipelines_v1_cases__case_id__pipelines_get: {
         parameters: {
-            query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
+            query?: {
+                limit?: number;
+                offset?: number;
             };
+            header?: never;
             path: {
                 case_id: string;
             };
@@ -3621,9 +3606,7 @@ export interface operations {
     start_pipeline_v1_cases__case_id__pipelines_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 case_id: string;
             };
@@ -3665,9 +3648,7 @@ export interface operations {
     get_pipeline_v1_pipelines__pipeline_id__get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 pipeline_id: string;
             };
@@ -3698,9 +3679,7 @@ export interface operations {
     cancel_pipeline_v1_pipelines__pipeline_id__cancel_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 pipeline_id: string;
             };
@@ -3737,9 +3716,7 @@ export interface operations {
                 /** @description Only workflows for the account a new case would use. */
                 for_new_case?: boolean;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3768,9 +3745,7 @@ export interface operations {
     create_workflow_v1_workflows_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3803,9 +3778,7 @@ export interface operations {
     check_rules_v1_workflows_check_rules_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3838,9 +3811,7 @@ export interface operations {
     get_workflow_v1_workflows__workflow_id__get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 workflow_id: string;
             };
@@ -3871,9 +3842,7 @@ export interface operations {
     archive_workflow_v1_workflows__workflow_id__delete: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 workflow_id: string;
             };
@@ -3902,9 +3871,7 @@ export interface operations {
     update_workflow_v1_workflows__workflow_id__draft_put: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 workflow_id: string;
             };
@@ -3939,9 +3906,7 @@ export interface operations {
     duplicate_workflow_v1_workflows__workflow_id__duplicate_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 workflow_id: string;
             };
@@ -3976,9 +3941,7 @@ export interface operations {
     publish_workflow_v1_workflows__workflow_id__publish_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 workflow_id: string;
             };
@@ -4015,7 +3978,6 @@ export interface operations {
             query?: never;
             header?: {
                 "Idempotency-Key"?: string | null;
-                "x-dev-user"?: string | null;
             };
             path: {
                 workflow_id: string;
@@ -4078,9 +4040,7 @@ export interface operations {
     get_workflow_version_v1_workflows__workflow_id__versions__version__get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 workflow_id: string;
                 version: number;
@@ -4116,9 +4076,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -4149,7 +4107,6 @@ export interface operations {
             query?: never;
             header: {
                 "Idempotency-Key": string;
-                "x-dev-user"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4193,9 +4150,7 @@ export interface operations {
                 offset?: number;
                 limit?: number;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -4224,9 +4179,7 @@ export interface operations {
     ensure_tenant_v1_admin_tenants__account_id__put: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 account_id: string;
             };
@@ -4260,9 +4213,7 @@ export interface operations {
                 offset?: number;
                 limit?: number;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 account_id: string;
             };
@@ -4293,9 +4244,7 @@ export interface operations {
     invite_member_v1_admin_tenants__account_id__members_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 account_id: string;
             };
@@ -4330,9 +4279,7 @@ export interface operations {
     remove_member_v1_admin_tenants__account_id__members__user_id__delete: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 account_id: string;
                 user_id: string;
@@ -4362,9 +4309,7 @@ export interface operations {
     change_member_v1_admin_tenants__account_id__members__user_id__patch: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 account_id: string;
                 user_id: string;
@@ -4400,9 +4345,7 @@ export interface operations {
     reset_member_password_v1_admin_tenants__account_id__members__user_id__password_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 account_id: string;
                 user_id: string;
@@ -4437,9 +4380,7 @@ export interface operations {
                 account_id?: string | null;
                 limit?: number;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -4526,9 +4467,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -4557,9 +4496,7 @@ export interface operations {
     approve_v1_admin_requests__request_id__approve_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 request_id: string;
             };
@@ -4594,9 +4531,7 @@ export interface operations {
     decline_v1_admin_requests__request_id__decline_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 request_id: string;
             };
@@ -4633,7 +4568,6 @@ export interface operations {
             query?: never;
             header?: {
                 "Idempotency-Key"?: string | null;
-                "x-dev-user"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -4679,9 +4613,7 @@ export interface operations {
     get_fraud_scan_job_v1_fraud_scans__job_id__get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 job_id: string;
             };
@@ -4718,9 +4650,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -4749,9 +4679,7 @@ export interface operations {
     get_fraud_analysis_v1_fraud_analyses__analysis_id__get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 analysis_id: string;
             };
@@ -4782,9 +4710,7 @@ export interface operations {
     download_fraud_artifact_v1_fraud_analyses__analysis_id__artifacts__artifact_id__get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 analysis_id: string;
                 artifact_id: string;
@@ -4820,9 +4746,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -4851,9 +4775,7 @@ export interface operations {
     create_approval_v1_approvals_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -4886,9 +4808,7 @@ export interface operations {
     get_approval_v1_approvals__approval_id__get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 approval_id: string;
             };
@@ -4919,9 +4839,7 @@ export interface operations {
     submit_maker_review_v1_approvals__approval_id__make_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 approval_id: string;
             };
@@ -4956,9 +4874,7 @@ export interface operations {
     submit_checker_decision_v1_approvals__approval_id__check_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path: {
                 approval_id: string;
             };
@@ -4996,9 +4912,7 @@ export interface operations {
                 case_id?: string | null;
                 limit?: number;
             };
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -5027,9 +4941,7 @@ export interface operations {
     verify_audit_chain_v1_audit_events_verify_get: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };

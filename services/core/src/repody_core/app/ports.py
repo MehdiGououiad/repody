@@ -1,5 +1,6 @@
 """Protocol ports for persistence, durable orchestration, and child stage execution."""
 
+from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -110,9 +111,11 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
 
     async def claim_access_request_for_approval(
         self, request_id: str, *, lease_seconds: int = 120
-    ) -> AccessRequestView: ...
+    ) -> tuple[AccessRequestView, str]: ...
 
-    async def release_access_request_claim(self, request_id: str) -> None: ...
+    async def release_access_request_claim(
+        self, request_id: str, *, lease_token: str | None = None
+    ) -> None: ...
 
     async def approve_access_request(
         self,
@@ -123,6 +126,7 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         user_id: str,
         credits: int,
         invited: bool,
+        lease_token: str | None = None,
     ) -> AccessRequestView: ...
 
     async def decline_access_request(
@@ -231,6 +235,8 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         case_id: str,
         *,
         account: str | None,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[PipelineRunResponse]: ...
 
     async def count_recent_fraud_scans(
@@ -329,11 +335,15 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         self, *, actor_sub: str, account_id: str, group_id: str, created: bool
     ) -> None: ...
 
+    def read_only_snapshot(self) -> AbstractAsyncContextManager[None]: ...
+
     async def acquire_tenant_member_lease(
         self, user_id: str, *, lease_seconds: int = 30
-    ) -> None: ...
+    ) -> str: ...
 
-    async def release_tenant_member_lease(self, user_id: str) -> None: ...
+    async def release_tenant_member_lease(
+        self, user_id: str, *, lease_token: str | None = None
+    ) -> None: ...
 
     async def audit_tenant_member_change(
         self,

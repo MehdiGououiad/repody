@@ -95,42 +95,39 @@ def _render_page_pil(page: pdfium.PdfPage, area: float) -> Image.Image:
         return bitmap.to_pil().convert("RGB")
 
 
-def _render_chunk(
-    data: bytes, start: int, end: int, *, area: float
-) -> tuple[int, list[Image.Image]]:
-    """Render a small slice of PDF pages to PIL under ``_PDFIUM``, then release the lock."""
-    images: list[Image.Image] = []
-    with _PDFIUM, closing(pdfium.PdfDocument(data)) as pdf:
-        total = len(pdf)
-        stop = min(total, end)
-        for index in range(start, stop):
-            with closing(pdf[index]) as page:
-                images.append(_render_page_pil(page, area))
-    return total, images
-
-
 def pdf_page_parts(
     data: bytes, *, max_pages: int | None, area: float = 1.0
 ) -> tuple[list[dict[str, Any]], int]:
-    """Render PDF pages in bounded chunks, releasing ``_PDFIUM`` before PNG encoding."""
-    with _PDFIUM, closing(pdfium.PdfDocument(data)) as pdf:
-        total = len(pdf)
-    count = min(total, max_pages or total)
+    """Open the PDF once and render pages in chunks, releasing ``_PDFIUM`` before PNG encoding."""
     parts: list[dict[str, Any]] = []
-    for start in range(0, count, _RENDER_CHUNK_PAGES):
-        _, chunk_images = _render_chunk(
-            data, start, min(count, start + _RENDER_CHUNK_PAGES), area=area
-        )
-        for img in chunk_images:
-            with img:
-                parts.append(image_part(img))
+    with _PDFIUM:
+        pdf = pdfium.PdfDocument(data)
+        total = len(pdf)
+    count = total if max_pages is None else min(total, max(0, max_pages))
+    try:
+        for start in range(0, count, _RENDER_CHUNK_PAGES):
+            stop = min(count, start + _RENDER_CHUNK_PAGES)
+            chunk_images: list[Image.Image] = []
+            with _PDFIUM:
+                for index in range(start, stop):
+                    with closing(pdf[index]) as page:
+                        chunk_images.append(_render_page_pil(page, area))
+            for img in chunk_images:
+                with img:
+                    parts.append(image_part(img))
+    finally:
+        with _PDFIUM:
+            pdf.close()
     return parts, total
 
 
 def open_image(data: bytes) -> Image.Image:
     """Decode an uploaded image upright by EXIF orientation with transparency composited on white."""
-    with Image.open(io.BytesIO(data)) as image:
-        scale = (MAX_RENDER_PIXELS / max(1, image.width * image.height)) ** 0.5
+    with Image.open(io.BytesIO(data), formats=IMAGE_FORMATS) as image:
+        scale = min(
+            (MAX_RENDER_PIXELS / max(1, image.width * image.height)) ** 0.5,
+            MAX_RENDER_DIM / max(1, image.width, image.height),
+        )
         if scale < 1:
             image.thumbnail((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
         upright = ImageOps.exif_transpose(image)
@@ -149,8 +146,8 @@ def model_image(image: Image.Image, area: float = 1.0) -> Image.Image:
 
 
 def image_part(image: Image.Image) -> dict[str, Any]:
-    """Encode a Pillow image as an OpenAI PNG ``image_url`` data URL."""
+    """Encode a Pillow image as an OpenAI PNG ``image_url`` data URL (fast compress_level=1)."""
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
+    image.save(buffer, format="PNG", compress_level=1)
     url = f"data:image/png;base64,{base64.b64encode(buffer.getvalue()).decode()}"
     return {"type": "image_url", "image_url": {"url": url}}

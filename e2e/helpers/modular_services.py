@@ -194,7 +194,6 @@ def run_core(port: int, modules: tuple[ModuleId, ...]) -> None:
 
     from repody_core.api import deps
     from repody_core.infra import db
-    from repody_core.infra.storage import get_case_storage
     from repody_core.main import create_app
     from repody_fraud.app.service import FraudService
 
@@ -224,7 +223,7 @@ def run_core(port: int, modules: tuple[ModuleId, ...]) -> None:
     app.dependency_overrides[deps.get_store] = lambda: core_store
     app.dependency_overrides[deps.get_dispatcher] = lambda: dispatcher
     app.dependency_overrides[deps.get_publisher] = lambda: dispatcher
-    app.dependency_overrides[get_case_storage] = lambda: storage
+    app.dependency_overrides[deps.get_case_storage] = lambda: storage
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 
@@ -238,7 +237,7 @@ def main() -> None:
     args = parser.parse_args()
 
     raw_mods = [m.strip() for m in args.modules.split(",") if m.strip()]
-    valid = tuple(m for m in raw_mods if m in ("idp", "fraud", "operator"))
+    valid = tuple(m for m in raw_mods if m in ("idp", "fraud"))
     run_core(args.port, valid or ("idp", "fraud"))  # type: ignore[arg-type]
 
 

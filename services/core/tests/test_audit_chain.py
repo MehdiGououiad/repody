@@ -8,14 +8,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_core.app.approvals import verify_stored_audit_chain
-from repody_core.infra.auth import CoreUser
-from repody_core.schemas.hashing import (
+from repody_core.domain.hashing import (
     GENESIS_HASH,
     AuditChainItem,
     canonical_sha256,
     compute_event_hash,
     verify_audit_chain,
 )
+from repody_core.infra.auth import CoreUser
 from repody_core.settings import CoreSettings
 
 

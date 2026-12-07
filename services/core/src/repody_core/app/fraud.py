@@ -9,13 +9,13 @@ from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_core.app import cases as app_cases
 from repody_core.app import pipelines as app_pipelines
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
-from repody_core.schemas.cases import CreateCaseRequest
-from repody_core.schemas.errors import (
+from repody_core.domain.errors import (
     CoreError,
     DuplicatePipelineSubmissionError,
     ForbiddenError,
     NotFoundError,
 )
+from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.fraud import (
     FraudAnalysisDetail,
     FraudAnalysisListResponse,
