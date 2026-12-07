@@ -74,11 +74,17 @@ if (!enabled.length || requested.some((name) => ![...modules, "oidc"].includes(n
   fail("Set COMPOSE_PROFILES to idp, fraud, or idp,fraud.");
 }
 
+function parsePort(raw, fallback) {
+  const parsed = Number.parseInt(String(raw ?? ""), 10);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : fallback;
+}
+
 const settings = { ...parseEnvFile(envFile), ...process.env };
 const model = { ...parseEnvFile(llamaPaths), ...process.env };
-const webPort = settings.WEB_PORT || "3000";
-const corePort = settings.CORE_PORT || "8000";
-const keycloakPort = settings.KEYCLOAK_PORT || "8080";
+const webPort = parsePort(settings.WEB_PORT, 3000);
+const corePort = parsePort(settings.CORE_PORT, 8000);
+const keycloakPort = parsePort(settings.KEYCLOAK_PORT, 8080);
+const hatchetPort = parsePort(settings.HATCHET_DASHBOARD_PORT, 8888);
 const webUrl = `http://localhost:${webPort}`;
 const issuer = `http://localhost:${keycloakPort}/realms/repody`;
 const repository = settings.REPODY_IMAGE_REGISTRY?.replace(/\/$/, "") || "";
@@ -231,10 +237,10 @@ function startContainers() {
 function printReady() {
   console.log(`
 Repody local platform is ready:
-  UI       ${webUrl}
+  UI       http://localhost:${webPort}
   Core API http://localhost:${corePort}/v1/healthz
   Keycloak http://localhost:${keycloakPort}
-  Hatchet  http://localhost:${settings.HATCHET_DASHBOARD_PORT || "8888"}
+  Hatchet  http://localhost:${hatchetPort}
   Sign-in  operator@repody.local / repody-dev   (admin@repody.local for platform admin)
 
   bun run platform status | logs | stop
@@ -251,7 +257,7 @@ function runDev() {
   const resolved = { ...parseEnvFile(envFile), ...process.env };
   const nextEnv = {
     ...process.env,
-    PORT: webPort,
+    PORT: String(webPort),
     BETTER_AUTH_URL: webUrl,
     BETTER_AUTH_SECRET: resolved.AUTH_SECRET,
     AUDIT_OIDC_ENABLED: "true",
@@ -263,13 +269,13 @@ function runDev() {
     INTERNAL_CORE_API_URL: `http://127.0.0.1:${corePort}`,
   };
   console.log(`
-  UI (host dev)  ${webUrl}
+  UI (host dev)  http://localhost:${webPort}
   Core API       http://localhost:${corePort}/v1/healthz (source reload)
   Ctrl+C stops Next.js; \`bun run platform stop\` stops containers.
 `);
   const child = spawn(
     process.execPath,
-    [path.join(ROOT, "node_modules/next/dist/bin/next"), "dev", "--port", webPort],
+    [path.join(ROOT, "node_modules/next/dist/bin/next"), "dev", "--port", String(webPort)],
     { cwd: ROOT, stdio: "inherit", env: nextEnv },
   );
   const forward = (signal) => child.kill(signal);
