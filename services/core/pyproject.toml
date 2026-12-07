@@ -66,7 +66,12 @@ forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "hatchet_sdk", "repod
 name = "Core domain stays pure"
 type = "forbidden"
 source_modules = ["repody_core.domain"]
-forbidden_modules = ["pydantic_settings", "repody_core.settings", "repody_core.schemas", "repody_core.app"]
+forbidden_modules = [
+  "pydantic_settings",
+  "repody_core.settings",
+  "repody_core.schemas",
+  "repody_core.app",
+]
 
 [tool.pyright]
 include = ["src", "tests", "alembic/env.py"]
