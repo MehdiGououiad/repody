@@ -492,6 +492,16 @@ class PipelinesRepo:
         runs = list(await self._session.scalars(stmt))
         return [pipeline_to_schema(run) for run in runs]
 
+    async def count_recent_fraud_scans(self, *, account: str, since: datetime) -> int:
+        count = await self._session.scalar(
+            select(func.count(PipelineRun.id)).where(
+                PipelineRun.account_id == account,
+                PipelineRun.kind == "fraud_scan",
+                PipelineRun.created_at >= since,
+            )
+        )
+        return int(count or 0)
+
     async def list_fraud_analyses(
         self,
         *,

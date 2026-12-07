@@ -1,4 +1,4 @@
-"""PDF metadata: the tools that wrote or edited the file, impossible dates, the XMP edit history.
+"""PDF metadata: the tools that wrote or edited the file, impossible dates, XMP edit history.
 
 Every finding here is context for a reviewer. Genuine documents are often made or re-saved with
 these tools, and some generators write odd dates, so none of them sends a document to review.
@@ -7,6 +7,9 @@ these tools, and some generators write odd dates, so none of them sends a docume
 from __future__ import annotations
 
 import io
+import re
+import zlib
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -44,8 +47,9 @@ EDITOR_PRODUCERS: tuple[str, ...] = (
 )
 _EDIT_ACTIONS = frozenset({"saved", "edited", "converted", "derived"})
 _XMP_HISTORY_KEYS = frozenset({"action", "softwareAgent", "when"})
-# XMP packets are a few kilobytes; a larger one is not read (a small file can inflate to GBs).
+# XMP packets are a few kilobytes; a larger one is not read (a small Flate stream can inflate to GBs).
 _MAX_XMP_BYTES = 1_000_000
+_ALNUM_RE = re.compile(r"[a-z0-9]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,17 +68,49 @@ def _docinfo(pdf: pikepdf.Pdf, key: str) -> str:
     return str(pdf.docinfo[key]).strip() if pdf.docinfo and key in pdf.docinfo else ""
 
 
+def _read_bounded_xmp_stream(stream: pikepdf.Stream) -> bytes | None:
+    """Read an XMP metadata stream with a strict decompressed-size bound against Flate bombs."""
+    declared_len = int(stream.get("/Length", 0))
+    if declared_len > _MAX_XMP_BYTES:
+        return None
+    filt = stream.get("/Filter")
+    try:
+        raw = bytes(stream.read_raw_bytes())
+    except pikepdf.PdfError:
+        return None
+    if len(raw) > _MAX_XMP_BYTES:
+        return None
+    if filt is None:
+        return raw if raw.strip() else None
+
+    filters: list[str]
+    if isinstance(filt, pikepdf.Name):
+        filters = [str(filt)]
+    elif isinstance(filt, pikepdf.Array):
+        filters = [str(item) for item in filt]
+    else:
+        return None
+
+    if filters == ["/FlateDecode"]:
+        try:
+            decomp = zlib.decompressobj()
+            out = decomp.decompress(raw, _MAX_XMP_BYTES + 1)
+            if len(out) > _MAX_XMP_BYTES or decomp.unconsumed_tail:
+                return None
+            out += decomp.flush()
+            return out if out.strip() and len(out) <= _MAX_XMP_BYTES else None
+        except zlib.error:
+            return None
+
+    # Any other filter chain: skip safely rather than risking unbounded decompression.
+    return None
+
+
 def _xmp_bytes(pdf: pikepdf.Pdf) -> bytes | None:
     stream = pdf.Root.get("/Metadata")
     if not isinstance(stream, pikepdf.Stream):
         return None
-    if int(stream.get("/Length", 0)) > _MAX_XMP_BYTES:
-        return None
-    try:
-        raw = bytes(stream.read_bytes())
-    except pikepdf.PdfError:
-        return None
-    return raw if raw.strip() and len(raw) <= _MAX_XMP_BYTES else None
+    return _read_bounded_xmp_stream(stream)
 
 
 def _local(tag: str) -> str:
@@ -196,23 +232,79 @@ def _history_finding(events: list[dict[str, str]]) -> FraudFinding | None:
     )
 
 
-def analyze_pdf_metadata(data: bytes) -> list[FraudFinding]:
-    """Context findings from the DocInfo and XMP metadata; nothing for an unreadable PDF."""
+def _trailer_id_finding(pdf: pikepdf.Pdf) -> FraudFinding | None:
+    trailer_id = pdf.trailer.get("/ID")
+    if not isinstance(trailer_id, pikepdf.Array) or len(trailer_id) < 2:
+        return None
     try:
-        pdf = pikepdf.open(io.BytesIO(data))
-    except pikepdf.PdfError:
-        return []
-    with pdf:
-        xmp, events = _xmp_values(_xmp_bytes(pdf))
+        original_id = bytes(trailer_id[0])
+        current_id = bytes(trailer_id[1])
+    except (TypeError, ValueError):
+        return None
+    if not original_id or not current_id or original_id == current_id:
+        return None
+    return _finding(
+        "PDF_TRAILER_ID_MISMATCH",
+        "PDF trailer ID changed after initial creation",
+        "The PDF trailer stores different creation and modification IDs, indicating a re-save.",
+        {
+            "kind": "trailer_id_mismatch",
+            "original_id_hex": original_id.hex()[:64],
+            "current_id_hex": current_id.hex()[:64],
+        },
+    )
+
+
+def _producer_mismatch_finding(meta: _Metadata) -> FraudFinding | None:
+    if not meta.producer or not meta.xmp_producer:
+        return None
+    doc_norm = "".join(_ALNUM_RE.findall(meta.producer.lower()))
+    xmp_norm = "".join(_ALNUM_RE.findall(meta.xmp_producer.lower()))
+    if not doc_norm or not xmp_norm or doc_norm in xmp_norm or xmp_norm in doc_norm:
+        return None
+    return _finding(
+        "PDF_METADATA_MISMATCH",
+        "DocInfo and XMP report different PDF producers",
+        f"DocInfo reports {meta.producer!r} while XMP reports {meta.xmp_producer!r}.",
+        {
+            "kind": "metadata_mismatch",
+            "docinfo_producer": meta.producer,
+            "xmp_producer": meta.xmp_producer,
+        },
+    )
+
+
+def analyze_pdf_metadata(data: bytes, *, pdf: pikepdf.Pdf | None = None) -> list[FraudFinding]:
+    """Context findings from DocInfo, XMP and trailer ID; nothing for an unreadable PDF."""
+    if pdf is None:
+        try:
+            opened = pikepdf.open(io.BytesIO(data))
+        except pikepdf.PdfError:
+            return []
+        cm: Any = opened
+        active_pdf = opened
+    else:
+        cm = nullcontext(pdf)
+        active_pdf = pdf
+
+    with cm:
+        xmp, events = _xmp_values(_xmp_bytes(active_pdf))
         meta = _Metadata(
-            producer=_docinfo(pdf, "/Producer"),
-            creator=_docinfo(pdf, "/Creator"),
+            producer=_docinfo(active_pdf, "/Producer"),
+            creator=_docinfo(active_pdf, "/Creator"),
             xmp_producer=xmp.get("Producer", ""),
             xmp_creator=xmp.get("CreatorTool", ""),
-            created=parse_pdf_datetime(_docinfo(pdf, "/CreationDate")),
-            modified=parse_pdf_datetime(_docinfo(pdf, "/ModDate")),
+            created=parse_pdf_datetime(_docinfo(active_pdf, "/CreationDate")),
+            modified=parse_pdf_datetime(_docinfo(active_pdf, "/ModDate")),
             xmp_created=parse_iso_datetime(xmp.get("CreateDate", "")),
             xmp_modified=parse_iso_datetime(xmp.get("ModifyDate", "")),
         )
-    candidates = [_editor_finding(meta), _date_finding(meta), _history_finding(events)]
+        trailer_finding = _trailer_id_finding(active_pdf)
+    candidates = [
+        _editor_finding(meta),
+        _date_finding(meta),
+        _history_finding(events),
+        trailer_finding,
+        _producer_mismatch_finding(meta),
+    ]
     return [finding for finding in candidates if finding is not None]

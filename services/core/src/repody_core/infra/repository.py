@@ -50,6 +50,7 @@ class SqlCoreStore:
         self.cancel_pipeline_run = self.pipelines.cancel_pipeline_run
         self.get_pipeline_run = self.pipelines.get_pipeline_run
         self.list_case_pipelines = self.pipelines.list_case_pipelines
+        self.count_recent_fraud_scans = self.pipelines.count_recent_fraud_scans
         self.list_fraud_analyses = self.pipelines.list_fraud_analyses
         self.get_fraud_analysis = self.pipelines.get_fraud_analysis
 
@@ -75,6 +76,7 @@ class SqlCoreStore:
 
         self.list_audit_events = self.audit.list_audit_events
         self.get_platform_counts = self.audit.get_platform_counts
+        self.anchor_audit_checkpoints = self.audit.anchor_audit_checkpoints
         self.audit_tenant_provisioning = self.audit.audit_tenant_provisioning
         self.acquire_tenant_member_lease = self.audit.acquire_tenant_member_lease
         self.release_tenant_member_lease = self.audit.release_tenant_member_lease

@@ -1,5 +1,6 @@
 """Multi-module durable pipeline use cases and stage orchestration."""
 
+import hashlib
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -7,12 +8,14 @@ from typing import Any
 import structlog
 
 from repody_common.contracts import (
+    CONTRACT_VERSION,
     MAX_TASK_PAYLOAD_BYTES,
     ArtifactRef,
     CaseRef,
-    FraudPostVerifyInput,
-    FraudPreCheckInput,
-    FraudScanInput,
+    FraudFinding,
+    FraudInspectFileInput,
+    FraudInspectFileOutput,
+    FraudSeverity,
     IdpCappedExtractDocumentInput,
     IdpDocumentContext,
     IdpExtractDocumentInput,
@@ -60,6 +63,13 @@ STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
     "fraud_pre_check": "fraud",
     "fraud_post_verify": "fraud",
     "fraud_scan": "fraud",
+}
+_SEVERITY_RANK: dict[FraudSeverity, int] = {
+    "clean": 0,
+    "low": 1,
+    "medium": 2,
+    "high": 3,
+    "critical": 4,
 }
 log = structlog.get_logger(__name__)
 
@@ -355,12 +365,12 @@ async def execute_pipeline_stages(
     storage: CaseArtifactStorage | None = None,
 ) -> dict[str, Any]:
     """Execute ordered cross-module pipeline stages using child tasks and HITL waits."""
-    pre_check_analysis_id: str | None = None
     case = task_input.case
     initial_fields = case.input_payload.get("extracted_data")
     extracted_data: dict[str, Any] = initial_fields if isinstance(initial_fields, dict) else {}
     artifacts = [artifact for artifact in case.artifacts if artifact.kind == "source_document"]
     idp_report_ids: list[str] = []
+    inspected_files: dict[str, FraudInspectFileOutput] = {}
 
     async def persist_stage(record: PipelineStageRecord) -> None:
         if on_stage_result is not None and task_input.pipeline_run_id is not None:
@@ -405,7 +415,6 @@ async def execute_pipeline_stages(
         )
         return finish("completed" if decision.status == "approved" else decision.status)
 
-    document_context: dict[str, IdpDocumentContext] = {}
     reviewed_analyses: set[str] = set()
     for position, stage in enumerate(stages):
         gate = None
@@ -413,39 +422,21 @@ async def execute_pipeline_stages(
         stage_id = (
             f"{task_input.pipeline_run_id}:{position}" if task_input.pipeline_run_id else None
         )
-        if isinstance(stage, FraudPreCheckStage):
-            pre = await invoker.run_fraud_pre_check(
-                FraudPreCheckInput(
-                    case=case,
-                    artifacts=artifacts,
-                    document_type=stage.document_type,
-                    stage_id=stage_id,
-                )
+        if isinstance(stage, (FraudPreCheckStage, FraudPostVerifyStage, FraudScanStage)):
+            record = await _run_fraud_stage(
+                case=case,
+                artifacts=artifacts,
+                stage=stage,
+                pipeline_id=task_input.pipeline_run_id or "",
+                stage_index=position,
+                stage_id=stage_id,
+                invoker=invoker,
+                inspected_files=inspected_files,
             )
-            pre_check_analysis_id = pre.analysis_id
-            payload_out = pre.model_dump(mode="json")
-            await persist_stage(
-                PipelineStageRecord(
-                    pipeline_id=task_input.pipeline_run_id or "",
-                    case_id=case.case_id,
-                    account_id=case.account_id,
-                    stage_index=position,
-                    stage_kind="fraud_pre_check",
-                    analysis_id=pre.analysis_id,
-                    risk_score=pre.risk_score,
-                    severity=pre.severity,
-                    short_circuit_recommended=pre.short_circuit_recommended,
-                    requires_four_eyes=pre.requires_four_eyes,
-                    output=payload_out,
-                    generated_artifacts=pre.generated_artifacts,
-                )
-            )
-            if stage.short_circuit_on_critical and pre.short_circuit_recommended:
-                return finish("short_circuited")
-            # A finding that needs a person is reviewed before the extraction runs (ADR 015).
-            if pre.requires_four_eyes:
-                gate = FourEyesGateStage(stage_name="fraud_pre_check")
-                fraud_analysis_id = pre.analysis_id
+            await persist_stage(record)
+            if record.requires_four_eyes and record.analysis_id not in reviewed_analyses:
+                gate = FourEyesGateStage(stage_name=stage.kind)
+                fraud_analysis_id = record.analysis_id
         elif isinstance(stage, (IdpDocumentsStage, PublishedWorkflowStage)):
             if task_input.idp_page_limit is not None:
                 if begin_extraction is None:
@@ -482,81 +473,10 @@ async def execute_pipeline_stages(
             if finalized.status == "failed":
                 return finish("rejected")
             if finalized.extracted_data is not None:
-                extracted_data, document_context = (
-                    finalized.extracted_data,
-                    finalized.document_context,
-                )
+                extracted_data = finalized.extracted_data
             later_gate = any(isinstance(s, FourEyesGateStage) for s in later_stages)
             if finalized.requires_four_eyes and not later_gate:
                 gate = FourEyesGateStage(stage_name="idp_review")
-        elif isinstance(stage, FraudPostVerifyStage):
-            post = await invoker.run_fraud_post_verify(
-                FraudPostVerifyInput(
-                    case=case,
-                    artifacts=artifacts,
-                    extracted_data=extracted_data,
-                    document_context={
-                        key: context
-                        for key, context in document_context.items()
-                        if key in extracted_data
-                    },
-                    pre_check_analysis_id=pre_check_analysis_id,
-                    document_type=stage.document_type,
-                    stage_id=stage_id,
-                )
-            )
-            payload_out = post.model_dump(mode="json")
-            await persist_stage(
-                PipelineStageRecord(
-                    pipeline_id=task_input.pipeline_run_id or "",
-                    case_id=case.case_id,
-                    account_id=case.account_id,
-                    stage_index=position,
-                    stage_kind="fraud_post_verify",
-                    analysis_id=post.analysis_id,
-                    risk_score=post.risk_score,
-                    severity=post.severity,
-                    requires_four_eyes=post.requires_four_eyes,
-                    output=payload_out,
-                    generated_artifacts=post.generated_artifacts,
-                )
-            )
-            # Post-verify may return the pre-check's analysis: one review per analysis.
-            if post.requires_four_eyes and post.analysis_id not in reviewed_analyses:
-                gate = FourEyesGateStage(stage_name="fraud_post_verify")
-                fraud_analysis_id = post.analysis_id
-        elif isinstance(stage, FraudScanStage):
-            scan = await invoker.run_fraud_scan(
-                FraudScanInput(
-                    case=case,
-                    artifacts=artifacts,
-                    extracted_data=extracted_data,
-                    document_context=document_context,
-                    document_type=stage.document_type,
-                    locale=stage.locale,
-                    stage_id=stage_id,
-                )
-            )
-            payload_out = scan.model_dump(mode="json")
-            await persist_stage(
-                PipelineStageRecord(
-                    pipeline_id=task_input.pipeline_run_id or "",
-                    case_id=case.case_id,
-                    account_id=case.account_id,
-                    stage_index=position,
-                    stage_kind="fraud_scan",
-                    analysis_id=scan.analysis_id,
-                    risk_score=scan.risk_score,
-                    severity=scan.severity,
-                    requires_four_eyes=scan.requires_four_eyes,
-                    short_circuit_recommended=scan.short_circuit_recommended,
-                    output=payload_out,
-                    generated_artifacts=scan.generated_artifacts,
-                )
-            )
-            if scan.requires_four_eyes and scan.analysis_id not in reviewed_analyses:
-                gate = FourEyesGateStage(stage_name="fraud_scan")
-                fraud_analysis_id = scan.analysis_id
         elif isinstance(stage, FourEyesGateStage):
             gate = stage
 
@@ -573,6 +493,107 @@ async def execute_pipeline_stages(
                     extracted_data = reviewed_fields
 
     return finish("completed")
+
+
+def _fraud_analysis_id(
+    account_id: str | None, policy_version: str, artifacts: list[ArtifactRef]
+) -> str:
+    files = sorted(f"{ref.artifact_id}:{ref.sha256.lower()}" for ref in artifacts)
+    key = "\n".join([policy_version, account_id or "", *files])
+    return "frd_" + hashlib.sha256(key.encode()).hexdigest()[:40]
+
+
+async def _run_fraud_stage(
+    *,
+    case: CaseRef,
+    artifacts: list[ArtifactRef],
+    stage: FraudPreCheckStage | FraudPostVerifyStage | FraudScanStage,
+    pipeline_id: str,
+    stage_index: int,
+    stage_id: str | None,
+    invoker: StageInvoker,
+    inspected_files: dict[str, FraudInspectFileOutput],
+) -> PipelineStageRecord:
+    """Fan out ``fraud.inspect_file.v1`` for uncached files and merge into one stage record."""
+    uncached = [ref for ref in artifacts if ref.artifact_id not in inspected_files]
+    if uncached:
+        batch = await invoker.inspect_files(
+            [
+                FraudInspectFileInput(
+                    account_id=case.account_id,
+                    source=ref,
+                    document_type=stage.document_type,
+                )
+                for ref in uncached
+            ],
+            stage_id=stage_id,
+        )
+        for item in batch:
+            inspected_files[item.source_artifact_id] = item
+
+    ordered = [
+        inspected_files[ref.artifact_id] for ref in artifacts if ref.artifact_id in inspected_files
+    ]
+    policy_version = ordered[0].policy_version if ordered else "unknown"
+    resolved_doc_type = ordered[0].document_type if ordered else stage.document_type
+    analysis_id = _fraud_analysis_id(case.account_id, policy_version, artifacts)
+
+    findings: list[FraudFinding] = []
+    previews: list[ArtifactRef] = []
+    review_codes: set[str] = set()
+    severity: FraudSeverity = "clean"
+    risk_score = 0
+    requires_four_eyes = False
+    incomplete_coverage = False
+
+    for item in ordered:
+        findings.extend(item.findings)
+        previews.extend(item.previews)
+        review_codes.update(item.review_codes)
+        if _SEVERITY_RANK[item.severity] > _SEVERITY_RANK[severity]:
+            severity = item.severity
+        risk_score = max(risk_score, item.risk_score)
+        requires_four_eyes = requires_four_eyes or item.requires_review
+        incomplete_coverage = incomplete_coverage or item.incomplete_page_coverage
+
+    decision_band = "four_eyes_review" if requires_four_eyes else "auto_pass"
+    score_breakdown = {
+        "policy_version": policy_version,
+        "document_type": resolved_doc_type,
+        "decision_band": decision_band,
+        "review_codes": sorted(review_codes),
+        "final_score": risk_score,
+    }
+    output: dict[str, Any] = {
+        "contract_version": CONTRACT_VERSION,
+        "analysis_id": analysis_id,
+        "risk_score": risk_score,
+        "severity": severity,
+        "short_circuit_recommended": False,
+        "requires_four_eyes": requires_four_eyes,
+        "incomplete_page_coverage": incomplete_coverage,
+        "document_type": resolved_doc_type,
+        "policy_version": policy_version,
+        "decision_band": decision_band,
+        "score_breakdown": score_breakdown,
+        "source_filenames": [ref.storage_key.rsplit("/", 1)[-1] for ref in artifacts],
+        "findings": [f.model_dump(mode="json") for f in findings],
+        "generated_artifacts": [p.model_dump(mode="json") for p in previews],
+    }
+    return PipelineStageRecord(
+        pipeline_id=pipeline_id,
+        case_id=case.case_id,
+        account_id=case.account_id,
+        stage_index=stage_index,
+        stage_kind=stage.kind,
+        analysis_id=analysis_id,
+        risk_score=risk_score,
+        severity=severity,
+        requires_four_eyes=requires_four_eyes,
+        short_circuit_recommended=False,
+        output=output,
+        generated_artifacts=previews,
+    )
 
 
 def _check_extracted_fields_size(

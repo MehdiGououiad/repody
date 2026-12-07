@@ -25,12 +25,8 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from repody_common.contracts import (
-    FraudPostVerifyInput,
-    FraudPostVerifyOutput,
-    FraudPreCheckInput,
-    FraudPreCheckOutput,
-    FraudScanInput,
-    FraudScanOutput,
+    FraudInspectFileInput,
+    FraudInspectFileOutput,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
@@ -113,17 +109,11 @@ class DeadlineInvoker:
         await self._check()
         return await self._invoker.extract_documents(documents, stage_id=stage_id)
 
-    async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
+    async def inspect_files(
+        self, files: list[FraudInspectFileInput], *, stage_id: str | None
+    ) -> list[FraudInspectFileOutput]:
         await self._check()
-        return await self._invoker.run_fraud_pre_check(payload)
-
-    async def run_fraud_post_verify(self, payload: FraudPostVerifyInput) -> FraudPostVerifyOutput:
-        await self._check()
-        return await self._invoker.run_fraud_post_verify(payload)
-
-    async def run_fraud_scan(self, payload: FraudScanInput) -> FraudScanOutput:
-        await self._check()
-        return await self._invoker.run_fraud_scan(payload)
+        return await self._invoker.inspect_files(files, stage_id=stage_id)
 
 
 async def lifespan() -> AsyncGenerator[None]:
@@ -574,6 +564,14 @@ async def prune_access_requests(_input: EmptyModel, _ctx: Any) -> None:
         )
 
 
+async def anchor_audit_checkpoints(_input: EmptyModel, _ctx: Any) -> None:
+    """Daily cron anchoring per-account audit chain tips into ``audit_checkpoints`` and logs."""
+    async with db.system_session() as session:
+        anchored = await SqlCoreStore(session).anchor_audit_checkpoints()
+    for item in anchored:
+        log.info("audit.checkpoint.anchored", **item)
+
+
 def main() -> None:
     """Start the ``pool=core`` Hatchet worker."""
     settings = get_settings()
@@ -584,6 +582,7 @@ def main() -> None:
         quiet_health_paths=(),
     )
     client = hatchet()
+    core_pool = [DesiredWorkerLabel(key="pool", value="core", required=True)]
     workflows: list[BaseWorkflow[Any]] = list(build_pipeline_workflows(client))
     workflows.append(
         client.task(
@@ -595,8 +594,21 @@ def main() -> None:
                 max_runs=1,
                 limit_strategy=ConcurrencyLimitStrategy.CANCEL_NEWEST,
             ),
-            desired_worker_labels=[DesiredWorkerLabel(key="pool", value="core", required=True)],
+            desired_worker_labels=core_pool,
         )(prune_access_requests)
+    )
+    workflows.append(
+        client.task(
+            name="core.anchor_audit_checkpoints",
+            on_crons=["17 2 * * *"],
+            execution_timeout=timedelta(minutes=2),
+            concurrency=ConcurrencyExpression(
+                expression="'core-anchor-audit-checkpoints'",
+                max_runs=1,
+                limit_strategy=ConcurrencyLimitStrategy.CANCEL_NEWEST,
+            ),
+            desired_worker_labels=core_pool,
+        )(anchor_audit_checkpoints)
     )
     worker = client.worker(
         "repody-core-worker",

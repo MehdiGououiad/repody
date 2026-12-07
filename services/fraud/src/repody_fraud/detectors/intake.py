@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -22,6 +23,8 @@ FileKind = Literal["pdf", "png", "jpeg", "tiff", "webp"]
 
 MAX_PDF_PAGES = 200
 MAX_IMAGE_PIXELS = 40_000_000
+_MAX_WALK_NODES = 50_000
+_MAX_WALK_DEPTH = 64
 
 FILE_TYPE_NOT_ALLOWED = "FILE_TYPE_NOT_ALLOWED"
 FILE_ENCRYPTED = "FILE_ENCRYPTED"
@@ -45,6 +48,7 @@ class Intake:
     kind: FileKind | None
     findings: list[FraudFinding] = field(default_factory=list)
     blocked: bool = False
+    is_linearized: bool = False
 
 
 def file_type(data: bytes) -> FileKind | None:
@@ -87,11 +91,17 @@ def file_finding(
 
 
 def _dictionaries(pdf: pikepdf.Pdf) -> Iterator[pikepdf.Object]:
-    """Every dictionary and stream: the indirect objects and the direct ones nested in them."""
+    """Bounded walk over indirect and nested direct dictionaries/streams."""
+    visited = 0
     for root in pdf.objects:
-        stack = [root]
+        if visited >= _MAX_WALK_NODES:
+            return
+        stack: list[tuple[pikepdf.Object, int]] = [(root, 0)]
         while stack:
-            obj = stack.pop()
+            if visited >= _MAX_WALK_NODES:
+                return
+            obj, depth = stack.pop()
+            visited += 1
             if isinstance(obj, pikepdf.Array):
                 children = list(obj)
             elif isinstance(obj, (pikepdf.Dictionary, pikepdf.Stream)):
@@ -99,8 +109,11 @@ def _dictionaries(pdf: pikepdf.Pdf) -> Iterator[pikepdf.Object]:
                 children = [obj.get(key) for key in obj.keys()]  # noqa: SIM118 - a stream's keys
             else:
                 continue
+            if depth >= _MAX_WALK_DEPTH:
+                continue
+            next_depth = depth + 1
             stack.extend(
-                child
+                (child, next_depth)
                 for child in children
                 if isinstance(child, (pikepdf.Array, pikepdf.Dictionary)) and not child.is_indirect
             )
@@ -119,37 +132,46 @@ def _active_content(pdf: pikepdf.Pdf) -> tuple[bool, bool]:
     return javascript, attached
 
 
-def _pdf_intake(data: bytes, *, max_pages: int) -> Intake:
-    try:
-        pdf = pikepdf.open(io.BytesIO(data))
-    except pikepdf.PasswordError:
-        finding = file_finding(
-            FILE_ENCRYPTED,
-            "Password-protected PDF",
-            "The PDF needs a password to open, so its signatures, edit history and metadata "
-            "were not checked.",
-            evidence={"user_password": True},
-        )
-        return Intake("pdf", [finding], blocked=True)
-    except pikepdf.PdfError:
-        return Intake("pdf")  # the page renderer decides whether it can be read
+def _pdf_intake(data: bytes, *, max_pages: int, pdf: pikepdf.Pdf | None = None) -> Intake:
+    if pdf is None:
+        try:
+            opened = pikepdf.open(io.BytesIO(data))
+        except pikepdf.PasswordError:
+            finding = file_finding(
+                FILE_ENCRYPTED,
+                "Password-protected PDF",
+                "The PDF needs a password to open, so its signatures, edit history and metadata "
+                "were not checked.",
+                evidence={"user_password": True},
+            )
+            return Intake("pdf", [finding], blocked=True)
+        except pikepdf.PdfError:
+            return Intake("pdf")  # the page renderer decides whether it can be read
+        cm: Any = opened
+        active_pdf = opened
+    else:
+        cm = nullcontext(pdf)
+        active_pdf = pdf
+
     findings: list[FraudFinding] = []
-    with pdf:
-        if pdf.is_encrypted:
+    is_linearized = False
+    with cm:
+        is_linearized = bool(active_pdf.is_linearized)
+        if active_pdf.is_encrypted:
             findings.append(
                 file_finding(
                     FILE_ENCRYPTED,
                     "Encrypted PDF",
-                    "The PDF is encrypted (it opens without a password but restricts use), so "
-                    "its signatures can't be verified.",
+                    "The PDF opens without a password but has restrictions. A person should "
+                    "review it.",
                     evidence={"user_password": False},
                 )
             )
         try:
-            pages = len(pdf.pages)
-            javascript, attached = _active_content(pdf)
+            pages = len(active_pdf.pages)
+            javascript, attached = _active_content(active_pdf)
         except (pikepdf.PdfError, ValueError, RuntimeError):
-            return Intake("pdf", findings)
+            return Intake("pdf", findings, is_linearized=is_linearized)
     if pages > max_pages:
         findings.append(
             file_finding(
@@ -159,7 +181,7 @@ def _pdf_intake(data: bytes, *, max_pages: int) -> Intake:
                 evidence={"total_pages": pages, "max_pages": max_pages},
             )
         )
-        return Intake("pdf", findings, blocked=True)
+        return Intake("pdf", findings, blocked=True, is_linearized=is_linearized)
     if javascript:
         findings.append(
             file_finding(
@@ -179,7 +201,7 @@ def _pdf_intake(data: bytes, *, max_pages: int) -> Intake:
                 severity="low",
             )
         )
-    return Intake("pdf", findings)
+    return Intake("pdf", findings, is_linearized=is_linearized)
 
 
 def _image_intake(kind: FileKind, data: bytes, *, max_pixels: int) -> Intake:
@@ -203,7 +225,11 @@ def _image_intake(kind: FileKind, data: bytes, *, max_pixels: int) -> Intake:
 
 
 def check_intake(
-    data: bytes, *, max_pdf_pages: int = MAX_PDF_PAGES, max_image_pixels: int = MAX_IMAGE_PIXELS
+    data: bytes,
+    *,
+    max_pdf_pages: int = MAX_PDF_PAGES,
+    max_image_pixels: int = MAX_IMAGE_PIXELS,
+    pdf: pikepdf.Pdf | None = None,
 ) -> Intake:
     """Type, encryption, active content and size of one file, before the other checks."""
     kind = file_type(data)
@@ -216,5 +242,5 @@ def check_intake(
         )
         return Intake(None, [finding], blocked=True)
     if kind == "pdf":
-        return _pdf_intake(data, max_pages=max_pdf_pages)
+        return _pdf_intake(data, max_pages=max_pdf_pages, pdf=pdf)
     return _image_intake(kind, data, max_pixels=max_image_pixels)

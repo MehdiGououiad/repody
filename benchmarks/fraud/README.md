@@ -1,9 +1,9 @@
 # Fraud decision benchmark
 
 The benchmark submits labeled documents through the Core Fraud API, waits for the Fraud CPU worker, and records
-the production decision bands. Run it against a fresh Compose project so results can be compared
-with the same policy, corpus, sample order, and prior fingerprint history. The benchmark creates
-reports and evidence on its target.
+the decision band of each initial report, including reports pending Four-Eyes review. Run it
+against a fresh Compose project with the same build and corpus for each comparison. The benchmark
+creates reports, review tasks for flagged documents, and evidence on its target.
 
 ## Run the smoke corpus
 
@@ -21,16 +21,17 @@ For an isolated Compose project with a different web port, pass
 `REPODY_FRAUD_BENCHMARK_TOKEN` environment variable supplies a tester token when targeting an
 authenticated Core API directly.
 
-The fictional smoke corpus contains supported PDF and JPEG formats, UK/US English and French
-invoices (including ambiguous US `MM/DD/YYYY` dates), a bank statement with consistent and
-inconsistent balances, a payslip, and a fictional identity specimen. The runner forwards each
-sample's `document_type` and `locale` to the Fraud API. The fraud labels refer to the known edits
-in the synthetic invoices and statement.
+The fictional smoke corpus contains 11 repeatable file-forensic specimens (4 genuine and 7
+tampered/anomalous): clean digital, linearized, and signed PDFs; a clean JPEG scan; single-revision
+vector whiteout (`PDF_TEXT_COVERED`); incremental amount edits including edits hidden behind 10
+dummy saves (`PDF_REVISION_AMOUNT_ALTERED`); post-signing modifications
+(`PDF_SIG_MODIFIED_AFTER_SIGNING`); AcroForm value-vs-appearance shadow attacks
+(`PDF_SIG_SHADOW_ATTACK`); hidden text (`PDF_HIDDEN_TEXT`); and EXIF editor/timestamp paradoxes
+(`IMAGE_EDITOR_METADATA`, `IMAGE_TIMESTAMP_PARADOX`).
 
-The baseline run on `fraud-context-v2` with policy `2026.11-1f2` on an isolated CPU Compose stack
-scored all 14 specimens: all nine genuine specimens auto-passed (including `inv-us-digital` with
-`en-US` dates), two altered specimens went to Four-Eyes, and three were rejected. The manifest
-SHA-256 was `d8090b39fa1235f05e3e279b96ff406797a6d9571dc3990741e02ffa027057c3`.
+Use these specimens to verify per-code recall and report paths. Fraud Shield never auto-rejects a
+document; flagged files and images go to Four-Eyes review. Use the held-out corpus below to
+estimate production error rates.
 
 ## Evaluate a held-out corpus
 

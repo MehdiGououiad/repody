@@ -1,13 +1,18 @@
-"""Unit tests for the Fraud decision benchmark runner and smoke corpus generator."""
+"""Unit tests for the Fraud decision benchmark runner and file-forensic smoke corpus."""
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import mimetypes
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+
+from repody_common.contracts import ArtifactRef
+from repody_fraud.app.service import inspect_file
 
 _BENCH_DIR = Path(__file__).resolve().parent
 
@@ -40,7 +45,36 @@ def _sample(**overrides: Any) -> Any:
     return evaluate_mod.Sample(**base)
 
 
-def test_smoke_corpus_is_deterministic_and_passes_validation(tmp_path: Path) -> None:
+def test_scan_reads_the_report_while_review_is_pending(tmp_path: Path) -> None:
+    (tmp_path / "a.pdf").write_bytes(b"sample")
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "scan-1", "status": "queued"})
+        if request.url.path.endswith("/scans/scan-1"):
+            return httpx.Response(
+                200,
+                json={"id": "scan-1", "status": "waiting_approval", "analysis_id": "report-1"},
+            )
+        assert request.url.path.endswith("/analyses/report-1")
+        return httpx.Response(
+            200,
+            json={
+                "id": "report-1",
+                "decision_band": "four_eyes_review",
+                "risk_score": 60,
+                "policy_version": "fixture",
+            },
+        )
+
+    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(respond)) as client:
+        report = evaluate_mod.scan(client, tmp_path, _sample(), "fixture", 2)
+    assert report.decision_band == "four_eyes_review"
+
+
+def test_smoke_corpus_is_deterministic_passes_validation_and_hits_expected_codes(
+    tmp_path: Path,
+) -> None:
     first_dir = tmp_path / "run1"
     second_dir = tmp_path / "run2"
     manifest_a = smoke_mod.generate(first_dir)
@@ -53,7 +87,33 @@ def test_smoke_corpus_is_deterministic_and_passes_validation(tmp_path: Path) -> 
     corpus.validate_partitions(first_dir)
     labels = {sample.label for sample in corpus.samples}
     assert labels == {"genuine", "fraud"}
-    assert len(corpus.samples) == 14
+    assert len(corpus.samples) == 11
+
+    # Verify per-code recall directly against repody_fraud's real file-forensic detectors.
+    for sample in corpus.samples:
+        path = first_dir / sample.path
+        data = path.read_bytes()
+        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        ref = ArtifactRef(
+            artifact_id=f"art-{sample.id}",
+            module="core",
+            kind="source_document",
+            storage_key=f"smoke/{sample.path}",
+            sha256=hashlib.sha256(data).hexdigest(),
+            mime_type=mime,
+            byte_size=len(data),
+        )
+        result = inspect_file(ref, data, max_pages=10, trust_store=None)
+        observed_codes = {item["code"] for item in result["findings"]}
+        expected = set(sample.expected_codes)
+        assert expected <= observed_codes, (
+            f"Specimen {sample.id} missed expected codes {expected - observed_codes}; "
+            f"got {observed_codes}"
+        )
+        if sample.label == "genuine" and not expected:
+            assert observed_codes == set(), (
+                f"Clean genuine specimen {sample.id} produced unexpected findings: {observed_codes}"
+            )
 
 
 def test_validate_partitions_rejects_duplicate_ids_and_cross_partition_leakage(
@@ -124,16 +184,16 @@ def test_summarize_preserves_unscored_coverage_and_missing_denominators() -> Non
             label="fraud",
             document_type="invoice",
             locale="en-GB",
-            variant="changed_total",
+            variant="whiteout",
             decision="short_circuit_reject",
-            risk_score=90,
+            risk_score=80,
         ),
         evaluate_mod.Observation(
             id="f2",
             label="fraud",
             document_type="invoice",
             locale="en-GB",
-            variant="covered_total",
+            variant="revision_amount",
             decision="unscored",
             error="TimeoutError",
         ),

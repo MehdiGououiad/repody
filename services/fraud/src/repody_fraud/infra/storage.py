@@ -20,6 +20,9 @@ class S3ArtifactStorage:
             source_buckets=settings.s3_source_buckets.split(","),
         )
 
+    async def ensure_bucket(self) -> None:
+        await self._store.ensure_bucket()
+
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> None:
         await self._store.put_bytes(key, data, content_type)
 

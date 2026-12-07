@@ -89,6 +89,7 @@ class CoreSettings(BaseSettings):
     hatchet_enabled: bool = False
     credits_enforced: bool = False
     credit_page_limit: Annotated[int, Field(ge=1, le=200)] = 20
+    fraud_scans_per_hour: NonNegativeInt = 120
     worker_concurrency: PositiveInt = 8
     max_concurrent_pipelines_per_account: PositiveInt = 4
     approval_sla_hours: PositiveFloat = 72

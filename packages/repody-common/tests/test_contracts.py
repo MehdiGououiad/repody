@@ -10,9 +10,8 @@ from repody_common.contracts import (
     CaseRef,
     FourEyesApprovalEvent,
     FraudFinding,
-    FraudPostVerifyInput,
-    FraudPostVerifyOutput,
-    FraudPreCheckInput,
+    FraudInspectFileInput,
+    FraudInspectFileOutput,
     IdpCappedExtractDocumentInput,
     IdpExtractDocumentInput,
 )
@@ -88,41 +87,50 @@ def test_four_eyes_approval_rejects_same_maker_and_checker(decision: str) -> Non
     assert valid.checker_sub != valid.maker_sub
 
 
-def test_fraud_post_verify_contract_round_trip() -> None:
-    art = ArtifactRef(
+def test_fraud_inspect_file_contract_round_trip() -> None:
+    source = ArtifactRef(
         artifact_id=new_id("art"),
-        module="fraud",
-        kind="forensic_heatmap",
-        storage_key="cases/1/heatmap.png",
-        sha256="b" * 64,
-        mime_type="image/png",
+        module="core",
+        kind="source_document",
+        storage_key="cases/1/source.pdf",
+        sha256="a" * 64,
+        mime_type="application/pdf",
         byte_size=4096,
     )
-    out = FraudPostVerifyOutput(
-        analysis_id=new_id("frd"),
-        risk_score=82,
-        severity="high",
-        requires_four_eyes=True,
-        generated_artifacts=[art],
-    )
-    restored = FraudPostVerifyOutput.model_validate_json(out.model_dump_json())
-    assert restored == out
-
-
-def test_phase_1f_contract_additions_backward_compatible() -> None:
     preview = ArtifactRef(
         artifact_id=new_id("art"),
         module="fraud",
         kind="page_preview",
-        storage_key="fraud/frd-1/page-preview-p1.png",
-        sha256="c" * 64,
-        mime_type="image/png",
+        storage_key="fraud/acct/aaaa/page-1.webp",
+        sha256="b" * 64,
+        mime_type="image/webp",
         byte_size=1024,
         bucket="repody-artifacts",
+        source_artifact_id=source.artifact_id,
+        page=1,
     )
-    assert preview.kind == "page_preview"
-    assert preview.bucket == "repody-artifacts"
+    inp = FraudInspectFileInput(account_id="client-a", source=source, document_type="invoice")
+    assert FraudInspectFileInput.model_validate_json(inp.model_dump_json()) == inp
+    with pytest.raises(ValidationError, match="source document"):
+        FraudInspectFileInput(source=preview)
 
+    out = FraudInspectFileOutput(
+        source_artifact_id=source.artifact_id,
+        file_sha256=source.sha256,
+        policy_version="2026.12-lean-v1",
+        document_type="invoice",
+        page_count=1,
+        requires_review=True,
+        review_codes=["PDF_TEXT_COVERED"],
+        risk_score=100,
+        severity="high",
+        previews=[preview],
+    )
+    restored = FraudInspectFileOutput.model_validate_json(out.model_dump_json())
+    assert restored == out
+
+
+def test_fraud_finding_defaults_and_rich_fields() -> None:
     legacy_finding = FraudFinding(
         detector="pdf_structure",
         tier=1,
@@ -138,24 +146,18 @@ def test_phase_1f_contract_additions_backward_compatible() -> None:
     assert legacy_finding.evidence_data is None
 
     rich_finding = FraudFinding(
-        detector="pdf_fonts",
+        detector="pdf_visual",
         tier=1,
-        code="PDF_FONT_SUBSET_DIVERGENCE",
+        code="PDF_TEXT_COVERED",
         severity="high",
-        title="Font subset divergence on amount line",
-        detail="Two Arial subsets detected on the same line.",
+        title="Opaque shape covers earlier text",
+        detail="An opaque filled path overlaps text drawn earlier on page 1.",
         page=1,
         bbox=(0.1, 0.2, 0.4, 0.25),
         signal_class="hard",
-        signal_family="font_forensics",
-        confidence=0.96,
+        signal_family="pdf_visual",
+        confidence=0.95,
         field_path="total_amount",
-        evidence_data={"type": "font_anomaly_table", "rows": [{"font": "ABCDEF+Arial"}]},
+        evidence_data={"kind": "covered_text", "covered_count": 1},
     )
     assert FraudFinding.model_validate_json(rich_finding.model_dump_json()) == rich_finding
-
-    case = CaseRef(case_id=new_id("case"))
-    pre = FraudPreCheckInput(case=case, artifacts=[preview])
-    post = FraudPostVerifyInput(case=case, artifacts=[preview], document_type="bank_statement")
-    assert pre.document_type == "generic"
-    assert post.document_type == "bank_statement"

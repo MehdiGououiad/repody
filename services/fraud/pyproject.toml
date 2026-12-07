@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Repody Fraud Shield — zero-training sovereign document integrity and forensics Hatchet worker"
 requires-python = ">=3.14"
 dependencies = [
-  "repody-common[s3]",
+  "repody-common[observability,s3]",
   "pydantic>=2.14.3",
   "pydantic-settings>=2.16.2",
   "hatchet-sdk>=1.46.0,<2",
@@ -12,10 +12,12 @@ dependencies = [
   "pyhanko>=0.38.2",
   "pikepdf>=10.18.3",
   "pypdfium2>=5.15.2",
-  "pdfplumber>=0.11.11",
   "defusedxml>=0.7.1",
   "pillow>=13.0.0",
 ]
+
+[project.optional-dependencies]
+otel = ["repody-common[otel]"]
 
 [tool.uv.sources]
 repody-common = { workspace = true }

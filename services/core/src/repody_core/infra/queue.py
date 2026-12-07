@@ -8,24 +8,14 @@ from hatchet_sdk.exceptions import IdempotencyCollisionError
 from hatchet_sdk.runnables.workflow import Standalone
 
 from repody_common.contracts import (
-    FRAUD_POST_VERIFY_TASK as FRAUD_POST_VERIFY_TASK,
-)
-from repody_common.contracts import (
-    FRAUD_PRE_CHECK_TASK as FRAUD_PRE_CHECK_TASK,
-)
-from repody_common.contracts import (
-    FRAUD_SCAN_TASK as FRAUD_SCAN_TASK,
+    FRAUD_INSPECT_FILE_TASK as FRAUD_INSPECT_FILE_TASK,
 )
 from repody_common.contracts import (
     IDP_CAPPED_EXTRACT_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
     FourEyesApprovalEvent,
-    FraudPostVerifyInput,
-    FraudPostVerifyOutput,
-    FraudPreCheckInput,
-    FraudPreCheckOutput,
-    FraudScanInput,
-    FraudScanOutput,
+    FraudInspectFileInput,
+    FraudInspectFileOutput,
     IdpCappedExtractDocumentInput,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
@@ -107,20 +97,10 @@ class HatchetStageInvoker:
             input_validator=IdpCappedExtractDocumentInput,
             output_validator=IdpExtractDocumentOutput,
         )
-        self._fraud_pre_stub = client.stubs.task(
-            name=FRAUD_PRE_CHECK_TASK,
-            input_validator=FraudPreCheckInput,
-            output_validator=FraudPreCheckOutput,
-        )
-        self._fraud_post_stub = client.stubs.task(
-            name=FRAUD_POST_VERIFY_TASK,
-            input_validator=FraudPostVerifyInput,
-            output_validator=FraudPostVerifyOutput,
-        )
-        self._fraud_scan_stub = client.stubs.task(
-            name=FRAUD_SCAN_TASK,
-            input_validator=FraudScanInput,
-            output_validator=FraudScanOutput,
+        self._fraud_inspect_stub = client.stubs.task(
+            name=FRAUD_INSPECT_FILE_TASK,
+            input_validator=FraudInspectFileInput,
+            output_validator=FraudInspectFileOutput,
         )
 
     async def extract_documents(
@@ -177,32 +157,40 @@ class HatchetStageInvoker:
             raise first_error
         return results
 
-    async def run_fraud_pre_check(self, payload: FraudPreCheckInput) -> FraudPreCheckOutput:
-        return await self._fraud_pre_stub.aio_run(
-            payload,
-            wait_for_result=True,
-            child_key=payload.stage_id,
-            desired_worker_labels=[
-                DesiredWorkerLabel(key="pool", value="fraud", required=True),
+    async def inspect_files(
+        self, files: list[FraudInspectFileInput], *, stage_id: str | None
+    ) -> list[FraudInspectFileOutput]:
+        if not files:
+            return []
+        outcomes = await self._fraud_inspect_stub.aio_run_many(
+            [
+                self._fraud_inspect_stub.create_bulk_run_item(
+                    input=item,
+                    child_key=f"{stage_id}:{item.source.artifact_id}" if stage_id else None,
+                    desired_worker_labels=[
+                        DesiredWorkerLabel(key="pool", value="fraud", required=True),
+                    ],
+                )
+                for item in files
             ],
+            return_exceptions=True,
         )
-
-    async def run_fraud_post_verify(self, payload: FraudPostVerifyInput) -> FraudPostVerifyOutput:
-        return await self._fraud_post_stub.aio_run(
-            payload,
-            wait_for_result=True,
-            child_key=payload.stage_id,
-            desired_worker_labels=[
-                DesiredWorkerLabel(key="pool", value="fraud", required=True),
-            ],
-        )
-
-    async def run_fraud_scan(self, payload: FraudScanInput) -> FraudScanOutput:
-        return await self._fraud_scan_stub.aio_run(
-            payload,
-            wait_for_result=True,
-            child_key=payload.stage_id,
-            desired_worker_labels=[
-                DesiredWorkerLabel(key="pool", value="fraud", required=True),
-            ],
-        )
+        results: list[FraudInspectFileOutput] = []
+        first_error: BaseException | None = None
+        failed_artifacts: list[str] = []
+        for item, outcome in zip(files, outcomes, strict=True):
+            if isinstance(outcome, BaseException):
+                failed_artifacts.append(item.source.artifact_id)
+                if first_error is None:
+                    first_error = outcome
+            else:
+                results.append(outcome)
+        if first_error is not None:
+            log.warning(
+                "fraud_inspection_batch_partial_failure",
+                stage_id=stage_id,
+                failed_artifacts=failed_artifacts,
+                succeeded=len(results),
+            )
+            raise first_error
+        return results
