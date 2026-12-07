@@ -75,7 +75,7 @@ jobs:
           identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/images-ghcr.yml@refs/heads/master"
           mkdir -p dist
           echo "images:" > dist/helm-images.yaml
-          for target in backend core fraud web keycloak; do
+          for target in core idp fraud web keycloak; do
             image="${registry}/repody-${target}"
             if ! verified="$(cosign verify "${image}:${BUILD}" --certificate-identity "${identity}" \
                 --certificate-oidc-issuer https://token.actions.githubusercontent.com --output json)"; then

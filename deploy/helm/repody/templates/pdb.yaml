@@ -1,13 +1,9 @@
-{{- $components := dict "web" .Values.web }}
-{{- if .Values.modules.idp.enabled }}
-{{- $_ := set $components "api" .Values.api }}
-{{- $_ := set $components "worker" .Values.worker }}
-{{- end }}
-{{- if include "repody.coreEnabled" . }}
-{{- $_ := set $components "core" .Values.core }}
+{{- $components := dict "web" .Values.web "core" .Values.core }}
 {{- if .Values.core.worker.enabled }}
 {{- $_ := set $components "core-worker" .Values.core.worker }}
 {{- end }}
+{{- if .Values.modules.idp.enabled }}
+{{- $_ := set $components "idp-worker" .Values.worker }}
 {{- end }}
 {{- if and .Values.modules.fraud.enabled .Values.fraud.workers.enabled }}
 {{- $_ := set $components "fraud-worker" .Values.fraud.workers }}

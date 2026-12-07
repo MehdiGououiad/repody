@@ -268,11 +268,10 @@ Tags → v1.6.2_) with that version and the target `production`.
 
 ## Staging
 
-The [modular staging overlay](compose.modular-staging.yaml) adds Core and Fraud to the existing
-IDP stack. IDP, Keycloak and Hatchet keep their existing database and shared storage. The new
-Core and Fraud logical databases have separate roles on a staging-only pgvector service and
-volume. The deploy verifies and pins the Core and Fraud image digests, checks both migrations,
-and retains pre-deploy database dumps for the modular service separately.
+Staging runs the same single-Postgres Core-only stack ([`compose.yaml`](compose.yaml)) beside
+production in `/home/deploy/repody-staging` with `COMPOSE_PROJECT_NAME=repody-staging` and
+`DEPLOYMENT_ENVIRONMENT=staging`. Every merge to `master` deploys verified digests to staging and
+runs the end-to-end smoke test (`tools/smoke_test.py`).
 
 Before the first modular staging deployment:
 

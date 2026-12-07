@@ -57,9 +57,9 @@ is made an error on purpose.
   `lib/api/core-fetch.ts` and `lib/api/core-server.ts`; shared Python DB/S3/OIDC/contract helpers
   live in `packages/repody-common`.
 - **One source per contract.** Status values are Python `Literal`s; the database CHECKs, the
-  OpenAPI schemas and the generated TypeScript types all come from them (`bun run codegen:api` for
-  IDP, `bun run codegen:core` for Core Spine). The rule operators each field type takes come from
-  the API's catalog, generated into `lib/api/catalog.json`, not a hand-written frontend copy.
+  OpenAPI schema and the generated TypeScript types all come from Core Spine (`bun run codegen:core`).
+  The rule operators each field type takes come from the API's catalog, generated into
+  `lib/api/catalog.json`, not a hand-written frontend copy.
 - **Layer enforcement across all three services.** `bun run architecture:check` runs import-linter
   on `backend`, `services/core`, and `services/fraud` (including enforcing that `repody_fraud` stays
   FastAPI-free per [ADR 014](./adr/014-core-orchestrates-agents.md)), while `.oxlintrc.json`
@@ -126,16 +126,15 @@ Reformat everything in place with `bun run format`; apply the safe lint fixes wi
 
 During day-to-day work, run the smallest command that covers the change:
 
-| Change type                           | Command                                                                            |
-| ------------------------------------- | ---------------------------------------------------------------------------------- |
-| Anything, before pushing              | `bun run verify`                                                                   |
-| Backend logic                         | `bun run test:api`                                                                 |
-| Run lifecycle or queue behavior       | `bun run test:unit` then `bun run test:integration`                                |
-| Architecture dependency rules         | `bun run architecture:check` (import-linter contracts in `backend/pyproject.toml`) |
-| Frontend code                         | `bun lint`, `bun check` and `bun test`                                             |
-| Unused files, exports or dependencies | `bun run deadcode`                                                                 |
-| API contract changes                  | `bun run codegen:api` then `bun check`                                             |
-| Helm, Compose or images               | `bun run deploy:check`                                                             |
+| Change type                           | Command                                                                                  |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Anything, before pushing              | `bun run verify`                                                                         |
+| Python services, rules & packages     | `bun run test:services`                                                                  |
+| Architecture dependency rules         | `bun run architecture:check` (import-linter contracts across `packages/*`, `services/*`) |
+| Frontend code                         | `bun lint`, `bun check` and `bun test`                                                   |
+| Unused files, exports or dependencies | `bun run deadcode`                                                                       |
+| API contract changes                  | `bun run codegen:core` then `bun check`                                                  |
+| Helm, Compose or images               | `bun run deploy:check`                                                                   |
 
 ## Documentation Rules
 

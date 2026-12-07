@@ -28,7 +28,7 @@ updates:
     groups:
       minor-and-patch: { update-types: [minor, patch] }
 
-  - package-ecosystem: uv # the Python workspace (backend, packages/*, services/*) and its uv.lock
+  - package-ecosystem: uv # the Python workspace (packages/*, services/*) and its uv.lock
     directory: /
     schedule: { interval: weekly }
     cooldown: { default-days: 3, semver-major-days: 7 }
@@ -38,7 +38,7 @@ updates:
         exclude-patterns: ["hatchet-sdk"]
 
   - package-ecosystem: docker # Dockerfile base images
-    directories: [/, /backend, /services/core, /services/fraud, /deploy/keycloak]
+    directories: [/, /services/core, /services/idp, /services/fraud, /deploy/keycloak]
     schedule: { interval: weekly }
     cooldown: { default-days: 3 }
     groups:
@@ -47,7 +47,7 @@ updates:
         exclude-patterns: [python]
 
   - package-ecosystem: docker-compose # Compose images (tag + digest)
-    directories: [/, /deploy, /deploy/vps]
+    directories: [/deploy, /deploy/vps]
     schedule: { interval: weekly }
     cooldown: { default-days: 3 }
     groups:

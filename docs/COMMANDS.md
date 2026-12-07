@@ -19,8 +19,7 @@ Guide: [LOCAL.md](./LOCAL.md).
 | `bun run platform help`   | Commands and options (`--no-nuextract`, `--platform-only`, `--no-obs`, `--no-build`) |
 | `bun run doctor`          | Check Node and Bun only                                                              |
 | `bun run ui`              | The web app alone (`next dev`), with an API already running                          |
-| `bun run db:migrate`      | Apply the Alembic migrations                                                         |
-| `bun run db:reset`        | Drop every table, migrate and load the demo data (local only)                        |
+| `bun run db:migrate`      | Apply Core Spine Alembic migrations                                                  |
 
 ## The local model (llama-server)
 
@@ -50,8 +49,7 @@ Which tool owns which rule: [CODE-QUALITY.md](./CODE-QUALITY.md).
 | `bun run architecture:check`               | Import layers for backend, Core Spine, and Fraud Shield (import-linter)        |
 | `bun run lint:services`                    | ruff + import-linter for `repody-common`, Core Spine, Fraud Shield, benchmarks |
 | `bun run typecheck:services`               | pyright for `repody-common`, Core Spine, Fraud Shield, benchmarks              |
-| `bun run codegen:api`                      | Regenerate IDP OpenAPI document, TypeScript types, and catalog                 |
-| `bun run codegen:core`                     | Regenerate Core Spine OpenAPI document and TypeScript types                    |
+| `bun run codegen:core`                     | Regenerate Core Spine OpenAPI document, catalog, and TypeScript types          |
 
 In a OneDrive folder, `knip` can report false positives: OneDrive turns folders into reparse
 points that its file walker skips.
@@ -60,18 +58,14 @@ points that its file walker skips.
 
 Details: [DEVELOPMENT.md](./DEVELOPMENT.md#tests).
 
-| Command                    | What it runs                                                |
-| -------------------------- | ----------------------------------------------------------- |
-| `bun test`                 | Frontend unit tests                                         |
-| `bun run test:api`         | Backend unit and integration tests (needs Postgres)         |
-| `bun run test:services`    | `repody-common`, Core Spine, Fraud Shield & benchmark tests |
-| `bun run test:unit`        | Backend unit tests only                                     |
-| `bun run test:integration` | Backend integration tests only                              |
-| `bun run test:live`        | Backend tests against a running stack                       |
-| `bun run test:e2e`         | Every Playwright spec against `bun run platform`            |
-| `bun run test:e2e:modular` | Playwright modular platform E2E (in-memory Core + Fraud)    |
-| `bun run test:e2e:smoke`   | Playwright: sign-in and navigation                          |
-| `bun run test:platform`    | Playwright against a Compose stack (CI's `platform` job)    |
+| Command                    | What it runs                                                   |
+| -------------------------- | -------------------------------------------------------------- |
+| `bun test`                 | Frontend unit tests                                            |
+| `bun run test:services`    | `repody-common`, `repody-rules`, Core, Fraud, IDP & benchmarks |
+| `bun run test:e2e`         | Every Playwright spec against `bun run platform`               |
+| `bun run test:e2e:modular` | Playwright modular platform E2E (in-memory Core + Fraud)       |
+| `bun run test:e2e:smoke`   | Playwright: sign-in and navigation                             |
+| `bun run test:platform`    | Playwright against a Compose stack (CI's `platform` job)       |
 
 ## Images, deploy and security
 

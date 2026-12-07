@@ -1,10 +1,10 @@
 #!/bin/sh
-# Provisions isolated logical databases and least-privilege roles for the modular
-# Repody platform on first initialization of an empty Postgres data volume:
-#   - repody_core  (Core Spine: cases, pipelines, Four-Eyes approvals, audit chain)
-#   - repody_idp   (IDP Agent: document extraction & validation workflows)
-#   - hatchet      (Hatchet Lite durable workflow engine)
-#   - keycloak     (Optional Keycloak OIDC identity provider)
+# Provisions isolated logical databases and least-privilege roles on first initialization of an
+# empty Postgres 18 data volume:
+#   - repody_core_migrator (DDL owner of repody_core, runs Alembic migrations)
+#   - repody_core_app      (DML-only runtime role with NOBYPASSRLS for FORCE ROW LEVEL SECURITY)
+#   - hatchet              (Hatchet Lite durable workflow engine)
+#   - keycloak             (Keycloak OIDC identity provider)
 set -eu
 
 create_role_and_db() {
@@ -14,7 +14,7 @@ create_role_and_db() {
 
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
     --set=role="$role" --set=password="$password" --set=dbname="$dbname" <<'SQL'
-SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role', :'password')
+SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'role', :'password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role')
 \gexec
 SELECT format('CREATE DATABASE %I OWNER %I', :'dbname', :'role')
@@ -23,8 +23,22 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'dbname')
 SQL
 }
 
-create_role_and_db "repody_core"  "${REPODY_CORE_DB_PASSWORD:?REPODY_CORE_DB_PASSWORD must be set}"   "repody_core"
-create_role_and_db "repody_idp"   "${REPODY_IDP_DB_PASSWORD:?REPODY_IDP_DB_PASSWORD must be set}"     "repody_idp"
-create_role_and_db "hatchet"      "${HATCHET_DB_PASSWORD:?HATCHET_DB_PASSWORD must be set}"           "hatchet"
-create_role_and_db "keycloak"     "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD must be set}"         "keycloak"
+create_role_and_db "repody_core_migrator" "${REPODY_CORE_MIGRATOR_PASSWORD:?REPODY_CORE_MIGRATOR_PASSWORD must be set}" "repody_core"
+create_role_and_db "hatchet"              "${HATCHET_DB_PASSWORD:?HATCHET_DB_PASSWORD must be set}"                     "hatchet"
+create_role_and_db "keycloak"             "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD must be set}"                   "keycloak"
 
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "repody_core" \
+  --set=app_password="${REPODY_CORE_APP_PASSWORD:?REPODY_CORE_APP_PASSWORD must be set}" <<'SQL'
+SELECT format('CREATE ROLE repody_core_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'app_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'repody_core_app')
+\gexec
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT CONNECT ON DATABASE repody_core TO repody_core_app;
+GRANT USAGE ON SCHEMA public TO repody_core_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE repody_core_migrator IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO repody_core_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE repody_core_migrator IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO repody_core_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE repody_core_migrator IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO repody_core_app;
+SQL

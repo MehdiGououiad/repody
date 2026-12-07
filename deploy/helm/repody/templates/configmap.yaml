@@ -10,6 +10,3 @@ data:
   {{- end }}
   # Enabled product modules computed from .Values.modules.* (idp, fraud, or idp,fraud).
   REPODY_ENABLED_MODULES: {{ include "repody.enabledModules" . | quote }}
-  # The migrations Job owns schema upgrades; pods only run them when the Job is disabled.
-  AUDIT_RUN_MIGRATIONS_ON_STARTUP: {{ ternary "false" "true" .Values.migrations.enabled | quote }}
-  AUDIT_SEED_ON_STARTUP: "false"

@@ -1,13 +1,8 @@
 name: Publish images to GHCR
 
-# Builds the images with docker-bake.hcl, attaches BuildKit SBOM and provenance attestations,
-# signs the digests with cosign (keyless, GitHub OIDC) and publishes Helm image values. Called by
-# CI (ci.yml) once its tests pass on a master commit or a pre-release tag: the images are tagged
-# with the commit (12 characters), and CI then deploys them to staging. A release tag never
-# builds: release.yml promotes these same signed images, by digest, to production.
-#
-# The signature names this workflow and the ref it built from
-# (images-ghcr.yml@refs/heads/master): deploy.yml accepts only master's for production.
+# Builds the 5 platform images (core, idp, fraud, web, keycloak) with docker-bake.hcl, attaches
+# BuildKit SBOM and provenance attestations, signs digests with keyless cosign (GitHub OIDC),
+# and publishes Helm image values.
 on:
   workflow_call:
     outputs:
@@ -23,8 +18,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write # push the images and their build cache
-      id-token: write # keyless cosign signatures
+      packages: write
+      id-token: write
     env:
       DOCKER_BUILD_SUMMARY: "false"
       DOCKER_BUILD_RECORD_UPLOAD: "false"
@@ -46,7 +41,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          # The runner is thrown away after the job: removing the builder only adds time.
           cleanup: false
 
       - name: Login to GHCR
@@ -60,7 +54,6 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
 
-      # docker-bake.hcl rejects an empty or `latest` tag (variable validation).
       - name: Build and push images (docker-bake.hcl)
         id: bake
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
@@ -76,17 +69,14 @@ jobs:
           push: true
           provenance: mode=max
           sbom: true
-          # Reuse and keep warm the per-image GitHub Actions caches for all five platform targets
-          # (including core and fraud, which CI's platform job does not build). Only master pushes
-          # export cache layers; pre-release tags read master's layers without overwriting them.
           set: |
             core.cache-from=type=gha,scope=core
-            backend.cache-from=type=gha,scope=backend
+            idp.cache-from=type=gha,scope=idp
             fraud.cache-from=type=gha,scope=fraud
             web.cache-from=type=gha,scope=web
             keycloak.cache-from=type=gha,scope=keycloak
             ${{ env.SAVE_CACHE == 'true' && 'core.cache-to=type=gha,scope=core,mode=max' || '' }}
-            ${{ env.SAVE_CACHE == 'true' && 'backend.cache-to=type=gha,scope=backend,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'idp.cache-to=type=gha,scope=idp,mode=max' || '' }}
             ${{ env.SAVE_CACHE == 'true' && 'fraud.cache-to=type=gha,scope=fraud,mode=max' || '' }}
             ${{ env.SAVE_CACHE == 'true' && 'web.cache-to=type=gha,scope=web,mode=max' || '' }}
             ${{ env.SAVE_CACHE == 'true' && 'keycloak.cache-to=type=gha,scope=keycloak,mode=max' || '' }}
@@ -104,7 +94,7 @@ jobs:
           mkdir -p dist
           {
             echo "images:"
-            for target in core backend fraud web keycloak; do
+            for target in core idp fraud web keycloak; do
               digest=$(jq -r --arg t "$target" '.[$t]["containerimage.digest"]' <<<"$METADATA")
               cosign sign --yes "${REGISTRY}/repody-${target}@${digest}"
               printf '  %s:\n    repository: %s/repody-%s\n    tag: "%s"\n    digest: %s\n' \

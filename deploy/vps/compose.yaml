@@ -3,19 +3,10 @@
 #
 #   docker compose --env-file .env --env-file release.env up -d --wait
 #
-# The same file runs the staging stack beside it (README "Staging"): its own directory, Compose
-# project (COMPOSE_PROJECT_NAME in its .env, which wins over the name below), volumes, network,
-# secrets, tunnel and GPU. The variables that differ default to production's values.
-#
-# - Images are the signed builds from GHCR (the images-ghcr workflow). Each deploy writes
-#   release.env: REPODY_VERSION, and REPODY_<IMAGE>_IMAGE, the tag pinned to the digest whose
-#   signature it verified, so a tag moved afterwards changes nothing. Nothing is built here.
-# - No ports are published, except Hatchet's dashboard on the server's loopback (reach it through
-#   Tailscale SSH, README "Hatchet"). cloudflared connects out to Cloudflare and forwards each
-#   public hostname to web or keycloak on the stack network; everything else stays internal.
-# - Secrets live only on the server (.env, mode 600, never in git or CI); ${VAR:?} stops the
-#   deploy when one is missing. See env.example.
-# - NuExtract3 runs outside the VPS (deploy/modal/README.md); workers call it over HTTPS.
+# The same file runs staging beside production (its own directory, COMPOSE_PROJECT_NAME, volumes,
+# network, secrets, tunnel, and Modal staging GPU). One Postgres 18 cluster hosts repody_core
+# (least-privilege migrator + NOBYPASSRLS app roles), keycloak, hatchet, and optional bugsink.
+# Product modules (idp-worker, fraud-worker) are 100% stateless Hatchet workers with zero DB access.
 
 name: repody
 
@@ -23,90 +14,96 @@ x-hardening: &hardening
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
-  # Logs go to the server's journal, not to a file beside the container: they outlive a release
-  # (which recreates the containers) and journald caps them by size. Each line is tagged with the
-  # container's name (repody-api-1, repody-staging-api-1), its Compose service and project (which
-  # Alloy keeps and filters on). Reading them: README "Logs".
   logging:
     driver: journald
     options:
       tag: "{{.Name}}"
       labels: com.docker.compose.service,com.docker.compose.project
 
-# The app's own containers run as non-root on a read-only filesystem and need no Linux
-# capability at all. (Postgres, Hatchet and SeaweedFS keep their images' defaults: they switch
-# users and own their data directories.)
 x-no-capabilities: &no-capabilities
   cap_drop: [ALL]
 
-x-backend: &backend
+x-app-container: &app-container
   <<: [*hardening, *no-capabilities]
-  image: ${REPODY_BACKEND_IMAGE:-${REPODY_REGISTRY:?}/repody-backend:${REPODY_VERSION:?}}
   read_only: true
   tmpfs:
     - /tmp
 
-x-backend-env: &backend-env
+x-core-env: &core-env
+  REPODY_CORE_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
+  REPODY_CORE_LOG_JSON: "true"
+  REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core_app:${REPODY_CORE_APP_PASSWORD:?}@postgres:5432/repody_core
+  HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
+  HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
+  HATCHET_CLIENT_TLS_STRATEGY: none
+  REPODY_CORE_HATCHET_ENABLED: "true"
+  REPODY_CORE_S3_ENDPOINT_URL: http://seaweedfs:8333
+  REPODY_CORE_S3_ACCESS_KEY: repody
+  REPODY_CORE_S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+  REPODY_CORE_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
+  REPODY_CORE_S3_SOURCE_BUCKETS: ${FRAUD_S3_BUCKET:-fraud-artifacts}
+  REPODY_CORE_OIDC_ENABLED: "true"
+  REPODY_CORE_OIDC_ISSUER: https://${AUTH_HOST:?}/realms/repody
+  REPODY_CORE_OIDC_JWKS_URL: http://keycloak:8080/realms/repody/protocol/openid-connect/certs
+  REPODY_CORE_OIDC_AUDIENCE: repody-api
+  REPODY_CORE_TENANCY: shared
+  REPODY_CORE_ENABLED_MODULES: ${REPODY_ENABLED_MODULES:-idp,fraud}
+  REPODY_CORE_LICENSE_TOKEN: ${REPODY_LICENSE_TOKEN:-}
+  REPODY_CORE_LICENSE_PUBLIC_KEY_PEM: ${REPODY_LICENSE_PUBLIC_KEY_PEM:-}
+  REPODY_CORE_CREDITS_ENFORCED: "true"
+  REPODY_CORE_CREDIT_PAGE_LIMIT: ${CORE_CREDIT_PAGE_LIMIT:-30}
+  REPODY_CORE_FRAUD_SCANS_PER_HOUR: ${CORE_FRAUD_SCANS_PER_HOUR:-120}
+  OTEL_SDK_DISABLED: "true"
+  SENTRY_DSN: ${BUGSINK_DSN:-}
+  SENTRY_RELEASE: ${REPODY_VERSION:?}
+
+x-idp-env: &idp-env
   AUDIT_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
   AUDIT_LOG_JSON: "true"
-  AUDIT_DATABASE_URL: postgresql+asyncpg://repody:${POSTGRES_PASSWORD:?}@postgres:5432/repody
-  # Hatchet Lite on the stack network. The API and the worker also read its token from the file
-  # the hatchet-token service writes (migrate runs before it, and needs none).
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
   HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
   HATCHET_CLIENT_TLS_STRATEGY: none
   AUDIT_S3_ENDPOINT_URL: http://seaweedfs:8333
   AUDIT_S3_ACCESS_KEY: repody
   AUDIT_S3_SECRET_KEY: ${S3_SECRET_KEY:?}
-  AUDIT_OIDC_ENABLED: "true"
-  # Tokens carry the public issuer; the API fetches the keys from Keycloak on the stack network.
-  AUDIT_OIDC_ISSUER: https://${AUTH_HOST:?}/realms/repody
-  AUDIT_OIDC_JWKS_URL: http://keycloak:8080/realms/repody/protocol/openid-connect/certs
-  AUDIT_OIDC_AUDIENCE: repody-api
-  # Several client companies share this installation: a user outside every company (and not a
-  # platform admin) gets no permission, instead of seeing every company's work.
-  AUDIT_TENANCY: shared
-  # NuExtract3 on Modal (deploy/modal/README.md): the token is the Modal Proxy Token.
+  AUDIT_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
+  AUDIT_S3_SOURCE_BUCKETS: ${FRAUD_S3_BUCKET:-fraud-artifacts}
   AUDIT_INFERENCE_BASE_URL: ${MODAL_URL:?}/v1
   AUDIT_INFERENCE_API_KEY: ${MODAL_PROXY_TOKEN:?}
   AUDIT_INFERENCE_MODEL: numind/NuExtract3
-  AUDIT_INFERENCE_PROBE: "false"
-  # vLLM's --max-model-len (deploy/modal/nuextract.py): a document whose request would not fit
-  # is refused when the run starts, not on the GPU. 30 A4 pages take ~82k tokens, 20 A3 ~109k.
   AUDIT_INFERENCE_CONTEXT_TOKENS: "131072"
   AUDIT_MAX_PAGES_PER_DOCUMENT: "99"
-  # The demo for invited clients: each client company (Keycloak group client-<name>) pays its
-  # runs with credits a platform admin grants in the admin area. 1 credit = 1 page, plus
-  # 8 per run for the GPU's start and idle time: 200 credits cost about $1 of Modal GPU at most
-  # (deploy/ENV.md, "Credits").
-  AUDIT_CREDITS_ENFORCED: "true"
-  AUDIT_CREDIT_RUN_FEE: "8"
-  AUDIT_MAX_PAGES_PER_RUN: "30"
-  AUDIT_RUNS_PER_MINUTE_PER_CLIENT: "10"
-  # Requests in flight to the model, per process: the vLLM server takes 4 at once (MAX_INPUTS).
   AUDIT_INFERENCE_CONCURRENCY: "4"
-  # A cold model start right after a Modal deploy takes up to ~8.5 minutes (deploy/modal/README.md).
   AUDIT_INFERENCE_TIMEOUT_SECONDS: "600"
   AUDIT_RUN_TIMEOUT_MINUTES: "12"
-  AUDIT_RUN_MIGRATIONS_ON_STARTUP: "false"
-  AUDIT_SEED_ON_STARTUP: "false"
+  AUDIT_WORKER_CONCURRENCY: ${AUDIT_WORKER_CONCURRENCY:-4}
   OTEL_SDK_DISABLED: "true"
   SENTRY_DSN: ${BUGSINK_DSN:-}
-  # Errors are tagged with the release that raised them (the SDK reads SENTRY_RELEASE).
+  SENTRY_RELEASE: ${REPODY_VERSION:?}
+
+x-fraud-env: &fraud-env
+  FRAUD_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
+  FRAUD_LOG_JSON: "true"
+  HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
+  HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
+  HATCHET_CLIENT_TLS_STRATEGY: none
+  FRAUD_S3_ENDPOINT_URL: http://seaweedfs:8333
+  FRAUD_S3_ACCESS_KEY: repody
+  FRAUD_S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+  FRAUD_S3_BUCKET: ${FRAUD_S3_BUCKET:-fraud-artifacts}
+  FRAUD_S3_SOURCE_BUCKETS: ${AUDIT_S3_BUCKET:-audit-documents}
+  # Memory math (A8/A12): 250 + 2 * 768 + 256 = 2042 MiB <= 2048 MiB container limit.
+  FRAUD_WORKER_CONCURRENCY: ${FRAUD_WORKER_CONCURRENCY:-2}
+  FRAUD_SANDBOX_RSS_MB: ${FRAUD_SANDBOX_RSS_MB:-768}
+  OTEL_SDK_DISABLED: "true"
+  SENTRY_DSN: ${BUGSINK_DSN:-}
   SENTRY_RELEASE: ${REPODY_VERSION:?}
 
 services:
   postgres:
     <<: *hardening
     image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
-    # Sized for one small VPS; the official image's default shm (64 MB) is too small for parallel
-    # queries, so it gets 256 MB (https://hub.docker.com/_/postgres, "--shm-size").
-    # Connections, at most: Hatchet 30 (DATABASE_MAX_CONNS), Keycloak 20 (KC_DB_POOL_MAX_SIZE),
-    # the API and the worker 20 each (AUDIT_DB_POOL_SIZE 10 + 10 overflow), Bugsink, backups
-    # and psql a few: well under 150.
-    # Query statistics (pg_stat_statements, README "Postgres") and statements slower than 500 ms
-    # in the log, without their parameters (they can be client data). Only queries are counted,
-    # not utility commands: a CREATE ROLE ... PASSWORD would be kept with its password in clear.
+    # Connections budget: Hatchet 30, Keycloak 20, core-api 14, core-worker 14, Bugsink/backups ~10 <= 150.
     command:
       - postgres
       - -c
@@ -129,7 +126,9 @@ services:
     environment:
       POSTGRES_USER: repody
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
-      POSTGRES_DB: repody
+      POSTGRES_DB: postgres
+      REPODY_CORE_MIGRATOR_PASSWORD: ${REPODY_CORE_MIGRATOR_PASSWORD:?}
+      REPODY_CORE_APP_PASSWORD: ${REPODY_CORE_APP_PASSWORD:?}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
       HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD:?}
     configs:
@@ -138,7 +137,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U repody -d repody"]
+      test: ["CMD-SHELL", "pg_isready -U repody -d repody_core"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -146,25 +145,17 @@ services:
       resources:
         limits: { memory: 1G }
 
-  # The run queue and the maintenance cron: Hatchet Lite (engine, API and dashboard in one
-  # container) on its own database in the Postgres above.
-  # https://docs.hatchet.run/self-hosting/hatchet-lite
   hatchet-lite:
     <<: *hardening
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.114.2@sha256:a205018e4ec2c35af4df9c86cf1e36d4b74b36ebbc849c3b33ca18815cf22d6b
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.122.3@sha256:8e3a9ba73be9b4fc8791a844eccb1606b5d5ee75eb5f6ed68ced21c2fae5e5c7
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://hatchet:${HATCHET_DB_PASSWORD:?}@postgres:5432/hatchet?sslmode=disable
       DATABASE_MAX_CONNS: "30"
-      # Postgres is the queue too (no RabbitMQ). Lite's generated config says rabbitmq, so it is
-      # set here rather than left to the image's default.
       SERVER_MSGQUEUE_KIND: postgres
-      # Run history kept for a week: our own runs table is the record (AUDIT_RUN_RETENTION_DAYS).
       SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD: 168h
-      # The dashboard, on the server's loopback only (plain HTTP through an SSH tunnel); each
-      # stack on the server has its own port.
       SERVER_URL: http://localhost:${HATCHET_DASHBOARD_PORT:-8888}
       SERVER_AUTH_COOKIE_DOMAIN: localhost
       SERVER_AUTH_COOKIE_INSECURE: "t"
@@ -172,7 +163,6 @@ services:
       SERVER_ALLOW_SIGNUP: "f"
       ADMIN_EMAIL: ${REPODY_ADMIN_EMAIL:?}
       ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD:?}
-      # gRPC for the API and workers, inside the stack network only.
       SERVER_GRPC_BIND_ADDRESS: 0.0.0.0
       SERVER_GRPC_INSECURE: "t"
       SERVER_GRPC_PORT: "7077"
@@ -183,7 +173,6 @@ services:
     expose:
       - "7077"
     volumes:
-      # Its generated config and encryption keys: tokens stay valid across recreations.
       - hatchet-config:/config
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8733/ready"]
@@ -195,11 +184,9 @@ services:
       resources:
         limits: { memory: 768M }
 
-  # Writes a new Hatchet API token for the API and workers on every deploy, then exits: it never
-  # goes in .env, and it always matches the keys in hatchet-config.
   hatchet-token:
     <<: *hardening
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.114.2@sha256:a205018e4ec2c35af4df9c86cf1e36d4b74b36ebbc849c3b33ca18815cf22d6b
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.122.3@sha256:8e3a9ba73be9b4fc8791a844eccb1606b5d5ee75eb5f6ed68ced21c2fae5e5c7
     restart: "no"
     entrypoint: ["sh", "-c"]
     command:
@@ -215,7 +202,6 @@ services:
       - hatchet-config:/config:ro
       - hatchet-token:/token
 
-  # Uploaded documents (S3 API). https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API
   seaweedfs:
     <<: *hardening
     image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
@@ -235,8 +221,6 @@ services:
       resources:
         limits: { memory: 512M }
 
-  # Optimized Keycloak with the production realm baked in (deploy/keycloak/Dockerfile).
-  # Behind the tunnel: https://www.keycloak.org/server/reverseproxy
   keycloak:
     <<: *hardening
     image: ${REPODY_KEYCLOAK_IMAGE:-${REPODY_REGISTRY:?}/repody-keycloak:${REPODY_VERSION:?}}
@@ -250,17 +234,12 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_PROXY_TRUSTED_ADDRESSES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
-      # Its share of Postgres' connections (Keycloak's default pool is 100).
       KC_DB_POOL_MAX_SIZE: "20"
-      # Sign-in pages on the public host; the admin console only on its own host (behind
-      # Cloudflare Access). Containers reach keycloak:8080 directly (backchannel).
       KC_HOSTNAME: https://${AUTH_HOST:?}
       KC_HOSTNAME_ADMIN: https://${KEYCLOAK_ADMIN_HOST:?}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
-      # The temporary admin for the first sign-in to the admin console (replace it, then remove).
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_BOOTSTRAP_ADMIN:-bootstrap-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_PASSWORD:?}
-      # Realm placeholders (deploy/keycloak/realm-repody.production.json), read on first import.
       REPODY_APP_URL: https://${APP_HOST:?}
       AUTH_KEYCLOAK_CLIENT_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?}
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?}
@@ -269,12 +248,8 @@ services:
     expose:
       - "8080"
     healthcheck:
-      # The image ships no curl: an HTTP request over bash's /dev/tcp to the management port.
       test:
         - CMD-SHELL
-        # The realm's discovery document, as the web app fetches it at start (keycloak:8080): the
-        # server's /health/ready answers before the realm is served, and a web app that starts
-        # then logs that it skipped Keycloak (sign-in retries discovery, but the error is noise).
         - >-
           exec 3<>/dev/tcp/127.0.0.1/8080 &&
           printf 'GET /realms/repody/.well-known/openid-configuration HTTP/1.1\r\nHost: keycloak:8080\r\nConnection: close\r\n\r\n' >&3 &&
@@ -285,47 +260,45 @@ services:
       start_period: 60s
     deploy:
       resources:
-        # Keycloak's container guide: at least 750 MB; the JVM takes 70% of the limit.
         limits: { memory: 1536M }
 
-  # Applies the database migrations, then exits; the api and workers start after it.
-  migrate:
-    <<: *backend
+  # Core Spine migrations (runs as repody_core_migrator, DDL owner).
+  core-migrate:
+    <<: *app-container
+    image: ${REPODY_CORE_IMAGE:-${REPODY_REGISTRY:?}/repody-core:${REPODY_VERSION:?}}
     restart: "no"
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      <<: *backend-env
+      <<: *core-env
+      REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core_migrator:${REPODY_CORE_MIGRATOR_PASSWORD:?}@postgres:5432/repody_core
 
-  api:
-    <<: *backend
-    command: ["uvicorn", "repody.main:app", "--host", "0.0.0.0", "--port", "8000"]
+  # Core Spine HTTP API (single control plane, runs as repody_core_app with NOBYPASSRLS).
+  core-api:
+    <<: *app-container
+    image: ${REPODY_CORE_IMAGE:-${REPODY_REGISTRY:?}/repody-core:${REPODY_VERSION:?}}
+    command: ["uvicorn", "repody_core.main:app", "--host", "0.0.0.0", "--port", "8000"]
     depends_on:
-      migrate:
+      core-migrate:
         condition: service_completed_successfully
       hatchet-token:
         condition: service_completed_successfully
       seaweedfs:
         condition: service_healthy
-    # Uploads wait in /tmp (memory) until stored: bounded, so a burst of uploads fails a
-    # request instead of the whole API.
     tmpfs:
       - /tmp:size=256m
     environment:
-      <<: *backend-env
-      OTEL_SERVICE_NAME: repody-api
+      <<: *core-env
+      OTEL_SERVICE_NAME: repody-core-api
       HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
-      # The admin area: client groups and users in Keycloak (deploy/ENV.md, "Admin area").
-      AUDIT_KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/realms/repody
-      AUDIT_KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?}
-      # Access requests from the site's form (repody.com posts to /api/v1/access-requests):
-      # its origin, and Cloudflare Turnstile's secret (empty: no anti-robot check). Staging
-      # turns them off: the site's form posts to production only.
-      AUDIT_ACCESS_REQUESTS_ENABLED: ${ACCESS_REQUESTS_ENABLED:-true}
-      AUDIT_CORS_ORIGINS: ${CORS_ORIGINS-https://repody.com}
-      AUDIT_TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}
+      REPODY_CORE_KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/realms/repody
+      REPODY_CORE_KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?}
+      REPODY_CORE_ACCESS_REQUESTS_ENABLED: ${ACCESS_REQUESTS_ENABLED:-true}
+      REPODY_CORE_ACCESS_REQUEST_ORIGIN: ${ACCESS_REQUEST_ORIGIN:-https://repody.com}
+      REPODY_CORE_ACCESS_REQUEST_TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}
+      REPODY_CORE_ACCESS_REQUEST_TRUST_CF_IP: "true"
     volumes:
       - hatchet-token:/run/hatchet:ro
     expose:
@@ -344,28 +317,58 @@ services:
       resources:
         limits: { memory: 768M }
 
-  # The Hatchet worker: up to AUDIT_WORKER_CONCURRENCY runs at once (their model calls share the
-  # 4 slots above), and the maintenance cron. Scale it with replicas.
-  worker:
-    <<: *backend
-    command: ["python", "-m", "repody.worker"]
+  # Core Spine durable Hatchet worker (pool=core: pipeline orchestrator, rule finalizer, crons).
+  core-worker:
+    <<: *app-container
+    image: ${REPODY_CORE_IMAGE:-${REPODY_REGISTRY:?}/repody-core:${REPODY_VERSION:?}}
+    command: ["python", "-m", "repody_core.worker"]
     depends_on:
-      migrate:
+      core-migrate:
         condition: service_completed_successfully
       hatchet-token:
         condition: service_completed_successfully
       seaweedfs:
         condition: service_healthy
     environment:
-      <<: *backend-env
-      AUDIT_WORKER_CONCURRENCY: ${AUDIT_WORKER_CONCURRENCY:-4}
-      HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
-      OTEL_SERVICE_NAME: repody-worker
+      <<: *core-env
+      OTEL_SERVICE_NAME: repody-core-worker
       HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
+      HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
     volumes:
       - hatchet-token:/run/hatchet:ro
     healthcheck:
-      # The SDK's /health: 503 once the worker's listener stops answering.
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    stop_grace_period: 120s
+    deploy:
+      resources:
+        limits: { memory: 768M }
+
+  # Stateless IDP extraction worker (pool=idp, zero DB or HTTP API).
+  idp-worker:
+    <<: *app-container
+    image: ${REPODY_IDP_IMAGE:-${REPODY_REGISTRY:?}/repody-idp:${REPODY_VERSION:?}}
+    command: ["python", "-m", "repody_idp.worker"]
+    depends_on:
+      hatchet-token:
+        condition: service_completed_successfully
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      <<: *idp-env
+      OTEL_SERVICE_NAME: repody-idp-worker
+      HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
+      HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
+    volumes:
+      - hatchet-token:/run/hatchet:ro
+    healthcheck:
       test:
         - CMD
         - python
@@ -380,9 +383,38 @@ services:
       resources:
         limits: { memory: 1536M }
 
-  # The only way in: an outbound connection to Cloudflare. Public hostnames and the services they
-  # reach are set on the tunnel in Cloudflare (deploy/vps/README.md, "Cloudflare Tunnel").
-  # https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/
+  # Stateless Fraud Shield forensics worker (pool=fraud, zero DB or HTTP API).
+  fraud-worker:
+    <<: *app-container
+    image: ${REPODY_FRAUD_IMAGE:-${REPODY_REGISTRY:?}/repody-fraud:${REPODY_VERSION:?}}
+    command: ["python", "-m", "repody_fraud.worker"]
+    depends_on:
+      hatchet-token:
+        condition: service_completed_successfully
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      <<: *fraud-env
+      OTEL_SERVICE_NAME: repody-fraud-worker
+      HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
+      HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
+    volumes:
+      - hatchet-token:/run/hatchet:ro
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 25s
+    stop_grace_period: 240s # above fraud.inspect_file.v1 3-minute timeout
+    deploy:
+      resources:
+        limits: { memory: 2048M }
+
   cloudflared:
     <<: [*hardening, *no-capabilities]
     image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
@@ -404,7 +436,7 @@ services:
       - /tmp
       - /app/.next/cache
     depends_on:
-      api:
+      core-api:
         condition: service_healthy
       keycloak:
         condition: service_healthy
@@ -414,19 +446,15 @@ services:
       AUDIT_OIDC_ENABLED: "true"
       AUTH_KEYCLOAK_ID: repody-web
       AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?}
-      # The browser is sent to the public issuer; server calls stay on the stack network.
       AUTH_KEYCLOAK_ISSUER: https://${AUTH_HOST:?}/realms/repody
       AUTH_KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/realms/repody
-      INTERNAL_API_URL: http://api:8000
+      REPODY_ENABLED_MODULES: ${REPODY_ENABLED_MODULES:-idp,fraud}
+      INTERNAL_CORE_API_URL: http://core-api:8000
       BUGSINK_DSN: ${BUGSINK_DSN:-}
       SENTRY_RELEASE: ${REPODY_VERSION:?}
-      # Errors are tagged with the stack they come from (the backend's AUDIT_DEPLOYMENT_ENVIRONMENT).
       BUGSINK_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
-      # Where a client asks for more credits (lib/credits/contact.ts): defaults to Repody's contact
-      # page; a WhatsApp number adds a button.
       REPODY_CONTACT_URL: ${REPODY_CONTACT_URL:-}
       REPODY_CONTACT_WHATSAPP: ${REPODY_CONTACT_WHATSAPP:-}
-      # The client's brand (lib/theme/brand.ts); unset values keep Repody's.
       REPODY_BRAND_NAME: ${REPODY_BRAND_NAME:-}
       REPODY_BRAND_LOGO_URL: ${REPODY_BRAND_LOGO_URL:-}
       REPODY_BRAND_BASE: ${REPODY_BRAND_BASE:-}
@@ -445,10 +473,7 @@ services:
       resources:
         limits: { memory: 512M }
 
-  # Errors with their tracebacks (Sentry SDK in the API, worker and web), kept on this server:
-  # Bugsink, on its own database in the Postgres above, at ERRORS_HOST behind Cloudflare Access.
-  # Only where the "errors" profile is on (COMPOSE_PROFILES=errors in .env; README "Errors").
-  # https://www.bugsink.com/docs/docker-install/
+  # Errors with tracebacks (Sentry SDK in all 4 Python services + web), behind Cloudflare Access.
   bugsink-init:
     <<: *hardening
     profiles: [errors]
@@ -457,20 +482,19 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    # Creates Bugsink's role and database when they are missing, then exits: postgres-init only
-    # runs on an empty volume, and this stack's volume already has data. Compose interpolates
-    # every service, also those of a profile that is off, so Bugsink's settings default to empty
-    # (a stack without it needs none) and this job stops the deploy when one is missing.
-    entrypoint: ["sh", "-c"]
+    # Pass BUGSINK_DB_PASSWORD via stdin/psql variable (never in process argv).
+    entrypoint: ["sh", "-eu", "-c"]
     command:
-      - >-
-        : "$${BUGSINK_DB_PASSWORD:?}" "$${BUGSINK_SECRET_KEY:?}" "$${BUGSINK_ADMIN_PASSWORD:?}"
-        "$${ERRORS_HOST:?}" &&
-        { psql -v ON_ERROR_STOP=1 -h postgres -U repody -d repody -tAc
-        "SELECT 1 FROM pg_roles WHERE rolname = 'bugsink'" | grep -q 1 ||
-        psql -v ON_ERROR_STOP=1 -h postgres -U repody -d repody
-        -c "CREATE ROLE bugsink LOGIN PASSWORD '$$BUGSINK_DB_PASSWORD'"
-        -c "CREATE DATABASE bugsink OWNER bugsink"; }
+      - |
+        : "$${BUGSINK_DB_PASSWORD:?}" "$${BUGSINK_SECRET_KEY:?}" "$${BUGSINK_ADMIN_PASSWORD:?}" "$${ERRORS_HOST:?}"
+        psql -v ON_ERROR_STOP=1 -h postgres -U repody -d postgres --set=pw="$$BUGSINK_DB_PASSWORD" <<'SQL'
+        SELECT format('CREATE ROLE bugsink LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'pw')
+        WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bugsink')
+        \gexec
+        SELECT 'CREATE DATABASE bugsink OWNER bugsink'
+        WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'bugsink')
+        \gexec
+        SQL
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?}
       BUGSINK_DB_PASSWORD: ${BUGSINK_DB_PASSWORD:-}
@@ -488,15 +512,10 @@ services:
     environment:
       SECRET_KEY: ${BUGSINK_SECRET_KEY:-}
       DATABASE_URL: postgresql://bugsink:${BUGSINK_DB_PASSWORD:-}@postgres:5432/bugsink
-      # The first sign-in; change the password in Bugsink, then this no longer matters.
       CREATE_SUPERUSER: ${REPODY_ADMIN_EMAIL:?}:${BUGSINK_ADMIN_PASSWORD:-}
       BASE_URL: https://${ERRORS_HOST:-}
-      # The SDKs send to http://bugsink:8000 on the stack network (BUGSINK_DSN), never through
-      # Cloudflare Access; people use ERRORS_HOST.
       ALLOWED_HOSTS: ${ERRORS_HOST:-},bugsink
       BEHIND_HTTPS_PROXY: "True"
-      # cloudflared sends X-Forwarded-For, not X-Real-IP (which BEHIND_HTTPS_PROXY turns on). The
-      # only callers are the stack's SDKs and people through Access, so the client IP is unused.
       USE_X_REAL_IP: "False"
       PORT: "8000"
       SINGLE_USER: "True"
@@ -516,14 +535,8 @@ services:
       start_period: 30s
     deploy:
       resources:
-        # Idles near 350 MB (measured on staging, 18 November): room for a burst of errors.
         limits: { memory: 768M }
 
-  # Searchable logs, kept 30 days on this server: Alloy reads this stack's lines from the journal,
-  # Loki stores them, Grafana shows them at LOGS_HOST behind Cloudflare Access. Only where the
-  # "logs" profile is on (README "Logs"). No traces or metrics here: tracing is off in production
-  # (OTEL_SDK_DISABLED) and nothing exports metrics, so Tempo and Prometheus would hold nothing.
-  # https://grafana.com/docs/loki/latest/ · https://grafana.com/docs/alloy/latest/
   loki:
     <<: [*hardening, *no-capabilities]
     profiles: [logs]
@@ -546,8 +559,6 @@ services:
       resources:
         limits: { memory: 1G }
 
-  # Reads the journal (read only, the guard's one allowed host path) as root without any
-  # capability: the journal files belong to root. It keeps only this Compose project's lines.
   alloy:
     <<: [*hardening, *no-capabilities]
     profiles: [logs]
@@ -568,9 +579,6 @@ services:
         source: /etc/machine-id
         target: /etc/machine-id
         read_only: true
-      # Where it stopped reading: a restart neither skips nor repeats lines. Not the image's
-      # /var/lib/alloy: that belongs to its alloy user (0770), which root without capabilities
-      # cannot enter. A new volume at a path of its own is root's.
       - alloy-state:/alloy
     deploy:
       resources:
@@ -583,7 +591,6 @@ services:
     depends_on:
       loki:
         condition: service_healthy
-    # Refuses to start without its admin password (Grafana's own default is admin/admin).
     entrypoint: ["sh", "-c", ': "$${GF_SECURITY_ADMIN_PASSWORD:?}" && exec /run.sh']
     environment:
       GF_SERVER_ROOT_URL: https://${LOGS_HOST:-localhost}
@@ -614,12 +621,9 @@ services:
       start_period: 30s
     deploy:
       resources:
-        # Grafana 13 idles near 350 MB (measured on staging, 18 November): room for searches.
         limits: { memory: 768M }
 
 configs:
-  # https://grafana.com/docs/loki/latest/configure/ (single binary, filesystem); retention:
-  # https://grafana.com/docs/loki/latest/operations/storage/retention/
   loki:
     content: |
       auth_enabled: false
@@ -653,9 +657,6 @@ configs:
         allow_structured_metadata: true
       analytics:
         reporting_enabled: false
-  # This project's containers only (the journald labels in x-hardening); the JSON level becomes a
-  # label, the trace id structured metadata.
-  # https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.journal/
   alloy:
     content: |
       loki.relabel "journal" {
@@ -694,7 +695,6 @@ configs:
         }
         forward_to = [loki.write.local.receiver]
       }
-      // The stack's off-site backups (tools/backup.sh, run by cron as <project>-backup).
       loki.source.journal "backup" {
         matches    = "SYSLOG_IDENTIFIER=${COMPOSE_PROJECT_NAME:-repody}-backup"
         labels     = {environment = "${DEPLOYMENT_ENVIRONMENT:-production}", service = "backup"}
@@ -705,9 +705,6 @@ configs:
           url = "http://loki:3100/loki/api/v1/push"
         }
       }
-  # Alert rules (README "Logs"): a night without a good backup, and error-level lines. They
-  # notify the default contact point: set one in Grafana (Alerting > Contact points).
-  # https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/
   grafana-alerts:
     content: |
       apiVersion: 1
@@ -719,7 +716,6 @@ configs:
           rules:
             - uid: repody-backup-missing
               title: No good backup in 26 hours
-              # A stack without off-site backups (staging) sets BACKUP_ALERT_PAUSED=true.
               isPaused: ${BACKUP_ALERT_PAUSED:-false}
               condition: C
               data:
@@ -740,7 +736,6 @@ configs:
                     type: threshold
                     expression: B
                     conditions: [{ evaluator: { type: lt, params: [1] } }]
-              # No line at all is the very case to report.
               noDataState: Alerting
               execErrState: Error
               for: 0s
@@ -784,25 +779,68 @@ configs:
           isDefault: true
           jsonData:
             maxLines: 5000
-  # Creates Keycloak's and Hatchet's databases and roles, and the query statistics, on the first
-  # start of an empty Postgres volume.
+  # Provisions repody_core (migrator + NOBYPASSRLS app role), keycloak, and hatchet on first start.
   postgres-init:
     content: |
       #!/bin/sh
       set -eu
-      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" <<SQL
-      CREATE ROLE keycloak LOGIN PASSWORD '$$KEYCLOAK_DB_PASSWORD';
-      CREATE DATABASE keycloak OWNER keycloak;
-      CREATE ROLE hatchet LOGIN PASSWORD '$$HATCHET_DB_PASSWORD';
-      CREATE DATABASE hatchet OWNER hatchet;
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" \
+        --set=migrator_pw="$$REPODY_CORE_MIGRATOR_PASSWORD" \
+        --set=kc_pw="$$KEYCLOAK_DB_PASSWORD" \
+        --set=hatchet_pw="$$HATCHET_DB_PASSWORD" <<'SQL'
+      SELECT format('CREATE ROLE repody_core_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'migrator_pw')
+      WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'repody_core_migrator')
+      \gexec
+      SELECT 'CREATE DATABASE repody_core OWNER repody_core_migrator'
+      WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'repody_core')
+      \gexec
+      SELECT format('CREATE ROLE keycloak LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'kc_pw')
+      WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keycloak')
+      \gexec
+      SELECT 'CREATE DATABASE keycloak OWNER keycloak'
+      WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'keycloak')
+      \gexec
+      SELECT format('CREATE ROLE hatchet LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'hatchet_pw')
+      WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hatchet')
+      \gexec
+      SELECT 'CREATE DATABASE hatchet OWNER hatchet'
+      WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'hatchet')
+      \gexec
       CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
       SQL
-  # One S3 identity, for the backend.
+
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "repody_core" \
+        --set=app_pw="$$REPODY_CORE_APP_PASSWORD" <<'SQL'
+      SELECT format('CREATE ROLE repody_core_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'app_pw')
+      WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'repody_core_app')
+      \gexec
+      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      GRANT CONNECT ON DATABASE repody_core TO repody_core_app;
+      GRANT USAGE ON SCHEMA public TO repody_core_app;
+      ALTER DEFAULT PRIVILEGES FOR ROLE repody_core_migrator IN SCHEMA public
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO repody_core_app;
+      ALTER DEFAULT PRIVILEGES FOR ROLE repody_core_migrator IN SCHEMA public
+        GRANT USAGE, SELECT ON SEQUENCES TO repody_core_app;
+      ALTER DEFAULT PRIVILEGES FOR ROLE repody_core_migrator IN SCHEMA public
+        GRANT EXECUTE ON FUNCTIONS TO repody_core_app;
+      CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+      SQL
   seaweedfs-s3:
     content: |
-      {"identities": [{"name": "repody",
-        "credentials": [{"accessKey": "repody", "secretKey": "${S3_SECRET_KEY:?}"}],
-        "actions": ["Admin", "Read", "List", "Tagging", "Write"]}]}
+      {
+        "identities": [
+          {
+            "name": "repody",
+            "credentials": [
+              {
+                "accessKey": "repody",
+                "secretKey": "${S3_SECRET_KEY:?}"
+              }
+            ],
+            "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+          }
+        ]
+      }
 
 volumes:
   postgres-data:

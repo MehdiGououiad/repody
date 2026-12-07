@@ -6,12 +6,12 @@ and Linux. Every command: [COMMANDS.md](./COMMANDS.md).
 
 ## What runs where
 
-| Part                                             | Where                                                                    |
-| ------------------------------------------------ | ------------------------------------------------------------------------ |
-| API, web app, worker                             | Containers built from this checkout (`repody-*:dev`, cached)             |
-| Postgres, Hatchet Lite, SeaweedFS (S3), Keycloak | Containers ([`compose.yaml`](../compose.yaml))                           |
-| Logs and errors: Grafana, Loki, Tempo, Bugsink   | Containers, on by default (`--no-obs` skips them)                        |
-| NuExtract3 on `:8081`                            | The host: llama-server ([deploy/llamacpp](../deploy/llamacpp/README.md)) |
+| Part                                             | Where                                                                        |
+| ------------------------------------------------ | ---------------------------------------------------------------------------- |
+| API, web app, worker                             | Containers built from this checkout (`repody-*:dev`, cached)                 |
+| Postgres, Hatchet Lite, SeaweedFS (S3), Keycloak | Containers ([`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml)) |
+| Logs and errors: Grafana, Loki, Tempo, Bugsink   | Containers, on by default (`--no-obs` skips them)                            |
+| NuExtract3 on `:8081`                            | The host: llama-server ([deploy/llamacpp](../deploy/llamacpp/README.md))     |
 
 ## Prerequisites (once)
 

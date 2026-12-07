@@ -61,11 +61,7 @@ jobs:
               - 'services/core/Dockerfile'
               - 'services/core/pyproject.toml'
               - 'packages/repody-common/pyproject.toml'
-              - 'pyproject.toml'
-              - 'uv.lock'
-            backend:
-              - 'backend/Dockerfile'
-              - 'backend/pyproject.toml'
+              - 'packages/repody-rules/pyproject.toml'
               - 'pyproject.toml'
               - 'uv.lock'
             fraud:
@@ -92,27 +88,24 @@ jobs:
         env:
           ALL_IMAGES: ${{ steps.filter.outputs.all_images }}
           CORE: ${{ steps.filter.outputs.core }}
-          BACKEND: ${{ steps.filter.outputs.backend }}
           FRAUD: ${{ steps.filter.outputs.fraud }}
           IDP: ${{ steps.filter.outputs.idp }}
           WEB: ${{ steps.filter.outputs.web }}
           KEYCLOAK: ${{ steps.filter.outputs.keycloak }}
         run: |
           if [ "${ALL_IMAGES}" = "true" ]; then
-            targets='["core","backend","fraud","idp","web","keycloak"]'
+            targets='["core","idp","fraud","web","keycloak"]'
           else
             targets=$(jq -cn \
               --arg core "${CORE}" \
-              --arg backend "${BACKEND}" \
-              --arg fraud "${FRAUD}" \
               --arg idp "${IDP}" \
+              --arg fraud "${FRAUD}" \
               --arg web "${WEB}" \
               --arg keycloak "${KEYCLOAK}" \
               '[
                 (if $core == "true" then "core" else empty end),
-                (if $backend == "true" then "backend" else empty end),
-                (if $fraud == "true" then "fraud" else empty end),
                 (if $idp == "true" then "idp" else empty end),
+                (if $fraud == "true" then "fraud" else empty end),
                 (if $web == "true" then "web" else empty end),
                 (if $keycloak == "true" then "keycloak" else empty end)
               ]')
@@ -182,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(needs.changes.outputs.targets || '["core","backend","fraud","idp","web","keycloak"]') }}
+        target: ${{ fromJSON(needs.changes.outputs.targets || '["core","idp","fraud","web","keycloak"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

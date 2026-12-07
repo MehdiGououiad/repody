@@ -18,7 +18,7 @@ what a workflow engine does:
 
 ## Decision
 
-Runs go through Hatchet ([`repody/worker.py`](../../backend/src/repody/worker.py)):
+Runs go through Hatchet ([`repody_core/worker.py`](../../services/core/src/repody_core/worker.py) and [`repody_idp/worker.py`](../../services/idp/src/repody_idp/worker.py)):
 
 | Need                         | Before                                      | Now (Hatchet)                                                            |
 | ---------------------------- | ------------------------------------------- | ------------------------------------------------------------------------ |

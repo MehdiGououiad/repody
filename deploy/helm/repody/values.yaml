@@ -1,62 +1,51 @@
-# Repody app chart: modular APIs (IDP, Core Spine, Fraud Shield), web, Hatchet workers,
-# migrations jobs, and Ingress.
-# PostgreSQL, Hatchet (its Helm chart, https://docs.hatchet.run/self-hosting/kubernetes-quickstart,
-# or Hatchet Cloud), S3-compatible storage, the OIDC provider (Keycloak), and optional model
-# endpoints are external services you point the chart at.
+# Repody app chart: Core Spine (single HTTP API & Postgres owner), stateless IDP & Fraud Hatchet
+# workers, stateless Next.js web shell, migrations Job, and Ingress.
+# PostgreSQL 18, Hatchet, S3-compatible storage, Keycloak 26, and optional inference endpoints are
+# external services you point the chart at.
 
 nameOverride: ""
 fullnameOverride: ""
 
 imagePullSecrets: []
 
-# Modular deployment toggles (ADR 013).
-# At least one product module (idp or fraud) must be enabled.
-# core is automatically enabled whenever fraud is enabled, or may be enabled explicitly alongside idp.
+# Modular product worker toggles (ADR 013, ADR 014, ADR 015).
+# Core Spine always runs. At least one product module (idp or fraud) must be enabled.
 modules:
   idp:
     enabled: true
-  core:
-    enabled: false
   fraud:
-    enabled: false
+    enabled: true
 
 images:
-  backend:
-    repository: repody-backend
-    tag: "1.0.0"
+  core:
+    repository: repody-core
+    tag: "2.0.0"
     # Prefer a digest in GitOps (sha256:…); when set it wins over the tag.
     digest: ""
     pullPolicy: IfNotPresent
-  core:
-    repository: repody-core
-    tag: "1.0.0"
+  idp:
+    repository: repody-idp
+    tag: "2.0.0"
     digest: ""
     pullPolicy: IfNotPresent
   fraud:
     repository: repody-fraud
-    tag: "1.0.0"
+    tag: "2.0.0"
     digest: ""
     pullPolicy: IfNotPresent
   web:
     repository: repody-web
-    tag: "1.0.0"
+    tag: "2.0.0"
     digest: ""
     pullPolicy: IfNotPresent
 
-# Secret holding the runtime credentials (create it with External Secrets / Vault / SOPS):
-#   AUDIT_DATABASE_URL (IDP), REPODY_CORE_DATABASE_URL (Core; Fraud keeps no database),
+# Secret holding runtime credentials (create via External Secrets / Vault / SOPS):
+#   REPODY_CORE_DATABASE_URL (NOBYPASSRLS app role),
+#   REPODY_CORE_MIGRATOR_DATABASE_URL (optional DDL owner; falls back to REPODY_CORE_DATABASE_URL),
 #   HATCHET_CLIENT_TOKEN, AUDIT_S3_ACCESS_KEY, AUDIT_S3_SECRET_KEY,
 #   AUTH_SECRET, AUTH_KEYCLOAK_CLIENT_SECRET, and optionally AUDIT_INFERENCE_API_KEY, BUGSINK_DSN,
-#   KEYCLOAK_ADMIN_CLIENT_SECRET, REPODY_LICENSE_TOKEN, REPODY_LICENSE_PUBLIC_KEY
-#   (docs/CLUSTER.md).
+#   KEYCLOAK_ADMIN_CLIENT_SECRET, TURNSTILE_SECRET, REPODY_LICENSE_TOKEN, REPODY_LICENSE_PUBLIC_KEY.
 existingSecret: repody-runtime-secrets
-
-# Per-service database Secret override for IDP (repody_idp). Leave existingSecret empty to read
-# AUDIT_DATABASE_URL from top-level existingSecret, or point it to a physically separate Postgres
-# cluster Secret (Tier-1 bank isolation, ADR 013).
-database:
-  existingSecret: ""
-  secretKey: AUDIT_DATABASE_URL
 
 # Optional offline Ed25519 license Secret. Leave existingSecret empty to read optional keys from
 # top-level existingSecret.
@@ -65,8 +54,7 @@ license:
   tokenKey: REPODY_LICENSE_TOKEN
   publicKeyKey: REPODY_LICENSE_PUBLIC_KEY
 
-# Non-secret settings, rendered into the ConfigMap as-is. Every key is documented in
-# deploy/ENV.md; anything not set here uses the application default.
+# Non-secret settings, rendered into the ConfigMap as-is (deploy/ENV.md).
 config:
   AUDIT_DEPLOYMENT_ENVIRONMENT: production
   AUDIT_OIDC_ENABLED: "true"
@@ -76,96 +64,47 @@ config:
   AUDIT_S3_BUCKET: audit-documents
   AUDIT_INFERENCE_BASE_URL: https://vlm.example.com/v1
   AUDIT_INFERENCE_MODEL: nuextract3-q8_0
-  # AUDIT_CORS_ORIGINS: only for browser apps on other origins (the web app is same-origin).
   AUDIT_LOG_JSON: "true"
-  # The admin area manages client groups and users in Keycloak as repody-admin; the API reaches
-  # the realm here (in-cluster, like web.internalIssuer). Unset: AUDIT_OIDC_ISSUER.
-  # AUDIT_KEYCLOAK_INTERNAL_ISSUER: http://keycloak.keycloak.svc:8080/realms/repody
-  # Credits (deploy/ENV.md, "Credits"): every run is metered; refuse runs at zero only when a
-  # contract sells a page quota. A client's own installation usually leaves them off.
-  # AUDIT_CREDITS_ENFORCED: "false"
-  # AUDIT_CREDIT_RUN_FEE: "0"
-  # AUDIT_MAX_PAGES_PER_RUN: "100"
-  # Access requests are Repody's own site's form: leave them off (the route answers 404). On,
-  # production needs TURNSTILE_SECRET in the Secret.
-  # AUDIT_ACCESS_REQUESTS_ENABLED: "false"
-  # shared (the default, fails closed): several client companies; a user who is not a platform
-  # admin and not in exactly one client-* group gets no permission. single: one client company
-  # per installation. It applies to IDP and Core.
   # AUDIT_TENANCY: shared
-  # Keys from the in-cluster Keycloak when the public issuer is not reachable from the pods.
+  # AUDIT_KEYCLOAK_INTERNAL_ISSUER: http://keycloak.keycloak.svc:8080/realms/repody
   # AUDIT_OIDC_JWKS_URL: http://keycloak.keycloak.svc:8080/realms/repody/protocol/openid-connect/certs
-  # The model server: requests in flight (its parallel slots), and whether the settings page asks
-  # it if it is up ("false" for one that scales to zero and would start, and bill, on the question).
+  # AUDIT_CREDITS_ENFORCED: "false"
+  # AUDIT_ACCESS_REQUESTS_ENABLED: "false"
+  # AUDIT_ACCESS_REQUEST_ORIGIN: https://repody.com
   # AUDIT_INFERENCE_CONCURRENCY: "1"
-  # AUDIT_INFERENCE_PROBE: "true"
-  # The model's context (vLLM --max-model-len): a document that would not fit is refused when the
-  # run starts (422), not on the GPU. And the second read: "all" (default), "images" or "off".
   # AUDIT_INFERENCE_CONTEXT_TOKENS: "131072"
-  # AUDIT_SECOND_READ: "all"
-  # Limits: pages per document, runs a minute per client, a whole upload request (keep the web
-  # app's 100 MiB proxy limit in mind), and days runs are kept (0: forever).
+  # AUDIT_SECOND_READ: "images"
   # AUDIT_MAX_PAGES_PER_DOCUMENT: "99"
-  # AUDIT_RUNS_PER_MINUTE_PER_CLIENT: "10"
-  # AUDIT_MAX_REQUEST_BYTES: "104857600"
-  # AUDIT_RUN_RETENTION_DAYS: "0"
-  # Hatchet's gRPC address and API URL come from the token; set these to reach it in-cluster.
   # HATCHET_CLIENT_HOST_PORT: hatchet-engine.hatchet.svc:7070
   # HATCHET_CLIENT_SERVER_URL: http://hatchet-api.hatchet.svc:8080
   # HATCHET_CLIENT_TLS_STRATEGY: none
 
 migrations:
-  # Pre-install/pre-upgrade Jobs running `alembic upgrade head` for each enabled service.
+  # Pre-install/pre-upgrade Job running `alembic upgrade head` for Core Spine.
   enabled: true
   backoffLimit: 3
+  # Optional dedicated Secret/key for the DDL migrator role (repody_core_migrator).
+  database:
+    existingSecret: ""
+    secretKey: ""
 
-# IDP Agent API (rendered when modules.idp.enabled is true).
-api:
-  replicas: 2
-  # ephemeral-storage bounds /tmp, where uploads wait (up to AUDIT_MAX_REQUEST_BYTES each), so a
-  # burst of uploads evicts this pod instead of filling the node's disk.
-  resources:
-    requests: { cpu: 250m, memory: 512Mi, ephemeral-storage: 256Mi }
-    limits: { memory: 1Gi, ephemeral-storage: 2Gi }
-  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
-  podDisruptionBudget: { enabled: true, minAvailable: 1 }
-
-# IDP Hatchet workers (rendered when modules.idp.enabled is true): each runs `concurrency` runs
-# at once (keep 1 per replica when replicas share one GPU-backed inference endpoint); they also
-# run the maintenance cron.
-worker:
-  replicas: 2
-  concurrency: 1
-  # Above config.AUDIT_RUN_TIMEOUT_MINUTES (5 minutes by default): a rollout lets a run finish.
-  terminationGracePeriodSeconds: 330
-  resources:
-    requests: { cpu: 250m, memory: 768Mi, ephemeral-storage: 128Mi }
-    limits: { memory: 2Gi, ephemeral-storage: 1Gi }
-  autoscaling:
-    { enabled: true, minReplicas: 1, maxReplicas: 10, targetCPUUtilizationPercentage: 75 }
-  podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
-
-# Core Spine (rendered when modules.core.enabled or modules.fraud.enabled is true):
-# Case/Artifact registry, Four-Eyes Maker-Checker approvals, SHA-256 audit chain, licensing.
+# Core Spine (always rendered): single HTTP API, Postgres owner, Four-Eyes approvals, audit chain.
 core:
   replicas: 2
-  # Optional OIDC audience override (defaults to config.AUDIT_OIDC_AUDIENCE).
   oidcAudience: ""
   approvalSlaHours: 72
-  # Logical DB `repody_core` on shared Postgres, or point existingSecret to a physically
-  # separate Postgres cluster Secret (Tier-1 bank isolation, ADR 013).
   database:
     existingSecret: ""
     secretKey: REPODY_CORE_DATABASE_URL
     poolSize: 10
   resources:
-    requests: { cpu: 200m, memory: 256Mi, ephemeral-storage: 128Mi }
-    limits: { memory: 768Mi, ephemeral-storage: 512Mi }
+    requests: { cpu: 250m, memory: 512Mi, ephemeral-storage: 256Mi }
+    limits: { memory: 1Gi, ephemeral-storage: 2Gi }
   autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
   podDisruptionBudget: { enabled: true, minAvailable: 1 }
-  # Optional Hatchet durable orchestrator worker (pool=core) for multi-module pipelines.
+  # Core Hatchet durable orchestrator worker (pool=core): always enabled by default.
   worker:
-    enabled: false
+    enabled: true
     replicas: 2
     concurrency: 8
     terminationGracePeriodSeconds: 120
@@ -176,12 +115,22 @@ core:
       { enabled: false, minReplicas: 1, maxReplicas: 6, targetCPUUtilizationPercentage: 75 }
     podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
 
-# Fraud Shield Agent (rendered when modules.fraud.enabled is true; Hatchet worker only per ADR 014):
-# PDF file checks: signatures, edit history and metadata (docs/FRAUD.md).
+# Stateless IDP extraction Hatchet workers (pool=idp, zero DB/HTTP API).
+worker:
+  replicas: 2
+  concurrency: 1
+  # Above config.AUDIT_RUN_TIMEOUT_MINUTES (5 minutes default): a rollout lets a run finish.
+  terminationGracePeriodSeconds: 330
+  resources:
+    requests: { cpu: 250m, memory: 768Mi, ephemeral-storage: 128Mi }
+    limits: { memory: 2Gi, ephemeral-storage: 1Gi }
+  autoscaling:
+    { enabled: true, minReplicas: 1, maxReplicas: 10, targetCPUUtilizationPercentage: 75 }
+  podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
+
+# Stateless Fraud Shield Hatchet workers (pool=fraud, zero DB/HTTP API).
 fraud:
-  # Fraud keeps no database (ADR 015): it reads sources from S3 and writes page previews there.
   s3:
-    # Leave empty to reuse config.AUDIT_S3_ENDPOINT_URL and top-level existingSecret S3 keys.
     endpointUrl: ""
     region: us-east-1
     bucket: fraud-artifacts
@@ -190,12 +139,13 @@ fraud:
     secretKeySecretKey: AUDIT_S3_SECRET_KEY
   # Non-secret FRAUD_* tuning overrides (no secrets/passwords/tokens).
   config: {}
-  # Hatchet workers (label pool=fraud) that run the Fraud tasks.
   workers:
     enabled: true
     replicas: 2
-    concurrency: 4
-    terminationGracePeriodSeconds: 630 # above the Fraud tasks' 10-minute timeout
+    # Memory math (A8/A12): 250 + 2 * 640 + 256 = 1786 MiB <= 2Gi pod limit.
+    concurrency: 2
+    sandboxRssMb: 640
+    terminationGracePeriodSeconds: 240 # above fraud.inspect_file.v1 3-minute timeout
     resources:
       requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 256Mi }
       limits: { memory: 2Gi, ephemeral-storage: 2Gi }
@@ -205,12 +155,8 @@ fraud:
 
 web:
   replicas: 2
-  # Better Auth against Keycloak. The browser uses AUDIT_OIDC_ISSUER; set internalIssuer when
-  # pods cannot reach that public URL (e.g. http://keycloak.auth.svc:8080/realms/repody). Keycloak
-  # must then run with KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true (https://www.keycloak.org/server/hostname).
   keycloakClientId: repody-web
   internalIssuer: ""
-  # Public URL of the web app when it differs from the request host (BETTER_AUTH_URL).
   authUrl: ""
   resources:
     requests: { cpu: 100m, memory: 256Mi, ephemeral-storage: 128Mi }
@@ -219,7 +165,6 @@ web:
     { enabled: false, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 70 }
   podDisruptionBudget: { enabled: true, minAvailable: 1 }
 
-# Spread every component's replicas across nodes.
 topologySpreadConstraints:
   maxSkew: 1
   topologyKey: kubernetes.io/hostname
@@ -231,19 +176,14 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "100m"
   host: app.example.com
-  # Optional: expose enabled APIs on dedicated hosts (integrators call /v1/... directly).
+  # Optional: expose Core Spine API on a dedicated host (integrators call /v1/... directly).
   apiHost: api.example.com
-  coreHost: ""
   tls:
     enabled: true
     secretName: repody-tls
 
 networkPolicy:
-  # Default-deny for the release; allows DNS, traffic inside the release (web -> idp/core/fraud),
-  # ingress to web and enabled APIs, and egress to the CIDRs below (Postgres, Hatchet, S3, OIDC,
-  # inference).
   enabled: false
-  # Namespaces running cluster DNS (kube-system on Kubernetes, openshift-dns on OpenShift).
   dnsNamespaces: [kube-system, openshift-dns]
   egressCidrs: []
   egressPorts: [443, 5432, 7070, 8080, 8081, 8333, 9000]

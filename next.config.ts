@@ -19,14 +19,18 @@ const nextConfig: NextConfig = {
   allowedDevOrigins,
   experimental: {
     // Proxy buffers request bodies and truncates past this size (default 10mb). Multipart
-    // run submissions carry several documents of up to AUDIT_MAX_UPLOAD_BYTES (25mb) each: keep
-    // it at the API's AUDIT_MAX_REQUEST_BYTES (100 MiB), the largest request either accepts.
+    // case uploads carry several documents of up to 25 MiB each (100 MiB total cap).
     proxyClientMaxBodySize: "100mb",
-    // A run upload goes through the /api/v1 rewrite; allow it as long as the browser does.
     proxyTimeout: 120_000,
   },
-  // /api/v1/* is rewritten at runtime by proxy.ts to INTERNAL_API_URL (Compose: http://api:8000,
-  // K8s: http://repody-api:8000). Do not bake it into rewrites: images must stay portable.
+  // Keep public health check and marketing site access-request URLs stable across the
+  // Core-only BFF transition (both map cleanly to Core's public endpoints via /api/core/*).
+  async rewrites() {
+    return [
+      { source: "/api/v1/healthz", destination: "/api/core/v1/healthz" },
+      { source: "/api/v1/access-requests", destination: "/api/core/v1/access-requests" },
+    ];
+  },
   // Browser protections for every page: no framing (clickjacking on publish and delete), no
   // MIME sniffing, no full URLs (report ids) in the Referer sent to other sites.
   async headers() {

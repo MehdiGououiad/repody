@@ -1,19 +1,9 @@
 name: CI
 
 # A pull request runs the jobs its changed files concern (the `changes` filter). A master commit,
-# a tag or a manual run runs every job: a push never relies on a diff with the commit before it,
-# which misses changes when that commit's run was cancelled or replaced in the queue.
-# A master commit, or a pre-release tag (v1.2.3-rc.1), then publishes its signed images and runs
-# on staging (publish, deploy-staging below). A release tag (v1.2.3) is release.yml's: it promotes those images to production.
-#
-# Slow stages (backend tests, services checks, frontend build, platform) run side by side while
-# fast checks (lint, typecheck, unit tests) share a runner to skip redundant VM/install overhead.
-# `ci` at the end is the one check that sums them up: a job that failed or was cancelled fails it,
-# a job skipped for unchanged files does not.
-#
-# The costly job (the platform: building the default images and starting the Compose stack) runs on
-# a pull request only when platform-relevant files change; every master commit runs it before it
-# publishes.
+# a tag or a manual run runs every job. A master commit or pre-release tag (v2.0.0-rc.1) publishes
+# signed images for all 5 targets (core, idp, fraud, web, keycloak) and deploys them to staging.
+# A release tag (v2.0.0) is release.yml's: it promotes those verified digests to production.
 on:
   push:
     branches: [master]
@@ -21,8 +11,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A newer push to a pull request cancels its older run. On master and tags the runs queue
-# (a newer one replaces a waiting one): a staging deploy is never cut off halfway.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -34,33 +22,20 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # On a pull request the filter lists the changed files through the GitHub API.
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      backend: ${{ steps.filter.outputs.backend }}
       services: ${{ steps.filter.outputs.services }}
       frontend: ${{ steps.filter.outputs.frontend }}
       deploy: ${{ steps.filter.outputs.deploy }}
       platform: ${{ steps.filter.outputs.platform }}
     steps:
-      # Pull requests only: the filter lists the changed files through the API (no checkout).
-      # Every other event runs every job.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
         with:
           filters: |
-            # A change to this workflow runs the jobs it changes.
-            backend:
-              - 'backend/**'
-              - 'packages/repody-common/**' # IDP's contracts with Core
-              - 'pyproject.toml' # the uv workspace and its lockfile
-              - 'uv.lock'
-              - 'lib/api/openapi.json'
-              - 'lib/api/catalog.json'
-              - '.github/workflows/ci.yml'
             services:
               - 'benchmarks/**'
               - 'packages/repody-common/**'
@@ -68,6 +43,10 @@ jobs:
               - 'services/core/**'
               - 'services/fraud/**'
               - 'services/idp/**'
+              - 'deploy/scripts/local-platform-env.py'
+              - 'deploy/vps/*.py'
+              - 'lib/api/core-openapi.json'
+              - 'lib/api/catalog.json'
               - 'pyproject.toml'
               - 'uv.lock'
               - '.github/workflows/ci.yml'
@@ -89,124 +68,27 @@ jobs:
               - 'knip.json'
               - 'e2e/**'
               - 'scripts/**'
-              - '**/*.md' # the link check
-              # Everything oxlint and oxfmt check (the whole repository, deploy scripts and the
-              # site included).
+              - '**/*.md'
               - '**/*.{js,mjs,cjs,ts,tsx,json,jsonc,css}'
               - '.github/workflows/ci.yml'
             deploy:
               - 'deploy/**'
-              - 'compose*.yaml'
               - 'docker-bake.hcl'
               - 'Dockerfile*'
-              - 'backend/Dockerfile'
               - 'services/*/Dockerfile'
               - '.github/workflows/ci.yml'
             platform:
-              - 'compose*.yaml'
-              - 'docker-bake.hcl'
-              - 'Dockerfile*'
-              - 'backend/Dockerfile'
+              - 'deploy/compose*.yaml'
+              - 'deploy/postgres/**'
               - 'deploy/keycloak/**'
               - 'deploy/scripts/platform-dev.mjs'
+              - 'deploy/scripts/local-platform-env.py'
+              - 'docker-bake.hcl'
+              - 'Dockerfile*'
+              - 'services/*/Dockerfile'
               - '.github/workflows/ci.yml'
 
-  # ── Backend (FastAPI, backend/) ────────────────────────────────────────────────────────────
-
-  # Ruff, pyright, the layer contracts and the OpenAPI drift check: no database needed.
-  backend-checks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          # Pull requests read the cache master saved; uploading it again is time on the PR.
-          save-cache: ${{ github.event_name == 'push' }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      # Third-party packages from wheels only, so no package's setup script runs; the IDP
-      # package itself is built as a wheel, as services-checks does.
-      - name: Install backend
-        run: |
-          uv sync --locked --no-install-workspace --no-build --package repody
-          wheels="$(mktemp -d)"
-          uv build --wheel --out-dir "$wheels" ../packages/repody-common
-          uv build --wheel --out-dir "$wheels" ../services/idp
-          uv build --wheel --out-dir "$wheels" .
-          uv pip install --no-deps --no-build "$wheels"/*.whl
-      - name: Lint and format check (ruff)
-        run: uv run --no-sync ruff format --check src tests scripts alembic && uv run --no-sync ruff check src tests scripts alembic
-      - name: Typecheck (pyright)
-        run: uv run --no-sync pyright
-      - name: Layer contracts (import-linter)
-        run: uv run --no-sync lint-imports
-      - name: Export OpenAPI
-        run: uv run --no-sync python scripts/export_openapi.py
-      - name: OpenAPI drift check
-        working-directory: ${{ github.workspace }}
-        run: git diff --exit-code lib/api/openapi.json lib/api/catalog.json
-
-  backend-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
-    services:
-      # The same image as compose.yaml.
-      postgres:
-        image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
-        env:
-          POSTGRES_USER: audit
-          POSTGRES_PASSWORD: audit
-          POSTGRES_DB: repody_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U audit -d repody_test"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          save-cache: ${{ github.event_name == 'push' }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      # Third-party packages from wheels only, so no package's setup script runs; the IDP
-      # package itself is built as a wheel, as services-checks does.
-      - name: Install backend
-        run: |
-          uv sync --locked --no-install-workspace --no-build --package repody
-          wheels="$(mktemp -d)"
-          uv build --wheel --out-dir "$wheels" ../packages/repody-common
-          uv build --wheel --out-dir "$wheels" ../services/idp
-          uv build --wheel --out-dir "$wheels" .
-          uv pip install --no-deps --no-build "$wheels"/*.whl
-      - name: Pytest (unit + integration, Postgres + Alembic)
-        run: uv run --no-sync pytest -q --tb=short
-        env:
-          REPODY_TEST_POSTGRES_URL: postgresql+asyncpg://audit:audit@localhost:5432/postgres
-          AUDIT_SEED_ON_STARTUP: "false"
-
-  # ── Modular services (packages/repody-common, packages/repody-rules, services/core, services/fraud)
+  # ── Python workspace (packages/repody-common, packages/repody-rules, services/core, fraud, idp)
 
   services-checks:
     runs-on: ubuntu-latest
@@ -215,7 +97,7 @@ jobs:
     if: github.event_name != 'pull_request' || needs.changes.outputs.services == 'true'
     services:
       postgres:
-        image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+        image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
         env:
           POSTGRES_USER: repody
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -251,8 +133,8 @@ jobs:
           rm -rf "$wheels"
       - name: Lint and format check (ruff)
         run: |
-          uv run --no-sync --no-build ruff format --check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud services/idp
-          uv run --no-sync --no-build ruff check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud services/idp
+          uv run --no-sync --no-build ruff format --check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud services/idp deploy/scripts/local-platform-env.py deploy/vps/check_compose.py deploy/vps/recreate_changed_configs.py deploy/vps/smoke_test.py
+          uv run --no-sync --no-build ruff check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud services/idp deploy/scripts/local-platform-env.py deploy/vps/check_compose.py deploy/vps/recreate_changed_configs.py deploy/vps/smoke_test.py
       - name: Typecheck (pyright)
         run: |
           uv run --no-sync --no-build pyright benchmarks/fraud
@@ -267,10 +149,10 @@ jobs:
           uv run --no-sync --no-build --directory services/core lint-imports
           uv run --no-sync --no-build --directory services/fraud lint-imports
           uv run --no-sync --no-build --directory services/idp lint-imports
-      - name: Core OpenAPI drift check
+      - name: Core OpenAPI and catalog drift check
         run: |
           uv run --no-sync --no-build --directory services/core python scripts/export_openapi.py
-          git diff --exit-code lib/api/core-openapi.json
+          git diff --exit-code lib/api/core-openapi.json lib/api/catalog.json
       - name: Pytest (repody-common, repody-rules, repody-core, repody-fraud, repody-idp)
         run: |
           uv run --no-sync --no-build pytest -q --tb=short benchmarks/fraud
@@ -282,21 +164,17 @@ jobs:
           uv run --no-sync --no-build --directory services/fraud pytest -q --tb=short
           uv run --no-sync --no-build --directory services/idp pytest -q --tb=short
 
-  # ── Frontend (Next.js, repository root) ────────────────────────────────────────────────────
-  # The frontend jobs also run for a backend change: the generated API types follow the backend.
+  # ── Frontend (Next.js 16, repository root) ─────────────────────────────────────────────────
 
-  # Lint, links, OpenAPI type drift, typecheck, dead code and unit tests in one runner (~15s),
-  # beside frontend-build: avoids repeating VM boot and package install across tiny checks.
   frontend-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.services == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.services == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Bun: the version package.json pins (packageManager). Node 26 runs Next.js and the tools.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -324,10 +202,10 @@ jobs:
         with:
           args: --offline --include-fragments --no-progress "*.md" "docs/**/*.md" "deploy/**/*.md" "e2e/**/*.md"
           fail: true
-      - name: Generate OpenAPI types
-        run: bun run codegen:api:types && bun run codegen:core:types
+      - name: Generate Core OpenAPI types
+        run: bun run codegen:core:types
       - name: OpenAPI type drift check
-        run: git diff --exit-code lib/api/generated/schema.d.ts lib/api/generated/core-schema.d.ts
+        run: git diff --exit-code lib/api/generated/core-schema.d.ts
       - name: Typecheck (TypeScript 7, the check script)
         run: bun check
       - name: Dead code check
@@ -339,17 +217,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.services == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Bun: the version package.json pins (packageManager). Node 26 runs Next.js and the tools.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
-      # Read-only restore: frontend-checks saves ~/.bun/install/cache on master pushes.
       - name: Restore Bun package cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -359,9 +235,6 @@ jobs:
             bun-${{ runner.os }}-
       - name: Install
         run: bun install --frozen-lockfile --ignore-scripts
-      # Turbopack's build cache (.next/cache, Next.js docs: guides/ci-build-caching). Every run
-      # restores the newest one master saved; only master saves, so a pull request spends no
-      # time uploading it.
       - name: Restore the Next.js build cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -371,8 +244,6 @@ jobs:
             nextjs-${{ runner.os }}-${{ hashFiles('bun.lock') }}-
       - name: Build
         run: bun run build
-        env:
-          BACKEND_URL: http://127.0.0.1:8000
       - name: Save the Next.js build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -382,15 +253,11 @@ jobs:
 
   # ── Deploy and platform ────────────────────────────────────────────────────────────────────
 
-  # Helm lint, kubeconform and the Compose files. Its own job, beside the platform: the script
-  # needs Node only, no packages.
   deploy-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    if: |
-      github.event_name != 'pull_request' ||
-      needs.changes.outputs.deploy == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.deploy == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -401,21 +268,14 @@ jobs:
       - name: Deploy checks (Helm lint, kubeconform, Compose)
         run: node deploy/scripts/deploy-check.mjs
 
-  # The images built from this commit (docker-bake.hcl) start as a Compose platform and every
-  # container turns healthy (host models off). Browser tests run locally (bun run test:e2e).
+  # Build all 5 platform images and verify every container turns healthy in local Compose.
   platform:
     runs-on: ubuntu-latest
     needs: changes
-    if: |
-      github.event_name != 'pull_request' ||
-      needs.changes.outputs.platform == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.platform == 'true'
     timeout-minutes: 30
     env:
       REPODY_IMAGE_TAG: ci-${{ github.sha }}
-      REPODY_BACKEND_IMAGE: repody-backend:ci-${{ github.sha }}
-      REPODY_WEB_IMAGE: repody-web:ci-${{ github.sha }}
-      # No build summary or build record artifact: they are uploaded after the build, on this
-      # job's clock, and nobody reads them for a CI image.
       DOCKER_BUILD_SUMMARY: "false"
       DOCKER_BUILD_RECORD_UPLOAD: "false"
       SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
@@ -423,64 +283,51 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # deploy/scripts/platform-dev.mjs uses Node's own modules only: no package install. Bun
-      # starts it (bun run platform) and its preflight checks Bun's version.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          save-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          # The runner is thrown away after the job: removing the builder only adds time.
           cleanup: false
       - name: Build images (docker-bake.hcl)
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: ./docker-bake.hcl
+          targets: platform
           load: true
-          # One cache per image: with a shared scope each export replaced the others, and every
-          # build missed its dependency layers. The release build reads these (images-ghcr.yml).
-          # Only master writes them: a pull request reads master's layers (GitHub lets it) and
-          # exports nothing, so it spends no time uploading and its own copy (200-800 MB a pull
-          # request) never pushes master's out of the repository's 10 GB cache.
           set: |
-            backend.cache-from=type=gha,scope=backend
+            core.cache-from=type=gha,scope=core
+            idp.cache-from=type=gha,scope=idp
+            fraud.cache-from=type=gha,scope=fraud
             web.cache-from=type=gha,scope=web
             keycloak.cache-from=type=gha,scope=keycloak
-            ${{ env.SAVE_CACHE == 'true' && 'backend.cache-to=type=gha,scope=backend,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'core.cache-to=type=gha,scope=core,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'idp.cache-to=type=gha,scope=idp,mode=max' || '' }}
+            ${{ env.SAVE_CACHE == 'true' && 'fraud.cache-to=type=gha,scope=fraud,mode=max' || '' }}
             ${{ env.SAVE_CACHE == 'true' && 'web.cache-to=type=gha,scope=web,mode=max' || '' }}
             ${{ env.SAVE_CACHE == 'true' && 'keycloak.cache-to=type=gha,scope=keycloak,mode=max' || '' }}
-      # Waits for every container's healthcheck (compose up --wait); fails on an unhealthy one.
-      # No tear-down: the runner and its containers are discarded with the job.
       - name: Start platform (containers only)
-        run: bun run platform -- --platform-only --no-obs --no-pull
+        run: bun run platform -- --platform-only --no-build --no-pull
       - name: Container logs
         if: failure()
-        run: docker compose -p repody logs --no-color --tail 200
+        run: bun run platform logs -- --no-follow
 
-  # ── The result ─────────────────────────────────────────────────────────────────────────────
+  # ── Gate, publish & staging deploy ─────────────────────────────────────────────────────────
 
-  # One check for the whole run: green when every job that ran passed. A job skipped for
-  # unchanged files counts as passed; a failed or cancelled one fails it. It runs even when the
-  # run is cancelled (always()): a skipped check counts as passing, so a cancelled run must leave
-  # this one red, never skipped. It checks the results before anything else, so it needs no
-  # checkout or toolchain.
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs:
-      [
-        changes,
-        backend-checks,
-        backend-tests,
-        services-checks,
-        frontend-checks,
-        frontend-build,
-        deploy-checks,
-        platform,
-      ]
+    needs: [changes, services-checks, frontend-checks, frontend-build, deploy-checks, platform]
     if: always()
     steps:
       - name: Every job passed or was skipped
@@ -493,8 +340,6 @@ jobs:
             exit 1
           fi
 
-  # A master commit or a pre-release tag whose checks passed publishes its signed images,
-  # tagged with the commit...
   publish:
     needs: ci
     if: |
@@ -507,10 +352,8 @@ jobs:
       id-token: write
     uses: ./.github/workflows/images-ghcr.yml
 
-  # ...and runs on staging, with its checks and smoke test (deploy.yml).
   deploy-staging:
     needs: publish
-    # Explicit: a job after a skipped one is skipped too unless its condition says otherwise.
     if: always() && needs.publish.result == 'success'
     permissions:
       contents: read

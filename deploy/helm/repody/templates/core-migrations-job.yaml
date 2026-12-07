@@ -1,7 +1,8 @@
-{{- if and (include "repody.coreEnabled" .) .Values.migrations.enabled }}
+{{- if .Values.migrations.enabled }}
 {{- $ctx := dict "root" . "component" "core-migrations" }}
-{{- $dbSecret := include "repody.secretName" (dict "root" . "override" .Values.core.database.existingSecret) }}
-{{- $dbKey := default "REPODY_CORE_DATABASE_URL" .Values.core.database.secretKey }}
+{{- $migratorSecretOverride := default .Values.core.database.existingSecret .Values.migrations.database.existingSecret }}
+{{- $dbSecret := include "repody.secretName" (dict "root" . "override" $migratorSecretOverride) }}
+{{- $dbKey := default (default "REPODY_CORE_DATABASE_URL" .Values.core.database.secretKey) .Values.migrations.database.secretKey }}
 apiVersion: batch/v1
 kind: Job
 metadata:
