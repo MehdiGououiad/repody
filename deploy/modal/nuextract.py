@@ -159,6 +159,11 @@ class Vllm:
     @modal.exit()
     def stop(self) -> None:
         self.proc.terminate()
+        try:
+            self.proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=5)
 
 
 def post(path: str, body: dict | None = None) -> None:
@@ -172,11 +177,15 @@ def post(path: str, body: dict | None = None) -> None:
         response.read()
 
 
-def wait_ready(proc: subprocess.Popen) -> None:
-    """Block until vLLM answers /health (it does once the model is loaded)."""
+def wait_ready(proc: subprocess.Popen, *, timeout_seconds: float = 12 * MINUTES) -> None:
+    """Block until vLLM answers /health or fail cleanly on timeout/exit."""
+    deadline = time.monotonic() + timeout_seconds
     while True:
         if (code := proc.poll()) is not None:
             raise RuntimeError(f"vllm serve exited with code {code}")
+        if time.monotonic() >= deadline:
+            proc.terminate()
+            raise TimeoutError(f"vllm serve did not become ready within {timeout_seconds:.0f}s")
         try:
             socket.create_connection(("127.0.0.1", PORT), timeout=1).close()
             with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=5):

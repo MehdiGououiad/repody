@@ -1,8 +1,8 @@
 """The real documents through Repody's own extraction code (Markdown mode), for the benchmark.
 
-    cd backend && uv run python ../benchmarks/ocr/via_repody.py
+    uv run python benchmarks/ocr/via_repody.py
 
-Uses repody.extraction.pipeline.extract (NuExtract3's Markdown mode) against the server started by
+Uses repody_idp.extraction.pipeline.extract (NuExtract3's Markdown mode) against the server started by
 `bun run llamacpp:serve` (:8081). Writes outputs/repody-nuextract/<page>.txt and timings.json, like the
 runners.
 """
@@ -22,8 +22,8 @@ os.environ.update(
     AUDIT_RUN_TIMEOUT_MINUTES="20",
 )
 
-from repody.extraction.pipeline import extract  # noqa: E402
-from repody.schemas.workflow import DocumentDef  # noqa: E402
+from repody_common.document_templates import DocumentDef  # noqa: E402
+from repody_idp.extraction.pipeline import extract  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "outputs" / "repody-nuextract"

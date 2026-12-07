@@ -41,11 +41,18 @@ def modal_cli(*args: str) -> str:
 
 def deployed_app_id(env: str) -> str:
     apps = json.loads(modal_cli("app", "list", "--env", env, "--json"))
-    return next(a["app_id"] for a in apps if a["description"] == APP and a["state"] == "deployed")
+    app_id = next(
+        (a["app_id"] for a in apps if a["description"] == APP and a["state"] == "deployed"),
+        None,
+    )
+    if app_id is None:
+        raise RuntimeError(f"No deployed Modal app {APP!r} found in environment {env!r}.")
+    return app_id
 
 
-def stop_containers(env: str, app_id: str) -> None:
+def stop_containers(env: str, app_id: str, *, timeout_seconds: float = 180.0) -> None:
     """Stop the app's containers and wait until none is left, so the next call starts cold."""
+    deadline = time.monotonic() + timeout_seconds
     while True:
         containers = json.loads(modal_cli("container", "list", "--env", env, "--json"))
         ids = [
@@ -55,6 +62,10 @@ def stop_containers(env: str, app_id: str) -> None:
         ]
         if not ids:
             return
+        if time.monotonic() >= deadline:
+            raise TimeoutError(
+                f"Containers {ids} for {APP!r} did not stop within {timeout_seconds:.0f}s."
+            )
         for container_id in ids:
             subprocess.run(["modal", "container", "stop", container_id, "--yes"], check=False)
         time.sleep(5)

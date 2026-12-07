@@ -38,6 +38,10 @@ variable "REPODY_FRAUD_IMAGE_TAG" {
   default = REPODY_IMAGE_TAG
 }
 
+variable "REPODY_IDP_IMAGE_TAG" {
+  default = REPODY_IMAGE_TAG
+}
+
 variable "REPODY_WEB_IMAGE_TAG" {
   default = REPODY_IMAGE_TAG
 }
@@ -76,12 +80,12 @@ group "default" {
 
 # Full modular platform (Core Spine + IDP + Fraud Shield + Web + Keycloak).
 group "platform" {
-  targets = ["core", "backend", "fraud", "web", "keycloak"]
+  targets = ["core", "backend", "idp", "fraud", "web", "keycloak"]
 }
 
-# IDP-only modular bundle (Core Spine + IDP + Web + Keycloak).
-group "idp" {
-  targets = ["core", "backend", "web", "keycloak"]
+# IDP-only modular bundle (Core Spine + stateless IDP worker + Web + Keycloak).
+group "idp-only" {
+  targets = ["core", "idp", "web", "keycloak"]
 }
 
 # Fraud-only modular bundle (Core Spine + Fraud Shield + Web + Keycloak).
@@ -118,13 +122,22 @@ target "backend" {
   tags = [image("repody-backend", REPODY_BACKEND_IMAGE_TAG)]
 }
 
-# Fraud Shield CPU image (API + Hatchet worker).
+# Fraud Shield CPU image (stateless Hatchet worker).
 target "fraud" {
   inherits   = ["_common"]
   context    = "."
   dockerfile = "services/fraud/Dockerfile"
   target     = "fraud"
   tags       = [image("repody-fraud", REPODY_FRAUD_IMAGE_TAG)]
+}
+
+# Stateless IDP extraction image (Hatchet worker, pool=idp).
+target "idp" {
+  inherits   = ["_common"]
+  context    = "."
+  dockerfile = "services/idp/Dockerfile"
+  target     = "idp"
+  tags       = [image("repody-idp", REPODY_IDP_IMAGE_TAG)]
 }
 
 target "web" {
