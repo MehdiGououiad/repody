@@ -55,10 +55,23 @@ def _service_problems(name: str, service: dict) -> list[str]:
     return found
 
 
+def _inline_configs_in_read_only(name: str, service: dict, configs: dict) -> list[str]:
+    """Compose refuses to start a read-only service with an inline config (only `file` works)."""
+    if not service.get("read_only"):
+        return []
+    return [
+        f"{name}: read_only with inline config {ref.get('source')} (Compose won't start it)"
+        for ref in service.get("configs", [])
+        if "file" not in (configs.get(ref.get("source")) or {})
+    ]
+
+
 def problems(config: dict) -> list[str]:
     found = []
+    configs = config.get("configs") or {}
     for name, service in config.get("services", {}).items():
         found += _service_problems(name, service)
+        found += _inline_configs_in_read_only(name, service, configs)
     for kind in ("volumes", "networks"):
         found += [
             f"{kind[:-1]} {name} is external"

@@ -222,7 +222,8 @@ services:
       - hatchet-token:/token
 
   seaweedfs:
-    <<: *app-container
+    # Not read-only: Compose can't place an inline `configs: content:` in a read-only container.
+    <<: [*hardening, *no-capabilities]
     image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     configs:
@@ -557,7 +558,8 @@ services:
         limits: { memory: 768M }
 
   loki:
-    <<: *app-container
+    # Not read-only: Compose can't place an inline `configs: content:` in a read-only container.
+    <<: [*hardening, *no-capabilities]
     profiles: [logs]
     image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     command: ["-config.file=/etc/loki/config.yaml"]
@@ -579,7 +581,8 @@ services:
         limits: { memory: 1G }
 
   alloy:
-    <<: *app-container
+    # Not read-only: Compose can't place an inline `configs: content:` in a read-only container.
+    <<: [*hardening, *no-capabilities]
     profiles: [logs]
     image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
     command: ["run", "--storage.path=/alloy", "--disable-reporting", "/etc/alloy/config.alloy"]

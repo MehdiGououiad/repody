@@ -171,14 +171,21 @@ function gateRefuses() {
         ports: [{ published: "3000", target: 3000 }],
         volumes: [{ type: "bind", source: "/var/run/docker.sock" }],
       },
+      loki: {
+        read_only: true,
+        security_opt: ["no-new-privileges:true"],
+        configs: [{ source: "loki", target: "/etc/loki/config.yaml" }],
+      },
     },
+    configs: { loki: { name: "repody_loki", content: "auth_enabled: false" } },
   });
   const result = run(PYTHON, ["deploy/vps/check_compose.py"], escaping);
   const ok =
     result.status === 1 &&
     result.stderr.includes("docker.sock") &&
     result.stderr.includes("no-new-privileges:true") &&
-    result.stderr.includes("non-loopback");
+    result.stderr.includes("non-loopback") &&
+    result.stderr.includes("inline config loki");
   return ok
     ? { status: 0 }
     : {
