@@ -22,11 +22,15 @@ How the code is laid out, how to test it, and where scripts live. Start the stac
 | `site/`                   | The marketing site, a separate Next.js project                                                              |
 | `benchmarks/ocr/`         | The extraction accuracy benchmark (run by hand)                                                             |
 
-The backend's layers and what each module owns: [CONTEXT.md](../CONTEXT.md#backend-layers).
+The services' layers and what each module owns:
+[CONTEXT.md](../CONTEXT.md#clean-architecture--layer-contracts-import-linter).
 Import rules between them are checked by import-linter (`bun run architecture:check`).
 
-The hot path: `app/execute.py` `process_run` → `extraction/pipeline.py` `extract` →
-`rules/evaluate.py` `evaluate_rules` ([ADR 009](./adr/009-simple-backend.md)).
+The hot path: Core Spine (`services/core/src/repody_core/worker.py` `pipeline-execute`) →
+Fraud Shield (`services/fraud/`, `fraud.inspect_file.v1`) →
+IDP Worker (`services/idp/`, `idp.extract_document`) →
+Rules evaluation (`packages/repody-rules/`, `evaluate_rules`) and credit settlement
+([ADR 016](./adr/016-golden-architecture-principles.md)).
 
 ## The API contract
 
