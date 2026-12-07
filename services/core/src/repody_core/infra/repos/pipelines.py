@@ -12,7 +12,8 @@ from sqlalchemy.orm import selectinload
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
 from repody_core.infra.models import Artifact, Case, PipelineRun, PipelineStageResult
-from repody_core.infra.repos.credits import CreditsRepoMixin
+from repody_core.infra.repos.audit import AuditRepo
+from repody_core.infra.repos.credits import CreditsRepo
 from repody_core.schemas.cases import CaseStatus, PipelineStatus
 from repody_core.schemas.errors import (
     ConflictError,
@@ -128,8 +129,11 @@ def _stage_row_to_fraud_detail(row: PipelineStageResult) -> FraudAnalysisDetail:
     )
 
 
-class PipelinesRepoMixin(CreditsRepoMixin):
-    _session: AsyncSession
+class PipelinesRepo:
+    def __init__(self, session: AsyncSession, audit: AuditRepo, credits: CreditsRepo) -> None:
+        self._session = session
+        self._audit = audit
+        self._credits = credits
 
     async def create_pipeline_run(
         self,
@@ -169,9 +173,9 @@ class PipelinesRepoMixin(CreditsRepoMixin):
         try:
             await self._session.flush()
             if credit_holds and account_id is not None:
-                await self._reserve_credits(pipeline_id, account_id, credit_holds)
+                await self._credits.reserve_credits(pipeline_id, account_id, credit_holds)
             if record_case_created_audit:
-                await self._append_audit(
+                await self._audit.append(
                     actor_sub=actor_sub,
                     account_id=account_id,
                     module="core",
@@ -179,7 +183,7 @@ class PipelinesRepoMixin(CreditsRepoMixin):
                     resource_id=case_id,
                     detail={"artifact_count": case_artifact_count},
                 )
-            await self._append_audit(
+            await self._audit.append(
                 actor_sub=actor_sub,
                 account_id=account_id,
                 module="core",
@@ -323,7 +327,7 @@ class PipelinesRepoMixin(CreditsRepoMixin):
         if status in _TERMINAL_PIPELINE_STATUSES:
             run.finished_at = now
             run.dispatch_input = None
-            await self._finish_credit_reservations(run)
+            await self._credits.finish_credit_reservations(run)
 
         parent_case = await self._session.get(Case, run.case_id)
         if parent_case is not None:
@@ -384,7 +388,7 @@ class PipelinesRepoMixin(CreditsRepoMixin):
         )
         self._session.add(row)
         if record.stage_kind in {"idp_documents", "published_idp_workflow"}:
-            await self._settle_credit_stage(run, record.stage_index, record.metered_pages)
+            await self._credits.settle_credit_stage(run, record.stage_index, record.metered_pages)
 
         if record.generated_artifacts:
             existing_ids = set(
@@ -444,7 +448,7 @@ class PipelinesRepoMixin(CreditsRepoMixin):
                 return pipeline_to_schema(run)
             raise ConflictError(_TERMINAL_STATE_ERROR)
         await self._update_pipeline_status(run, "cancelled")
-        await self._append_audit(
+        await self._audit.append(
             actor_sub=actor_sub,
             account_id=run.account_id,
             module="core",

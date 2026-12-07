@@ -16,6 +16,7 @@ from repody_common.contracts import (
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
+from repody_core.domain.identity import CoreUser
 from repody_core.schemas.access import AccessRequestInput, AccessRequestView, AccessStatus
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
@@ -386,3 +387,15 @@ class StageInvoker(Protocol):
     ) -> FraudPostVerifyOutput: ...
 
     async def run_fraud_scan(self, payload: FraudScanInput) -> FraudScanOutput: ...
+
+
+class TokenVerifier(Protocol):
+    """Port verifying bearer access tokens into domain identities."""
+
+    def verify(self, token: str) -> CoreUser | None: ...
+
+
+class HealthProbe(Protocol):
+    """Port checking Core's database readiness without exposing SQLAlchemy to API routes."""
+
+    async def check_database(self, *, timeout_seconds: float) -> bool: ...

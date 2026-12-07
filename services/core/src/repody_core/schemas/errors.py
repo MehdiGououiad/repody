@@ -1,61 +1,23 @@
-"""Domain errors mapped to HTTP status codes in the API layer."""
+"""Re-exports of pure domain errors for backward-compatible schema imports."""
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from repody_core.schemas.pipelines import PipelineRunResponse
-
-
-class CoreError(Exception):
-    """Base error with HTTP status code and safe user-facing detail."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
-
-
-class NotFoundError(CoreError):
-    """Requested resource does not exist or is outside the caller's account."""
-
-    def __init__(self, detail: str = "Resource not found.") -> None:
-        super().__init__(404, detail)
-
-
-class ConflictError(CoreError):
-    """Operation is not valid for the resource's current lifecycle state."""
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(409, detail)
-
-
-class InvalidInputError(CoreError):
-    """The request is well formed but refers to something that doesn't exist in the resource."""
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(422, detail)
-
-
-class ForbiddenError(CoreError):
-    """Caller or installation lacks license entitlement or permission."""
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(403, detail)
-
-
-class FourEyesViolationError(CoreError):
-    """Raised when Maker and Checker are the same actor."""
-
-    def __init__(
-        self,
-        detail: str = "Four-eyes violation: the Checker must be a different user than the Maker.",
-    ) -> None:
-        super().__init__(403, detail)
-
-
-class DuplicatePipelineSubmissionError(Exception):
-    """Raised when a concurrent submission already won the unique idempotency key."""
-
-    def __init__(self, existing: "PipelineRunResponse") -> None:
-        super().__init__(f"Duplicate pipeline submission: {existing.id}")
-        self.existing = existing
+from repody_core.domain.errors import (
+    ConflictError as ConflictError,
+)
+from repody_core.domain.errors import (
+    CoreError as CoreError,
+)
+from repody_core.domain.errors import (
+    DuplicatePipelineSubmissionError as DuplicatePipelineSubmissionError,
+)
+from repody_core.domain.errors import (
+    ForbiddenError as ForbiddenError,
+)
+from repody_core.domain.errors import (
+    FourEyesViolationError as FourEyesViolationError,
+)
+from repody_core.domain.errors import (
+    InvalidInputError as InvalidInputError,
+)
+from repody_core.domain.errors import (
+    NotFoundError as NotFoundError,
+)

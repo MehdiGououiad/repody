@@ -5,7 +5,6 @@ from typing import Annotated, Any
 
 from fastapi import (
     APIRouter,
-    Depends,
     File,
     Form,
     Header,
@@ -17,10 +16,9 @@ from fastapi import (
 
 from repody_common.contracts import FraudSeverity
 from repody_core.api.cases import MAX_CASE_BYTES, MAX_CASE_FILES, read_case_uploads
-from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
+from repody_core.api.deps import DispatcherDep, EntitlementDep, StorageDep, StoreDep, require
 from repody_core.app import fraud as app_fraud
-from repody_core.infra.auth import CoreUser
-from repody_core.infra.storage import S3CaseStorage, get_case_storage
+from repody_core.domain.identity import CoreUser
 from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES
 from repody_core.schemas.fraud import (
     FraudAnalysisDetail,
@@ -60,7 +58,7 @@ async def submit_fraud_scan(
     store: StoreDep,
     dispatcher: DispatcherDep,
     entitlements: EntitlementDep,
-    storage: Annotated[S3CaseStorage, Depends(get_case_storage)],
+    storage: StorageDep,
     user: Annotated[CoreUser, require("case:write")],
     files: Annotated[list[UploadFile] | None, File(max_length=MAX_CASE_FILES)] = None,
     extracted_data: Annotated[str | None, Form()] = None,
@@ -141,7 +139,7 @@ async def download_fraud_artifact(
     analysis_id: str,
     artifact_id: str,
     store: StoreDep,
-    storage: Annotated[S3CaseStorage, Depends(get_case_storage)],
+    storage: StorageDep,
     user: Annotated[CoreUser, require("case:read")],
 ) -> Response:
     """Download a forensic heatmap, revision diff, or page preview artifact."""

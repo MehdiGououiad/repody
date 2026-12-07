@@ -39,22 +39,34 @@ root_package = "repody_core"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Core layers: entry points -> HTTP routes -> use cases -> infra -> schemas, settings"
+name = "Core Clean Architecture: entrypoints -> composition -> adapters (api, infra) -> app -> schemas -> domain"
 type = "layers"
 layers = [
   "repody_core.main | repody_core.worker",
-  "repody_core.api",
+  "repody_core.bootstrap",
+  "repody_core.api | repody_core.infra",
   "repody_core.app",
-  "repody_core.infra",
   "repody_core.schemas",
-  "repody_core.settings",
+  "repody_core.domain",
 ]
 
 [[tool.importlinter.contracts]]
-name = "Core use cases, infra, and schemas stay FastAPI-free"
+name = "API routes never import infra or SQLAlchemy directly"
 type = "forbidden"
-source_modules = ["repody_core.app", "repody_core.infra", "repody_core.schemas"]
-forbidden_modules = ["fastapi", "starlette"]
+source_modules = ["repody_core.api"]
+forbidden_modules = ["repody_core.infra", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "Core use cases, schemas, and domain stay framework- and infra-free"
+type = "forbidden"
+source_modules = ["repody_core.app", "repody_core.schemas", "repody_core.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "hatchet_sdk", "repody_core.infra"]
+
+[[tool.importlinter.contracts]]
+name = "Core domain stays pure"
+type = "forbidden"
+source_modules = ["repody_core.domain"]
+forbidden_modules = ["pydantic_settings", "repody_core.settings", "repody_core.schemas", "repody_core.app"]
 
 [tool.pyright]
 include = ["src", "tests", "alembic/env.py"]

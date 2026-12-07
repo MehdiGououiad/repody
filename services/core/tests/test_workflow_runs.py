@@ -5,9 +5,13 @@ from typing import Any
 
 from httpx import ASGITransport, AsyncClient
 
-from repody_core.api.deps import get_dispatcher, get_entitlement_provider, optional_user
+from repody_core.api.deps import (
+    get_case_storage,
+    get_dispatcher,
+    get_entitlement_provider,
+    optional_user,
+)
 from repody_core.infra.auth import CoreUser
-from repody_core.infra.storage import get_case_storage
 from repody_core.main import create_app
 
 

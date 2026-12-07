@@ -7,13 +7,12 @@ from pydantic import Field
 
 from repody_common.contracts import MAX_TASK_PAYLOAD_BYTES
 from repody_core.api.cases import MAX_CASE_BYTES, MAX_CASE_FILES, read_case_uploads
-from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
+from repody_core.api.deps import DispatcherDep, EntitlementDep, StorageDep, StoreDep, require
 from repody_core.app import workflow_runs
 from repody_core.app import workflows as app_workflows
 from repody_core.app.document_rules import describe_workflow_rules
-from repody_core.infra.auth import CoreUser
-from repody_core.infra.storage import S3CaseStorage, get_case_storage
-from repody_core.schemas.errors import ForbiddenError
+from repody_core.domain.errors import ForbiddenError
+from repody_core.domain.identity import CoreUser
 from repody_core.schemas.pipelines import PipelineRunResponse
 from repody_core.schemas.workflows import (
     DuplicateWorkflowRequest,
@@ -147,7 +146,7 @@ async def start_workflow_run(
     store: StoreDep,
     dispatcher: DispatcherDep,
     entitlements: EntitlementDep,
-    storage: Annotated[S3CaseStorage, Depends(get_case_storage)],
+    storage: StorageDep,
     files: Annotated[list[UploadFile], File(min_length=1, max_length=MAX_CASE_FILES)],
     documents: Annotated[
         list[Annotated[str, Field(min_length=1, max_length=64)]],

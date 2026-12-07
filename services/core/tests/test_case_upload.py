@@ -7,9 +7,14 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 
 from repody_core.api.cases import MAX_CASE_BYTES
-from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store, optional_user
+from repody_core.api.deps import (
+    get_case_storage,
+    get_dispatcher,
+    get_entitlement_provider,
+    get_store,
+    optional_user,
+)
 from repody_core.infra.auth import CoreUser
-from repody_core.infra.storage import get_case_storage
 from repody_core.main import create_app
 from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.pipelines import StartPipelineRequest

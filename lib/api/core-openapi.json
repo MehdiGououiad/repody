@@ -2461,38 +2461,15 @@
         "summary": "Submit",
         "description": "Accept the public contact form when access intake is enabled.",
         "operationId": "submit_v1_access_requests_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "x-dev-user",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AccessRequestInput"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {

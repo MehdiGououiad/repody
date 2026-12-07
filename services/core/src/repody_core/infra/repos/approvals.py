@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
 from repody_core.infra.models import ApprovalTask, Case, FieldOverride
-from repody_core.infra.repos.audit import AuditRepoMixin
+from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
     ApprovalStatus,
@@ -58,8 +58,10 @@ def approval_to_schema(
     )
 
 
-class ApprovalsRepoMixin(AuditRepoMixin):
-    _session: AsyncSession
+class ApprovalsRepo:
+    def __init__(self, session: AsyncSession, audit: AuditRepo) -> None:
+        self._session = session
+        self._audit = audit
 
     async def create_approval(
         self,
@@ -84,7 +86,7 @@ class ApprovalsRepoMixin(AuditRepoMixin):
             updated_at=now,
         )
         self._session.add(task)
-        await self._append_audit(
+        await self._audit.append(
             actor_sub=actor_sub,
             account_id=account_id,
             module="core",
@@ -210,7 +212,7 @@ class ApprovalsRepoMixin(AuditRepoMixin):
                 )
             )
 
-        await self._append_audit(
+        await self._audit.append(
             actor_sub=maker_sub,
             account_id=account_id,
             module="core",
@@ -256,7 +258,7 @@ class ApprovalsRepoMixin(AuditRepoMixin):
         case.status = case_status
         case.updated_at = now
 
-        await self._append_audit(
+        await self._audit.append(
             actor_sub=checker_sub,
             account_id=account_id,
             module="core",

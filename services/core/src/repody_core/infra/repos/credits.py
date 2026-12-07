@@ -4,16 +4,21 @@ from datetime import UTC, datetime
 
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ids import new_id
 from repody_core.infra.models import CreditEntry, CreditReservation, PipelineRun
-from repody_core.infra.repos.audit import AuditRepoMixin
+from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.credits import AccountUsage, CreditGrant, CreditGrantRequest
 from repody_core.schemas.errors import ConflictError, CoreError
 
 
-class CreditsRepoMixin(AuditRepoMixin):
-    async def _reserve_credits(
+class CreditsRepo:
+    def __init__(self, session: AsyncSession, audit: AuditRepo) -> None:
+        self._session = session
+        self._audit = audit
+
+    async def reserve_credits(
         self, pipeline_id: str, account_id: str, holds: dict[int, int]
     ) -> None:
         # One admission for an account at a time. Ledger and holds share a statement snapshot.
@@ -75,7 +80,7 @@ class CreditsRepoMixin(AuditRepoMixin):
                 )
             )
 
-    async def _settle_credit_stage(self, run: PipelineRun, stage_index: int, pages: int) -> None:
+    async def settle_credit_stage(self, run: PipelineRun, stage_index: int, pages: int) -> None:
         hold = await self._session.get(CreditReservation, (run.id, stage_index))
         if hold is not None:
             if not hold.started or pages > hold.amount:
@@ -85,7 +90,7 @@ class CreditsRepoMixin(AuditRepoMixin):
             await self._session.delete(hold)
         self._record_extraction_debit(run, stage_index, pages)
 
-    async def _finish_credit_reservations(self, run: PipelineRun) -> None:
+    async def finish_credit_reservations(self, run: PipelineRun) -> None:
         holds = await self._session.scalars(
             select(CreditReservation).where(CreditReservation.pipeline_id == run.id)
         )
@@ -99,11 +104,13 @@ class CreditsRepoMixin(AuditRepoMixin):
     async def grant_credits(
         self, grant: CreditGrantRequest, *, request_key: str, actor_sub: str
     ) -> CreditGrant:
-        receipt = await self._grant_credits(grant, request_key=request_key, actor_sub=actor_sub)
+        receipt = await self.grant_credits_uncommitted(
+            grant, request_key=request_key, actor_sub=actor_sub
+        )
         await self._session.commit()
         return receipt
 
-    async def _grant_credits(
+    async def grant_credits_uncommitted(
         self, grant: CreditGrantRequest, *, request_key: str, actor_sub: str
     ) -> CreditGrant:
         stmt = (
@@ -140,7 +147,7 @@ class CreditsRepoMixin(AuditRepoMixin):
                 raise ConflictError("That idempotency key already belongs to another grant.")
             return CreditGrant.model_validate(existing)
 
-        await self._append_audit(
+        await self._audit.append(
             actor_sub=actor_sub,
             account_id=grant.account_id,
             module="core",

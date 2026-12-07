@@ -2,13 +2,12 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import ValidationError
 
-from repody_core.api.deps import StoreDep, require
+from repody_core.api.deps import StorageDep, StoreDep, require
 from repody_core.app import cases as app_cases
-from repody_core.infra.auth import CoreUser
-from repody_core.infra.storage import S3CaseStorage, get_case_storage
+from repody_core.domain.identity import CoreUser
 from repody_core.schemas.cases import (
     CaseListResponse,
     CaseResponse,
@@ -102,7 +101,7 @@ async def download_case_artifact(
     case_id: str,
     artifact_id: str,
     store: StoreDep,
-    storage: Annotated[S3CaseStorage, Depends(get_case_storage)],
+    storage: StorageDep,
     user: Annotated[CoreUser, require("case:read")],
 ) -> Response:
     """Download a source or module-generated artifact attached to a case."""
@@ -138,7 +137,7 @@ async def upload_case(
     case: Annotated[str, Form()],
     files: Annotated[list[UploadFile], File(min_length=1, max_length=MAX_CASE_FILES)],
     store: StoreDep,
-    storage: Annotated[S3CaseStorage, Depends(get_case_storage)],
+    storage: StorageDep,
     user: Annotated[CoreUser, require("case:write")],
 ) -> CaseResponse:
     """Create a case and store its source documents in the configured bucket."""

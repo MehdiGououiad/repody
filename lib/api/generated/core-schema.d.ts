@@ -4468,9 +4468,7 @@ export interface operations {
     submit_v1_access_requests_post: {
         parameters: {
             query?: never;
-            header?: {
-                "x-dev-user"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
