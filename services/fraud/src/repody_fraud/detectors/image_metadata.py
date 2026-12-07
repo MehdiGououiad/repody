@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import defusedxml.ElementTree as DefusedET
+from defusedxml import DefusedXmlException
 from PIL import Image
 
 from repody_common.contracts import FraudFinding
@@ -50,8 +51,8 @@ def _extract_xmp_software(info: dict[Any, Any]) -> list[str]:
     if not isinstance(payload, (bytes, bytearray)) or len(payload) > _MAX_IMAGE_XMP_BYTES:
         return []
     try:
-        root = DefusedET.fromstring(bytes(payload))
-    except DefusedET.ParseError:
+        root = DefusedET.fromstring(bytes(payload), forbid_dtd=True)
+    except (DefusedET.ParseError, DefusedXmlException, ValueError):
         return []
     values: list[str] = []
     for elem in root.iter():

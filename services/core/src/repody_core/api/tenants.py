@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from repody_core.api.deps import StoreDep, require
 from repody_core.app import tenants
 from repody_core.app.tenants import TenantDirectory
+from repody_core.domain.errors import CoreError
 from repody_core.domain.identity import CoreUser
 from repody_core.schemas.audit import AuditEventResponse
-from repody_core.schemas.errors import CoreError
 from repody_core.schemas.tenants import (
     Tenant,
     TenantMember,

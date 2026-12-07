@@ -6,6 +6,8 @@ from http import HTTPStatus
 
 import httpx
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -28,7 +30,7 @@ from repody_core.api import (
 from repody_core.domain.errors import CoreError
 from repody_core.settings import get_settings
 
-MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
+MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
 
 
 def _problem_response(
@@ -90,7 +92,6 @@ def create_app() -> FastAPI:
         max_body_size=MAX_REQUEST_BODY_BYTES,
     )
     bootstrap.wire_dependencies(app)
-    app.add_middleware(RequestIdMiddleware)
     settings = get_settings()
     if settings.access_requests_enabled:
         app.add_middleware(
@@ -99,6 +100,8 @@ def create_app() -> FastAPI:
             allow_methods=["POST"],
             allow_headers=["Content-Type"],
         )
+    # Added last (Starlette wraps LIFO) so OPTIONS preflight and error responses get X-Request-ID.
+    app.add_middleware(RequestIdMiddleware)
 
     @app.exception_handler(CoreError)
     async def core_error(_request: Request, exc: CoreError) -> JSONResponse:
@@ -112,6 +115,22 @@ def create_app() -> FastAPI:
     async def http_error(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
         detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
         return _problem_response(exc.status_code, detail, headers=exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        sanitized = [
+            {key: value for key, value in err.items() if key != "input"} for err in exc.errors()
+        ]
+        return JSONResponse(
+            {
+                "type": "about:blank",
+                "title": HTTPStatus.UNPROCESSABLE_ENTITY.phrase,
+                "status": 422,
+                "detail": jsonable_encoder(sanitized),
+            },
+            status_code=422,
+            media_type="application/problem+json",
+        )
 
     for router in (
         platform.router,

@@ -17,6 +17,8 @@ Message = Annotated[str, StringConstraints(strip_whitespace=True, max_length=400
 class AccessRequestInput(CamelModel):
     """The existing public contact form's wire contract."""
 
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     name: Short
     email: Email
     company: Short

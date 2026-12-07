@@ -10,6 +10,7 @@ from repody_common.entitlements import LicenseStatus
 from repody_common.ids import new_id
 from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_core.app.ports import CaseArtifactStorage, CoreStore
+from repody_core.domain.errors import CoreError, ForbiddenError, NotFoundError
 from repody_core.schemas.audit import PlatformSummaryResponse
 from repody_core.schemas.cases import (
     ArtifactCreate,
@@ -19,7 +20,6 @@ from repody_core.schemas.cases import (
     CaseStatusFilter,
     CreateCaseRequest,
 )
-from repody_core.schemas.errors import CoreError, ForbiddenError, NotFoundError
 
 log = structlog.get_logger(__name__)
 MAX_ARTIFACT_READ_BYTES = 50 * 1024 * 1024

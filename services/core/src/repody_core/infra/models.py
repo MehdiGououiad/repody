@@ -54,6 +54,7 @@ class AccessRequest(Base):
     account_id: Mapped[str | None]
     decided_by: Mapped[str | None]
     provisioning_started_at: Mapped[UtcDateTime | None] = mapped_column(nullable=True)
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[CreatedAt]
     decided_at: Mapped[UtcDateTime | None]
 
@@ -65,6 +66,7 @@ class TenantMemberOp(Base):
 
     user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     expires_at: Mapped[UtcDateTime]
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class AccessRequestWindow(Base):
@@ -186,7 +188,7 @@ class PipelineRun(Base):
     status: Mapped[PipelineStatus] = mapped_column(default="queued")
     hatchet_run_id: Mapped[str | None]
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    latest_approval_id: Mapped[str | None] = mapped_column(index=True, nullable=True)
+    latest_approval_id: Mapped[str | None] = mapped_column(nullable=True)
     dispatch_input: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     dispatch_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[CreatedAt]
@@ -292,6 +294,7 @@ class ApprovalTask(Base):
         ),
         Index("ix_approval_tasks_case_status", "case_id", "status"),
         Index("ix_approval_tasks_case_created_id", "case_id", "created_at", "id"),
+        Index("ix_approval_tasks_status_created_id", "status", "created_at", "id"),
         Index(
             "ix_approval_tasks_decision_event_pending",
             "checker_decided_at",
@@ -325,7 +328,7 @@ class FieldOverride(Base):
     __tablename__ = "field_overrides"
 
     id: Mapped[str] = mapped_column(primary_key=True)
-    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"))
     approval_task_id: Mapped[str] = mapped_column(
         ForeignKey("approval_tasks.id", ondelete="CASCADE"), index=True
     )
@@ -343,8 +346,19 @@ class AuditEvent(Base):
     __tablename__ = "audit_events"
     __table_args__ = (
         UniqueConstraint("chain_key", "chain_seq", name="uq_audit_events_chain_key_chain_seq"),
-        Index("ix_audit_events_created", "created_at"),
         Index("ix_audit_events_account_seq", "account_id", "seq"),
+        Index(
+            "ix_audit_events_detail_case_id",
+            text("(detail ->> 'case_id')"),
+            postgresql_where=text("detail ? 'case_id'"),
+        ),
+        Index(
+            "ix_audit_events_admin_seq",
+            "seq",
+            postgresql_where=text(
+                "action LIKE 'tenant.%' OR action LIKE 'access.%' OR action = 'credits.granted'"
+            ),
+        ),
     )
 
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False), unique=True)
@@ -352,7 +366,7 @@ class AuditEvent(Base):
     chain_seq: Mapped[int] = mapped_column(BigInteger)
     id: Mapped[str] = mapped_column(primary_key=True)
     actor_sub: Mapped[str]
-    account_id: Mapped[str | None] = mapped_column(index=True)
+    account_id: Mapped[str | None]
     module: Mapped[str]
     action: Mapped[str]
     resource_id: Mapped[str] = mapped_column(index=True)

@@ -558,7 +558,7 @@ async def test_approval_waits_once_for_the_decision_event_and_rereads_by_id() ->
     assert sleep.duration == timedelta(hours=72)  # the deadline is the only timer
     assert event.event_key == APPROVAL_DECIDED_EVENT
     assert event.scope == "apr-1"
-    assert event.consider_events_since == start  # a decision pushed during the read still counts
+    assert event.consider_events_since == start - timedelta(seconds=30)
 
 
 async def test_a_return_to_the_maker_waits_again_for_the_next_decision() -> None:

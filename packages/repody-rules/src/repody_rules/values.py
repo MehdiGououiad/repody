@@ -19,7 +19,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from babel import Locale, UnknownLocaleError
-from babel.dates import parse_date
 from babel.numbers import get_group_symbol, parse_decimal
 from pydantic import JsonValue
 from stdnum import bic, ean, iban, isin, lei
@@ -185,22 +184,42 @@ class Reader:
         strict mode), so ``1.250,00`` in ``en`` is an error, not 1.25."""
         locale = self.locale or "en"
         cleaned = _strip_amount_decorations(text)
+        if cleaned.startswith("+"):
+            cleaned = cleaned[1:]
         group = get_group_symbol(locale)
         if group.isspace():  # fr: a narrow no-break space; the document may have any space
             cleaned = re.sub(r"\s", group, cleaned)
+        elif group in ("'", APOSTROPHE):  # de_CH / fr_CH / it_CH: apostrophe thousands separator
+            cleaned = cleaned.replace("'", group)
         return parse_decimal(cleaned, locale=locale, strict=True)
 
     def date(self, text: str) -> date:
-        """ISO 8601, else the locale's numeric order (``03/04/2024`` is 3 April in ``fr``,
-        4 March in ``en-US``; day first when no locale is set)."""
+        """ISO 8601, else the locale's strict numeric order (``03/04/2024`` is 3 April in ``fr``,
+        4 March in ``en-US``; day first when no locale is set). Never swaps day/month or guesses
+        2-digit years from the wall clock."""
         text = text.strip()
         try:
             return as_date(datetime.fromisoformat(text), self.tz)
         except ValueError:
             pass
+        match = re.fullmatch(r"(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})", text)
+        if match is None:
+            raise ValueError(f"{text!r} is not a date")
+        p1, p2, p3 = match.groups()
+        # Unambiguous 4-digit year first (YYYY/MM/DD or YYYY.MM.DD)
+        if len(p1) == 4 and len(p3) <= 2:
+            year, month, day = int(p1), int(p2), int(p3)
+        elif len(p3) == 4 and len(p1) <= 2:
+            loc = (self.locale or "en_GB").replace("-", "_")
+            if loc in {"en_US", "en_PH", "en_BZ", "en_FM", "en_PW"} or loc.startswith("en_US_"):
+                month, day, year = int(p1), int(p2), int(p3)
+            else:
+                day, month, year = int(p1), int(p2), int(p3)
+        else:
+            raise ValueError(f"{text!r} is not a date")
         try:
-            return parse_date(text, locale=self.locale or "en_GB")
-        except (ValueError, IndexError):
+            return date(year, month, day)
+        except ValueError:
             raise ValueError(f"{text!r} is not a date") from None
 
 

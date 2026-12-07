@@ -32,6 +32,8 @@ log = structlog.get_logger(__name__)
 _ALNUM_RE = re.compile(r"[A-Za-z0-9]+")
 _BOOLEAN_FIELD_VALUES = frozenset({"yes", "no", "off", "on", "true", "false"})
 _MAX_ACROFORM_DEPTH = 32
+_MAX_ACROFORM_NODES = 10_000
+_MAX_AP_STREAM_BYTES = 256 * 1024
 
 
 def _load_trust_roots(trust_store_pem_path: str | None) -> list[Any] | None:
@@ -40,11 +42,15 @@ def _load_trust_roots(trust_store_pem_path: str | None) -> list[Any] | None:
         return None
     path = Path(trust_store_pem_path)
     if not path.is_file():
+        log.warning("fraud_trust_store_missing", path=trust_store_pem_path)
         return None
     try:
         certs = list(load_certs_from_pemder([str(path)]))
+        if not certs:
+            log.warning("fraud_trust_store_empty", path=trust_store_pem_path)
         return certs or None
     except Exception:
+        log.warning("fraud_trust_store_load_failed", path=trust_store_pem_path, exc_info=True)
         return None
 
 
@@ -62,6 +68,18 @@ def _extract_instruction_literals(operands: Any, operator: Any) -> list[str]:
 def _extract_stream_text_literals(stream: pikepdf.Stream) -> str:
     """Extract rendered string literals from a Form XObject ``/AP /N`` appearance stream."""
     try:
+        raw_len = int(stream.get("/Length", 0))
+    except (TypeError, ValueError):
+        return ""
+    if raw_len < 0 or raw_len > _MAX_AP_STREAM_BYTES:
+        return ""
+    try:
+        raw_bytes = stream.read_raw_bytes()
+        if len(raw_bytes) > _MAX_AP_STREAM_BYTES:
+            return ""
+        decoded = stream.read_bytes()
+        if len(decoded) > _MAX_AP_STREAM_BYTES:
+            return ""
         instructions = pikepdf.parse_content_stream(stream)
     except Exception:
         return ""
@@ -136,13 +154,16 @@ def _walk_acroform_field(
     parent_v: Any = None,
     parent_name: str = "",
 ) -> None:
-    if depth > _MAX_ACROFORM_DEPTH or not isinstance(field_obj, pikepdf.Dictionary):
+    if (
+        depth > _MAX_ACROFORM_DEPTH
+        or len(visited) >= _MAX_ACROFORM_NODES
+        or not isinstance(field_obj, pikepdf.Dictionary)
+    ):
         return
-    if field_obj.is_indirect:
-        key = field_obj.objgen
-        if key in visited:
-            return
-        visited.add(key)
+    key = field_obj.objgen if field_obj.is_indirect else (0, id(field_obj))
+    if key in visited:
+        return
+    visited.add(key)
 
     ft = str(field_obj.get("/FT", parent_ft))
     current_v = field_obj.get("/V", parent_v)
@@ -258,6 +279,10 @@ def _validate_single_timestamp(
         and ts_status.valid
         and ts_status.coverage is not None
         and ts_status.coverage >= SignatureCoverageLevel.ENTIRE_REVISION
+        and (
+            ts_status.modification_level is None
+            or ts_status.modification_level <= ModificationLevel.LTA_UPDATES
+        )
     ):
         return None
     return FraudFinding(
@@ -485,7 +510,9 @@ def analyze_pdf_signatures(
     # Shadow Attack check: AcroForm /V vs /AP /N contradictions inside a signed PDF.
     findings.extend(_check_acroform_ap_shadow_attack(data, pdf=pdf))
 
-    for sig_idx, sig in enumerate(embedded, start=1):
+    # Only pass regular /Sig signatures to validate_pdf_signature; /DocTimeStamp objects were
+    # already verified above by _inspect_ltv_and_timestamps (pyHanko raises on non-/Sig).
+    for sig_idx, sig in enumerate(reader.embedded_regular_signatures, start=1):
         field_name = sig.field_name or f"sig_{sig_idx}"
         sig_finding = _validate_single_signature(
             sig,

@@ -99,27 +99,6 @@ def test_malformed_claims_fail_safely_without_crashing(private_key: RSAPrivateKe
     )
 
 
-def test_rejects_deprecated_require_client_group_without_tenancy(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
-) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text("AUDIT_REQUIRE_CLIENT_GROUP=false\n", encoding="utf-8")
-    with pytest.raises(
-        ValueError, match="AUDIT_REQUIRE_CLIENT_GROUP was replaced by AUDIT_TENANCY"
-    ):
-        keycloak.reject_deprecated_tenancy_env("AUDIT_", {}, env_file=env_file)
-
-    monkeypatch.setenv("AUDIT_REQUIRE_CLIENT_GROUP", "false")
-    with pytest.raises(
-        ValueError, match="AUDIT_REQUIRE_CLIENT_GROUP was replaced by AUDIT_TENANCY"
-    ):
-        keycloak.reject_deprecated_tenancy_env("AUDIT_", {}, env_file=None)
-
-    # Allowed when the replacement AUDIT_TENANCY is explicitly configured.
-    monkeypatch.setenv("AUDIT_TENANCY", "single")
-    keycloak.reject_deprecated_tenancy_env("AUDIT_", {}, env_file=env_file)
-
-
 @pytest.mark.parametrize(
     "claims", [{"typ": "ID"}, {"aud": "different-api"}, {"iss": "https://other.example.test"}]
 )

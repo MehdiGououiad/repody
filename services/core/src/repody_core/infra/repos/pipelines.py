@@ -11,15 +11,15 @@ from sqlalchemy.orm import selectinload
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
-from repody_core.infra.models import Artifact, Case, PipelineRun, PipelineStageResult
-from repody_core.infra.repos.audit import AuditRepo
-from repody_core.infra.repos.credits import CreditsRepo
-from repody_core.schemas.cases import CaseStatus, PipelineStatus
-from repody_core.schemas.errors import (
+from repody_core.domain.errors import (
     ConflictError,
     DuplicatePipelineSubmissionError,
     NotFoundError,
 )
+from repody_core.infra.models import Artifact, Case, PipelineRun, PipelineStageResult
+from repody_core.infra.repos.audit import AuditRepo
+from repody_core.infra.repos.credits import CreditsRepo
+from repody_core.schemas.cases import CaseStatus, PipelineStatus
 from repody_core.schemas.fraud import (
     SEVERITY_KEYS,
     FraudAnalysisDetail,
@@ -481,12 +481,16 @@ class PipelinesRepo:
         case_id: str,
         *,
         account: str | None,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[PipelineRunResponse]:
         stmt = (
             select(PipelineRun)
             .options(selectinload(PipelineRun.stage_results))
             .where(PipelineRun.case_id == case_id)
             .order_by(PipelineRun.created_at.desc(), PipelineRun.id.desc())
+            .limit(limit)
+            .offset(offset)
         )
         if account is not None:
             stmt = stmt.join(Case, Case.id == PipelineRun.case_id).where(Case.account_id == account)
@@ -497,8 +501,13 @@ class PipelinesRepo:
         count = await self._session.scalar(
             select(func.count(PipelineRun.id)).where(
                 PipelineRun.account_id == account,
-                PipelineRun.kind == "fraud_scan",
                 PipelineRun.created_at >= since,
+                or_(
+                    PipelineRun.kind == "fraud_scan",
+                    PipelineRun.stages.contains([{"kind": "fraud_scan"}]),
+                    PipelineRun.stages.contains([{"kind": "fraud_pre_check"}]),
+                    PipelineRun.stages.contains([{"kind": "fraud_post_verify"}]),
+                ),
             )
         )
         return int(count or 0)

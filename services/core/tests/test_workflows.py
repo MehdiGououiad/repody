@@ -10,9 +10,9 @@ from repody_common.ports import EntitlementProvider
 from repody_core.api.deps import get_entitlement_provider, get_store, optional_user
 from repody_core.app import workflows
 from repody_core.app.ports import WorkflowStore
+from repody_core.domain.errors import ConflictError, NotFoundError
 from repody_core.infra.auth import CoreUser
 from repody_core.main import create_app
-from repody_core.schemas.errors import ConflictError, NotFoundError
 from repody_core.schemas.pipelines import IdpWorkflowStageRequest, WorkflowSourceAssignment
 from repody_core.schemas.workflows import UpdateWorkflowDraft, WorkflowDraft
 

@@ -28,7 +28,7 @@ def get_token_verifier() -> TokenVerifier:
 def optional_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     verifier: Annotated[TokenVerifier, Depends(get_token_verifier)],
-    x_dev_user: Annotated[str | None, Header()] = None,
+    x_dev_user: Annotated[str | None, Header(include_in_schema=False)] = None,
 ) -> CoreUser | None:
     """Resolve the caller; ``X-Dev-User`` is honored only when OIDC is disabled."""
     settings = get_settings()
@@ -50,6 +50,14 @@ def get_store() -> CoreStore:
 
 
 StoreDep = Annotated[CoreStore, Depends(get_store)]
+
+
+def get_public_store() -> CoreStore:
+    """Abstract unauthenticated ``CoreStore`` stub for public routes (no token verification)."""
+    raise RuntimeError("Public CoreStore dependency is not wired.")
+
+
+PublicStoreDep = Annotated[CoreStore, Depends(get_public_store)]
 
 
 def get_case_storage() -> CaseArtifactStorage:
@@ -97,7 +105,11 @@ def require(permission: str):
 
     def dependency(user: OptionalUser) -> CoreUser:
         if user is None:
-            raise HTTPException(401, "Sign in to continue.")
+            raise HTTPException(
+                401,
+                "Sign in to continue.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         if not user.can(permission):
             raise HTTPException(403, f"Missing permission {permission}.")
         return user

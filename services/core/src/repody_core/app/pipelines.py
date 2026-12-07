@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -32,8 +33,8 @@ from repody_core.app.document_rules import (
 )
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher, StageInvoker
 from repody_core.app.workflows import resolve_workflow_stage
+from repody_core.domain.errors import ConflictError, CoreError, ForbiddenError, NotFoundError
 from repody_core.schemas.cases import CaseResponse
-from repody_core.schemas.errors import ConflictError, CoreError, ForbiddenError, NotFoundError
 from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
     FinalizeIdpStageOutput,
@@ -206,6 +207,24 @@ async def prepare_pipeline(
     await _validate_stages(store, case, stages, state)
     _assert_client_source_uploads(case, stages, is_platform_admin=is_platform_admin)
 
+    settings = get_settings()
+    has_fraud_stage = any(
+        isinstance(stage, (FraudPreCheckStage, FraudPostVerifyStage, FraudScanStage))
+        for stage in stages
+    )
+    if (
+        has_fraud_stage
+        and case.account_id is not None
+        and not is_platform_admin
+        and settings.fraud_scans_per_hour > 0
+    ):
+        recent_count = await store.count_recent_fraud_scans(
+            account=case.account_id,
+            since=datetime.now(UTC) - timedelta(hours=1),
+        )
+        if recent_count >= settings.fraud_scans_per_hour:
+            raise CoreError(429, "Hourly fraud scan limit reached for this account.")
+
     case_ref = CaseRef(
         case_id=case.id,
         account_id=case.account_id,
@@ -228,7 +247,6 @@ async def prepare_pipeline(
             if a.kind == "source_document"
         ],
     )
-    settings = get_settings()
     credit_holds = (
         _estimate_credit_holds(stages, case_ref, settings.credit_page_limit)
         if settings.credits_enforced and case.account_id is not None
@@ -319,12 +337,14 @@ async def list_case_pipelines(
     *,
     case_id: str,
     account_id: str | None,
+    limit: int = 100,
+    offset: int = 0,
 ) -> list[PipelineRunResponse]:
     """List pipeline runs attached to a case scoped to ``account_id``."""
     case = await store.get_case(case_id, account=account_id)
     if case is None:
         raise NotFoundError(f"Case {case_id} was not found.")
-    return await store.list_case_pipelines(case_id, account=account_id)
+    return await store.list_case_pipelines(case_id, account=account_id, limit=limit, offset=offset)
 
 
 async def cancel_pipeline(
@@ -631,7 +651,11 @@ async def _run_idp_extractions(
                 account_id=document.account_id,
                 source=document.source,
                 template=document.template,
-                page_limit=task_input.idp_page_limit,
+                page_limit=(
+                    1
+                    if document.source.mime_type.startswith("image/")
+                    else task_input.idp_page_limit
+                ),
             )
             for document in inputs
         ]

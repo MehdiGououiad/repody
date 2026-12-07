@@ -10,7 +10,7 @@ from repody_common.keycloak import CLIENT_GROUP_PREFIX
 from repody_common.keycloak_admin import KcGroup, KcUser, KeycloakError
 from repody_common.tenant_identity import CLIENT_ROLES
 from repody_core.app.ports import CoreStore
-from repody_core.schemas.errors import ConflictError, ForbiddenError, NotFoundError
+from repody_core.domain.errors import ConflictError, ForbiddenError, NotFoundError
 from repody_core.schemas.tenants import (
     Tenant,
     TenantMember,
@@ -123,11 +123,11 @@ def _member_view(user: KcUser) -> TenantMember:
 @asynccontextmanager
 async def member_lease(store: CoreStore, user_id: str) -> AsyncIterator[None]:
     """Serialize Keycloak mutations for one member using a committed short DB lease."""
-    await store.acquire_tenant_member_lease(user_id)
+    lease_token = await store.acquire_tenant_member_lease(user_id)
     try:
         yield
     finally:
-        await store.release_tenant_member_lease(user_id)
+        await store.release_tenant_member_lease(user_id, lease_token=lease_token)
 
 
 async def verify_managed_member(directory: TenantDirectory, group: KcGroup, user_id: str) -> KcUser:

@@ -1,5 +1,6 @@
 """Hatchet durable event publisher, pipeline dispatcher, and child-task stub invoker."""
 
+import asyncio
 from functools import cache
 
 import structlog
@@ -139,6 +140,8 @@ class HatchetStageInvoker:
         completed_pages = 0
         failed_artifacts: list[str] = []
         for document, item in zip(documents, outcomes, strict=True):
+            if isinstance(item, asyncio.CancelledError):
+                raise item
             if isinstance(item, BaseException):
                 failed_artifacts.append(document.source.artifact_id)
                 if first_error is None:
@@ -179,6 +182,8 @@ class HatchetStageInvoker:
         first_error: BaseException | None = None
         failed_artifacts: list[str] = []
         for item, outcome in zip(files, outcomes, strict=True):
+            if isinstance(outcome, asyncio.CancelledError):
+                raise outcome
             if isinstance(outcome, BaseException):
                 failed_artifacts.append(item.source.artifact_id)
                 if first_error is None:

@@ -1,7 +1,7 @@
 """Environment settings for ``repody-core`` (``REPODY_CORE_*``)."""
 
 from functools import lru_cache
-from typing import Annotated, Any, Self, get_args
+from typing import Annotated, Self, get_args
 
 from pydantic import (
     AnyHttpUrl,
@@ -16,7 +16,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from repody_common.entitlements import ModuleId
-from repody_common.keycloak import Tenancy, reject_deprecated_tenancy_env
+from repody_common.keycloak import Tenancy
 
 
 class CoreSettings(BaseSettings):
@@ -50,11 +50,6 @@ class CoreSettings(BaseSettings):
     # installation, so a user without a group is not a missing tenant.
     tenancy: Tenancy = "shared"
 
-    @model_validator(mode="before")
-    @classmethod
-    def _reject_deprecated_tenancy_setting(cls, data: Any) -> Any:
-        return reject_deprecated_tenancy_env("REPODY_CORE_", data)
-
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None
@@ -81,9 +76,14 @@ class CoreSettings(BaseSettings):
     def parse_enabled_modules(cls, value: object) -> object:
         if not isinstance(value, str):
             return value
-        module_ids = get_args(ModuleId)
-        selected = (part.strip().lower() for part in value.split(","))
-        return tuple(dict.fromkeys(module for module in selected if module in module_ids))
+        module_ids = set(get_args(ModuleId))
+        selected = [part.strip().lower() for part in value.split(",") if part.strip()]
+        unknown = [module for module in selected if module not in module_ids]
+        if unknown:
+            raise ValueError(
+                f"Unknown module(s) in REPODY_CORE_ENABLED_MODULES: {', '.join(unknown)}."
+            )
+        return tuple(dict.fromkeys(selected))
 
     # Hatchet orchestration
     hatchet_enabled: bool = False
@@ -98,11 +98,15 @@ class CoreSettings(BaseSettings):
     def _validate_runtime_security(self) -> Self:
         if self.oidc_enabled and not self.oidc_issuer:
             raise ValueError("REPODY_CORE_OIDC_ISSUER is required when OIDC is enabled.")
-        if self.deployment_environment in ("production", "staging"):
+        if self.deployment_environment.strip().lower() not in ("development", "local", "test"):
             if not self.oidc_enabled:
-                raise ValueError("REPODY_CORE_OIDC_ENABLED must be true in production and staging.")
+                raise ValueError(
+                    "REPODY_CORE_OIDC_ENABLED must be true outside development/local/test."
+                )
             if not self.oidc_audience:
-                raise ValueError("REPODY_CORE_OIDC_AUDIENCE is required in production and staging.")
+                raise ValueError(
+                    "REPODY_CORE_OIDC_AUDIENCE is required outside development/local/test."
+                )
             if self.access_requests_enabled and (
                 self.access_request_turnstile_secret is None
                 or not self.access_request_turnstile_secret.get_secret_value()

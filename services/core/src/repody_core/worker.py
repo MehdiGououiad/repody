@@ -37,6 +37,8 @@ from repody_core.app.pipelines import (
     execute_pipeline_stages,
 )
 from repody_core.app.ports import PipelineDispatcher
+from repody_core.domain.errors import ConflictError, CoreError, NotFoundError
+from repody_core.domain.hashing import canonical_sha256
 from repody_core.infra import db
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
@@ -49,8 +51,6 @@ from repody_core.infra.queue import (
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.infra.storage import get_case_storage
 from repody_core.schemas.cases import PipelineStatus
-from repody_core.schemas.errors import ConflictError, CoreError, NotFoundError
-from repody_core.schemas.hashing import canonical_sha256
 from repody_core.schemas.pipelines import (
     ExtractionCreditStart,
     FinalizeIdpStageInput,
@@ -284,6 +284,9 @@ async def wait_for_pipeline_approval(
     ctx: DurableContext,
     read_approval: Standalone[PipelineApprovalRequest, PipelineApprovalState],
     approval_sla: timedelta,
+    *,
+    initial_state: PipelineApprovalState | None = None,
+    initial_read_at: datetime | None = None,
 ) -> PipelineApprovalState:
     """Wait durably for the Checker's decision, until the approval deadline.
 
@@ -295,10 +298,14 @@ async def wait_for_pipeline_approval(
     lookup = request.model_copy(update={"initial_payload": None})
     attempt = 0
     while True:
-        read_at = await ctx.aio_now()
-        state = await read_approval.aio_run(
-            lookup, child_key=f"approval:{request.approval_id}:{attempt}"
-        )
+        if attempt == 0 and initial_state is not None:
+            state = initial_state
+            read_at = initial_read_at or await ctx.aio_now()
+        else:
+            read_at = await ctx.aio_now()
+            state = await read_approval.aio_run(
+                lookup, child_key=f"approval:{request.approval_id}:{attempt}"
+            )
         if state.status == "invalid":
             return state
         if state.status in ("approved", "rejected"):
@@ -315,7 +322,8 @@ async def wait_for_pipeline_approval(
                 UserEventCondition(
                     event_key=APPROVAL_DECIDED_EVENT,
                     scope=request.approval_id,
-                    consider_events_since=read_at,
+                    # Small skew buffer prevents missed wakes if API and worker clocks drift slightly.
+                    consider_events_since=read_at - timedelta(seconds=30),
                 ),
             ),
         )
@@ -416,9 +424,9 @@ def build_pipeline_workflows(
         name="execute",
         execution_timeout=run_budget,
         # Evicted after 15 minutes of waiting (e.g. a Checker for days), so a waiting run frees
-        # its durable slot without racing normal Modal GPU cold starts; it replays from its durable
-        # log when woken (https://docs.hatchet.run/v1/task-eviction).
-        eviction_policy=EvictionPolicy(ttl=timedelta(minutes=15)),
+        # its durable slot without racing normal Modal GPU cold starts; disable capacity eviction
+        # so active GPU/fraud tasks are never killed mid-flight (https://docs.hatchet.run/v1/task-eviction).
+        eviction_policy=EvictionPolicy(ttl=timedelta(minutes=15), allow_capacity_eviction=False),
         schedule_timeout=timedelta(hours=1),
         desired_worker_labels=core_pool,
     )
@@ -476,6 +484,7 @@ def build_pipeline_workflows(
 
         async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
             # Create or load the ApprovalTask first, then link latest_approval_id on PipelineRun.
+            initial_read_at = await ctx.aio_now()
             initial_state = await read_approval.aio_run(
                 request, child_key=f"approval:{request.approval_id}:init"
             )
@@ -485,7 +494,12 @@ def build_pipeline_workflows(
                 return PipelineApprovalState(status="invalid")
             remaining = deadline - await ctx.aio_now()
             state = await wait_for_pipeline_approval(
-                request, ctx, read_approval, min(approval_sla, remaining)
+                request,
+                ctx,
+                read_approval,
+                min(approval_sla, remaining),
+                initial_state=initial_state,
+                initial_read_at=initial_read_at,
             )
             if state.status == "approved" and not await set_status("running"):
                 return PipelineApprovalState(status="invalid")

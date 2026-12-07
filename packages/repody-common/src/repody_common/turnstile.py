@@ -1,8 +1,10 @@
 """Validate Cloudflare Turnstile responses through Siteverify."""
 
 import httpx
+import structlog
 from pydantic import SecretStr
 
+log = structlog.get_logger(__name__)
 SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 
 
@@ -32,7 +34,8 @@ async def verify(
                 response = await local_client.post(SITEVERIFY, data=data)
                 response.raise_for_status()
                 result = response.json()
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("turnstile_verify_failed", error=type(exc).__name__)
         return False
     return (
         isinstance(result, dict)

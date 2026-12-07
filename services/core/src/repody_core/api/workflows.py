@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Header, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, Path, Query, Response, UploadFile
 from pydantic import Field
 
 from repody_common.contracts import MAX_TASK_PAYLOAD_BYTES
@@ -36,6 +36,7 @@ router = APIRouter(prefix="/workflows", tags=["workflows"], dependencies=[Depend
 Reader = Annotated[CoreUser, require("case:read")]
 Writer = Annotated[CoreUser, require("case:write")]
 Archiver = Annotated[CoreUser, require("workflow:delete")]
+WorkflowId = Annotated[str, Path(min_length=1, max_length=128)]
 _DRAFT_BODY_LIMIT = MAX_TASK_PAYLOAD_BYTES + 4096
 
 
@@ -81,13 +82,13 @@ async def check_rules(body: WorkflowDefinition) -> WorkflowRuleChecks:
 
 
 @router.get("/{workflow_id}")
-async def get_workflow(workflow_id: str, store: StoreDep, user: Reader) -> WorkflowResponse:
+async def get_workflow(workflow_id: WorkflowId, store: StoreDep, user: Reader) -> WorkflowResponse:
     return await store.get_workflow(workflow_id, account=user.account)
 
 
 @router.put("/{workflow_id}/draft", max_body_size=_DRAFT_BODY_LIMIT)  # NOSONAR(S930)
 async def update_workflow(
-    workflow_id: str, body: UpdateWorkflowDraft, store: StoreDep, user: Writer
+    workflow_id: WorkflowId, body: UpdateWorkflowDraft, store: StoreDep, user: Writer
 ) -> WorkflowResponse:
     return await app_workflows.update_workflow(
         store, workflow_id, body, account=user.account, actor_sub=user.subject
@@ -101,7 +102,7 @@ async def update_workflow(
     max_body_size=4096,  # NOSONAR(S930)
 )
 async def duplicate_workflow(
-    workflow_id: str, body: DuplicateWorkflowRequest, store: StoreDep, user: Writer
+    workflow_id: WorkflowId, body: DuplicateWorkflowRequest, store: StoreDep, user: Writer
 ) -> WorkflowResponse:
     return await app_workflows.duplicate_workflow(
         store, workflow_id, name=body.name, account=user.account, actor_sub=user.subject
@@ -109,13 +110,13 @@ async def duplicate_workflow(
 
 
 @router.delete("/{workflow_id}", status_code=204)
-async def archive_workflow(workflow_id: str, store: StoreDep, user: Archiver) -> None:
+async def archive_workflow(workflow_id: WorkflowId, store: StoreDep, user: Archiver) -> None:
     await store.archive_workflow(workflow_id, account=user.account, actor_sub=user.subject)
 
 
 @router.post("/{workflow_id}/publish")
 async def publish_workflow(
-    workflow_id: str, body: PublishWorkflowRequest, store: StoreDep, user: Writer
+    workflow_id: WorkflowId, body: PublishWorkflowRequest, store: StoreDep, user: Writer
 ) -> WorkflowVersionResponse:
     return await app_workflows.publish_workflow(
         store,
@@ -140,7 +141,7 @@ async def publish_workflow(
     max_body_size=MAX_CASE_BYTES + 64 * 1024,  # NOSONAR(S930)
 )
 async def start_workflow_run(
-    workflow_id: str,
+    workflow_id: WorkflowId,
     response: Response,
     user: Writer,
     store: StoreDep,
@@ -183,7 +184,10 @@ async def start_workflow_run(
 
 @router.get("/{workflow_id}/versions/{version}")
 async def get_workflow_version(
-    workflow_id: str, version: int, store: StoreDep, user: Reader
+    workflow_id: WorkflowId,
+    version: Annotated[int, Path(ge=1)],
+    store: StoreDep,
+    user: Reader,
 ) -> WorkflowVersionResponse:
     return await store.get_workflow_version(
         workflow_id, version=version, account=user.account, include_archived=True

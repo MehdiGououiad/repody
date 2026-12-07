@@ -52,20 +52,23 @@ class KeycloakAdmin:
         client: httpx.AsyncClient | None = None,
     ) -> None:
         issuer = issuer.rstrip("/")
-        base, _, realm = issuer.rpartition("/realms/")
+        base, sep, realm = issuer.rpartition("/realms/")
+        if not sep or not base or not realm:
+            raise ValueError(f"Keycloak issuer must include '/realms/<realm>': {issuer!r}")
         self._token_url = f"{issuer}/protocol/openid-connect/token"
         self._admin_url = f"{base}/admin/realms/{realm}"
+        self._owns_client = client is None
         self._client = client or httpx.AsyncClient(timeout=TIMEOUT_SECONDS)
         self._client_id = client_id
         self._client_secret = client_secret
         self._token: tuple[str, float] | None = None
         self._token_lock = asyncio.Lock()
 
-    async def _access_token(self, *, force_refresh: bool = False) -> str:
-        if not force_refresh and self._token and self._token[1] > time.monotonic():
+    async def _access_token(self, *, failed_token: str | None = None) -> str:
+        if failed_token is None and self._token and self._token[1] > time.monotonic():
             return self._token[0]
         async with self._token_lock:
-            if not force_refresh and self._token and self._token[1] > time.monotonic():
+            if self._token and self._token[1] > time.monotonic() and self._token[0] != failed_token:
                 return self._token[0]
             response = await self._client.post(
                 self._token_url,
@@ -78,26 +81,35 @@ class KeycloakAdmin:
             if response.status_code != 200:
                 log.error("keycloak_admin_token_failed", status=response.status_code)
                 raise KeycloakError(502, "Keycloak refused Repody's admin account.")
-            body = response.json()
+            body = self._json(response, "token")
             expires = time.monotonic() + int(body.get("expires_in", 60)) - TOKEN_MARGIN_SECONDS
             self._token = (body["access_token"], expires)
             return self._token[0]
 
+    @staticmethod
+    def _json(response: httpx.Response, context: str) -> Any:
+        try:
+            return response.json()
+        except ValueError as exc:
+            log.error("keycloak_admin_invalid_json", context=context, status=response.status_code)
+            raise KeycloakError(502, "Keycloak returned an unreadable response.") from exc
+
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        extra_headers = dict(kwargs.pop("headers", None) or {})
         try:
             token = await self._access_token()
             response = await self._client.request(
                 method,
                 f"{self._admin_url}{path}",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={**extra_headers, "Authorization": f"Bearer {token}"},
                 **kwargs,
             )
             if response.status_code == 401:
-                token = await self._access_token(force_refresh=True)
+                token = await self._access_token(failed_token=token)
                 response = await self._client.request(
                     method,
                     f"{self._admin_url}{path}",
-                    headers={"Authorization": f"Bearer {token}"},
+                    headers={**extra_headers, "Authorization": f"Bearer {token}"},
                     **kwargs,
                 )
         except httpx.HTTPError as exc:
@@ -113,10 +125,6 @@ class KeycloakAdmin:
             )
             raise KeycloakError(502, f"Keycloak answered {response.status_code}.")
         return response
-
-    async def groups(self, prefix: str) -> list[KcGroup]:
-        groups, _ = await self.group_page(prefix, first=0, limit=1000)
-        return groups
 
     async def group_page(
         self, prefix: str, *, first: int, limit: int
@@ -159,8 +167,9 @@ class KeycloakAdmin:
         return group
 
     async def _roles(self, user_id: str) -> frozenset[str]:
-        response = await self._request("GET", f"/users/{user_id}/role-mappings/realm/composite")
-        return frozenset(role["name"] for role in response.json())
+        uid = quote(user_id, safe="")
+        response = await self._request("GET", f"/users/{uid}/role-mappings/realm/composite")
+        return frozenset(role["name"] for role in self._json(response, "roles"))
 
     def _user(self, body: dict[str, Any], roles: frozenset[str]) -> KcUser:
         return KcUser(
@@ -179,12 +188,13 @@ class KeycloakAdmin:
     ) -> list[KcUser]:
         """The group's users, with bounded concurrent realm-role lookups, or without them
         (``roles=False``: counts and states only)."""
+        gid = quote(group_id, safe="")
         response = await self._request(
             "GET",
-            f"/groups/{group_id}/members",
+            f"/groups/{gid}/members",
             params={"briefRepresentation": "false", "first": first, "max": limit},
         )
-        bodies = response.json()
+        bodies = self._json(response, "members")
         if roles and bodies:
             sem = asyncio.Semaphore(MEMBER_ROLE_CONCURRENCY)
 
@@ -200,18 +210,24 @@ class KeycloakAdmin:
         ]
 
     async def user(self, user_id: str) -> KcUser:
-        response = await self._request("GET", f"/users/{user_id}")
-        return self._user(response.json(), await self._roles(user_id))
+        uid = quote(user_id, safe="")
+        response = await self._request("GET", f"/users/{uid}")
+        return self._user(self._json(response, "user"), await self._roles(user_id))
 
     async def user_groups(self, user_id: str) -> list[KcGroup]:
-        response = await self._request("GET", f"/users/{user_id}/groups")
-        return [KcGroup(id=g["id"], name=g["name"]) for g in response.json()]
+        uid = quote(user_id, safe="")
+        response = await self._request("GET", f"/users/{uid}/groups")
+        return [KcGroup(id=g["id"], name=g["name"]) for g in self._json(response, "user_groups")]
 
     async def find_user(self, email: str) -> KcUser | None:
         response = await self._request(
             "GET", "/users", params={"email": email, "exact": "true", "briefRepresentation": "true"}
         )
-        found = [u for u in response.json() if (u.get("email") or "").lower() == email.lower()]
+        found = [
+            u
+            for u in self._json(response, "find_user")
+            if (u.get("email") or "").lower() == email.lower()
+        ]
         return await self.user(found[0]["id"]) if found else None
 
     async def create_user(
@@ -241,38 +257,43 @@ class KeycloakAdmin:
         return user_id
 
     async def set_temporary_password(self, user_id: str, password: str) -> None:
+        uid = quote(user_id, safe="")
         await self._request(
             "PUT",
-            f"/users/{user_id}/reset-password",
+            f"/users/{uid}/reset-password",
             json={"type": "password", "value": password, "temporary": True},
         )
 
     async def set_enabled(self, user_id: str, enabled: bool) -> None:
+        uid = quote(user_id, safe="")
         body: dict[str, Any] = {"enabled": enabled}
         if enabled:
             body["emailVerified"] = True
-        await self._request("PUT", f"/users/{user_id}", json=body)
+        await self._request("PUT", f"/users/{uid}", json=body)
 
     async def logout(self, user_id: str) -> None:
-        await self._request("POST", f"/users/{user_id}/logout")
-
-    async def join(self, user_id: str, group_id: str) -> None:
-        await self._request("PUT", f"/users/{user_id}/groups/{group_id}")
+        uid = quote(user_id, safe="")
+        await self._request("POST", f"/users/{uid}/logout")
 
     async def leave(self, user_id: str, group_id: str) -> None:
-        await self._request("DELETE", f"/users/{user_id}/groups/{group_id}")
+        uid, gid = quote(user_id, safe=""), quote(group_id, safe="")
+        await self._request("DELETE", f"/users/{uid}/groups/{gid}")
 
     async def set_role(self, user_id: str, role: str, managed: frozenset[str]) -> None:
         """Give the user ``role`` and none of the other ``managed`` realm roles. Only a managed
         role is given: Keycloak itself would let this account grant any realm role."""
         if role not in managed:
             raise KeycloakError(403, f"Repody does not give the role {role}.")
-        path = f"/users/{user_id}/role-mappings/realm"
-        mapped = (await self._request("GET", path)).json()
+        uid = quote(user_id, safe="")
+        path = f"/users/{uid}/role-mappings/realm"
+        mapped = self._json(await self._request("GET", path), "role_mappings")
         match = None
         if not any(item["name"] == role for item in mapped):
             available = await self._request("GET", f"{path}/available")
-            match = next((item for item in available.json() if item["name"] == role), None)
+            match = next(
+                (item for item in self._json(available, "available_roles") if item["name"] == role),
+                None,
+            )
             if match is None:
                 raise KeycloakError(403, f"Keycloak does not let Repody give the role {role}.")
         stale = [
@@ -288,4 +309,5 @@ class KeycloakAdmin:
             await self._request("DELETE", path, json=stale)
 
     async def close(self) -> None:
-        await self._client.aclose()
+        if self._owns_client:
+            await self._client.aclose()

@@ -3,8 +3,7 @@
 import asyncio
 from collections.abc import Iterable
 from contextlib import closing
-from itertools import batched
-from typing import Any, BinaryIO
+from typing import Any
 
 import boto3
 from botocore.config import Config
@@ -13,7 +12,6 @@ from botocore.exceptions import ClientError
 MISSING_BUCKET_CODES = frozenset({"404", "NoSuchBucket"})
 MISSING_OBJECT_CODES = frozenset({"404", "NoSuchKey", "NoSuchBucket", "NotFound"})
 ACCESS_DENIED_CODES = frozenset({"403", "AccessDenied"})
-DELETE_BATCH_SIZE = 1000
 S3_CLIENT_CONFIG = Config(
     connect_timeout=5,
     read_timeout=30,
@@ -106,16 +104,6 @@ class S3ObjectStore:
         """Create the configured bucket if it does not yet exist."""
         await asyncio.to_thread(self._ensure_bucket_sync)
 
-    async def put_file(self, key: str, file: BinaryIO, content_type: str) -> None:
-        """Upload a binary file using boto3's managed multipart transfer."""
-        await asyncio.to_thread(
-            self._client.upload_fileobj,
-            file,
-            self._bucket,
-            key,
-            ExtraArgs={"ContentType": content_type},
-        )
-
     async def put_bytes(
         self,
         key: str,
@@ -185,41 +173,3 @@ class S3ObjectStore:
                 or exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET_CODES
             ):
                 raise
-
-    def _delete_batch_sync(self, keys: Iterable[str]) -> list[dict[str, str]]:
-        objects = [{"Key": key} for key in keys]
-        if not objects:
-            return []
-        return self._client.delete_objects(
-            Bucket=self._bucket, Delete={"Objects": objects, "Quiet": True}
-        ).get("Errors", [])
-
-    async def delete_keys(self, keys: list[str]) -> list[dict[str, str]]:
-        """Delete the given keys in S3 batches and return per-object failures."""
-
-        def _delete() -> list[dict[str, str]]:
-            errors: list[dict[str, str]] = []
-            for batch in batched(keys, DELETE_BATCH_SIZE):
-                errors.extend(self._delete_batch_sync(batch))
-            return errors
-
-        return await asyncio.to_thread(_delete) if keys else []
-
-    async def delete_prefix_page(self, prefix: str, *, max_keys: int = 100) -> bool:
-        """Delete up to ``max_keys`` objects under ``prefix``. Return whether none remain."""
-
-        def _sweep() -> bool:
-            page = self._client.list_objects_v2(
-                Bucket=self._bucket, Prefix=prefix, MaxKeys=max_keys
-            )
-            keys = (item["Key"] for item in page.get("Contents", ()))
-            if self._delete_batch_sync(keys):
-                raise RuntimeError("Object storage did not delete all objects under prefix.")
-            return not page.get("IsTruncated", False)
-
-        try:
-            return await asyncio.to_thread(_sweep)
-        except ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET_CODES:
-                raise
-            return True

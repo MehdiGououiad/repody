@@ -2,13 +2,14 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Path, Query, Response, UploadFile
 from pydantic import ValidationError
 
 from repody_core.api.deps import StorageDep, StoreDep, require
 from repody_core.app import cases as app_cases
 from repody_core.domain.identity import CoreUser
 from repody_core.schemas.cases import (
+    MAX_INPUT_PAYLOAD_BYTES,
     CaseListResponse,
     CaseResponse,
     CaseStatusFilter,
@@ -18,6 +19,8 @@ from repody_core.schemas.cases import (
 router = APIRouter(prefix="/cases", tags=["cases"])
 MAX_CASE_BYTES = 25 * 1024 * 1024
 MAX_CASE_FILES = 20
+MAX_MULTIPART_BODY_BYTES = MAX_CASE_BYTES + MAX_INPUT_PAYLOAD_BYTES + 128 * 1024
+ResourceId = Annotated[str, Path(min_length=1, max_length=128)]
 
 
 def detect_upload_mime(data: bytes) -> str:
@@ -43,7 +46,7 @@ async def read_case_uploads(files: list[UploadFile]) -> tuple[app_cases.SourceUp
         if remaining < 0:
             raise HTTPException(413, "Case documents exceed the 25 MB upload limit.")
         if not data:
-            raise HTTPException(422, f"{file.filename or 'file'} is empty.")
+            raise HTTPException(422, "Uploaded file is empty.")
         uploads.append(
             app_cases.SourceUpload(file.filename or "source", data, detect_upload_mime(data))
         )
@@ -55,7 +58,7 @@ async def list_cases(
     store: StoreDep,
     user: Annotated[CoreUser, require("case:read")],
     status: Annotated[CaseStatusFilter | None, Query()] = None,
-    q: Annotated[str | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=256)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> CaseListResponse:
@@ -88,7 +91,7 @@ async def create_case(
 
 @router.get("/{case_id}")
 async def get_case(
-    case_id: str,
+    case_id: ResourceId,
     store: StoreDep,
     user: Annotated[CoreUser, require("case:read")],
 ) -> CaseResponse:
@@ -98,8 +101,8 @@ async def get_case(
 
 @router.get("/{case_id}/artifacts/{artifact_id}")
 async def download_case_artifact(
-    case_id: str,
-    artifact_id: str,
+    case_id: ResourceId,
+    artifact_id: ResourceId,
     store: StoreDep,
     storage: StorageDep,
     user: Annotated[CoreUser, require("case:read")],
@@ -133,7 +136,7 @@ async def download_case_artifact(
         422: {"description": "Case metadata or the multipart fields are invalid."},
     },
     # FastAPI's documented route limit bounds the request before multipart parsing.
-    max_body_size=MAX_CASE_BYTES + 64 * 1024,  # NOSONAR(S930)
+    max_body_size=MAX_MULTIPART_BODY_BYTES,  # NOSONAR(S930)
 )
 async def upload_case(
     case: Annotated[str, Form()],

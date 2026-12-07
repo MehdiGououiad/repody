@@ -4,8 +4,8 @@ from repody_common.keycloak import CLIENT_GROUP_PREFIX
 from repody_core.app import tenants
 from repody_core.app.ports import CoreStore
 from repody_core.app.tenants import TenantDirectory
+from repody_core.domain.errors import ConflictError, NotFoundError
 from repody_core.schemas.access import AccessApproval, ApproveAccessRequest
-from repody_core.schemas.errors import ConflictError, NotFoundError
 from repody_core.schemas.tenants import TenantMemberInvite
 
 
@@ -18,7 +18,7 @@ async def approve(
     decision: ApproveAccessRequest,
 ) -> AccessApproval:
     # Claim new -> provisioning in a short DB txn so Keycloak HTTP holds zero DB locks.
-    request = await store.claim_access_request_for_approval(request_id)
+    request, lease_token = await store.claim_access_request_for_approval(request_id)
     account_id = f"{CLIENT_GROUP_PREFIX}{decision.slug}"
     try:
         existing = await directory.find_user(request.email)
@@ -57,8 +57,9 @@ async def approve(
             user_id=user_id,
             credits=decision.credits,
             invited=invited is not None,
+            lease_token=lease_token,
         )
     except BaseException:
-        await store.release_access_request_claim(request_id)
+        await store.release_access_request_claim(request_id, lease_token=lease_token)
         raise
     return AccessApproval(request=approved, user_id=user_id, invited=invited)

@@ -54,6 +54,12 @@ async def provide_store(user: deps.OptionalUser) -> AsyncIterator[CoreStore]:
         yield store
 
 
+async def provide_public_store() -> AsyncIterator[CoreStore]:
+    """Yield an unauthenticated ``SqlCoreStore`` (no tenant, no platform-admin RLS)."""
+    async with SqlUnitOfWork(tenant_id=None, is_platform_admin=False) as store:
+        yield store
+
+
 def provide_case_storage() -> CaseArtifactStorage:
     return infra_case_storage()
 
@@ -83,14 +89,13 @@ def provide_health_probe() -> HealthProbe:
 def wire_dependencies(app: FastAPI) -> None:
     """Bind all concrete infra providers to the abstract API dependency stubs."""
     app.dependency_overrides[deps.get_store] = provide_store
+    app.dependency_overrides[deps.get_public_store] = provide_public_store
     app.dependency_overrides[deps.get_case_storage] = provide_case_storage
     app.dependency_overrides[deps.get_publisher] = provide_publisher
     app.dependency_overrides[deps.get_dispatcher] = provide_dispatcher
     app.dependency_overrides[deps.get_entitlement_provider] = provide_entitlement_provider
     app.dependency_overrides[deps.get_token_verifier] = provide_token_verifier
     app.dependency_overrides[deps.get_health_probe] = provide_health_probe
-    # Also map the legacy infra storage callable so existing test overrides keep working.
-    app.dependency_overrides[infra_case_storage] = provide_case_storage
 
 
 async def dispose_database() -> None:

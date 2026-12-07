@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
+from repody_core.domain.errors import ConflictError, FourEyesViolationError, NotFoundError
 from repody_core.infra.models import ApprovalTask, Case, FieldOverride
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.approvals import (
@@ -19,7 +20,6 @@ from repody_core.schemas.approvals import (
     FieldOverrideResponse,
 )
 from repody_core.schemas.cases import CaseStatus
-from repody_core.schemas.errors import ConflictError, FourEyesViolationError, NotFoundError
 
 
 def approval_to_schema(

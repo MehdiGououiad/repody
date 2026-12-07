@@ -1,5 +1,6 @@
 """Hash-chained regulatory audit ledger and platform counts repository mixin."""
 
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -8,10 +9,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ids import new_id
+from repody_core.domain.errors import ConflictError
+from repody_core.domain.hashing import GENESIS_HASH, compute_event_hash
 from repody_core.infra.models import ApprovalTask, AuditCheckpoint, AuditEvent, Case, TenantMemberOp
 from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
-from repody_core.schemas.errors import ConflictError
-from repody_core.schemas.hashing import GENESIS_HASH, compute_event_hash
 from repody_core.schemas.tenants import MemberAuditAction
 
 PLATFORM_AUDIT_CHAIN_KEY = "__platform__"
@@ -95,16 +96,17 @@ class AuditRepo:
         )
         await self._session.commit()
 
-    async def acquire_tenant_member_lease(self, user_id: str, *, lease_seconds: int = 30) -> None:
+    async def acquire_tenant_member_lease(self, user_id: str, *, lease_seconds: int = 30) -> str:
         """Acquire a short DB lease row and commit immediately so no lock is held during HTTP."""
         now = datetime.now(UTC)
         expires_at = now + timedelta(seconds=lease_seconds)
+        token = secrets.token_hex(16)
         claimed = await self._session.scalar(
             insert(TenantMemberOp)
-            .values(user_id=user_id, expires_at=expires_at)
+            .values(user_id=user_id, expires_at=expires_at, lease_token=token)
             .on_conflict_do_update(
                 index_elements=[TenantMemberOp.user_id],
-                set_={"expires_at": expires_at},
+                set_={"expires_at": expires_at, "lease_token": token},
                 where=TenantMemberOp.expires_at < now,
             )
             .returning(TenantMemberOp.user_id)
@@ -112,9 +114,17 @@ class AuditRepo:
         await self._session.commit()
         if claimed is None:
             raise ConflictError("Another operation is already in progress for this member.")
+        return token
 
-    async def release_tenant_member_lease(self, user_id: str) -> None:
-        await self._session.execute(delete(TenantMemberOp).where(TenantMemberOp.user_id == user_id))
+    async def release_tenant_member_lease(
+        self, user_id: str, *, lease_token: str | None = None
+    ) -> None:
+        if self._session.in_transaction():
+            await self._session.rollback()
+        stmt = delete(TenantMemberOp).where(TenantMemberOp.user_id == user_id)
+        if lease_token is not None:
+            stmt = stmt.where(TenantMemberOp.lease_token == lease_token)
+        await self._session.execute(stmt)
         await self._session.commit()
 
     async def audit_tenant_member_change(

@@ -4,11 +4,12 @@ version = "0.1.0"
 description = "Repody Core Spine — cases, artifacts, durable pipelines, Four-Eyes approvals, and immutable audit trail"
 requires-python = ">=3.14"
 dependencies = [
-  "repody-common[db,keycloak-admin,observability,s3]",
+  "repody-common[auth,db,keycloak-admin,observability,s3]",
   "repody-rules",
   "fastapi>=0.165.0",
   "python-multipart>=0.0.33",
-  "uvicorn[standard]>=0.55.0",
+  "uvicorn>=0.55.0",
+  "httptools>=0.6.4",
   "pydantic>=2.14.3",
   "pydantic-settings>=2.16.2",
   "sqlalchemy[asyncio]>=2.1.9",

@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 
 from repody_common.turnstile import verify
-from repody_core.api.deps import StoreDep
+from repody_core.api.deps import PublicStoreDep, StoreDep
 from repody_core.api.tenants import Admin, DirectoryDep
 from repody_core.app import access
 from repody_core.schemas.access import (
@@ -59,7 +59,7 @@ def _client_ip(request: Request, *, trust_cf: bool) -> str | None:
     # FastAPI limits the body before verifying the challenge.
     max_body_size=32 * 1024,  # NOSONAR(S930)
 )
-async def submit(body: AccessRequestInput, request: Request, store: StoreDep) -> None:
+async def submit(body: AccessRequestInput, request: Request, store: PublicStoreDep) -> None:
     """Accept the public contact form when access intake is enabled."""
     settings = get_settings()
     if not settings.access_requests_enabled:
