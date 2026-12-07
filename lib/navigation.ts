@@ -33,6 +33,7 @@ export const MAIN_NAV_ITEMS: MainNavItem[] = [
 export const FRAUD_NAV_ITEMS: MainNavItem[] = [
   { href: "/fraud", labelKey: "fraud", icon: ShieldAlert },
   { href: "/cases", labelKey: "cases", icon: GitCompareArrows },
+  { href: "/admin", labelKey: "admin", icon: ShieldCheck, permission: "clients:manage" },
   { href: "/settings", labelKey: "settings", icon: Settings },
 ];
 

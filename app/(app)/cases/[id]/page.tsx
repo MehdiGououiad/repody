@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { fetchCoreServer } from "@/lib/api/core-server";
+import { fetchCoreActor, fetchCoreServer } from "@/lib/api/core-server";
 import { verifySession } from "@/lib/auth/dal";
 import { oidcEnabled } from "@/lib/auth/server";
 import { hasCore } from "@/modules/core/entitlements";
@@ -42,7 +42,7 @@ export default async function CaseDetailPage({
       : fetchCoreServer<CaseListResponse>(`/v1/cases?q=${encodeURIComponent(id)}&limit=10`, {
           token,
         }),
-    token ? fetchCoreServer<{ subject: string }>("/v1/platform/me", { token }) : null,
+    fetchCoreActor(),
   ]);
 
   if (!caseRecord) {

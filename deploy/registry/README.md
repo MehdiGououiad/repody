@@ -13,8 +13,8 @@ Repody does not ship Argo CD for client production.
 
 ## Where Repody's own images are
 
-CI publishes three images to GHCR, `ghcr.io/mehdigououiad/repody-{backend,web,keycloak}`, and
-signs each digest with cosign:
+CI publishes five images to GHCR — `ghcr.io/mehdigououiad/repody-{core,idp,fraud,web,keycloak}` —
+and signs each digest with cosign:
 
 - every master commit whose tests pass, tagged with the commit (12 characters), which staging
   runs;
@@ -48,9 +48,8 @@ kubectl -n repody create secret docker-registry ghcr-pull-secret \
 Then set:
 
 ```yaml
-global:
-  imagePullSecrets:
-    - name: ghcr-pull-secret
+imagePullSecrets:
+  - name: ghcr-pull-secret
 ```
 
 Vendor push from a workstation:
@@ -147,7 +146,7 @@ Default release images:
 Build one image when iterating:
 
 ```powershell
-docker buildx bake -f docker-bake.hcl backend --load
+docker buildx bake -f docker-bake.hcl core --load
 docker buildx bake -f docker-bake.hcl web --load
 ```
 

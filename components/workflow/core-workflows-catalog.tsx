@@ -87,7 +87,7 @@ export function CoreWorkflowsCatalog({
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5 md:px-5">
         <SearchInput
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onValueChange={setQuery}
           placeholder={t("searchPlaceholder")}
           label={t("searchPlaceholder")}
           clearLabel={tCommon("cancel")}
@@ -122,7 +122,7 @@ export function CoreWorkflowsCatalog({
               >
                 <Link
                   href={editHref}
-                  data-list-item
+                  data-row
                   className="flex min-w-0 flex-1 items-center gap-3 outline-none focus-visible:underline"
                 >
                   <StatusGlyph status={published ? "live" : "draft"} />

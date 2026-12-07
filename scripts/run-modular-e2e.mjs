@@ -94,7 +94,7 @@ function ensureStandaloneBuild() {
     const build = spawnSync(bunBin, ["run", "build"], {
       cwd: root,
       stdio: "inherit",
-      env: { ...process.env, BACKEND_URL: "http://127.0.0.1:8000" },
+      env: { ...process.env, INTERNAL_CORE_API_URL: "http://127.0.0.1:8000" },
     });
     if (build.status !== 0) {
       throw new Error(`Next.js build failed with exit code ${build.status ?? 1}`);
@@ -203,6 +203,7 @@ try {
       stdio: "inherit",
       env: {
         ...process.env,
+        E2E_COMPOSE_WEB_URL: MODULAR_WEB_URL,
         E2E_MODULAR_WEB_URL: MODULAR_WEB_URL,
         E2E_FRAUD_ONLY_WEB_URL: FRAUD_ONLY_WEB_URL,
         E2E_CORE_URL: CORE_URL,

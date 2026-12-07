@@ -1,6 +1,6 @@
 import "server-only";
 
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import createClient from "openapi-fetch";
 import { cache } from "react";
 import { ApiError } from "@/lib/api/api-error";
@@ -58,7 +58,8 @@ export async function fetchCoreServer<T>(
 export const fetchCoreActor = cache(async (): Promise<Actor | null> => {
   try {
     return await fetchCoreServer<Actor>("/v1/platform/me");
-  } catch {
+  } catch (error) {
+    unstable_rethrow(error);
     return null;
   }
 });
@@ -89,7 +90,8 @@ export const fetchCoreCredits = cache(async (): Promise<AccessCredits | null> =>
       pagesCharged: account.pages_charged ?? 0,
       low: available <= LOW_BALANCE_THRESHOLD,
     };
-  } catch {
+  } catch (error) {
+    unstable_rethrow(error);
     return null;
   }
 });

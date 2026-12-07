@@ -263,6 +263,7 @@ async def verify_stored_audit_chain(
     """Verify every per-account (and platform) SHA-256 hash chain stored in ``audit_events``."""
     after_seq = 0
     expected_prev_by_chain: dict[str, str] = {}
+    expected_seq_by_chain: dict[str, int] = {}
     checked_total = 0
 
     while True:
@@ -273,6 +274,13 @@ async def verify_stored_audit_chain(
             break
         for event in events:
             chain_key = event.chain_key
+            expected_seq = expected_seq_by_chain.get(chain_key, 1)
+            if event.chain_seq > 0 and event.chain_seq != expected_seq:
+                return AuditChainVerificationResponse(
+                    valid=False,
+                    checked_count=checked_total + 1,
+                    first_broken_id=event.id,
+                )
             expected_prev = expected_prev_by_chain.get(chain_key, GENESIS_HASH)
             item = AuditChainItem(
                 id=event.id,
@@ -295,6 +303,7 @@ async def verify_stored_audit_chain(
                     first_broken_id=broken_id,
                 )
             expected_prev_by_chain[chain_key] = event.event_hash
+            expected_seq_by_chain[chain_key] = expected_seq + 1
         after_seq = events[-1].seq
         if len(events) < batch_size:
             break

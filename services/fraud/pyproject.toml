@@ -49,7 +49,7 @@ layers = [
 name = "Fraud is a stateless worker: no HTTP API, no database (ADR 014, ADR 015)"
 type = "forbidden"
 source_modules = ["repody_fraud"]
-forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "asyncpg", "alembic"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "asyncpg", "psycopg", "alembic"]
 
 [[tool.importlinter.contracts]]
 name = "Fraud detectors stay pure"

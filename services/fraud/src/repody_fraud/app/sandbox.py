@@ -91,24 +91,29 @@ def _child_rss_bytes(pid: int | None) -> int | None:
 
 def _child(conn: Connection, limits: SandboxLimits, target: Callable[[], Any]) -> None:
     # The limits apply after the child has started, so they bound the document, not the imports.
-    message: tuple[str, Any, str | None]
+    payload: bytes | None = None
     try:
         _apply_limits(limits)
         value = target()
         encoded = pickle.dumps(("ok", value, None), protocol=pickle.HIGHEST_PROTOCOL)
         if len(encoded) > limits.ipc_max_bytes:
-            message = ("limit", "ipc", None)
+            payload = pickle.dumps(("limit", "ipc", None), protocol=pickle.HIGHEST_PROTOCOL)
         else:
-            message = ("ok", value, None)
+            payload = encoded
     except MemoryError:
-        message = ("limit", "memory", None)
+        payload = pickle.dumps(("limit", "memory", None), protocol=pickle.HIGHEST_PROTOCOL)
     except BaseException as exc:  # anything the parsers raise is reported back
-        message = ("crash", type(exc).__name__, traceback.format_exc(limit=12))
+        payload = pickle.dumps(
+            ("crash", type(exc).__name__, traceback.format_exc(limit=12)),
+            protocol=pickle.HIGHEST_PROTOCOL,
+        )
     try:
         try:
-            conn.send(message)
-        except MemoryError:  # the result itself didn't fit: pickling fails before writing
-            conn.send(("limit", "memory", None))
+            conn.send_bytes(payload)
+        except MemoryError:  # the result itself didn't fit in the pipe buffer
+            conn.send_bytes(
+                pickle.dumps(("limit", "memory", None), protocol=pickle.HIGHEST_PROTOCOL)
+            )
     finally:
         conn.close()
 
@@ -186,7 +191,7 @@ def _wait_for_child(
         if receiver in ready:
             message: tuple[str, Any, str | None] | None = None
             with contextlib.suppress(EOFError):  # EOF: the child died before answering
-                message = receiver.recv()
+                message = pickle.loads(receiver.recv_bytes())  # noqa: S301 - internal forkserver pipe
             return message, None, True
         rss = _child_rss_bytes(process.pid)
         if rss is not None and rss > rss_limit_bytes:

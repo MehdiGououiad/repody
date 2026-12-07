@@ -56,7 +56,7 @@ def setup_observability(
         )
     )
     logging.basicConfig(handlers=[handler], level=level, force=True)
-    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "hatchet"):
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True

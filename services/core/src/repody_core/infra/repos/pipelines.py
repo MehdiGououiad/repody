@@ -167,8 +167,9 @@ class PipelinesRepo:
             finished_at=None,
             stage_results=[],
         )
-        # Global lock hierarchy: 1) credit_admission -> 2) row locks -> 3) audit_chain.
-        # Reserve credits BEFORE touching the audit chain so concurrent submissions never deadlock.
+        # Global lock hierarchy: 1) row locks -> 2) credit_admission -> 3) audit_chain.
+        # Flush the pipeline row, reserve credits, then append audit rows so concurrent
+        # submissions never deadlock.
         self._session.add(run)
         try:
             await self._session.flush()

@@ -46,22 +46,24 @@ helm upgrade --install repody deploy/helm/repody -n repody -f values-production.
   --set core.worker.enabled=true
 ```
 
-### Per-service PostgreSQL isolation (Tier-1 banks)
+### PostgreSQL isolation (Core Spine only)
 
-By default each service connects to its own logical database (`repody_idp`, `repody_core`) using
-keys inside `existingSecret` (`AUDIT_DATABASE_URL`, `REPODY_CORE_DATABASE_URL`). Fraud keeps no
-database ([ADR 015](./adr/015-agents-keep-no-tables.md)).
+Core Spine (`repody-core`) is the sole owner of the application database (`repody_core`), connected
+via `REPODY_CORE_DATABASE_URL` (`repody_core_app`, `NOBYPASSRLS`) and optionally
+`REPODY_CORE_MIGRATOR_DATABASE_URL` (`repody_core_migrator`, DDL owner for migrations). Both
+`services/idp` and `services/fraud` keep zero database tables or credentials
+([ADR 015](./adr/015-agents-keep-no-tables.md)).
 
-For Tier-1 bank installations requiring physically separate PostgreSQL clusters per module, point
-each service at its own Secret (for example separate CloudNativePG `Cluster` secrets):
+To bind Core Spine to a dedicated Secret (for example a CloudNativePG `Cluster` secret):
 
 ```yaml
-database:
-  existingSecret: pg-idp-app
-  secretKey: uri
 core:
   database:
     existingSecret: pg-core-app
+    secretKey: uri
+migrations:
+  database:
+    existingSecret: pg-core-migrator
     secretKey: uri
 ```
 
@@ -89,7 +91,7 @@ license:
 
 | Service           | Typical choice                                                                                                           | Chart setting                                                                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| PostgreSQL        | Managed Postgres, or [CloudNativePG](https://cloudnative-pg.io/) ([examples](../deploy/managed/cloudnativepg/))          | `AUDIT_DATABASE_URL`, `REPODY_CORE_DATABASE_URL` in Secret(s)                                                                |
+| PostgreSQL        | Managed Postgres, or [CloudNativePG](https://cloudnative-pg.io/) ([examples](../deploy/managed/cloudnativepg/))          | `REPODY_CORE_DATABASE_URL` (+ optional `REPODY_CORE_MIGRATOR_DATABASE_URL`) in Secret(s)                                     |
 | Hatchet           | [Hatchet's Helm chart](https://docs.hatchet.run/self-hosting/kubernetes-quickstart) (on your Postgres), or Hatchet Cloud | `HATCHET_CLIENT_TOKEN` in the Secret; `config.HATCHET_CLIENT_HOST_PORT` when the token's address is not reachable in-cluster |
 | S3 object storage | AWS S3, SeaweedFS, Ceph RGW / ODF                                                                                        | `config.AUDIT_S3_ENDPOINT_URL`, `fraud.s3.*`, keys in the Secret                                                             |
 | OIDC provider     | Keycloak (operator or managed), configured as in [Keycloak in production](#keycloak-in-production)                       | `config.AUDIT_OIDC_ISSUER`, `config.AUDIT_OIDC_AUDIENCE`, `web.keycloakClientId`                                             |
@@ -110,7 +112,7 @@ local Compose stack's (`bun run platform dev`), reached from the cluster at `hos
 kind create cluster --name repody
 kubectl create namespace repody
 kubectl -n repody create secret generic repody-runtime \
-  --from-literal=AUDIT_DATABASE_URL=postgresql+asyncpg://<user>:<password>@host.docker.internal:5432/repody \
+  --from-literal=REPODY_CORE_DATABASE_URL=postgresql+asyncpg://<user>:<password>@host.docker.internal:5432/repody_core \
   --from-literal=HATCHET_CLIENT_TOKEN=<token> \
   --from-literal=AUDIT_S3_ACCESS_KEY=<key> --from-literal=AUDIT_S3_SECRET_KEY=<secret>
 helm install repody deploy/helm/repody -n repody --set existingSecret=repody-runtime \
@@ -157,18 +159,18 @@ kubectl apply -f deploy/client/namespace.example.yaml
 Create `repody-runtime-secrets` (the chart's `existingSecret`) from your secret manager - the
 ExternalSecret example is [`deploy/client/secrets/runtime.externalsecret.example.yaml`](../deploy/client/secrets/runtime.externalsecret.example.yaml).
 
-| Key                                                 | Used by                                                                                     |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `AUDIT_DATABASE_URL`                                | IDP API, workers, migrations (`postgresql+asyncpg://...`, when `modules.idp.enabled`)       |
-| `REPODY_CORE_DATABASE_URL`                          | Core Spine API, worker, migrations (when `modules.core.enabled` or `modules.fraud.enabled`) |
-| `HATCHET_CLIENT_TOKEN`                              | APIs, workers (a Hatchet API token: dashboard -> Settings -> API Tokens)                    |
-| `AUDIT_S3_ACCESS_KEY`, `AUDIT_S3_SECRET_KEY`        | IDP and Fraud APIs/workers                                                                  |
-| `AUTH_SECRET`                                       | web (Better Auth session encryption, as `BETTER_AUTH_SECRET`)                               |
-| `AUTH_KEYCLOAK_CLIENT_SECRET`                       | web (Keycloak confidential client)                                                          |
-| `AUDIT_INFERENCE_API_KEY`                           | IDP workers, optional bearer token for the inference endpoint                               |
-| `REPODY_LICENSE_TOKEN`, `REPODY_LICENSE_PUBLIC_KEY` | Core Spine and web, optional offline Ed25519 license JWT and public key PEM                 |
-| `BUGSINK_DSN`                                       | optional error tracking                                                                     |
-| `KEYCLOAK_ADMIN_CLIENT_SECRET`                      | IDP API, optional: the admin area's Keycloak account (`repody-admin`)                       |
+| Key                                                 | Used by                                                                         |
+| --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `REPODY_CORE_DATABASE_URL`                          | Core Spine API & worker (`postgresql+asyncpg://...`, `NOBYPASSRLS` app role)    |
+| `REPODY_CORE_MIGRATOR_DATABASE_URL`                 | Optional DDL owner role (`repody_core_migrator`) for the pre-upgrade migrations |
+| `HATCHET_CLIENT_TOKEN`                              | Core API & workers (`core`, `idp`, `fraud`)                                     |
+| `AUDIT_S3_ACCESS_KEY`, `AUDIT_S3_SECRET_KEY`        | Core Spine, IDP worker, and Fraud worker                                        |
+| `AUTH_SECRET`                                       | web (Better Auth session encryption, as `BETTER_AUTH_SECRET`)                   |
+| `AUTH_KEYCLOAK_CLIENT_SECRET`                       | web (Keycloak confidential client)                                              |
+| `AUDIT_INFERENCE_API_KEY`                           | IDP workers, optional bearer token for the inference endpoint                   |
+| `REPODY_LICENSE_TOKEN`, `REPODY_LICENSE_PUBLIC_KEY` | Core Spine and web, optional offline Ed25519 license JWT and public key PEM     |
+| `BUGSINK_DSN`                                       | optional error tracking                                                         |
+| `KEYCLOAK_ADMIN_CLIENT_SECRET`                      | IDP API, optional: the admin area's Keycloak account (`repody-admin`)           |
 
 The image pull secret comes from [`registry-pull.externalsecret.example.yaml`](../deploy/client/secrets/registry-pull.externalsecret.example.yaml).
 

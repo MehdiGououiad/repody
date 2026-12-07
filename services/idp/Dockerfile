@@ -55,7 +55,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && uv pip install --python /opt/venv/bin/python --no-deps --no-build /tmp/wheels/*.whl \
     && rm -rf /tmp/wheels
 
-FROM runtime-base AS app-runtime
+FROM runtime-base AS idp
 
 WORKDIR /app
 
@@ -69,7 +69,5 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=3 \
 
 ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
 CMD ["python", "-m", "repody_idp.worker"]
-
-FROM app-runtime AS idp
 
 USER 10001:10001

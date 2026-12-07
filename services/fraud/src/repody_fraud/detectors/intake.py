@@ -172,6 +172,16 @@ def _pdf_intake(data: bytes, *, max_pages: int, pdf: pikepdf.Pdf | None = None) 
             javascript, attached = _active_content(active_pdf)
         except (pikepdf.PdfError, ValueError, RuntimeError):
             return Intake("pdf", findings, is_linearized=is_linearized)
+    if pages == 0:
+        findings.append(
+            file_finding(
+                FILE_UNREADABLE,
+                "PDF has no pages",
+                "The PDF contains zero pages and cannot be inspected.",
+                evidence={"total_pages": 0},
+            )
+        )
+        return Intake("pdf", findings, blocked=True, is_linearized=is_linearized)
     if pages > max_pages:
         findings.append(
             file_finding(

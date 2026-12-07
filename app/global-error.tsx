@@ -3,11 +3,22 @@
 import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
-import en from "@/messages/en.json";
-import fr from "@/messages/fr.json";
+
+const MESSAGES = {
+  en: {
+    title: "Something went wrong",
+    reported: "The error has been recorded.",
+    retry: "Try again",
+  },
+  fr: {
+    title: "Une erreur est survenue",
+    reported: "L'erreur a été enregistrée.",
+    retry: "Réessayer",
+  },
+} as const;
 
 /** Replaces the root layout when it fails: no translation provider and no brand stylesheet
- * here, so the text comes straight from the message files and the colours are system ones. */
+ * here, so the 3 fallback strings are inlined (avoiding bundling 100 KB of full message JSON). */
 export default function GlobalError({
   error,
   reset,
@@ -19,7 +30,7 @@ export default function GlobalError({
     Sentry.captureException(error);
   }, [error]);
   const french = useHydrated() && navigator.language.toLowerCase().startsWith("fr");
-  const t = (french ? fr : en).error;
+  const t = french ? MESSAGES.fr : MESSAGES.en;
 
   return (
     <html lang={french ? "fr" : "en"} style={{ colorScheme: "light dark" }}>

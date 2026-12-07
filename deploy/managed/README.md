@@ -13,7 +13,7 @@ replace the placeholders, then:
 kubectl apply -k deploy/managed/cloudnativepg
 ```
 
-Point `AUDIT_DATABASE_URL` in `repody-runtime-secrets` at the Pooler Service.
+Point `REPODY_CORE_DATABASE_URL` in `repody-runtime-secrets` at the Pooler Service (and `REPODY_CORE_MIGRATOR_DATABASE_URL` at the direct primary Service for Alembic migrations).
 
 ## External Secrets (`external-secrets/`)
 

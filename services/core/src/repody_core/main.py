@@ -1,5 +1,6 @@
 """FastAPI entry point for ``repody-core``."""
 
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from http import HTTPStatus
 
@@ -7,6 +8,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from repody_common.keycloak_admin import KeycloakAdmin, KeycloakError
 from repody_common.observability import RequestIdMiddleware, setup_observability
@@ -29,7 +31,11 @@ from repody_core.settings import get_settings
 MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
 
 
-def _problem_response(status_code: int, detail: str) -> JSONResponse:
+def _problem_response(
+    status_code: int,
+    detail: str,
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
     """Return an RFC 9457 Problem Details JSON response while preserving ``detail``."""
     try:
         title = HTTPStatus(status_code).phrase
@@ -43,6 +49,7 @@ def _problem_response(status_code: int, detail: str) -> JSONResponse:
             "detail": detail,
         },
         status_code=status_code,
+        headers=headers,
         media_type="application/problem+json",
     )
 
@@ -100,6 +107,11 @@ def create_app() -> FastAPI:
     @app.exception_handler(KeycloakError)
     async def keycloak_error(_request: Request, exc: KeycloakError) -> JSONResponse:
         return _problem_response(exc.status, exc.detail)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        return _problem_response(exc.status_code, detail, headers=exc.headers)
 
     for router in (
         platform.router,

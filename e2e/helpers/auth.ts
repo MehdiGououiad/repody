@@ -12,14 +12,14 @@ import {
   WEB_URL,
 } from "./env";
 
-type Healthz = { oidcEnabled?: boolean; status?: string };
+type Healthz = { oidc_enabled?: boolean; status?: string };
 
 export async function fetchOidcEnabled(): Promise<boolean> {
   try {
     const res = await fetch(`${API_URL}/v1/healthz`, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) return false;
     const body = (await res.json()) as Healthz;
-    return Boolean(body.oidcEnabled);
+    return Boolean(body.oidc_enabled);
   } catch {
     return false;
   }
@@ -90,7 +90,7 @@ export function writeAuthArtifacts(token: string, storageStateJson: string): voi
 /** Sign in through Keycloak (the e2e user by default; `user` for another dev-realm account). */
 export async function loginViaKeycloak(
   page: Page,
-  callbackPath = "/dashboard",
+  callbackPath = "/workflows",
   user = { name: KEYCLOAK_USER, password: KEYCLOAK_PASSWORD },
 ): Promise<void> {
   const signIn = await page.request.post("/api/auth/sign-in/social", {

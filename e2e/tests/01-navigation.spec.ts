@@ -3,7 +3,7 @@ import { open, watchErrors } from "../helpers/ui";
 
 const PAGES = [
   { path: "/workflows", heading: "Workflows" },
-  { path: "/cases", heading: "Cases" },
+  { path: "/cases", heading: "Pipelines & Approvals" },
   { path: "/settings", heading: "Settings" },
 ];
 
