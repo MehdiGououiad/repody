@@ -3,10 +3,11 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ids import new_id
 from repody_core.infra.models import Workflow, WorkflowVersion
-from repody_core.infra.repos.audit import AuditRepoMixin
+from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.errors import ConflictError, NotFoundError
 from repody_core.schemas.workflows import (
     UpdateWorkflowDraft,
@@ -47,7 +48,11 @@ def _version(row: WorkflowVersion, *, account: str | None) -> WorkflowVersionRes
     )
 
 
-class WorkflowsRepoMixin(AuditRepoMixin):
+class WorkflowsRepo:
+    def __init__(self, session: AsyncSession, audit: AuditRepo) -> None:
+        self._session = session
+        self._audit = audit
+
     async def _find_workflow(
         self,
         workflow_id: str,
@@ -69,7 +74,7 @@ class WorkflowsRepoMixin(AuditRepoMixin):
         return row
 
     async def _record_workflow_change(self, row: Workflow, *, action: str, actor_sub: str) -> None:
-        await self._append_audit(
+        await self._audit.append(
             actor_sub=actor_sub,
             account_id=row.account_id,
             module="core",

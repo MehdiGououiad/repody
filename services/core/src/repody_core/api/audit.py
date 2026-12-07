@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query
 
 from repody_core.api.deps import StoreDep, require
 from repody_core.app import approvals as app_approvals
-from repody_core.infra.auth import CoreUser
+from repody_core.domain.identity import CoreUser
 from repody_core.schemas.audit import AuditChainVerificationResponse, AuditEventResponse
 
 router = APIRouter(prefix="/audit-events", tags=["audit"])

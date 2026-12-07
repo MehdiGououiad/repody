@@ -6,7 +6,7 @@ from fastapi import APIRouter
 
 from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
 from repody_core.app import pipelines as app_pipelines
-from repody_core.infra.auth import CoreUser
+from repody_core.domain.identity import CoreUser
 from repody_core.schemas.pipelines import (
     PipelineRunResponse,
     StartPipelineRequest,

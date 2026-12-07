@@ -1,17 +1,14 @@
 """Health, operational summary, and offline license entitlements endpoints."""
 
-import asyncio
 from typing import Annotated
 
 import structlog
 from fastapi import APIRouter, Response
-from sqlalchemy import text
 
 from repody_common.entitlements import EntitlementState
-from repody_core.api.deps import EntitlementDep, StoreDep, require
+from repody_core.api.deps import EntitlementDep, HealthProbeDep, StoreDep, require
 from repody_core.app import cases as app_cases
-from repody_core.infra import db
-from repody_core.infra.auth import CoreUser
+from repody_core.domain.identity import CoreUser
 from repody_core.schemas.audit import (
     ActorResponse,
     CoreHealthResponse,
@@ -38,15 +35,12 @@ async def live() -> CoreHealthResponse:
 
 
 @router.get("/healthz")
-async def ready(response: Response) -> CoreHealthResponse:
+async def ready(response: Response, probe: HealthProbeDep) -> CoreHealthResponse:
     """Readiness probe verifying Postgres reachability."""
     settings = get_settings()
     database = False
     try:
-        async with asyncio.timeout(settings.health_timeout_seconds):
-            async with db.get_session_factory()() as session:
-                await session.execute(text("SELECT 1"))
-            database = True
+        database = await probe.check_database(timeout_seconds=settings.health_timeout_seconds)
     except Exception as exc:
         log.warning("core_health_check_failed", error=repr(exc))
     status = "ok" if database else "degraded"

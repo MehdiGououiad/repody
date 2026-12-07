@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from repody_common.keycloak_admin import KeycloakAdmin, KeycloakError
 from repody_common.observability import RequestIdMiddleware, setup_observability
+from repody_core import bootstrap
 from repody_core.api import (
     access,
     approvals,
@@ -22,8 +23,7 @@ from repody_core.api import (
     tenants,
     workflows,
 )
-from repody_core.infra import db
-from repody_core.schemas.errors import CoreError
+from repody_core.domain.errors import CoreError
 from repody_core.settings import get_settings
 
 MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
@@ -71,7 +71,7 @@ async def lifespan(app: FastAPI):
         await turnstile_client.aclose()
         if directory is not None:
             await directory.close()
-        await db.get_engine().dispose()
+        await bootstrap.dispose_database()
 
 
 def create_app() -> FastAPI:
@@ -82,6 +82,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         max_body_size=MAX_REQUEST_BODY_BYTES,
     )
+    bootstrap.wire_dependencies(app)
     app.add_middleware(RequestIdMiddleware)
     settings = get_settings()
     if settings.access_requests_enabled:

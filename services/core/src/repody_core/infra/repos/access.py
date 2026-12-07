@@ -4,16 +4,23 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ids import new_id
 from repody_core.infra.models import AccessRequest, AccessRequestWindow
-from repody_core.infra.repos.credits import CreditsRepoMixin
+from repody_core.infra.repos.audit import AuditRepo
+from repody_core.infra.repos.credits import CreditsRepo
 from repody_core.schemas.access import AccessRequestInput, AccessRequestView, AccessStatus
 from repody_core.schemas.credits import CreditGrantRequest
 from repody_core.schemas.errors import ConflictError, NotFoundError
 
 
-class AccessRepoMixin(CreditsRepoMixin):
+class AccessRepo:
+    def __init__(self, session: AsyncSession, audit: AuditRepo, credits: CreditsRepo) -> None:
+        self._session = session
+        self._audit = audit
+        self._credits = credits
+
     async def consume_access_request_quota(
         self, *, network_key: str, hourly_limit: int
     ) -> int | None:
@@ -134,14 +141,14 @@ class AccessRepoMixin(CreditsRepoMixin):
         row.provisioning_started_at = None
         row.decided_by, row.decided_at = actor_sub, datetime.now(UTC)
         if credits:
-            await self._grant_credits(
+            await self._credits.grant_credits_uncommitted(
                 CreditGrantRequest(
                     account_id=account_id, amount=credits, note=f"Access request {request_id}"
                 ),
                 request_key=f"access-request:{request_id}",
                 actor_sub=actor_sub,
             )
-        await self._append_audit(
+        await self._audit.append(
             actor_sub=actor_sub,
             account_id=account_id,
             module="core",
@@ -158,7 +165,7 @@ class AccessRepoMixin(CreditsRepoMixin):
         row = await self._pending_access_request(request_id)
         row.status, row.note = "declined", note
         row.decided_by, row.decided_at = actor_sub, datetime.now(UTC)
-        await self._append_audit(
+        await self._audit.append(
             actor_sub=actor_sub,
             account_id=None,
             module="core",

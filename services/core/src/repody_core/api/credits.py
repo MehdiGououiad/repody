@@ -6,7 +6,7 @@ from fastapi import APIRouter, Header, Query
 from pydantic import StringConstraints
 
 from repody_core.api.deps import StoreDep, require
-from repody_core.infra.auth import CoreUser
+from repody_core.domain.identity import CoreUser
 from repody_core.schemas.credits import CreditGrant, CreditGrantRequest, CreditUsage
 from repody_core.schemas.errors import ForbiddenError
 

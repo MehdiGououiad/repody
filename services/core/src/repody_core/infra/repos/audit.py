@@ -17,8 +17,9 @@ from repody_core.schemas.tenants import MemberAuditAction
 PLATFORM_AUDIT_CHAIN_KEY = "__platform__"
 
 
-class AuditRepoMixin:
-    _session: AsyncSession
+class AuditRepo:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
 
     async def _lock_audit_chain(self, chain_key: str) -> None:
         """Serialize hash-chain appends per account (or platform) so concurrent writers never fork."""
@@ -29,7 +30,7 @@ class AuditRepoMixin:
                 {"key": f"repody_core_audit_chain:{chain_key}"},
             )
 
-    async def _append_audit(
+    async def append(
         self,
         *,
         actor_sub: str,
@@ -84,7 +85,7 @@ class AuditRepoMixin:
     async def audit_tenant_provisioning(
         self, *, actor_sub: str, account_id: str, group_id: str, created: bool
     ) -> None:
-        await self._append_audit(
+        await self.append(
             actor_sub=actor_sub,
             account_id=account_id,
             module="core",
@@ -125,7 +126,7 @@ class AuditRepoMixin:
         action: MemberAuditAction,
         detail: dict[str, str | bool],
     ) -> None:
-        await self._append_audit(
+        await self.append(
             actor_sub=actor_sub,
             account_id=account_id,
             module="core",

@@ -1,35 +1,33 @@
-"""FastAPI dependencies for ``repody_core``."""
+"""FastAPI dependency ports for ``repody-core`` (wired by ``repody_core.bootstrap``)."""
 
-from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.ports import EntitlementProvider
-from repody_core.app.ports import CoreStore, EventPublisher, PipelineDispatcher
-from repody_core.infra import db
-from repody_core.infra.auth import DEV_USER, CoreUser, InvalidTokenError, user_from_token
-from repody_core.infra.entitlements import EnvEntitlementProvider
-from repody_core.infra.queue import HatchetEventPublisher
-from repody_core.infra.repository import SqlCoreStore
+from repody_core.app.ports import (
+    CaseArtifactStorage,
+    CoreStore,
+    EventPublisher,
+    HealthProbe,
+    PipelineDispatcher,
+    TokenVerifier,
+)
+from repody_core.domain.identity import DEV_USER, CoreUser
 from repody_core.settings import get_settings
 
 bearer = HTTPBearer(auto_error=False, description="Keycloak access token")
 
 
-async def get_session() -> AsyncIterator[AsyncSession]:
-    """Yield an async database session."""
-    async with db.get_session_factory()() as session:
-        yield session
-
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
+def get_token_verifier() -> TokenVerifier:
+    """Abstract bearer token verifier stub wired in ``repody_core.bootstrap``."""
+    raise RuntimeError("TokenVerifier dependency is not wired.")
 
 
 def optional_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    verifier: Annotated[TokenVerifier, Depends(get_token_verifier)],
     x_dev_user: Annotated[str | None, Header()] = None,
 ) -> CoreUser | None:
     """Resolve the caller; ``X-Dev-User`` is honored only when OIDC is disabled."""
@@ -40,54 +38,58 @@ def optional_user(
         return DEV_USER
     if credentials is None:
         return None
-    try:
-        return user_from_token(credentials.credentials)
-    except InvalidTokenError:
-        return None
+    return verifier.verify(credentials.credentials)
 
 
 OptionalUser = Annotated[CoreUser | None, Depends(optional_user)]
 
 
-def get_store(session: SessionDep, user: OptionalUser) -> CoreStore:
-    """Return the configured ``CoreStore`` bound to the caller's Postgres RLS context."""
-    if user is None:
-        # Unauthenticated callers fail closed on every tenant-scoped RLS table.
-        db.bind_rls_context(session, tenant_id=None, is_platform_admin=False)
-    else:
-        # In single-tenant mode, user.account is None (the installation owns one client).
-        is_unscoped = user.is_platform_admin or user.account is None
-        db.bind_rls_context(session, tenant_id=user.account, is_platform_admin=is_unscoped)
-    return SqlCoreStore(session)
+def get_store() -> CoreStore:
+    """Abstract ``CoreStore`` dependency stub wired in ``repody_core.bootstrap``."""
+    raise RuntimeError("CoreStore dependency is not wired.")
 
 
 StoreDep = Annotated[CoreStore, Depends(get_store)]
 
 
+def get_case_storage() -> CaseArtifactStorage:
+    """Abstract ``CaseArtifactStorage`` dependency stub wired in ``repody_core.bootstrap``."""
+    raise RuntimeError("CaseArtifactStorage dependency is not wired.")
+
+
+StorageDep = Annotated[CaseArtifactStorage, Depends(get_case_storage)]
+
+
 def get_publisher() -> EventPublisher:
-    """Return the Hatchet durable event publisher."""
-    return HatchetEventPublisher()
+    """Abstract ``EventPublisher`` dependency stub wired in ``repody_core.bootstrap``."""
+    raise RuntimeError("EventPublisher dependency is not wired.")
 
 
 PublisherDep = Annotated[EventPublisher, Depends(get_publisher)]
 
 
 def get_dispatcher() -> PipelineDispatcher:
-    """Return the Hatchet durable pipeline dispatcher."""
-    if not get_settings().hatchet_enabled:
-        raise HTTPException(503, "Pipeline scheduling is disabled.")
-    return HatchetEventPublisher()
+    """Abstract ``PipelineDispatcher`` dependency stub wired in ``repody_core.bootstrap``."""
+    raise RuntimeError("PipelineDispatcher dependency is not wired.")
 
 
 DispatcherDep = Annotated[PipelineDispatcher, Depends(get_dispatcher)]
 
 
 def get_entitlement_provider() -> EntitlementProvider:
-    """Return the offline Ed25519 entitlement provider."""
-    return EnvEntitlementProvider()
+    """Abstract ``EntitlementProvider`` dependency stub wired in ``repody_core.bootstrap``."""
+    raise RuntimeError("EntitlementProvider dependency is not wired.")
 
 
 EntitlementDep = Annotated[EntitlementProvider, Depends(get_entitlement_provider)]
+
+
+def get_health_probe() -> HealthProbe:
+    """Abstract ``HealthProbe`` dependency stub wired in ``repody_core.bootstrap``."""
+    raise RuntimeError("HealthProbe dependency is not wired.")
+
+
+HealthProbeDep = Annotated[HealthProbe, Depends(get_health_probe)]
 
 
 def require(permission: str):

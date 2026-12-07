@@ -24,12 +24,16 @@ from repody_common.entitlements import ModuleId
 from repody_common.ids import new_id
 from repody_common.ports import EntitlementProvider
 from repody_core.api import access as access_api
-from repody_core.api.deps import get_dispatcher, get_entitlement_provider, optional_user
+from repody_core.api.deps import (
+    get_case_storage,
+    get_dispatcher,
+    get_entitlement_provider,
+    optional_user,
+)
 from repody_core.app.approvals import verify_stored_audit_chain
 from repody_core.app.ports import CoreStore, PipelineDispatcher
 from repody_core.infra import db
 from repody_core.infra.auth import CoreUser
-from repody_core.infra.storage import get_case_storage
 from repody_core.main import create_app
 from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.credits import CreditGrantRequest

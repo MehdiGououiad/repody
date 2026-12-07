@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from repody_common.ids import new_id
 from repody_core.infra.models import ApprovalTask, Artifact, Case
-from repody_core.infra.repos.audit import AuditRepoMixin
+from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import (
     ArtifactResponse,
@@ -53,8 +53,10 @@ def case_to_schema(case: Case) -> CaseResponse:
     )
 
 
-class CasesRepoMixin(AuditRepoMixin):
-    _session: AsyncSession
+class CasesRepo:
+    def __init__(self, session: AsyncSession, audit: AuditRepo) -> None:
+        self._session = session
+        self._audit = audit
 
     async def create_case(
         self,
@@ -96,7 +98,7 @@ class CasesRepoMixin(AuditRepoMixin):
         )
         self._session.add(case)
         if record_audit:
-            await self._append_audit(
+            await self._audit.append(
                 actor_sub=actor_sub,
                 account_id=request.account_id,
                 module="core",
