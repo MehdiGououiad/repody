@@ -108,10 +108,13 @@ class Case(Base):
     """Domain-agnostic unit of work (documents, pure JSON payloads, or external refs)."""
 
     __tablename__ = "cases"
-    __table_args__ = (Index("ix_cases_account_status", "account_id", "status"),)
+    __table_args__ = (
+        Index("ix_cases_account_status", "account_id", "status"),
+        Index("ix_cases_account_created_id", "account_id", "created_at", "id"),
+    )
 
     id: Mapped[str] = mapped_column(primary_key=True)
-    account_id: Mapped[str | None] = mapped_column(index=True)
+    account_id: Mapped[str | None]
     external_ref: Mapped[str | None] = mapped_column(index=True)
     input_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     status: Mapped[CaseStatus] = mapped_column(default="open")
@@ -162,11 +165,19 @@ class PipelineRun(Base):
             postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
         Index("ix_pipeline_runs_account_kind_created", "account_id", "kind", "created_at"),
+        Index(
+            "ix_pipeline_runs_pending_dispatch",
+            "dispatch_attempts",
+            "created_at",
+            postgresql_where=text(
+                "hatchet_run_id IS NULL AND dispatch_input IS NOT NULL AND status = 'queued'"
+            ),
+        ),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
-    account_id: Mapped[str | None] = mapped_column(index=True)
+    account_id: Mapped[str | None]
     kind: Mapped[PipelineKind] = mapped_column(
         String(32), default="pipeline", server_default="pipeline"
     )
@@ -204,11 +215,9 @@ class PipelineStageResult(Base):
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)
-    pipeline_run_id: Mapped[str] = mapped_column(
-        ForeignKey("pipeline_runs.id", ondelete="CASCADE"), index=True
-    )
+    pipeline_run_id: Mapped[str] = mapped_column(ForeignKey("pipeline_runs.id", ondelete="CASCADE"))
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
-    account_id: Mapped[str | None] = mapped_column(index=True)
+    account_id: Mapped[str | None]
     stage_index: Mapped[int] = mapped_column(Integer)
     stage_kind: Mapped[str] = mapped_column(String(32), index=True)
     status: Mapped[str] = mapped_column(String(32), default="completed")
@@ -282,6 +291,7 @@ class ApprovalTask(Base):
             name="ck_approval_tasks_four_eyes_distinct_actors",
         ),
         Index("ix_approval_tasks_case_status", "case_id", "status"),
+        Index("ix_approval_tasks_case_created_id", "case_id", "created_at", "id"),
         Index(
             "ix_approval_tasks_decision_event_pending",
             "checker_decided_at",
@@ -292,7 +302,7 @@ class ApprovalTask(Base):
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)
-    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"))
     stage_name: Mapped[str]
     status: Mapped[ApprovalStatus] = mapped_column(default="waiting_maker")
     payload_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
@@ -334,6 +344,7 @@ class AuditEvent(Base):
     __table_args__ = (
         UniqueConstraint("chain_key", "chain_seq", name="uq_audit_events_chain_key_chain_seq"),
         Index("ix_audit_events_created", "created_at"),
+        Index("ix_audit_events_account_seq", "account_id", "seq"),
     )
 
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False), unique=True)
@@ -360,7 +371,7 @@ class AuditCheckpoint(Base):
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)
-    chain_key: Mapped[str] = mapped_column(String(128), index=True)
+    chain_key: Mapped[str] = mapped_column(String(128))
     up_to_seq: Mapped[int] = mapped_column(BigInteger)
     tip_hash: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[CreatedAt]

@@ -60,6 +60,7 @@ def build_inspect_file_workflow(
         name=FRAUD_INSPECT_FILE_TASK,
         input_validator=FraudInspectFileInput,
         execution_timeout=_TASK_TIMEOUT,
+        schedule_timeout=timedelta(minutes=60),
         retries=2,
         backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
         backoff_max_seconds=30,

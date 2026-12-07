@@ -11,8 +11,6 @@ from repody_common.models import CamelModel
 CONTRACT_VERSION = "1.0"
 
 PIPELINE_WORKFLOW = "pipeline-execute"
-# Legacy IDP task retained until backend/ retirement (PR 5).
-IDP_STAGE_TASK = "idp.extract_and_validate"
 IDP_EXTRACT_DOCUMENT_TASK = "idp.extract_document.v1"
 IDP_CAPPED_EXTRACT_TASK = "idp.extract_document.v2"
 MAX_TASK_PAYLOAD_BYTES = 256 * 1024
@@ -184,16 +182,6 @@ class IdpExtractDocumentOutput(BaseModel):
     requires_review: bool
 
 
-class IdpStageInput(BaseModel):
-    """Legacy input to ``idp.extract_and_validate`` (kept until backend/ retirement)."""
-
-    contract_version: str = CONTRACT_VERSION
-    case: CaseRef
-    workflow_id: str
-    artifacts: list[ArtifactRef]
-    stage_id: str | None = None
-
-
 class IdpDocumentContext(BaseModel):
     """Context for one key in the IDP stage's extracted data."""
 
@@ -201,18 +189,6 @@ class IdpDocumentContext(BaseModel):
     locale: str | None = None
     second_read: SecondRead | None = None
     unconfirmed_fields: list[str] = Field(default_factory=list)
-
-
-class IdpStageOutput(BaseModel):
-    """Legacy structured extraction summary (kept until backend/ retirement)."""
-
-    contract_version: str = CONTRACT_VERSION
-    idp_run_id: str
-    outcome: Literal["passed", "warning", "failed"]
-    extracted_data: dict[str, Any] = Field(default_factory=dict)
-    document_context: dict[str, IdpDocumentContext] = Field(default_factory=dict)
-    flagged_fields: list[str] = Field(default_factory=list)
-    pages_processed: int = Field(default=0, ge=0)
 
 
 class FourEyesApprovalEvent(BaseModel):

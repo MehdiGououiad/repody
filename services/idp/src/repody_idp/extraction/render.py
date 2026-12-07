@@ -24,6 +24,7 @@ from PIL import Image, ImageOps
 PDF_DPI = 170  # NuExtract3's documented rendering resolution
 MIN_MODEL_PIXELS = 3_000_000
 MAX_RENDER_PIXELS = 4096 * 4096
+MAX_RENDER_DIM = 8192
 # Pillow refuses an image over twice this before decoding (image-bomb protection).
 Image.MAX_IMAGE_PIXELS = 32_000_000
 IMAGE_FORMATS = ("PNG", "JPEG", "WEBP")
@@ -47,7 +48,9 @@ class FileInfo:
 
 def _scale(width: float, height: float, dpi: int, min_pixels: int = 0) -> float:
     area = max(width * height, 1.0)
-    return min(max(dpi / 72, (min_pixels / area) ** 0.5), (MAX_RENDER_PIXELS / area) ** 0.5)
+    max_dim = max(width, height, 1.0)
+    desired = max(dpi / 72, (min_pixels / area) ** 0.5)
+    return min(desired, (MAX_RENDER_PIXELS / area) ** 0.5, MAX_RENDER_DIM / max_dim)
 
 
 def model_size(width: float, height: float, dpi: int = 72, area: float = 1.0) -> tuple[int, int]:
@@ -56,7 +59,7 @@ def model_size(width: float, height: float, dpi: int = 72, area: float = 1.0) ->
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
-def inspect(file: BinaryIO) -> FileInfo | None:
+def inspect(file: BinaryIO, *, max_pages: int | None = None) -> FileInfo | None:
     """Detect type, page count, and rendered page pixels from file headers (no full decode)."""
     try:
         file.seek(0)
@@ -72,9 +75,11 @@ def inspect(file: BinaryIO) -> FileInfo | None:
         file.seek(0)
         try:
             with _PDFIUM, closing(pdfium.PdfDocument(file)) as pdf:
-                sizes = [pdf.get_page_size(index) for index in range(len(pdf))]
+                total = len(pdf)
+                limit = total if max_pages is None else min(total, max(0, max_pages))
+                sizes = [pdf.get_page_size(index) for index in range(limit)]
             pixels = tuple(math.prod(model_size(w, h, PDF_DPI)) for w, h in sizes)
-            return FileInfo(PDF, len(sizes), pixels)
+            return FileInfo(PDF, total, pixels)
         except pdfium.PdfiumError as error:
             if getattr(error, "err_code", None) == pdfium_c.FPDF_ERR_PASSWORD:
                 raise LockedPdfError("The PDF requires a password to open.") from error

@@ -86,8 +86,7 @@ The rules that follow from it:
   ```
   It starts the deployed model eight times and stops it in between, printing each start's time:
   minutes while a snapshot is built, seconds once one is restored. Run it again if the last start
-  is still slow (it can land on a worker or GPU type without a snapshot). The builder also wakes the model when someone
-  opens Test & deploy with a sample (`POST /v1/model/wake`).
+  is still slow (it can land on a worker or GPU type without a snapshot).
 - **Or from GitHub:** Actions → **Deploy model** deploys the app to the chosen environment and
   pre-warms it, with a record in GitHub. Staging first, then `main`. Once, create a token in
   Modal ([Settings → API Tokens](https://modal.com/settings/tokens)) and save it as the repository
@@ -100,8 +99,7 @@ The rules that follow from it:
 - Don't set the **Workspace budget** to $0. It caps usage _before_ credits, so it blocks everything,
   the free credit included.
 - In the code: `min_containers=0` (nothing kept warm) and `max_containers=1` (never two GPUs).
-- In the backend: `AUDIT_INFERENCE_PROBE=false`, so the Settings and builder pages never wake the GPU
-  just to show its status.
+- In `services/idp`: the IDP worker only contacts Modal during an active extraction task (status/health pages never probe or wake the GPU).
 
 ## Security
 
@@ -141,7 +139,6 @@ Set these in the backend's environment (in production, the runtime Secret; never
 AUDIT_INFERENCE_BASE_URL=https://<workspace>--repody-nuextract-vllm-serve.<region>.modal.run/v1
 AUDIT_INFERENCE_API_KEY=wk-….ws-…         # the token id, a dot, the token secret
 AUDIT_INFERENCE_MODEL=numind/NuExtract3
-AUDIT_INFERENCE_PROBE=false
 AUDIT_MAX_PAGES_PER_DOCUMENT=99
 AUDIT_INFERENCE_CONTEXT_TOKENS=131072
 ```

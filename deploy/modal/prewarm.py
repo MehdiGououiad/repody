@@ -81,15 +81,17 @@ def main() -> None:
 
     app_id = deployed_app_id(args.env)
     vllm = modal.Cls.from_name(APP, "Vllm", environment_name=args.env)
+    # Apply the environment's idle timeout BEFORE prewarming so a mid-loop failure never leaves
+    # staging running on production's 10-minute scaledown window (ADR 016 A12).
+    if (idle := IDLE_SECONDS[args.env]) is not None:
+        settings = vllm().update_autoscaler(scaledown_window=idle)
+        print(f"{args.env}: the model stops after {settings.scaledown_window} s idle", flush=True)
     stop_containers(args.env, app_id)
     for start in range(1, args.starts + 1):
         began = time.monotonic()
         vllm().ping.remote()
         print(f"start {start}: ready in {time.monotonic() - began:.0f} s", flush=True)
         stop_containers(args.env, app_id)
-    if (idle := IDLE_SECONDS[args.env]) is not None:
-        settings = vllm().update_autoscaler(scaledown_window=idle)
-        print(f"{args.env}: the model stops after {settings.scaledown_window} s idle", flush=True)
 
 
 if __name__ == "__main__":

@@ -83,6 +83,10 @@ test("a platform admin creates a client, invites a user and gives it credits", a
     const member = page.getByRole("row").filter({ hasText: `user@${slug}.test` });
     await member.getByRole("button", { name: `Actions for user@${slug}.test` }).click();
     await page.getByRole("menuitem", { name: "Disable" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Disable", exact: true })
+      .click();
     await expect(member.getByText("Disabled", { exact: true })).toBeVisible();
     await expect(page.getByText("User updated")).toBeVisible();
     watch.expectNoErrors();

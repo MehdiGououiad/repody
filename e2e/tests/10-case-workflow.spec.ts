@@ -112,7 +112,7 @@ test("authors, previews and publishes on the standalone IDP stack", async ({ pag
   await page.getByRole("button", { name: "Add field" }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Invoice reference");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page).toHaveURL(/\/workflows\/wf-[^/]+\/edit\?owner=core/);
+  await expect(page).toHaveURL(/\/workflows\/wf-[^/]+\/edit$/);
   const workflowId = new URL(page.url()).pathname.split("/").at(-2);
   const draftPath = `${base}/api/core/v1/workflows/${workflowId}`;
   const draft = await (await request.get(draftPath)).json();

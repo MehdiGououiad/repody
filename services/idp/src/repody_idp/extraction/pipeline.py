@@ -16,6 +16,7 @@ from functools import cache
 from typing import Any, Protocol
 
 import openai
+import pypdfium2 as pdfium
 import structlog
 from pydantic import BaseModel
 
@@ -176,17 +177,17 @@ def _inspect_and_validate(
 ) -> tuple[str, int, int | None]:
     """Validate source bytes, page limit, and context token budget before invoking the model."""
     cfg = settings or get_settings()
+    effective_max: int | None = cfg.max_pages_per_document
+    if page_limit is not None:
+        effective_max = page_limit if effective_max is None else min(effective_max, page_limit)
     try:
-        info = render.inspect(io.BytesIO(data))
+        info = render.inspect(io.BytesIO(data), max_pages=effective_max)
     except render.LockedPdfError as exc:
         raise PermanentExtractionError(str(exc)) from exc
     if info is None or info.pages <= 0:
         raise PermanentExtractionError(
             "The file could not be opened as a supported PDF, PNG, JPEG, or WebP document."
         )
-    effective_max: int | None = cfg.max_pages_per_document
-    if page_limit is not None:
-        effective_max = page_limit if effective_max is None else min(effective_max, page_limit)
     pages_to_send = info.pages if effective_max is None else min(info.pages, effective_max)
     if cfg.inference_context_tokens is not None:
         estimated = request_tokens(doc, info.page_pixels[:pages_to_send], settings=cfg)
@@ -229,7 +230,14 @@ async def _render_and_ask(
     chat_fn: ChatFn | None = None,
 ) -> _Answer:
     ask = chat_fn or client.chat
-    parts, total = await asyncio.to_thread(nuextract.page_parts, data, mime, max_pages=max_pages)
+    try:
+        parts, total = await asyncio.to_thread(
+            nuextract.page_parts, data, mime, max_pages=max_pages
+        )
+    except (OSError, SyntaxError, pdfium.PdfiumError) as error:
+        raise PermanentExtractionError(
+            f"The document could not be decoded or rendered: {error}"
+        ) from error
     check_task = (
         asyncio.create_task(_check_read(request, data, mime, max_pages, chat_fn=ask))
         if twice
@@ -255,7 +263,7 @@ async def _render_and_ask(
                 **pages,
             )
         if not reply.text:
-            raise RuntimeError("The model returned no Markdown for the document.")
+            raise PermanentExtractionError("The model returned no Markdown for the document.")
         return _Answer(markdown=reply.text[:MAX_TEXT_CHARS], **pages)
     finally:
         if check_task is not None and not check_task.done():

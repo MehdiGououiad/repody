@@ -155,6 +155,8 @@ async def download_fraud_artifact(
         media_type=mime_type,
         headers={
             "Cache-Control": "private, max-age=86400",
+            "Content-Disposition": "inline",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
             "X-Content-Type-Options": "nosniff",
         },
     )

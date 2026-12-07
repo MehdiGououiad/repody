@@ -207,6 +207,8 @@ envFrom:
 - name: AUDIT_INFERENCE_API_KEY
   valueFrom:
     secretKeyRef: { name: {{ $secret }}, key: AUDIT_INFERENCE_API_KEY, optional: true }
+- name: AUDIT_S3_SOURCE_BUCKETS
+  value: {{ .Values.fraud.s3.bucket | default "fraud-artifacts" | quote }}
 - name: SENTRY_DSN
   valueFrom:
     secretKeyRef: { name: {{ $secret }}, key: BUGSINK_DSN, optional: true }

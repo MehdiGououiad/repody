@@ -216,7 +216,9 @@ export function CaseInspector({
     (localApproval?.id !== checkpoint.id || localApproval.updated_at < checkpoint.updated_at)
       ? checkpoint
       : (localApproval ?? checkpoint ?? null);
-  const waitingForPipeline = Boolean(pipelineId && !pipelineQuery.data?.run.finished_at);
+  const pipelineRun = pipelineQuery.data?.run;
+  const waitingForPipeline = Boolean(pipelineId && !pipelineRun?.finished_at);
+  const failedPipeline = pipelineRun?.status === "failed" ? pipelineRun : null;
 
   const activePayload = approval?.payload_snapshot ?? initialCase.input_payload;
   const flattened = useMemo(() => flattenPayload(activePayload), [activePayload]);
@@ -466,6 +468,27 @@ export function CaseInspector({
         <output className="max-w-sm text-xs text-ink-3">
           {t(pipelineQuery.isError ? "actionFailed" : "pipelineReviewPending")}
         </output>
+      </div>
+    );
+  } else if (failedPipeline) {
+    rightPane = (
+      <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
+        <StatusGlyph status="failed" className="size-5" />
+        <p className="max-w-sm text-[13px] font-medium text-ink">{t("actionFailed")}</p>
+        {failedPipeline.error ? (
+          <p className="max-w-md break-words font-mono text-xs text-fail-ink">
+            {failedPipeline.error}
+          </p>
+        ) : null}
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={creating}
+          onClick={() => void handleOpenCheckpoint()}
+        >
+          <ShieldCheck className="size-3.5" aria-hidden />
+          <span>{t("openCheckpoint")}</span>
+        </Button>
       </div>
     );
   } else {

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Built by docker-bake.hcl (`bun run images:build`). Backend origin and Bugsink server DSN are
-# runtime env (INTERNAL_API_URL / BACKEND_URL / BUGSINK_DSN), never build args.
+# Built by docker-bake.hcl (`bun run images:build`). Core API origin and Bugsink server DSN are
+# runtime env (INTERNAL_CORE_API_URL / CORE_API_URL / BUGSINK_DSN), never build args.
 # Bun installs the dependencies and runs the build script; Node runs Next.js, here and in the
 # runner. The pinned Bun binary comes from Bun's own image (musl, for Alpine).
 FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS bun

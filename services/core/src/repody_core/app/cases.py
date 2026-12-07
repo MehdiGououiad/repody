@@ -1,6 +1,7 @@
 """Use cases for domain-agnostic cases, artifacts, and operational platform summaries."""
 
 import hashlib
+import re
 from dataclasses import dataclass
 
 import structlog
@@ -54,8 +55,9 @@ async def _store_source_uploads(
     stored: list[str] = []
     try:
         for index, upload in enumerate(uploads):
-            name = upload.file_name.replace("\\", "/").rsplit("/", 1)[-1]
-            key = f"cases/{case_id}/{index}/{name[:200] or 'source'}"
+            raw_name = upload.file_name.replace("\\", "/").rsplit("/", 1)[-1]
+            safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name).strip(".")[:120] or "source"
+            key = f"cases/{case_id}/{index}/{safe_name}"
             bucket = await storage.put(key, upload.data, upload.mime_type)
             stored.append(key)
             artifacts.append(

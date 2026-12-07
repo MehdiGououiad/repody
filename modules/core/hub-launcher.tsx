@@ -42,26 +42,32 @@ function settled<T>(result: PromiseSettledResult<T> | undefined): ServiceResult<
   return { ok: false, data: null };
 }
 
-async function fetchHubSnapshot(opts: {
-  idp: boolean;
-  fraud: boolean;
-  core: boolean;
-}): Promise<HubSnapshot> {
+async function fetchHubSnapshot(
+  opts: {
+    idp: boolean;
+    fraud: boolean;
+    core: boolean;
+  },
+  signal?: AbortSignal,
+): Promise<HubSnapshot> {
   const tasks: Array<Promise<unknown>> = [];
   const slots: Array<"workflows" | "fraud" | "core"> = [];
   if (opts.idp) {
     slots.push("workflows");
-    tasks.push(listWorkflows());
+    tasks.push(listWorkflows(signal));
   }
   if (opts.fraud) {
     slots.push("fraud");
-    tasks.push(fetchFraudAnalyses(1));
+    tasks.push(fetchFraudAnalyses(1, signal));
   }
   if (opts.core) {
     slots.push("core");
-    tasks.push(fetchPlatformSummary());
+    tasks.push(fetchPlatformSummary(signal));
   }
   const results = await Promise.allSettled(tasks);
+  if (results.length > 0 && results.every((r) => r.status === "rejected")) {
+    throw (results[0] as PromiseRejectedResult).reason;
+  }
   const bySlot: Partial<Record<"workflows" | "fraud" | "core", PromiseSettledResult<unknown>>> = {};
   for (const [idx, slot] of slots.entries()) {
     bySlot[slot] = results[idx];
@@ -127,7 +133,8 @@ export function HubLauncher() {
   const kpiCount = (hasFraud ? 2 : 0) + (hasCore ? 2 : 0);
   const { data: snapshot } = useQuery({
     queryKey: ["hub", "snapshot", hasIdp, hasFraud, hasCore],
-    queryFn: () => fetchHubSnapshot({ idp: hasIdp, fraud: hasFraud, core: hasCore }),
+    queryFn: ({ signal }) =>
+      fetchHubSnapshot({ idp: hasIdp, fraud: hasFraud, core: hasCore }, signal),
     refetchInterval: (query) => (query.state.status === "error" ? false : HUB_REFRESH_MS),
     retry: false,
   });

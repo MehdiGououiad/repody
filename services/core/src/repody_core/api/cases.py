@@ -117,6 +117,8 @@ async def download_case_artifact(
         media_type=mime_type,
         headers={
             "Cache-Control": "private, max-age=86400",
+            "Content-Disposition": "inline",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
             "X-Content-Type-Options": "nosniff",
         },
     )

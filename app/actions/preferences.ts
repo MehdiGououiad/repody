@@ -8,7 +8,12 @@ const ONE_YEAR = 60 * 60 * 24 * 365;
 
 async function remember(name: string, value: string) {
   const store = await cookies();
-  store.set(name, value, { path: "/", maxAge: ONE_YEAR, sameSite: "lax" });
+  store.set(name, value, {
+    path: "/",
+    maxAge: ONE_YEAR,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+  });
   // Re-render every server component with the new preference.
   revalidatePath("/", "layout");
 }

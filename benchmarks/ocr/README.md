@@ -87,7 +87,7 @@ Arc 140V through llama.cpp's Vulkan backend (`run_vulkan4.sh`, `rerun_nuextract.
 
 `run_via_repody.sh` starts NuExtract3 with Repody's launcher (`deploy/scripts/llama-serve.mjs`:
 llama.cpp defaults, no image-token cap) and sends the eight real documents through
-`repody.extraction.pipeline.extract` in Markdown mode (`via_repody.py`). The LightOnOCR row was
+`repody_idp.extraction.pipeline.extract` in Markdown mode (`via_repody.py`). The LightOnOCR row was
 measured when Repody still offered it as a Markdown option; that option has since been removed:
 
 | Path                                  | Mean     | Asia Home | Babani | C&A | Espace Transit | Payslip | Rent 1968 | Retouche | Vigan |

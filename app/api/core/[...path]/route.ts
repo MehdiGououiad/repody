@@ -105,8 +105,7 @@ async function forwardToCore(
   if (token) {
     upstreamHeaders.set("authorization", `Bearer ${token.token}`);
   } else if (oidcEnabled) {
-    // Strip any client-supplied Authorization header on public routes unless intentionally provided.
-    if (!publicRoute) upstreamHeaders.delete("authorization");
+    upstreamHeaders.delete("authorization");
   }
 
   const target = new URL(`${upstreamPath}${request.nextUrl.search}`, coreOrigin());
@@ -125,6 +124,9 @@ async function forwardToCore(
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]),
     });
   } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      return NextResponse.json({ detail: "Core request timed out." }, { status: 504 });
+    }
     if (error instanceof DOMException && error.name === "AbortError") {
       return NextResponse.json({ detail: "Request aborted." }, { status: 499 });
     }
@@ -132,9 +134,13 @@ async function forwardToCore(
   }
 
   const responseHeaders = new Headers();
+  const isCompressed = upstreamResponse.headers.has("content-encoding");
   for (const [name, value] of upstreamResponse.headers.entries()) {
     const lower = name.toLowerCase();
-    if (HOP_BY_HOP.has(lower) || lower === "content-encoding" || lower === "content-length") {
+    if (HOP_BY_HOP.has(lower) || lower === "content-encoding") {
+      continue;
+    }
+    if (isCompressed && lower === "content-length") {
       continue;
     }
     responseHeaders.append(name, value);

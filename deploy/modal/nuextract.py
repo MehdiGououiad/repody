@@ -139,12 +139,13 @@ class Vllm:
         self.proc = subprocess.Popen(cmd, start_new_session=True)
         wait_ready(self.proc)
         warmup()
+        vllm_cache.commit()
         post("/sleep?level=1")
 
     @modal.enter(snap=False)
     def wake_up(self) -> None:
         post("/wake_up")
-        wait_ready(self.proc)
+        wait_ready(self.proc, poll_seconds=0.2)
 
     # Only requests carrying a Proxy Token reach it; others get 401 and start nothing.
     @modal.web_server(port=PORT, startup_timeout=15 * MINUTES, requires_proxy_auth=True)
@@ -177,7 +178,12 @@ def post(path: str, body: dict | None = None) -> None:
         response.read()
 
 
-def wait_ready(proc: subprocess.Popen, *, timeout_seconds: float = 12 * MINUTES) -> None:
+def wait_ready(
+    proc: subprocess.Popen,
+    *,
+    timeout_seconds: float = 12 * MINUTES,
+    poll_seconds: float = 1.0,
+) -> None:
     """Block until vLLM answers /health or fail cleanly on timeout/exit."""
     deadline = time.monotonic() + timeout_seconds
     while True:
@@ -191,7 +197,7 @@ def wait_ready(proc: subprocess.Popen, *, timeout_seconds: float = 12 * MINUTES)
             with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=5):
                 return
         except OSError:
-            time.sleep(1)
+            time.sleep(poll_seconds)
 
 
 def warmup() -> None:
