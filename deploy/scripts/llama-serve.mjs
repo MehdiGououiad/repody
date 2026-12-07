@@ -113,12 +113,14 @@ async function verify() {
   console.log(`  models: ${ids.join(", ") || "(none)"}  multimodal: ${multimodal}`);
   const failures = [];
   if (!multimodal) failures.push("multimodal capability missing (mmproj not loaded?)");
-  if (!ids.includes(alias)) failures.push(`served model != expected ${alias}`);
+  const served = ids.find((id) => id === alias);
+  if (!served) failures.push(`served model != expected ${alias}`);
   if (failures.length) {
     console.error("\nNOT READY:");
     for (const f of failures) console.error(`  - ${f}`);
     process.exit(1);
   }
+  return served;
 }
 
 async function serve() {
@@ -157,9 +159,9 @@ async function serve() {
     process.exit(1);
   }
   console.log(`${SPEC.title} llama-server is up.`);
-  await verify();
+  const servedModel = await verify();
   console.log(`  ${SPEC.backendEnv}_BASE_URL=http://host.docker.internal:${port}/v1`);
-  console.log(`  ${SPEC.backendEnv}_MODEL=${alias}`);
+  console.log(`  ${SPEC.backendEnv}_MODEL=${servedModel}`);
 }
 
 /** Guards against a stale PID file whose PID the OS has since reused. */
