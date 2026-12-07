@@ -255,7 +255,7 @@ def main() -> None:
         sys.exit(1)
     idp_docs = (idp_stage.get("output") or {}).get("documents") or []
     check(bool(idp_docs), "idp stage produced an extraction report")
-    report_id = idp_docs[0].get("report_artifact_id")
+    report_id = (idp_docs[0].get("report") or {}).get("artifact_id")
     check(bool(report_id), "idp report artifact recorded")
     report_res = api.get(f"/cases/{case_id}/artifacts/{report_id}")
     check(report_res.status_code == 200, f"idp report downloadable ({report_res.status_code})")
