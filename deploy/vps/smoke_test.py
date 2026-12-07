@@ -278,7 +278,7 @@ def main() -> None:
     # Tenant isolation & least-privilege checks (Postgres RLS + RBAC).
     listed_cases = api.get("/cases", params={"limit": 100})
     check(listed_cases.status_code == 200, "cases listable")
-    cases = listed_cases.json()
+    cases = listed_cases.json().get("items") or []
     check(any(c["id"] == case_id for c in cases), "smoke case is visible in own account")
     check(all(c.get("account_id") == ACCOUNT for c in cases), "cases are own company's only")
     check(api.get("/admin/requests").status_code == 403, "admin requests refused for operator")
