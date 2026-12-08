@@ -31,7 +31,7 @@ export default function RouteError({
           {t("retry")}
         </Button>
         <Button size="sm" variant="ghost" render={<Link href="/" />}>
-          {t("dashboard")}
+          {t("home")}
         </Button>
       </div>
     </div>

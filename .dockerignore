@@ -9,7 +9,6 @@ htmlcov
 *.pyc
 .pytest_cache
 .venv
-backend/.venv
 *.tsbuildinfo
 
 # Local configuration and logs
@@ -19,8 +18,7 @@ backend/.venv
 *.log
 *.tmp
 
-# Backend and deploy assets are not needed for the web image
-backend/
+# Service and deploy assets are not needed for the web image
 packages/
 services/
 pyproject.toml
@@ -28,7 +26,6 @@ uv.lock
 deploy/
 docs/
 scripts/
-src/
 e2e/
 site/
 .github/

@@ -514,10 +514,10 @@
     "title": "Something went wrong",
     "section": "This section failed to load. You can try again or go back to the dashboard.",
     "retry": "Try again",
-    "dashboard": "Dashboard",
+    "home": "Home",
     "notFoundTitle": "Nothing here",
     "notFoundHint": "The link is wrong, or what it pointed to was removed.",
-    "runs": "Runs"
+    "cases": "Pipelines & Approvals"
   },
   "shell": {
     "recentWorkflows": "Recent workflows",
