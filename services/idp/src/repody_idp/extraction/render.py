@@ -59,7 +59,7 @@ def model_size(width: float, height: float, dpi: int = 72, area: float = 1.0) ->
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
-def inspect(file: BinaryIO, *, max_pages: int | None = None) -> FileInfo | None:
+def inspect(file: BinaryIO, *, max_pages: int) -> FileInfo | None:
     """Detect type, page count, and rendered page pixels from file headers (no full decode)."""
     try:
         file.seek(0)
@@ -76,12 +76,11 @@ def inspect(file: BinaryIO, *, max_pages: int | None = None) -> FileInfo | None:
         try:
             with _PDFIUM, closing(pdfium.PdfDocument(file)) as pdf:
                 total = len(pdf)
-                limit = total if max_pages is None else min(total, max(0, max_pages))
-                sizes = [pdf.get_page_size(index) for index in range(limit)]
+                sizes = [pdf.get_page_size(index) for index in range(min(total, max_pages))]
             pixels = tuple(math.prod(model_size(w, h, PDF_DPI)) for w, h in sizes)
             return FileInfo(PDF, total, pixels)
         except pdfium.PdfiumError as error:
-            if getattr(error, "err_code", None) == pdfium_c.FPDF_ERR_PASSWORD:
+            if error.err_code == pdfium_c.FPDF_ERR_PASSWORD:
                 raise LockedPdfError("The PDF requires a password to open.") from error
             return None
     finally:
@@ -96,14 +95,14 @@ def _render_page_pil(page: pdfium.PdfPage, area: float) -> Image.Image:
 
 
 def pdf_page_parts(
-    data: bytes, *, max_pages: int | None, area: float = 1.0
+    data: bytes, *, max_pages: int, area: float = 1.0
 ) -> tuple[list[dict[str, Any]], int]:
     """Open the PDF once and render pages in chunks, releasing ``_PDFIUM`` before PNG encoding."""
     parts: list[dict[str, Any]] = []
     with _PDFIUM:
         pdf = pdfium.PdfDocument(data)
         total = len(pdf)
-    count = total if max_pages is None else min(total, max(0, max_pages))
+    count = min(total, max_pages)
     try:
         for start in range(0, count, _RENDER_CHUNK_PAGES):
             stop = min(count, start + _RENDER_CHUNK_PAGES)
