@@ -12,7 +12,7 @@ from repody_core.schemas.cases import (
     MAX_INPUT_PAYLOAD_BYTES,
     CaseListResponse,
     CaseResponse,
-    CaseStatusFilter,
+    CaseStatus,
     CreateCaseRequest,
 )
 
@@ -57,7 +57,7 @@ async def read_case_uploads(files: list[UploadFile]) -> tuple[app_cases.SourceUp
 async def list_cases(
     store: StoreDep,
     user: Annotated[CoreUser, require("case:read")],
-    status: Annotated[CaseStatusFilter | None, Query()] = None,
+    status: Annotated[CaseStatus | None, Query()] = None,
     q: Annotated[str | None, Query(max_length=256)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,

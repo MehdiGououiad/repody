@@ -30,13 +30,13 @@ from repody_core.schemas.fraud import (
 from repody_core.schemas.pipelines import (
     PipelineKind,
     PipelineRunResponse,
+    PipelineStage,
     PipelineStageRecord,
     PipelineTaskInput,
-    RecordedPipelineStage,
     StageResultResponse,
 )
 
-_STAGES_ADAPTER: TypeAdapter[list[RecordedPipelineStage]] = TypeAdapter(list[RecordedPipelineStage])
+_STAGES_ADAPTER: TypeAdapter[list[PipelineStage]] = TypeAdapter(list[PipelineStage])
 _FRAUD_STAGE_KINDS = ("fraud_scan", "fraud_pre_check", "fraud_post_verify")
 _TERMINAL_PIPELINE_STATUSES = frozenset({"done", "rejected", "failed", "cancelled"})
 _TERMINAL_STATE_ERROR = "Pipeline already reached a terminal state."

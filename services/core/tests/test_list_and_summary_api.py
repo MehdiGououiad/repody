@@ -312,7 +312,7 @@ async def test_cases_approvals_summary_and_case_audit_timeline(
         assert (await client.get("/v1/cases", params={"offset": -1})).status_code == 422
         assert (await client.get("/v1/cases", params={"status": "bogus"})).status_code == 422
 
-        # 3) GET /v1/approvals ordering, filtering (including pending_maker alias), pagination.
+        # 3) GET /v1/approvals ordering, filtering, pagination.
         all_approvals = (await client.get("/v1/approvals")).json()
         assert all_approvals["total"] == 5
         assert [item["id"] for item in all_approvals["items"]] == [
@@ -328,7 +328,6 @@ async def test_cases_approvals_summary_and_case_audit_timeline(
         assert a3_item["overrides"][0]["field_path"] == "amount"
 
         for query_status, expected_id in (
-            ("pending_maker", a2["id"]),
             ("waiting_maker", a2["id"]),
             ("waiting_checker", a3["id"]),
             ("returned_to_maker", a4_old["id"]),

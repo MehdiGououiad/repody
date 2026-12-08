@@ -2,15 +2,13 @@
 
 import json
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
 from repody_common.contracts import FourEyesDecision
 from repody_core.domain.lifecycle import ApprovalState as ApprovalStatus
 from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES
-
-ApprovalStatusFilter = ApprovalStatus | Literal["pending_maker"]
 
 
 class FieldOverrideInput(BaseModel):

@@ -2494,7 +2494,7 @@ export interface components {
              */
             kind: "pipeline" | "fraud_scan";
             /** Stages */
-            stages: (components["schemas"]["RetiredIdpStage"] | components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
             /**
              * Status
              * @enum {string}
@@ -2602,19 +2602,6 @@ export interface components {
             workflow_id: string;
             /** Workflow Version */
             workflow_version: number;
-        };
-        /**
-         * RetiredIdpStage
-         * @description Historical IDP stage stored by older Core versions.
-         */
-        RetiredIdpStage: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "idp";
-            /** Workflow Id */
-            workflow_id: string;
         };
         /** Round */
         "Round-Input": {
@@ -3370,7 +3357,7 @@ export interface operations {
     list_cases_v1_cases_get: {
         parameters: {
             query?: {
-                status?: ("open" | "in_progress" | "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "failed") | "pending_maker" | null;
+                status?: ("open" | "in_progress" | "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "failed") | null;
                 q?: string | null;
                 limit?: number;
                 offset?: number;
@@ -4715,7 +4702,7 @@ export interface operations {
     list_approvals_v1_approvals_get: {
         parameters: {
             query?: {
-                status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker") | "pending_maker" | null;
+                status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker") | null;
                 limit?: number;
                 offset?: number;
             };
