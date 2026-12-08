@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
 import math
 import re
@@ -48,7 +47,6 @@ class Document:
     artifact: ArtifactRef
     raw_bytes: bytes
     is_pdf: bool
-    sha256: str
     page_count: int
     previews: list[GeneratedEvidence] = field(default_factory=list)
     revision_ends: list[int] = field(default_factory=list)
@@ -182,7 +180,6 @@ def load_document(
     """Read a PDF or an image once. Raises ``ValueError`` for a file that can't be read."""
     if not data:
         raise ValueError("The document is empty.")
-    sha256 = artifact.sha256 or hashlib.sha256(data).hexdigest()
     if file_type(data) == "pdf":  # the bytes decide, not the declared MIME type
         try:
             page_count, previews = _pdf_previews(
@@ -194,7 +191,6 @@ def load_document(
             artifact=artifact,
             raw_bytes=data,
             is_pdf=True,
-            sha256=sha256,
             page_count=page_count,
             previews=previews,
             revision_ends=extract_pdf_revision_ends(data, is_linearized=is_linearized),
@@ -203,7 +199,6 @@ def load_document(
         artifact=artifact,
         raw_bytes=data,
         is_pdf=False,
-        sha256=sha256,
         page_count=1,
         previews=[_image_preview(data)],
     )

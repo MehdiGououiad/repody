@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterator
-from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -131,46 +130,41 @@ def _active_content(pdf: pikepdf.Pdf) -> tuple[bool, bool]:
     return javascript, attached
 
 
-def _pdf_intake(data: bytes, *, max_pages: int, pdf: pikepdf.Pdf | None = None) -> Intake:
-    if pdf is None:
-        try:
-            opened = pikepdf.open(io.BytesIO(data))
-        except pikepdf.PasswordError:
-            finding = file_finding(
-                FILE_ENCRYPTED,
-                "Password-protected PDF",
-                "The PDF needs a password to open, so its signatures, edit history and metadata "
-                "were not checked.",
-                evidence={"user_password": True},
-            )
-            return Intake("pdf", [finding], blocked=True)
-        except pikepdf.PdfError:
-            return Intake("pdf")  # the page renderer decides whether it can be read
-        cm: Any = opened
-        active_pdf = opened
-    else:
-        cm = nullcontext(pdf)
-        active_pdf = pdf
+def _open_pdf_intake(data: bytes, *, max_pages: int) -> Intake:
+    try:
+        pdf = pikepdf.open(io.BytesIO(data))
+    except pikepdf.PasswordError:
+        finding = file_finding(
+            FILE_ENCRYPTED,
+            "Password-protected PDF",
+            "The PDF needs a password to open, so its signatures, edit history and metadata "
+            "were not checked.",
+            evidence={"user_password": True},
+        )
+        return Intake("pdf", [finding], blocked=True)
+    except pikepdf.PdfError:
+        return Intake("pdf")  # the page renderer decides whether it can be read
+    with pdf:
+        return _pdf_intake(pdf, max_pages=max_pages)
 
+
+def _pdf_intake(pdf: pikepdf.Pdf, *, max_pages: int) -> Intake:
     findings: list[FraudFinding] = []
-    is_linearized = False
-    with cm:
-        is_linearized = bool(active_pdf.is_linearized)
-        if active_pdf.is_encrypted:
-            findings.append(
-                file_finding(
-                    FILE_ENCRYPTED,
-                    "Encrypted PDF",
-                    "The PDF opens without a password but has restrictions. A person should "
-                    "review it.",
-                    evidence={"user_password": False},
-                )
+    is_linearized = bool(pdf.is_linearized)
+    if pdf.is_encrypted:
+        findings.append(
+            file_finding(
+                FILE_ENCRYPTED,
+                "Encrypted PDF",
+                "The PDF opens without a password but has restrictions. A person should review it.",
+                evidence={"user_password": False},
             )
-        try:
-            pages = len(active_pdf.pages)
-            javascript, attached = _active_content(active_pdf)
-        except (pikepdf.PdfError, ValueError, RuntimeError):
-            return Intake("pdf", findings, is_linearized=is_linearized)
+        )
+    try:
+        pages = len(pdf.pages)
+        javascript, attached = _active_content(pdf)
+    except (pikepdf.PdfError, ValueError, RuntimeError):
+        return Intake("pdf", findings, is_linearized=is_linearized)
     if pages == 0:
         findings.append(
             file_finding(
@@ -240,7 +234,11 @@ def check_intake(
     max_image_pixels: int = MAX_IMAGE_PIXELS,
     pdf: pikepdf.Pdf | None = None,
 ) -> Intake:
-    """Type, encryption, active content and size of one file, before the other checks."""
+    """Type, encryption, active content and size of one file, before the other checks.
+
+    ``pdf`` is the caller's already-open PDF, shared with the later checks; without it, intake
+    opens the file itself (and reports a password-protected one).
+    """
     kind = file_type(data)
     if kind is None:
         finding = file_finding(
@@ -251,5 +249,7 @@ def check_intake(
         )
         return Intake(None, [finding], blocked=True)
     if kind == "pdf":
-        return _pdf_intake(data, max_pages=max_pdf_pages, pdf=pdf)
+        if pdf is None:
+            return _open_pdf_intake(data, max_pages=max_pdf_pages)
+        return _pdf_intake(pdf, max_pages=max_pdf_pages)
     return _image_intake(kind, data, max_pixels=max_image_pixels)

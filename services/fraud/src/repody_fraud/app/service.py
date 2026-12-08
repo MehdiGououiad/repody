@@ -20,7 +20,6 @@ import io
 from collections.abc import Callable
 from contextlib import nullcontext
 from functools import partial
-from typing import Any
 
 import pikepdf
 import structlog
@@ -38,11 +37,9 @@ from repody_fraud.app.scoring import INCOMPLETE_COVERAGE, NOT_INSPECTED, score_f
 from repody_fraud.detectors.document import Document, PageLimitExceededError, load_document
 from repody_fraud.detectors.image_metadata import analyze_image_metadata
 from repody_fraud.detectors.intake import (
-    FILE_ENCRYPTED,
     FILE_LIMIT_EXCEEDED,
     FILE_UNREADABLE,
     MAX_IMAGE_PIXELS,
-    Intake,
     check_intake,
     file_finding,
     file_type,
@@ -51,7 +48,7 @@ from repody_fraud.detectors.pdf_metadata import analyze_pdf_metadata
 from repody_fraud.detectors.pdf_revisions import analyze_pdf_revisions
 from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
 from repody_fraud.detectors.pdf_visual import analyze_pdf_visual
-from repody_fraud.schemas.analyses import GeneratedEvidence
+from repody_fraud.schemas.analyses import FileInspection, GeneratedEvidence
 from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.schemas.policy import POLICY_VERSION, resolve_document_type
 from repody_fraud.settings import get_settings
@@ -97,7 +94,7 @@ def _run_detector_safely(
         ]
 
 
-def inspect_document(
+def _inspect_document(
     doc: Document,
     *,
     max_pages: int,
@@ -106,16 +103,13 @@ def inspect_document(
 ) -> list[FraudFinding]:
     """The file checks for one document that passed intake."""
     if not doc.is_pdf:
-        findings = [
+        return [
             *_run_detector_safely(
                 "image_metadata", doc, lambda: analyze_image_metadata(doc.raw_bytes)
             ),
             _coverage_finding(
                 doc, "images have metadata checks only; a person should review pixel authenticity."
             ),
-        ]
-        return [
-            f.model_copy(update={"source_artifact_id": doc.artifact.artifact_id}) for f in findings
         ]
 
     findings = [
@@ -144,40 +138,34 @@ def inspect_document(
                 doc, f"the edit history was compared on {max_pages} of {doc.page_count} pages."
             )
         )
-    return [f.model_copy(update={"source_artifact_id": doc.artifact.artifact_id}) for f in findings]
+    return findings
 
 
-def _open_pdf_once(data: bytes) -> tuple[pikepdf.Pdf | None, Intake | None]:
-    """Open a PDF once for shared use across intake, metadata, and AcroForm checks."""
+def _open_pdf(data: bytes) -> pikepdf.Pdf | None:
+    """pikepdf's view of a PDF, shared by intake, signatures and metadata.
+
+    ``None`` for an image, or a PDF pikepdf can't open: intake then reports why (a password) or
+    leaves the page renderer to decide whether it can be read.
+    """
     if file_type(data) != "pdf":
-        return None, None
+        return None
     try:
-        return pikepdf.open(io.BytesIO(data)), None
-    except pikepdf.PasswordError:
-        finding = file_finding(
-            FILE_ENCRYPTED,
-            "Password-protected PDF",
-            "The PDF needs a password to open, so its signatures, edit history and metadata "
-            "were not checked.",
-            evidence={"user_password": True},
-        )
-        return None, Intake("pdf", [finding], blocked=True)
-    except pikepdf.PdfError:
-        return None, None
+        return pikepdf.open(io.BytesIO(data))
+    except (pikepdf.PasswordError, pikepdf.PdfError):
+        return None
 
 
 def inspect_file(
     artifact: ArtifactRef, data: bytes, *, max_pages: int, trust_store: str | None
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Intake, previews and checks of one file, as plain data: the sandboxed child's work."""
     # Pillow's own decompression-bomb guard, at the intake's pixel cap (it raises at twice this).
     Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
-    opened_pdf, early_intake = _open_pdf_once(data)
-    cm: Any = opened_pdf if opened_pdf is not None else nullcontext(None)
+    pdf = _open_pdf(data)
     page_count = 0
     previews: list[GeneratedEvidence] = []
-    with cm:
-        intake = early_intake if early_intake is not None else check_intake(data, pdf=opened_pdf)
+    with pdf if pdf is not None else nullcontext():
+        intake = check_intake(data, pdf=pdf)
         findings = list(intake.findings)
         if not intake.blocked:
             try:
@@ -185,7 +173,7 @@ def inspect_file(
                     artifact,
                     data,
                     max_pages=max_pages,
-                    is_linearized=intake.is_linearized if opened_pdf is not None else None,
+                    is_linearized=intake.is_linearized if pdf is not None else None,
                 )
             except PageLimitExceededError as exc:
                 findings.append(
@@ -206,9 +194,7 @@ def inspect_file(
                 page_count = doc.page_count
                 previews = doc.previews
                 findings.extend(
-                    inspect_document(
-                        doc, max_pages=max_pages, trust_store=trust_store, pdf=opened_pdf
-                    )
+                    _inspect_document(doc, max_pages=max_pages, trust_store=trust_store, pdf=pdf)
                 )
     return {
         "page_count": page_count,
@@ -243,12 +229,10 @@ def _failure_finding(artifact: ArtifactRef, failure: SandboxFailure) -> FraudFin
 class FraudService:
     """Stateless single-file Fraud Shield inspection service."""
 
-    def __init__(
-        self, storage: ArtifactStorage, *, trust_store_pem_path: str | None = None
-    ) -> None:
+    def __init__(self, storage: ArtifactStorage) -> None:
         settings = get_settings()
         self._storage = storage
-        self._trust_store = trust_store_pem_path or settings.trust_store_pem_path
+        self._trust_store = settings.trust_store_pem_path
         self._limits = SandboxLimits(
             memory_mb=settings.sandbox_memory_mb,
             rss_mb=settings.sandbox_rss_mb,
@@ -256,19 +240,13 @@ class FraudService:
             ipc_max_bytes=settings.sandbox_ipc_max_mb * 1024 * 1024,
         )
 
-    async def _inspect(
-        self, ref: ArtifactRef, raw: bytes, *, max_pages: int
-    ) -> tuple[int, list[FraudFinding], list[GeneratedEvidence]]:
+    async def _inspect(self, ref: ArtifactRef, raw: bytes, *, max_pages: int) -> FileInspection:
         """One file's page count, findings and previews from an isolated child process."""
         work = partial(inspect_file, ref, raw, max_pages=max_pages, trust_store=self._trust_store)
         result = await inspect_isolated(work, limits=self._limits)
         if isinstance(result, SandboxFailure):
-            return 0, [_failure_finding(ref, result)], []
-        return (
-            int(result.get("page_count", 0)),
-            [FraudFinding.model_validate(item) for item in result["findings"]],
-            [GeneratedEvidence.model_validate(item) for item in result["previews"]],
-        )
+            return FileInspection(page_count=0, findings=[_failure_finding(ref, result)])
+        return FileInspection.model_validate(result)  # the child's answer is untrusted data
 
     async def _store_preview(
         self,
@@ -313,15 +291,14 @@ class FraudService:
         settings = get_settings()
         ref = payload.source
         raw = await self._download_verified(ref)
-        page_count, findings, generated = await self._inspect(
-            ref, raw, max_pages=settings.max_pages
-        )
+        inspection = await self._inspect(ref, raw, max_pages=settings.max_pages)
+        findings = inspection.findings
         prefix = preview_storage_prefix(payload.account_id, ref.sha256.lower())
         previews = list(
             await asyncio.gather(
                 *(
                     self._store_preview(prefix, item, ref, page)
-                    for page, item in enumerate(generated, start=1)
+                    for page, item in enumerate(inspection.previews, start=1)
                 )
             )
         )
@@ -332,7 +309,7 @@ class FraudService:
             file_sha256=ref.sha256.lower(),
             policy_version=POLICY_VERSION,
             document_type=doc_type,
-            page_count=page_count,
+            page_count=inspection.page_count,
             incomplete_page_coverage=any(f.code in NOT_INSPECTED for f in findings),
             requires_review=bool(review_codes),
             review_codes=review_codes,
