@@ -8,7 +8,7 @@ Decisions: [docs/adr/](./docs/adr/README.md). Non-negotiable engineering standar
 
 | Component           | Path / Image                       | Runtime Shape                                         | Owns                                                                                                                                                                                                 |
 | ------------------- | ---------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Core Spine**      | `services/core/` (`repody-core`)   | FastAPI HTTP API + Hatchet worker (`pool=core`)       | Single HTTP API, Postgres 18 owner (`repody_core`), cases, artifacts, workflows, pipelines, rules, Four-Eyes approvals, credits, tenants, access requests, tamper-evident audit chains & checkpoints |
+| **Core Spine**      | `services/core/` (`repody-core`)   | FastAPI HTTP API + Hatchet worker (`pool=core`)       | Single HTTP API, Postgres 19 owner (`repody_core`), cases, artifacts, workflows, pipelines, rules, Four-Eyes approvals, credits, tenants, access requests, tamper-evident audit chains & checkpoints |
 | **IDP Worker**      | `services/idp/` (`repody-idp`)     | Stateless Hatchet worker (`pool=idp`, zero HTTP/DB)   | `idp.extract_document`: renders PDFs/images under bounded page/token budgets, calls NuExtract3 VLM, writes JSON extraction reports to S3                                                             |
 | **Fraud Shield**    | `services/fraud/` (`repody-fraud`) | Stateless Hatchet worker (`pool=fraud`, zero HTTP/DB) | `fraud.inspect_file.v1`: sandboxed subprocess PDF/image tampering forensics (`pikepdf` + `pyhanko` + `pypdfium2` + `Pillow`), WebP previews & reports to S3                                          |
 | **`repody-common`** | `packages/repody-common/`          | Shared Python library                                 | Cross-service Hatchet contracts, OIDC/Keycloak admin client, Ed25519 offline entitlements, asyncpg DB & S3 adapters, Turnstile, unified `observability` (JSON structlog + Sentry/Bugsink + OTel)     |
@@ -24,7 +24,7 @@ Decisions: [docs/adr/](./docs/adr/README.md). Non-negotiable engineering standar
 | **Pipeline**           | Durable Hatchet workflow (`pipeline-execute`) chaining stages: `fraud_pre_check`, `idp_workflow` / `idp_documents`, `fraud_post_verify`, `fraud_scan`, and `four_eyes_gate`                     |
 | **Four-Eyes Approval** | Maker-Checker governance checkpoint (`approval_tasks`) enforcing `checker_sub != maker_sub`, optional field overrides with live `repody-rules` re-evaluation, and durable Hatchet event wake-up |
 | **Audit Chain**        | Append-only per-account SHA-256 hash chain (`audit_events`, protected by DB trigger `trg_audit_events_append_only`) anchored daily into `audit_checkpoints`                                     |
-| **Account / Tenant**   | Client company mapped from Keycloak group `client-<name>` and enforced at both application and PostgreSQL 18 `FORCE ROW LEVEL SECURITY` layers                                                  |
+| **Account / Tenant**   | Client company mapped from Keycloak group `client-<name>` and enforced at both application and PostgreSQL 19 `FORCE ROW LEVEL SECURITY` layers                                                  |
 
 ## Request & Pipeline Lifecycle
 
@@ -33,7 +33,7 @@ sequenceDiagram
   participant UI as Next.js 16 Web Shell
   participant API as Core API (FastAPI /v1)
   participant S3 as S3 / SeaweedFS
-  participant PG as Postgres 18 (RLS)
+  participant PG as Postgres 19 (RLS)
   participant HT as Hatchet v1
   participant CW as Core Worker (pool=core)
   participant FW as Fraud Worker (pool=fraud)
@@ -77,7 +77,7 @@ Every Python service and package enforces unidirectional dependencies via `bun r
 
 ## Database, Auth & Security Boundaries
 
-- **Single Postgres 18 cluster:** Hosts `repody_core`, `keycloak`, `hatchet`, and (optional) `bugsink`.
+- **Single Postgres 19 cluster:** Hosts `repody_core`, `keycloak`, `hatchet`, and (optional) `bugsink`.
 - **Least-privilege DB roles:** `repody_core_migrator` owns `repody_core` and runs Alembic migrations; `repody_core_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`) runs API and workers under `FORCE ROW LEVEL SECURITY` with `ALTER DEFAULT PRIVILEGES`.
 - **100% Stateless Next.js 16 Web Auth:** Better Auth stores encrypted HTTP-only session cookies with zero Postgres DB in Next.js; `proxy.ts` performs synchronous auth-first checks with zero network I/O; `/api/core/[...path]/route.ts` and `/api/auth/refresh` refresh OIDC tokens safely across replicas using Keycloak 26's refresh-token reuse grace window (`revokeRefreshToken: true`, `refreshTokenMaxReuse: 2`).
 - **Authorization:** Keycloak realm roles (`viewer`, `operator`, `checker`, `admin`, `platform_admin`) map to 11 fine-grained permissions in `repody_core.domain.identity`. When `REPODY_CORE_TENANCY=shared` (default), non-admin users must belong to exactly one `client-*` group or receive zero permissions (fail-closed).

@@ -40,7 +40,7 @@ kubectl -n repody logs -f deploy/repody-core
 Every change and audit must uphold [ADR 016](./docs/adr/016-golden-architecture-principles.md):
 
 - **Official-Docs-First (A11):** Before implementing or auditing any library/framework feature, read vendored docs (`node_modules/next/dist/docs/`, `node_modules/@ui-sdk/react/docs/`), fetch official live markdown docs (e.g. Hatchet `docs.hatchet.run`), or search current official docs and the codebase first — never rely on stale training memory or duplicate existing helpers.
-- **Core-Only Control Plane (A1–A4):** `services/core` is the sole HTTP API and Postgres 18 owner (`repody_core_migrator` + `repody_core_app NOBYPASSRLS` + `FORCE ROW LEVEL SECURITY`); `services/idp` and `services/fraud` remain 100% stateless Hatchet workers; zero direct DB/S3/rules I/O inside `@durable_task` bodies.
+- **Core-Only Control Plane (A1–A4):** `services/core` is the sole HTTP API and Postgres 19 owner (`repody_core_migrator` + `repody_core_app NOBYPASSRLS` + `FORCE ROW LEVEL SECURITY`); `services/idp` and `services/fraud` remain 100% stateless Hatchet workers; zero direct DB/S3/rules I/O inside `@durable_task` bodies.
 - **Zero Hand-Built Infra & Clean Code (A2, A5–A8, A12–A13):** Prefer native framework features, keep Next.js 100% stateless + React Compiler clean, enforce resource/memory math and GPU cost caps, and keep every deploy rollback-safe with digest-pinned signed images.
 
 ## Hard rules

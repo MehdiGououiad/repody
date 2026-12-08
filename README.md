@@ -14,7 +14,7 @@ approvals, and records every decision in a tamper-evident SHA-256 audit ledger.
 ```mermaid
 flowchart LR
   Web["Next.js 16 Web Shell<br/>Stateless BFF (/api/core/*)"] --> CoreAPI["Core Spine API<br/>(FastAPI · services/core)"]
-  CoreAPI --> PG[("Postgres 18<br/>repody_core (RLS)<br/>keycloak · hatchet")]
+  CoreAPI --> PG[("Postgres 19<br/>repody_core (RLS)<br/>keycloak · hatchet")]
   CoreAPI --> HT["Hatchet v1<br/>Durable Orchestrator"]
   CoreAPI --> S3[("S3 / SeaweedFS")]
   HT -->|"pool=core"| CoreW["Core Worker<br/>Pipelines · Rules · Crons"]
@@ -69,7 +69,7 @@ admin). Stop with `bun run platform stop`.
 - **Frontend:** Next.js 16 (stateless BFF), React 19, `@ui-sdk/react`, Tailwind CSS, TanStack Query, `openapi-fetch`, Better Auth, Bun 1.4.4
 - **Control plane & workers:** Python 3.14, FastAPI, SQLAlchemy 2, asyncpg, Alembic, Pydantic v2, `repody-common`, `repody-rules`
 - **Orchestration:** [Hatchet v1](https://hatchet.run) (durable workflows, per-account round-robin concurrency, retries, crons)
-- **Data & auth:** Single Postgres 18 cluster (`FORCE ROW LEVEL SECURITY` + `NOBYPASSRLS`), S3-compatible storage (SeaweedFS / R2), Keycloak 26 OIDC
+- **Data & auth:** Single Postgres 19 cluster (`FORCE ROW LEVEL SECURITY` + `NOBYPASSRLS`), S3-compatible storage (SeaweedFS / R2), Keycloak 26 OIDC
 
 ## License
 

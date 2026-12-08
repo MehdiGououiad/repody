@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/component: postgres
 spec:
   instances: 3
-  imageName: ghcr.io/cloudnative-pg/postgresql:18
+  imageName: ghcr.io/cloudnative-pg/postgresql:19
   primaryUpdateStrategy: unsupervised
   enableSuperuserAccess: false
 
@@ -16,7 +16,7 @@ spec:
     initdb:
       # Core Spine database owned by the DDL migrator role; provision a separate
       # `repody_core_app` role (NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS) with
-      # DML-only grants and ALTER DEFAULT PRIVILEGES for PostgreSQL 18 FORCE RLS.
+      # DML-only grants and ALTER DEFAULT PRIVILEGES for PostgreSQL 19 FORCE RLS.
       database: repody_core
       owner: repody_core_migrator
       secret:

@@ -53,7 +53,7 @@ that has shipped.
 | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `packages/repody-common/tests/` | Contracts, OIDC/Keycloak admin, licensing, observability, Turnstile                  |
 | `packages/repody-rules/tests/`  | Pure typed rule evaluation, tables, normalization, catalog                           |
-| `services/core/tests/`          | Core API, RLS, lock hierarchy, durable pipelines on real Postgres 18 & Hatchet embed |
+| `services/core/tests/`          | Core API, RLS, lock hierarchy, durable pipelines on real Postgres 19 & Hatchet embed |
 | `services/fraud/tests/`         | Fraud Shield forensics, RSS sandbox, single-open parsing                             |
 | `services/idp/tests/`           | IDP worker extraction pipeline, budgets, NonRetryableError mapping                   |
 | `benchmarks/fraud/`             | 11-specimen file-forensic recall benchmark                                           |
