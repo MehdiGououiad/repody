@@ -127,7 +127,7 @@ services:
       - -c
       - min_wal_size=128MB
       - -c
-      - io_workers=2
+      - io_max_workers=2
       - -c
       - shared_preload_libraries=pg_stat_statements
       - -c
