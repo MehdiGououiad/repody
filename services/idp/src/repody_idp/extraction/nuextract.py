@@ -12,7 +12,7 @@ TOKENS_PER_FIELD = 256
 
 
 def page_parts(
-    data: bytes, mime: str, *, max_pages: int | None, area: float = 1.0
+    data: bytes, mime: str, *, max_pages: int, area: float = 1.0
 ) -> tuple[list[dict[str, Any]], int]:
     """Render PDF pages or a single image to PNG ``image_url`` parts."""
     if mime == render.PDF:
