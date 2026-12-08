@@ -143,11 +143,21 @@ async function forwardToCore(
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
+      console.error(JSON.stringify({ event: "core_proxy_timeout", path: upstreamPath }));
       return NextResponse.json({ detail: "Core request timed out." }, { status: 504 });
     }
     if (error instanceof DOMException && error.name === "AbortError") {
       return NextResponse.json({ detail: "Request aborted." }, { status: 499 });
     }
+    console.error(
+      JSON.stringify({
+        event: "core_proxy_failed",
+        path: upstreamPath,
+        error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+        cause:
+          error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined,
+      }),
+    );
     return NextResponse.json({ detail: "Core service is unavailable." }, { status: 502 });
   }
 
