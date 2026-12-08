@@ -41,6 +41,7 @@ select = [
   "RET",
   "PIE",
   "ARG",
+  "BLE",
   "DTZ",
   "LOG",
   "G",
@@ -49,6 +50,8 @@ select = [
   "PT",
   "S",
   "RUF",
+  "TRY400",
+  "TRY401",
 ]
 ignore = ["E501"]
 

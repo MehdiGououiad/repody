@@ -133,8 +133,10 @@ async def recover_dispatches(_input: None, _ctx: Any) -> None:
                 await SqlCoreStore(session).mark_decision_event_pushed(
                     event.approval_id, event.decided_at
                 )
-        except Exception:
-            log.warning("approval_event_still_pending", approval_id=event.approval_id)
+        except Exception:  # retried on the next upkeep run
+            log.warning(
+                "approval_event_still_pending", approval_id=event.approval_id, exc_info=True
+            )
     for pipeline_id, payload in pending:
         await _redispatch(dispatcher, pipeline_id, payload)
 
@@ -149,19 +151,26 @@ async def _redispatch(
     """Start one queued run; a run that can't be started fails instead of blocking the others."""
     try:
         item = PipelineTaskInput.model_validate(payload)
-    except ValidationError:
-        log.error("pipeline_dispatch_input_invalid", pipeline_id=pipeline_id)
+    except ValidationError as exc:
+        # The error text repeats the payload's values: log only where it failed.
+        fields = sorted({".".join(map(str, e["loc"])) for e in exc.errors()})
+        log.error("pipeline_dispatch_input_invalid", pipeline_id=pipeline_id, fields=fields)  # noqa: TRY400
         async with db.system_session() as session:
             await SqlCoreStore(session).record_dispatch_failure(pipeline_id, max_attempts=1)
         return
     try:
         run_id = await dispatcher.dispatch_pipeline(item)
-    except Exception:
+    except Exception as exc:  # retried by the recovery cron up to MAX_DISPATCH_ATTEMPTS
         async with db.system_session() as session:
             attempts = await SqlCoreStore(session).record_dispatch_failure(
                 pipeline_id, max_attempts=MAX_DISPATCH_ATTEMPTS
             )
-        log.warning("pipeline_dispatch_still_pending", pipeline_id=pipeline_id, attempts=attempts)
+        log.warning(
+            "pipeline_dispatch_still_pending",
+            pipeline_id=pipeline_id,
+            attempts=attempts,
+            exc_info=exc,
+        )
         return
     if run_id:
         async with db.system_session() as session:

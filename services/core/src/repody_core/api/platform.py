@@ -41,8 +41,8 @@ async def ready(response: Response, probe: HealthProbeDep) -> CoreHealthResponse
     database = False
     try:
         database = await probe.check_database(timeout_seconds=settings.health_timeout_seconds)
-    except Exception as exc:
-        log.warning("core_health_check_failed", error=repr(exc))
+    except Exception:  # any failure means not ready
+        log.warning("core_health_check_failed", exc_info=True)
     status = "ok" if database else "degraded"
     if status == "degraded":
         response.status_code = 503

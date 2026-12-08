@@ -298,8 +298,8 @@ async def dispatch_prepared_pipeline(
 ) -> PipelineRunResponse:
     try:
         hatchet_run_id = await dispatcher.dispatch_pipeline(task_input)
-    except Exception:
-        log.warning("pipeline_dispatch_deferred", pipeline_id=run.id)
+    except Exception:  # the run stays queued; the recovery cron dispatches it
+        log.warning("pipeline_dispatch_deferred", pipeline_id=run.id, exc_info=True)
         return run
     if hatchet_run_id:
         return await acknowledge_dispatch(store, dispatcher, run.id, hatchet_run_id)
@@ -366,9 +366,12 @@ async def _signal_cancellation(
 ) -> None:
     try:
         await dispatcher.cancel_pipeline(hatchet_run_id)
-    except Exception:
+    except Exception:  # the run is already cancelled in Core
         log.warning(
-            "hatchet_pipeline_cancel_failed", pipeline_id=pipeline_id, hatchet_run_id=hatchet_run_id
+            "hatchet_pipeline_cancel_failed",
+            pipeline_id=pipeline_id,
+            hatchet_run_id=hatchet_run_id,
+            exc_info=True,
         )
 
 
