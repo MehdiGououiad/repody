@@ -7,19 +7,19 @@ command named in a doc, a script or a Compose file does not exist.
 
 Guide: [LOCAL.md](./LOCAL.md).
 
-| Command                   | What it does                                                               |
-| ------------------------- | -------------------------------------------------------------------------- |
-| `bun run platform setup`  | Once: write the env files and build the images                             |
-| `bun run platform`        | Check the machine, build the images, start the stack and the host model    |
-| `bun run platform dev`    | Data services in Compose; API and web app on the host, reloading on edits  |
-| `bun run platform doctor` | Check Node, Bun, Docker, llama-server, the GGUF files, env files and ports |
-| `bun run platform status` | Health of each service                                                     |
-| `bun run platform logs`   | Follow the API, web and worker logs                                        |
-| `bun run platform stop`   | Stop the host model and every container                                    |
-| `bun run platform help`   | Commands and options (`--no-nuextract`, `--platform-only`, `--no-build`)   |
-| `bun run doctor`          | Check Node and Bun only                                                    |
-| `bun run ui`              | The web app alone (`next dev`), with an API already running                |
-| `bun run db:migrate`      | Apply Core Spine Alembic migrations                                        |
+| Command                   | What it does                                                                 |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| `bun run platform setup`  | Once: write the env files and build the images                               |
+| `bun run platform`        | Check the machine, build the images, start the stack and the host model      |
+| `bun run platform dev`    | Core API reloading in its container; web app on the host, reloading on edits |
+| `bun run platform doctor` | Check Node, Bun, Docker, llama-server, the GGUF files, env files and ports   |
+| `bun run platform status` | Health of each service                                                       |
+| `bun run platform logs`   | Follow the API, web and worker logs                                          |
+| `bun run platform stop`   | Stop the host model and every container                                      |
+| `bun run platform help`   | Commands and options (`--no-nuextract`, `--platform-only`, `--no-build`)     |
+| `bun run doctor`          | Check Node and Bun only                                                      |
+| `bun run ui`              | The web app alone (`next dev`), with an API already running                  |
+| `bun run db:migrate`      | Apply Core Spine Alembic migrations                                          |
 
 ## The local model (llama-server)
 

@@ -15,14 +15,14 @@ Core Spine is the sole HTTP API and PostgreSQL 18 owner (`repody_core`).
 | Variable                                                  | Default                                     | Purpose                                                                                                                                |
 | --------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `REPODY_CORE_DEPLOYMENT_ENVIRONMENT`                      | `development`                               | Any value outside `development`/`local`/`test` fails closed (requires OIDC; requires Turnstile if access requests are enabled)         |
-| `REPODY_CORE_LOG_JSON`                                    | `true`                                      | Structured JSON logs on stdout (`false`: console)                                                                                      |
+| `REPODY_CORE_LOG_JSON`                                    | `false`                                     | Structured JSON logs on stdout (`false`: console)                                                                                      |
 | `REPODY_CORE_DATABASE_URL`                                | local Postgres                              | `postgresql+asyncpg://…` (`repody_core_app` with `NOBYPASSRLS` at runtime; `repody_core_migrator` for `alembic upgrade head`) (secret) |
-| `REPODY_CORE_DB_POOL_SIZE` / `_DB_MAX_OVERFLOW`           | `10` / `10`                                 | SQLAlchemy async connection pool per process                                                                                           |
+| `REPODY_CORE_DB_POOL_SIZE` / `_DB_MAX_OVERFLOW`           | `10` / `4`                                  | SQLAlchemy async connection pool per process                                                                                           |
 | `REPODY_CORE_RUN_MIGRATIONS_ON_STARTUP`                   | `false`                                     | Run Alembic in container entrypoint (off in VPS/K8s where a dedicated migration job runs first)                                        |
 | `REPODY_CORE_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET`     | SeaweedFS / `us-east-1` / `audit-documents` | Object storage for uploaded case artifacts                                                                                             |
 | `REPODY_CORE_S3_SOURCE_BUCKETS`                           | empty                                       | Comma-separated extra buckets Core may read/serve artifacts from (e.g. `fraud-artifacts`)                                              |
 | `REPODY_CORE_S3_ACCESS_KEY` / `_SECRET_KEY`               | dev keys                                    | S3 credentials (secret)                                                                                                                |
-| `REPODY_CORE_ENABLED_MODULES`                             | `idp,fraud`                                 | Comma-separated enabled product modules (`idp`, `fraud`), intersected with the offline Ed25519 license                                 |
+| `REPODY_CORE_ENABLED_MODULES`                             | unset (what the license grants)             | Comma-separated enabled product modules (`idp`, `fraud`), intersected with the offline Ed25519 license                                 |
 | `REPODY_CORE_LICENSE_TOKEN` / `_LICENSE_PUBLIC_KEY_PEM`   | unset                                       | Offline Ed25519 license JWT and public key PEM (secret)                                                                                |
 | `REPODY_CORE_OIDC_ENABLED`                                | `false`                                     | Require Keycloak Bearer JWTs (fail-closed outside `development`/`local`/`test`)                                                        |
 | `REPODY_CORE_OIDC_ISSUER` / `_AUDIENCE` / `_JWKS_URL`     | —                                           | Realm URL, expected `aud` (`repody-api`), and optional internal JWKS URL                                                               |
@@ -36,23 +36,18 @@ Core Spine is the sole HTTP API and PostgreSQL 18 owner (`repody_core`).
 | `REPODY_CORE_FRAUD_SCANS_PER_HOUR`                        | `120`                                       | Hourly Fraud Shield scan quota per account (enforced on both `/v1/fraud/scans` and `/v1/cases/{id}/pipelines`)                         |
 | `REPODY_CORE_MAX_CONCURRENT_PIPELINES_PER_ACCOUNT`        | `4`                                         | Concurrent active pipelines per account                                                                                                |
 | `REPODY_CORE_ACCESS_REQUESTS_ENABLED`                     | `false`                                     | Enable public `POST /v1/access-requests` onboarding form (`true` on hosted production)                                                 |
-| `REPODY_CORE_ACCESS_REQUEST_ORIGIN`                       | unset                                       | Allowed CORS origin for the public access-request form (e.g. `https://repody.com`)                                                     |
-| `REPODY_CORE_ACCESS_REQUEST_TURNSTILE_SECRET` / `_ACTION` | unset / `access-request`                    | Cloudflare Turnstile secret key (required outside dev/test when access requests are enabled) (secret)                                  |
+| `REPODY_CORE_ACCESS_REQUEST_ORIGIN`                       | `https://repody.com`                        | Allowed CORS origin for the public access-request form (e.g. `https://repody.com`)                                                     |
+| `REPODY_CORE_ACCESS_REQUEST_TURNSTILE_SECRET` / `_ACTION` | unset / unset (action not checked)          | Cloudflare Turnstile secret key (required outside dev/test when access requests are enabled) (secret)                                  |
 | `REPODY_CORE_ACCESS_REQUESTS_PER_HOUR`                    | `5`                                         | Per-network hourly rate limit (`429` beyond; stores only a SHA-256 hash of client IP)                                                  |
 | `REPODY_CORE_ACCESS_REQUEST_RETENTION_DAYS`               | `90`                                        | Automatic purge age for declined access requests                                                                                       |
 | `REPODY_CORE_ACCESS_REQUEST_TRUST_CF_IP`                  | `false`                                     | Trust `CF-Connecting-IP` behind Cloudflare Tunnel (`true` on VPS)                                                                      |
 
 ### Granting credits & Keycloak setup
 
-A `platform_admin` grants or adjusts credits in the Admin UI or via Core's REST API (direct Core
-API host, OIDC Bearer token — never the browser BFF):
-
-```bash
-curl -X POST https://<api-host>/v1/admin/credits \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"account": "client-acme", "amount": 200, "note": "trial"}'
-```
+A `platform_admin` grants credits in the Admin UI. The API behind it is Core's
+`POST /v1/credits/grants`, with a `platform_admin` Bearer token, an `Idempotency-Key` header and
+`{"account_id": "client-acme", "amount": 200, "note": "trial"}`. Core's API is not published
+outside the stack, so a script calls it from inside the stack's network.
 
 Production Keycloak realm roles (`viewer`, `operator`, `checker`, `admin`, `platform_admin`),
 `repody-web` audience/group mappers, and `repody-admin` service-account configuration are baked
@@ -66,13 +61,13 @@ Stateless Hatchet worker (`pool=idp`: zero database credentials, zero HTTP API).
 | Variable                              | Default                               | Purpose                                                                                                          |
 | ------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `AUDIT_DEPLOYMENT_ENVIRONMENT`        | `development`                         | Environment tag for logs and error tracking                                                                      |
-| `AUDIT_LOG_JSON`                      | `true`                                | JSON log lines (`false`: console)                                                                                |
+| `AUDIT_LOG_JSON`                      | `false`                               | JSON log lines (`false`: console)                                                                                |
 | `AUDIT_S3_ENDPOINT_URL` / `_REGION`   | `http://localhost:8333` / `us-east-1` | S3-compatible storage for reading source artifacts and writing extraction reports                                |
 | `AUDIT_S3_ACCESS_KEY` / `_SECRET_KEY` | dev keys                              | S3 credentials (secret)                                                                                          |
 | `AUDIT_S3_BUCKET`                     | `audit-documents`                     | Primary artifact/report bucket                                                                                   |
 | `AUDIT_S3_SOURCE_BUCKETS`             | empty                                 | Comma-separated extra buckets IDP may read (e.g. `fraud-artifacts`)                                              |
 | `AUDIT_INFERENCE_BASE_URL`            | `http://127.0.0.1:8081/v1`            | OpenAI-compatible vLLM / llama-server endpoint serving NuExtract3                                                |
-| `AUDIT_INFERENCE_API_KEY`             | `local`                               | Bearer token / Modal Proxy Token for the inference endpoint (secret)                                             |
+| `AUDIT_INFERENCE_API_KEY`             | empty                                 | Bearer token / Modal Proxy Token for the inference endpoint (secret)                                             |
 | `AUDIT_INFERENCE_MODEL`               | `nuextract3-q8_0`                     | Served model id (`numind/NuExtract3` on Modal)                                                                   |
 | `AUDIT_INFERENCE_TIMEOUT_SECONDS`     | `180`                                 | Per model call timeout (`600` on VPS); must fit within `AUDIT_RUN_TIMEOUT_MINUTES`                               |
 | `AUDIT_INFERENCE_CONCURRENCY`         | `2`                                   | Model calls in flight per worker process (`4` on VPS, matching Modal `MAX_INPUTS`)                               |
@@ -89,20 +84,20 @@ Stateless Hatchet worker (`pool=idp`: zero database credentials, zero HTTP API).
 
 Stateless Hatchet worker (`pool=fraud`: zero database credentials, zero HTTP API).
 
-| Variable                                        | Default                | Purpose                                                                                  |
-| ----------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
-| `FRAUD_DEPLOYMENT_ENVIRONMENT` / `_LOG_JSON`    | `development` / `true` | Environment tag and JSON logging                                                         |
-| `FRAUD_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET` | `fraud-artifacts`      | Bucket where Fraud writes WebP page previews and forensic reports                        |
-| `FRAUD_S3_SOURCE_BUCKETS`                       | empty                  | Additional buckets Fraud may read source documents from (`audit-documents`)              |
-| `FRAUD_S3_ACCESS_KEY` / `_SECRET_KEY`           | dev keys               | S3 credentials (secret)                                                                  |
-| `FRAUD_WORKER_CONCURRENCY`                      | `4`                    | Concurrent Hatchet slots (`2` on VPS/K8s to stay inside 2 GiB memory limits)             |
-| `FRAUD_MAX_UPLOAD_BYTES` / `FRAUD_MAX_PAGES`    | 25 MiB / `10`          | Max source file bytes and max PDF pages previewed/compared                               |
-| `FRAUD_MAX_RUNS_PER_ACCOUNT`                    | `2`                    | Per-account concurrent Fraud worker slots                                                |
-| `FRAUD_TRUST_STORE_PEM_PATH`                    | unset                  | Optional PEM/DER trust store for local pyHanko PDF signature CA validation               |
-| `FRAUD_SANDBOX_MEMORY_MB`                       | `4096`                 | Virtual address-space (`RLIMIT_AS`) ceiling per Linux forkserver child                   |
-| `FRAUD_SANDBOX_RSS_MB`                          | `768`                  | Active `/proc/{pid}/statm` resident RSS kill ceiling per child (`640` on 2 GiB K8s pods) |
-| `FRAUD_SANDBOX_IPC_MAX_MB`                      | `32`                   | Maximum serialized IPC payload returned from a sandbox child                             |
-| `FRAUD_SANDBOX_CPU_SECONDS`                     | `60`                   | CPU-time limit per child (wall-clock kill at `2 * CPU + 5s`)                             |
+| Variable                                        | Default                 | Purpose                                                                                  |
+| ----------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
+| `FRAUD_DEPLOYMENT_ENVIRONMENT` / `_LOG_JSON`    | `development` / `false` | Environment tag and JSON logging                                                         |
+| `FRAUD_S3_ENDPOINT_URL` / `_REGION` / `_BUCKET` | `fraud-artifacts`       | Bucket where Fraud writes WebP page previews and forensic reports                        |
+| `FRAUD_S3_SOURCE_BUCKETS`                       | empty                   | Additional buckets Fraud may read source documents from (`audit-documents`)              |
+| `FRAUD_S3_ACCESS_KEY` / `_SECRET_KEY`           | dev keys                | S3 credentials (secret)                                                                  |
+| `FRAUD_WORKER_CONCURRENCY`                      | `4`                     | Concurrent Hatchet slots (`2` on VPS/K8s to stay inside 2 GiB memory limits)             |
+| `FRAUD_MAX_UPLOAD_BYTES` / `FRAUD_MAX_PAGES`    | 25 MiB / `10`           | Max source file bytes and max PDF pages previewed/compared                               |
+| `FRAUD_MAX_RUNS_PER_ACCOUNT`                    | `4`                     | Per-account concurrent Fraud worker slots                                                |
+| `FRAUD_TRUST_STORE_PEM_PATH`                    | unset                   | Optional PEM/DER trust store for local pyHanko PDF signature CA validation               |
+| `FRAUD_SANDBOX_MEMORY_MB`                       | `4096`                  | Virtual address-space (`RLIMIT_AS`) ceiling per Linux forkserver child                   |
+| `FRAUD_SANDBOX_RSS_MB`                          | `768`                   | Active `/proc/{pid}/statm` resident RSS kill ceiling per child (`640` on 2 GiB K8s pods) |
+| `FRAUD_SANDBOX_IPC_MAX_MB`                      | `16`                    | Maximum serialized IPC payload returned from a sandbox child                             |
+| `FRAUD_SANDBOX_CPU_SECONDS`                     | `60`                    | CPU-time limit per child (wall-clock kill at `2 * CPU + 5s`)                             |
 
 ## Web app (Next.js 16)
 

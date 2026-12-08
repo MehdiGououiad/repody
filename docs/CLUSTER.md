@@ -183,7 +183,7 @@ rendered into the ConfigMap as-is, so its keys are the `AUDIT_*` names from
 helm upgrade --install repody deploy/helm/repody -n repody -f values-production.yaml --wait --timeout 15m
 ```
 
-Each enabled service's migrations Job runs `alembic upgrade head` as a pre-install/pre-upgrade hook.
+Core's migrations Job (the only service with a database) runs `alembic upgrade head` as a pre-install/pre-upgrade hook.
 GitOps: [`deploy/client/argocd.application.yaml`](../deploy/client/argocd.application.yaml) (chart from the vendor tag, values from the client repo).
 
 ### 5. Verify
@@ -259,7 +259,7 @@ containers log to journald; they have no role on Kubernetes.
 | -------------------------------------- | ------- | ----------------------------------------------------------------- |
 | `AUDIT_RUN_TIMEOUT_MINUTES`            | 5       | Hatchet's execution timeout: a longer run is cancelled and failed |
 | `AUDIT_INFERENCE_TIMEOUT_SECONDS`      | 180     | Per model call, <= run timeout (checked at start)                 |
-| `worker.terminationGracePeriodSeconds` | 240     | >= worker timeout in seconds                                      |
+| `worker.terminationGracePeriodSeconds` | 330     | >= worker timeout in seconds                                      |
 
 ### Connection budget
 
@@ -277,12 +277,12 @@ Lower the pool settings when Postgres `max_connections` is tight (or put PgBounc
 - `GET /v1/healthz/live` - liveness; `GET /v1/healthz` - readiness (Postgres) on Core Spine API.
 - Workers (`core-worker`, `idp-worker`, `fraud-worker`): a liveness probe on the Hatchet SDK's `/health` (port 8001). Hatchet's dashboard shows workers, runs and crons.
 
-| Alert               | Log event / signal                                                           | Threshold                   |
-| ------------------- | ---------------------------------------------------------------------------- | --------------------------- |
-| Pipeline failures   | `pipeline_failed`                                                            | >5% of pipelines / 15m      |
-| Hatchet unreachable | `pipeline_dispatch_failed` (the pipeline fails; the API answers 503)         | any                         |
-| Slow model          | extraction duration metrics                                                  | p99 > 80% of worker timeout |
-| Worker crash loop   | `repody-core-worker`, `repody-idp-worker`, or `repody-fraud-worker` restarts | >3 / 15m                    |
+| Alert               | Log event / signal                                                                      | Threshold                   |
+| ------------------- | --------------------------------------------------------------------------------------- | --------------------------- |
+| Pipeline failures   | failed runs in Hatchet (dashboard or API)                                               | >5% of pipelines / 15m      |
+| Hatchet unreachable | `pipeline_dispatch_deferred`, `pipeline_dispatch_still_pending` (the run waits, queued) | any                         |
+| Slow model          | extraction duration metrics                                                             | p99 > 80% of worker timeout |
+| Worker crash loop   | `repody-core-worker`, `repody-idp-worker`, or `repody-fraud-worker` restarts            | >3 / 15m                    |
 
 ## Troubleshooting
 
