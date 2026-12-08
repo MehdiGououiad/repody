@@ -145,7 +145,7 @@ jobs:
                  && docker compose -p ${PROJECT} --env-file .env --env-file release.env -f compose.yaml exec -T postgres pg_dumpall -U repody | gzip > \$f \
                  && chmod 600 \$f && test -s \$f && echo \"backed up: \$f (\$(stat -c %s \$f) bytes)\"; \
                else echo 'no running Postgres: nothing to back up'; fi \
-            && ls -1t backups/pre-*.sql.gz 2>/dev/null | tail -n +11 | xargs -r rm --"
+            && { ls -1t backups/pre-*.sql.gz 2>/dev/null || true; } | tail -n +11 | xargs -r rm --"
 
       - name: Deploy (rollback-safe)
         env:
