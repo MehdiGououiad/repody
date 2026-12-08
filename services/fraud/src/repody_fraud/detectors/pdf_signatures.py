@@ -453,6 +453,29 @@ def _validate_single_signature(
         )
 
     if not status.trusted:
+        if trust_store_configured:
+            # A trust store lists the signers this installation accepts: any other signer (a
+            # self-made certificate re-signing an edited file) needs a person.
+            return FraudFinding(
+                detector="pdf_signatures",
+                tier=1,
+                code="PDF_SIG_SIGNER_NOT_TRUSTED",
+                severity="medium",
+                signal_class="corroborating",
+                signal_family="pdf_signatures",
+                confidence=0.70,
+                title="Signer not in the trust store",
+                detail=(
+                    f"Signature '{field_name}' is intact, but its certificate doesn't chain to a "
+                    "root in the configured trust store."
+                ),
+                evidence_data={
+                    "kind": "signature_validation",
+                    "field_name": field_name,
+                    "trust_store_configured": True,
+                    "ltv": ltv_info,
+                },
+            )
         return FraudFinding(
             detector="pdf_signatures",
             tier=1,
@@ -461,10 +484,10 @@ def _validate_single_signature(
             signal_class="contextual",
             signal_family="pdf_signatures",
             confidence=0.40,
-            title="PDF signed by unverified or self-signed certificate",
+            title="Signer not verified",
             detail=(
-                f"Signature '{field_name}' is intact, but its CA root is not in the "
-                "configured on-prem trust store."
+                f"Signature '{field_name}' is intact: the file hasn't changed since it was "
+                "signed. No trust store is configured, so who signed it isn't verified."
             ),
             evidence_data={
                 "kind": "signature_validation",
