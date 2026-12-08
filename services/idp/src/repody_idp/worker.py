@@ -2,20 +2,20 @@
 
 from collections.abc import AsyncGenerator
 from datetime import timedelta
-from typing import Any
 
 from hatchet_sdk import (
     ConcurrencyStrategy,
     Context,
     DesiredWorkerLabel,
     Hatchet,
+    NonRetryableError,
     RateLimit,
+    Standalone,
     WorkerLabel,
 )
-from hatchet_sdk.exceptions import NonRetryableError
-from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone
 
 from repody_common.contracts import (
+    IDP_EXTRACT_DOCUMENT_TASK,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
@@ -29,7 +29,6 @@ from repody_common.storage import (
 from repody_idp.app.extract_document import extract_source_document
 from repody_idp.extraction import client as inference_client
 from repody_idp.extraction.errors import ModelRequestError, PermanentExtractionError
-from repody_idp.infra.queue import IDP_EXTRACT_DOCUMENT_TASK, hatchet
 from repody_idp.infra.storage import get_s3_storage
 from repody_idp.settings import IdpWorkerSettings, get_settings
 
@@ -88,21 +87,18 @@ def build_idp_workflow(
     hatchet_client: Hatchet, settings: IdpWorkerSettings
 ) -> Standalone[IdpExtractDocumentInput, IdpExtractDocumentOutput]:
     """Register ``idp.extract_document.v1`` (one document; ``page_limit`` caps the pages read)."""
-    options: dict[str, Any] = {
-        "execution_timeout": timedelta(minutes=settings.run_timeout_minutes),
-        "schedule_timeout": timedelta(minutes=settings.queue_timeout_minutes),
-        "retries": 3,
-        "backoff_factor": 3.0,
-        "backoff_max": timedelta(seconds=60),
-        "desired_worker_labels": _IDP_POOL,
-        "concurrency": _idp_concurrency(settings),
-        "rate_limits": _idp_rate_limits(settings),
-    }
 
     @hatchet_client.task(
         name=IDP_EXTRACT_DOCUMENT_TASK,
         input_validator=IdpExtractDocumentInput,
-        **options,
+        execution_timeout=timedelta(minutes=settings.run_timeout_minutes),
+        schedule_timeout=timedelta(minutes=settings.queue_timeout_minutes),
+        retries=3,
+        backoff_factor=3.0,
+        backoff_max=timedelta(seconds=60),
+        desired_worker_labels=_IDP_POOL,
+        concurrency=_idp_concurrency(settings),
+        rate_limits=_idp_rate_limits(settings),
     )
     async def extract_document(
         input: IdpExtractDocumentInput, _ctx: Context
@@ -130,13 +126,12 @@ def main() -> None:
         debug=settings.debug,
         quiet_health_paths=(),
     )
-    hatchet_client = hatchet()
-    workflows: list[BaseWorkflow[Any]] = [build_idp_workflow(hatchet_client, settings)]
-    worker = hatchet_client.worker(
+    client = Hatchet()
+    worker = client.worker(
         "repody-idp-worker",
         slots=settings.worker_concurrency,
         labels=[WorkerLabel(key="pool", value="idp")],
-        workflows=workflows,
+        workflows=[build_idp_workflow(client, settings)],
         lifespan=lifespan,
     )
     worker.start()

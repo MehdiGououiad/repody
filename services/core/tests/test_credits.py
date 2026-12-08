@@ -2,9 +2,10 @@
 
 import asyncio
 from collections.abc import Callable
+from unittest.mock import MagicMock
 
 import pytest
-from hatchet_sdk import NonRetryableError
+from hatchet_sdk import Context, NonRetryableError
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +27,8 @@ from repody_core.schemas.pipelines import (
 )
 from repody_core.settings import get_settings
 from repody_core.worker import begin_extraction_credit, record_pipeline_stage_result
+
+TASK_CONTEXT = MagicMock(spec=Context)  # the tasks under test never read it
 
 
 async def test_credit_grants_are_idempotent_audited_and_tenant_scoped(
@@ -123,27 +126,32 @@ async def test_credit_debit_is_atomic_with_a_native_stage_and_survives_retention
     )
     with pytest.raises(NonRetryableError):
         await record_pipeline_stage_result(
-            extraction.model_copy(update={"account_id": "other"}), None
+            extraction.model_copy(update={"account_id": "other"}), TASK_CONTEXT
         )
     await asyncio.gather(
-        record_pipeline_stage_result(extraction, None),
-        record_pipeline_stage_result(extraction, None),
-    )
-    await record_pipeline_stage_result(extraction.model_copy(update={"metered_pages": 9}), None)
-    await record_pipeline_stage_result(
-        extraction.model_copy(update={"stage_kind": "idp", "stage_index": 1}), None
+        record_pipeline_stage_result(extraction, TASK_CONTEXT),
+        record_pipeline_stage_result(extraction, TASK_CONTEXT),
     )
     await record_pipeline_stage_result(
-        extraction.model_copy(update={"stage_kind": "fraud_post_verify", "stage_index": 2}), None
+        extraction.model_copy(update={"metered_pages": 9}), TASK_CONTEXT
+    )
+    await record_pipeline_stage_result(
+        extraction.model_copy(update={"stage_kind": "idp", "stage_index": 1}), TASK_CONTEXT
+    )
+    await record_pipeline_stage_result(
+        extraction.model_copy(update={"stage_kind": "fraud_post_verify", "stage_index": 2}),
+        TASK_CONTEXT,
     )
     # An older durable receipt can replay after upgrade without historical charging.
     old = extraction.model_dump(exclude={"metered_pages"})
     await record_pipeline_stage_result(
-        PipelineStageRecord.model_validate(old | {"stage_index": 3}), None
+        PipelineStageRecord.model_validate(old | {"stage_index": 3}), TASK_CONTEXT
     )
     await core_store.set_pipeline_status(pipeline_id, "rejected")
     with pytest.raises(NonRetryableError):
-        await record_pipeline_stage_result(extraction.model_copy(update={"stage_index": 4}), None)
+        await record_pipeline_stage_result(
+            extraction.model_copy(update={"stage_index": 4}), TASK_CONTEXT
+        )
 
     [usage] = await core_store.list_credit_usage(
         account_id=account, include_all=False, limit=25, offset=0
@@ -227,7 +235,7 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
         empty = ExtractionCreditStart(pipeline_id=admitted["id"], stage_index=0)
         assert await wallet() == (2, 2, 0)
         assert (await client.post(f"/v1/pipelines/{admitted['id']}/cancel")).status_code == 200
-        assert not (await begin_extraction_credit(empty, None)).accepted
+        assert not (await begin_extraction_credit(empty, TASK_CONTEXT)).accepted
         assert await wallet() == (2, 0, 2)
 
         failed_dispatch = new_id("pipe")
@@ -246,7 +254,7 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
 
         interrupted = (await client.post(submit, json=stages)).json()["id"]
         started = ExtractionCreditStart(pipeline_id=interrupted, stage_index=0)
-        assert (await begin_extraction_credit(started, None)).accepted
+        assert (await begin_extraction_credit(started, TASK_CONTEXT)).accepted
         cancel_path = f"/v1/pipelines/{interrupted}/cancel"
         assert (await client.post(cancel_path)).status_code == 200
         assert (await client.post(cancel_path)).status_code == 200
@@ -260,7 +268,7 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
         completed = (await client.post(submit, json=stages)).json()["id"]
         assert (
             await begin_extraction_credit(
-                ExtractionCreditStart(pipeline_id=completed, stage_index=0), None
+                ExtractionCreditStart(pipeline_id=completed, stage_index=0), TASK_CONTEXT
             )
         ).accepted
         report = PipelineStageRecord(
@@ -272,10 +280,12 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
             metered_pages=1,
         )
         with pytest.raises(NonRetryableError, match="credit reservation"):
-            await record_pipeline_stage_result(report.model_copy(update={"metered_pages": 3}), None)
+            await record_pipeline_stage_result(
+                report.model_copy(update={"metered_pages": 3}), TASK_CONTEXT
+            )
         assert await wallet() == (2, 2, 0)
-        await record_pipeline_stage_result(report, None)
-        await record_pipeline_stage_result(report, None)
+        await record_pipeline_stage_result(report, TASK_CONTEXT)
+        await record_pipeline_stage_result(report, TASK_CONTEXT)
         assert await wallet() == (1, 0, 1)
         await core_store.set_pipeline_status(completed, "done")
         assert await wallet() == (1, 0, 1)

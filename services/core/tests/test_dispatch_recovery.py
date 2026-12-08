@@ -2,7 +2,9 @@
 
 import asyncio
 from typing import Any
+from unittest.mock import MagicMock
 
+from hatchet_sdk import Context
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +20,8 @@ from repody_core.schemas.pipelines import (
     PipelineStatusUpdate,
     PipelineTaskInput,
 )
+
+TASK_CONTEXT = MagicMock(spec=Context)  # the tasks under test never read it
 
 
 class _Dispatcher:
@@ -86,7 +90,7 @@ async def test_a_late_dispatch_is_cancelled_and_cannot_start(core_store: SqlCore
     assert dispatcher.cancelled == ["hatchet-late"]
     assert await core_store.record_dispatch_failure(run.id, max_attempts=1) == 0
     receipt = await worker.record_pipeline_status(
-        PipelineStatusUpdate(pipeline_id=run.id, status="running"), None
+        PipelineStatusUpdate(pipeline_id=run.id, status="running"), TASK_CONTEXT
     )
     assert not receipt.accepted
 
@@ -107,9 +111,9 @@ async def test_worker_claims_pipeline_before_dispatch_acknowledgement(
     update = PipelineStatusUpdate(
         pipeline_id="pipe-claim", status="running", hatchet_run_id="hatchet-owner"
     )
-    assert (await worker.record_pipeline_status(update, None)).accepted
+    assert (await worker.record_pipeline_status(update, TASK_CONTEXT)).accepted
     duplicate = update.model_copy(update={"hatchet_run_id": "hatchet-duplicate"})
-    assert not (await worker.record_pipeline_status(duplicate, None)).accepted
+    assert not (await worker.record_pipeline_status(duplicate, TASK_CONTEXT)).accepted
     run = await core_store.get_pipeline_run("pipe-claim", account=None)
     assert run is not None
     assert run.hatchet_run_id == "hatchet-owner"

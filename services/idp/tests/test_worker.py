@@ -223,7 +223,7 @@ def test_worker_registers_the_idp_task_with_observability(
         runs_in_progress_per_client=2,
         runs_per_minute_per_client=10,
     )
-    monkeypatch.setattr(worker, "hatchet", lambda: client)
+    monkeypatch.setattr(worker, "Hatchet", lambda: client)
     monkeypatch.setattr(worker, "get_settings", lambda: settings)
     monkeypatch.setattr(
         worker, "setup_observability", lambda *args, **kwargs: obs_calls.append((args, kwargs))

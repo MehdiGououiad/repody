@@ -6,11 +6,11 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from hatchet_sdk import DesiredWorkerLabel
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
 from repody_common.contracts import (
+    FRAUD_INSPECT_FILE_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
     ArtifactRef,
     CaseRef,
@@ -26,11 +26,7 @@ from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_s
 from repody_core.app.pipelines import execute_pipeline_stages
 from repody_core.app.ports import CaseArtifactStorage
 from repody_core.infra.entitlements import EnvEntitlementProvider
-from repody_core.infra.queue import (
-    APPROVAL_DECIDED_EVENT,
-    FRAUD_INSPECT_FILE_TASK,
-    HatchetStageInvoker,
-)
+from repody_core.infra.queue import APPROVAL_DECIDED_EVENT, HatchetStageInvoker
 from repody_core.main import create_app
 from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.pipelines import (
@@ -413,20 +409,14 @@ async def test_only_approval_can_advance_to_next_stage(status: str) -> None:
 class _FakeStub:
     def __init__(self, name: str) -> None:
         self.name = name
-        self.calls: list[tuple[Any, list[DesiredWorkerLabel] | None, str | None]] = []
+        self.calls: list[tuple[Any, str | None]] = []
 
-    def create_bulk_run_item(
-        self,
-        *,
-        input: Any,
-        child_key: str | None,
-        desired_worker_labels: list[DesiredWorkerLabel],
-    ) -> tuple[Any, list[DesiredWorkerLabel], str | None]:
-        return input, desired_worker_labels, child_key
+    def create_bulk_run_item(self, *, input: Any, child_key: str | None) -> tuple[Any, str | None]:
+        return input, child_key
 
     async def aio_run_many(
         self,
-        items: list[tuple[Any, list[DesiredWorkerLabel], str | None]],
+        items: list[tuple[Any, str | None]],
         *,
         return_exceptions: bool = False,
     ) -> list[Any]:
@@ -475,7 +465,7 @@ class _FakeHatchet:
         self.stubs = _FakeStubsClient()
 
 
-async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
+async def test_hatchet_stage_invoker_runs_one_child_per_file() -> None:
     fake = _FakeHatchet()
     invoker = HatchetStageInvoker(fake)  # type: ignore[arg-type]
 
@@ -488,14 +478,8 @@ async def test_hatchet_stage_invoker_routes_to_expected_pools() -> None:
         IDP_EXTRACT_DOCUMENT_TASK,
         FRAUD_INSPECT_FILE_TASK,
     }
-    assert fake.stubs.registered[IDP_EXTRACT_DOCUMENT_TASK].calls[0][1] == [
-        DesiredWorkerLabel(key="pool", value="idp", required=True),
-    ]
-    assert fake.stubs.registered[FRAUD_INSPECT_FILE_TASK].calls[0][1] == [
-        DesiredWorkerLabel(key="pool", value="fraud", required=True),
-    ]
-    assert fake.stubs.registered[FRAUD_INSPECT_FILE_TASK].calls[0][2] == "pipe:0:source"
-    assert fake.stubs.registered[IDP_EXTRACT_DOCUMENT_TASK].calls[0][2] == "pipe:1:source"
+    assert fake.stubs.registered[FRAUD_INSPECT_FILE_TASK].calls[0][1] == "pipe:0:source"
+    assert fake.stubs.registered[IDP_EXTRACT_DOCUMENT_TASK].calls[0][1] == "pipe:1:source"
 
 
 class _FakeDurableContext:

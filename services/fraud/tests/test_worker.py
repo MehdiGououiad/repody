@@ -4,8 +4,8 @@ from unittest.mock import Mock
 import pytest
 from hatchet_sdk import DesiredWorkerLabel, WorkerLabel
 
+from repody_common.contracts import FRAUD_INSPECT_FILE_TASK
 from repody_fraud import worker
-from repody_fraud.infra.queue import FRAUD_INSPECT_FILE_TASK
 
 
 def test_worker_registers_single_fraud_inspect_file_task(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -19,7 +19,7 @@ def test_worker_registers_single_fraud_inspect_file_task(monkeypatch: pytest.Mon
         worker_concurrency=3,
         max_runs_per_account=4,
     )
-    monkeypatch.setattr(worker, "hatchet", lambda: client)
+    monkeypatch.setattr(worker, "Hatchet", lambda: client)
     monkeypatch.setattr(worker, "get_settings", lambda: settings)
     monkeypatch.setattr(
         worker, "setup_observability", lambda *args, **kwargs: obs_calls.append((args, kwargs))

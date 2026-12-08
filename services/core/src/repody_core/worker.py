@@ -1,6 +1,7 @@
 """Hatchet durable orchestrator worker for ``repody_core`` (``pool=core``)."""
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Generator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -14,16 +15,18 @@ from hatchet_sdk import (
     Hatchet,
     NonRetryableError,
     SleepCondition,
+    Standalone,
+    TTLBasedIdempotencyConfig,
     UserEventCondition,
     WorkerLabel,
+    Workflow,
     or_,
 )
-from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone, Workflow
-from hatchet_sdk.types.idempotency import TTLBasedIdempotencyConfig
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from repody_common.contracts import (
+    PIPELINE_WORKFLOW,
     FraudInspectFileInput,
     FraudInspectFileOutput,
     IdpExtractDocumentInput,
@@ -35,13 +38,12 @@ from repody_core.app.pipelines import (
     build_idp_stage_record,
     execute_pipeline_stages,
 )
-from repody_core.app.ports import PipelineDispatcher
+from repody_core.app.ports import PipelineDispatcher, StageInvoker
 from repody_core.domain.errors import ConflictError, CoreError, NotFoundError
 from repody_core.domain.hashing import canonical_sha256
 from repody_core.infra import db
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
-    PIPELINE_WORKFLOW,
     HatchetEventPublisher,
     HatchetStageInvoker,
     hatchet,
@@ -65,6 +67,7 @@ from repody_core.settings import get_settings
 log = structlog.get_logger(__name__)
 
 _DB_HELPER_TIMEOUT = timedelta(seconds=30)
+_CORE_POOL = [DesiredWorkerLabel(key="pool", value="core", required=True)]
 
 
 class PipelineDeadlineExceededError(RuntimeError):
@@ -72,27 +75,27 @@ class PipelineDeadlineExceededError(RuntimeError):
 
 
 def _is_permanent_error(exc: Exception) -> bool:
-    """Return True for deterministic domain/validation errors that must not be retried by Hatchet."""
-    if isinstance(
-        exc,
-        (
-            NotFoundError,
-            ConflictError,
-            ValidationError,
-            ValueError,
-            PipelineDeadlineExceededError,
-        ),
-    ):
+    """A deterministic failure (bad input, 4xx domain error, passed deadline): retrying can't help."""
+    if isinstance(exc, (ValueError, PipelineDeadlineExceededError)):  # pydantic's too
         return True
     return isinstance(exc, CoreError) and 400 <= exc.status_code < 500
+
+
+@contextmanager
+def _fail_fast_on_permanent_errors() -> Generator[None]:
+    """Hatchet retries the task unless the error is permanent (``NonRetryableError``)."""
+    try:
+        yield
+    except Exception as exc:
+        if _is_permanent_error(exc):
+            raise NonRetryableError(str(exc)) from exc
+        raise
 
 
 class DeadlineInvoker:
     """Refuses to start an agent stage once the run's deadline has passed."""
 
-    def __init__(
-        self, invoker: HatchetStageInvoker, ctx: DurableContext, deadline: datetime
-    ) -> None:
+    def __init__(self, invoker: StageInvoker, ctx: DurableContext, deadline: datetime) -> None:
         self._invoker = invoker
         self._ctx = ctx
         self._deadline = deadline
@@ -115,11 +118,13 @@ class DeadlineInvoker:
 
 
 async def lifespan() -> AsyncGenerator[None]:
-    yield
-    await db.get_engine().dispose()
+    try:
+        yield
+    finally:
+        await db.get_engine().dispose()
 
 
-async def recover_dispatches(_input: None, _ctx: Any) -> None:
+async def recover_dispatches(_input: None, _ctx: Context) -> None:
     """Every minute: start the pipelines whose dispatch failed, and push the Checker decisions
     whose event failed (the waiting pipeline wakes only on that event or its deadline)."""
     async with db.system_session() as session:
@@ -178,7 +183,7 @@ async def _redispatch(
 
 
 async def read_pipeline_approval(
-    input: PipelineApprovalRequest, _ctx: Any
+    input: PipelineApprovalRequest, _ctx: Context
 ) -> PipelineApprovalState:
     async with db.system_session() as session:
         store = SqlCoreStore(session)
@@ -224,7 +229,9 @@ async def read_pipeline_approval(
         )
 
 
-async def record_pipeline_status(input: PipelineStatusUpdate, _ctx: Any) -> PipelineStatusReceipt:
+async def record_pipeline_status(
+    input: PipelineStatusUpdate, _ctx: Context
+) -> PipelineStatusReceipt:
     async with db.system_session() as session:
         try:
             await SqlCoreStore(session).set_pipeline_status(
@@ -247,42 +254,32 @@ async def record_pipeline_status(input: PipelineStatusUpdate, _ctx: Any) -> Pipe
         return PipelineStatusReceipt()
 
 
-async def begin_extraction_credit(input: ExtractionCreditStart, _ctx: Any) -> PipelineStatusReceipt:
-    async with db.system_session() as session:
-        try:
+async def begin_extraction_credit(
+    input: ExtractionCreditStart, _ctx: Context
+) -> PipelineStatusReceipt:
+    with _fail_fast_on_permanent_errors():
+        async with db.system_session() as session:
             accepted = await SqlCoreStore(session).begin_credit_stage(
                 input.pipeline_id, input.stage_index
             )
-        except Exception as exc:
-            if _is_permanent_error(exc):
-                raise NonRetryableError(str(exc)) from exc
-            raise
-        return PipelineStatusReceipt(accepted=accepted)
+    return PipelineStatusReceipt(accepted=accepted)
 
 
-async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Any) -> None:
-    async with db.system_session() as session:
-        try:
+async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Context) -> None:
+    with _fail_fast_on_permanent_errors():
+        async with db.system_session() as session:
             await SqlCoreStore(session).record_stage_result(input)
-        except Exception as exc:
-            if _is_permanent_error(exc):
-                raise NonRetryableError(str(exc)) from exc
-            raise
 
 
 async def finalize_idp_stage_task(
-    input: FinalizeIdpStageInput, _ctx: Any
+    input: FinalizeIdpStageInput, _ctx: Context
 ) -> FinalizeIdpStageOutput:
-    """Non-durable child task performing S3 report reads, rules evaluation, and stage persistence."""
-    try:
+    """Read the IDP reports, apply the rules, and record the stage (a child of the pipeline)."""
+    with _fail_fast_on_permanent_errors():
         record, summary = await build_idp_stage_record(input, storage=get_case_storage())
         if input.pipeline_id:
             async with db.system_session() as session:
                 await SqlCoreStore(session).record_stage_result(record)
-    except Exception as exc:
-        if _is_permanent_error(exc):
-            raise NonRetryableError(str(exc)) from exc
-        raise
     return summary
 
 
@@ -337,69 +334,85 @@ async def wait_for_pipeline_approval(
         attempt += 1
 
 
-def build_pipeline_workflows(
-    client: Hatchet,
-) -> tuple[
-    Workflow[PipelineTaskInput],
-    Standalone[PipelineApprovalRequest, PipelineApprovalState],
-    Standalone[PipelineStatusUpdate, PipelineStatusReceipt],
-    Standalone[PipelineStageRecord, None],
-    Standalone[ExtractionCreditStart, PipelineStatusReceipt],
-    Standalone[FinalizeIdpStageInput, FinalizeIdpStageOutput],
-    Workflow[None],
-]:
-    """Build Core's Hatchet durable pipeline workflow, failure hook, and non-durable helper tasks."""
+async def prune_access_requests(_input: None, _ctx: Context) -> None:
+    async with db.system_session() as session:
+        await SqlCoreStore(session).prune_access_requests(
+            retention_days=get_settings().access_request_retention_days
+        )
+
+
+async def anchor_audit_checkpoints(_input: None, _ctx: Context) -> None:
+    """Daily cron anchoring per-account audit chain tips into ``audit_checkpoints`` and logs."""
+    async with db.system_session() as session:
+        anchored = await SqlCoreStore(session).anchor_audit_checkpoints()
+    for item in anchored:
+        log.info("audit.checkpoint.anchored", **item)
+
+
+def _single_run(name: str) -> ConcurrencyStrategy:
+    """A cron job runs once at a time: a run that starts while one is in progress is dropped."""
+    return ConcurrencyStrategy(expression=f"'{name}'", max_runs=1, strategy="CANCEL_NEWEST")
+
+
+def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any]]:
+    """Core's workflows: the durable pipeline, its child tasks, and the cron jobs."""
     settings = get_settings()
     invoker = HatchetStageInvoker(client)
-    core_pool = [DesiredWorkerLabel(key="pool", value="core", required=True)]
-    upkeep = client.workflow(
+
+    upkeep = client.task(
         name="core.pipeline_dispatch_recovery",
         on_crons=["* * * * *"],
-        concurrency=ConcurrencyStrategy(
-            expression="'core-pipeline-dispatch'",
-            max_runs=1,
-            strategy="CANCEL_NEWEST",
-        ),
-    )
-
-    upkeep.task(execution_timeout=timedelta(seconds=50), desired_worker_labels=core_pool)(
-        recover_dispatches
-    )
+        execution_timeout=timedelta(seconds=50),
+        concurrency=_single_run("core-pipeline-dispatch"),
+        desired_worker_labels=_CORE_POOL,
+    )(recover_dispatches)
+    prune = client.task(
+        name="core.prune_access_requests",
+        on_crons=["13 3 * * *"],
+        execution_timeout=timedelta(minutes=2),
+        concurrency=_single_run("core-prune-access-requests"),
+        desired_worker_labels=_CORE_POOL,
+    )(prune_access_requests)
+    anchor = client.task(
+        name="core.anchor_audit_checkpoints",
+        on_crons=["17 2 * * *"],
+        execution_timeout=timedelta(minutes=2),
+        concurrency=_single_run("core-anchor-audit-checkpoints"),
+        desired_worker_labels=_CORE_POOL,
+    )(anchor_audit_checkpoints)
     read_approval = client.task(
         name="core.pipeline_approval",
         input_validator=PipelineApprovalRequest,
         execution_timeout=_DB_HELPER_TIMEOUT,
-        desired_worker_labels=core_pool,
+        desired_worker_labels=_CORE_POOL,
         retries=2,
     )(read_pipeline_approval)
     record_status = client.task(
         name="core.pipeline_status",
         input_validator=PipelineStatusUpdate,
         execution_timeout=_DB_HELPER_TIMEOUT,
-        desired_worker_labels=core_pool,
+        desired_worker_labels=_CORE_POOL,
         retries=2,
     )(record_pipeline_status)
     record_stage = client.task(
         name="core.pipeline_stage_result",
         input_validator=PipelineStageRecord,
         execution_timeout=_DB_HELPER_TIMEOUT,
-        desired_worker_labels=core_pool,
+        desired_worker_labels=_CORE_POOL,
         retries=2,
     )(record_pipeline_stage_result)
-
     begin_credit_stage = client.task(
         name="core.begin_extraction_credit",
         input_validator=ExtractionCreditStart,
         execution_timeout=_DB_HELPER_TIMEOUT,
-        desired_worker_labels=core_pool,
+        desired_worker_labels=_CORE_POOL,
         retries=2,
     )(begin_extraction_credit)
-
     finalize_idp = client.task(
         name="core.finalize_idp_stage",
         input_validator=FinalizeIdpStageInput,
         execution_timeout=timedelta(seconds=60),
-        desired_worker_labels=core_pool,
+        desired_worker_labels=_CORE_POOL,
         retries=2,
     )(finalize_idp_stage_task)
 
@@ -427,12 +440,12 @@ def build_pipeline_workflows(
     @pipeline.durable_task(
         name="execute",
         execution_timeout=run_budget,
-        # Evicted after 15 minutes of waiting (e.g. a Checker for days), so a waiting run frees
-        # its durable slot without racing normal Modal GPU cold starts; disable capacity eviction
-        # so active GPU/fraud tasks are never killed mid-flight (https://docs.hatchet.run/v1/task-eviction).
+        # A run waiting 15 minutes (on a Checker, often for days) gives up its slot; capacity
+        # eviction stays off so a run waiting on a short child (a GPU cold start) keeps its slot
+        # (https://docs.hatchet.run/v1/task-eviction).
         eviction_policy=EvictionPolicy(ttl=timedelta(minutes=15), allow_capacity_eviction=False),
         schedule_timeout=timedelta(hours=1),
-        desired_worker_labels=core_pool,
+        desired_worker_labels=_CORE_POOL,
     )
     async def execute_pipeline(input: PipelineTaskInput, ctx: DurableContext) -> dict[str, Any]:
         status_step = 0
@@ -543,11 +556,8 @@ def build_pipeline_workflows(
         await set_status(status, error=error_msg)
         return result
 
-    @pipeline.on_failure_task(
-        retries=2,
-        execution_timeout=_DB_HELPER_TIMEOUT,
-    )
-    async def on_pipeline_failure(input: PipelineTaskInput, _ctx: Context) -> None:
+    @pipeline.on_failure_task(retries=2, execution_timeout=_DB_HELPER_TIMEOUT)
+    async def on_pipeline_failure(input: PipelineTaskInput, ctx: Context) -> None:
         if not input.pipeline_run_id:
             return
         async with db.system_session() as session:
@@ -555,7 +565,7 @@ def build_pipeline_workflows(
                 await SqlCoreStore(session).set_pipeline_status(
                     input.pipeline_run_id,
                     "failed",
-                    hatchet_run_id=_ctx.workflow_run_id,
+                    hatchet_run_id=ctx.workflow_run_id,
                     error="Pipeline execution terminated unexpectedly.",
                 )
             except ConflictError:
@@ -564,7 +574,7 @@ def build_pipeline_workflows(
                     pipeline_id=input.pipeline_run_id,
                 )
 
-    return (
+    return [
         pipeline,
         read_approval,
         record_status,
@@ -572,22 +582,9 @@ def build_pipeline_workflows(
         begin_credit_stage,
         finalize_idp,
         upkeep,
-    )
-
-
-async def prune_access_requests(_input: None, _ctx: Any) -> None:
-    async with db.system_session() as session:
-        await SqlCoreStore(session).prune_access_requests(
-            retention_days=get_settings().access_request_retention_days
-        )
-
-
-async def anchor_audit_checkpoints(_input: None, _ctx: Any) -> None:
-    """Daily cron anchoring per-account audit chain tips into ``audit_checkpoints`` and logs."""
-    async with db.system_session() as session:
-        anchored = await SqlCoreStore(session).anchor_audit_checkpoints()
-    for item in anchored:
-        log.info("audit.checkpoint.anchored", **item)
+        prune,
+        anchor,
+    ]
 
 
 def main() -> None:
@@ -600,40 +597,12 @@ def main() -> None:
         quiet_health_paths=(),
     )
     client = hatchet()
-    core_pool = [DesiredWorkerLabel(key="pool", value="core", required=True)]
-    workflows: list[BaseWorkflow[Any]] = list(build_pipeline_workflows(client))
-    workflows.append(
-        client.task(
-            name="core.prune_access_requests",
-            on_crons=["13 3 * * *"],
-            execution_timeout=timedelta(minutes=2),
-            concurrency=ConcurrencyStrategy(
-                expression="'core-prune-access-requests'",
-                max_runs=1,
-                strategy="CANCEL_NEWEST",
-            ),
-            desired_worker_labels=core_pool,
-        )(prune_access_requests)
-    )
-    workflows.append(
-        client.task(
-            name="core.anchor_audit_checkpoints",
-            on_crons=["17 2 * * *"],
-            execution_timeout=timedelta(minutes=2),
-            concurrency=ConcurrencyStrategy(
-                expression="'core-anchor-audit-checkpoints'",
-                max_runs=1,
-                strategy="CANCEL_NEWEST",
-            ),
-            desired_worker_labels=core_pool,
-        )(anchor_audit_checkpoints)
-    )
     worker = client.worker(
         "repody-core-worker",
         slots=settings.worker_concurrency,
         durable_slots=settings.worker_concurrency,
         labels=[WorkerLabel(key="pool", value="core")],
-        workflows=workflows,
+        workflows=[*build_workflows(client)],
         lifespan=lifespan,
     )
     worker.start()
