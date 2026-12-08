@@ -58,14 +58,13 @@ points that its file walker skips.
 
 Details: [DEVELOPMENT.md](./DEVELOPMENT.md#tests).
 
-| Command                    | What it runs                                                   |
-| -------------------------- | -------------------------------------------------------------- |
-| `bun test`                 | Frontend unit tests                                            |
-| `bun run test:services`    | `repody-common`, `repody-rules`, Core, Fraud, IDP & benchmarks |
-| `bun run test:e2e`         | Every Playwright spec against `bun run platform`               |
-| `bun run test:e2e:modular` | Playwright modular platform E2E (in-memory Core + Fraud)       |
-| `bun run test:e2e:smoke`   | Playwright: sign-in and navigation                             |
-| `bun run test:platform`    | Playwright against a Compose stack (CI's `platform` job)       |
+| Command                  | What it runs                                                   |
+| ------------------------ | -------------------------------------------------------------- |
+| `bun test`               | Frontend unit tests                                            |
+| `bun run test:services`  | `repody-common`, `repody-rules`, Core, Fraud, IDP & benchmarks |
+| `bun run test:e2e`       | Every Playwright spec against `bun run platform`               |
+| `bun run test:e2e:smoke` | Playwright: sign-in and navigation                             |
+| `bun run test:platform`  | Playwright against a Compose stack (CI runs it in `platform`)  |
 
 ## Images, deploy and security
 
