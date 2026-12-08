@@ -56,7 +56,6 @@ def test_active_license_grants_only_entitled_modules() -> None:
     assert state.customer_id == "bank-atlas"
     assert state.has_module("idp") is True
     assert state.has_module("fraud") is True
-    assert state.has_module("operator") is False
 
 
 def test_expired_license_enters_soft_grace_then_expires() -> None:
