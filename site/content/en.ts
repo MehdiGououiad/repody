@@ -172,11 +172,11 @@ export const en: Dict = {
       items: [
         {
           title: "Your data stays with you",
-          body: "Database, storage and model run inside your network. Nothing is sent to a third party.",
+          body: "Database, storage and model run inside your network, so no document leaves it.",
         },
         {
           title: "Your SSO, your roles",
-          body: "OpenID Connect with Keycloak, PKCE S256, two-factor authentication for administrators, every sign-in kept 90 days, and five roles with 11 granular permissions.",
+          body: "OpenID Connect with Keycloak, PKCE S256, two-factor authentication required for the first administrator, every sign-in kept 90 days, and five roles with 11 granular permissions.",
         },
         {
           title: "Row-level isolation & hash-chained audit",
@@ -271,7 +271,7 @@ export const en: Dict = {
       items: [
         {
           q: "Where are our documents stored?",
-          a: "On your servers. Repody installs in your infrastructure (one server or a Kubernetes cluster) with its PostgreSQL database, S3-compatible object storage and model server. No document is sent to a third-party service.",
+          a: "On your servers. Repody installs in your infrastructure (one server or a Kubernetes cluster) with its PostgreSQL database, S3-compatible object storage and model server. When installed on your servers, no document is sent to a third-party service.",
         },
         {
           q: "Do we need a GPU?",
@@ -279,7 +279,7 @@ export const en: Dict = {
         },
         {
           q: "Which documents and languages?",
-          a: "PDF, PNG, JPEG and WebP, up to 20 files and 25 MiB total per case/run. Default page caps are 30 pages per run on the hosted stack (configurable up to 99 pages per document); anything above the limit is refused before extraction runs. The model reads French, English and major European languages; the interface is in French and English.",
+          a: "PDF, PNG, JPEG and WebP, up to 20 files and 25 MiB total per case/run. By default, up to 30 pages per document are read on the hosted stack (configurable up to 99); a longer document is sent to review with the number of pages read. The model reads French, English and major European languages; the interface is in French and English.",
         },
         {
           q: "What accuracy should we expect?",
@@ -415,16 +415,12 @@ export const en: Dict = {
             body: "Queue and position, model start, each document's extraction, rules, saving: every step with its duration.",
           },
           {
-            title: "GPU start made visible",
-            body: "When the model was asleep, the step says so and shows the usual duration, instead of a silent wait.",
-          },
-          {
             title: "Documents in parallel",
             body: "A run's documents are extracted at the same time, within the limit set for the model server.",
           },
           {
             title: "Clear limits",
-            body: "Up to 20 files and 25 MiB total per case/run, file type verified from magic bytes (PDF, PNG, JPEG, WebP), and documents above the page limit refused before extraction is billed.",
+            body: "Up to 20 files and 25 MiB total per case/run, file type verified from magic bytes (PDF, PNG, JPEG, WebP), and documents above the page limit sent to review.",
           },
           {
             title: "Runs that recover",
@@ -460,7 +456,7 @@ export const en: Dict = {
           },
           {
             title: "Truncated pages flagged",
-            body: "If a document exceeds the page limit, the report says how many were read.",
+            body: "If a document exceeds the page limit, it goes to review and the report says how many pages were read.",
           },
           {
             title: "The pages beside the values",
@@ -536,15 +532,15 @@ export const en: Dict = {
         points: [
           {
             title: "PDF revision forensics",
-            body: "Detects incremental saves, post-signature edits, and hidden text changes across every revision of a PDF.",
+            body: "Detects incremental saves, post-signature edits, and hidden text changes between the saved revisions of a PDF.",
           },
           {
             title: "Cryptographic signatures",
-            body: "Verifies embedded PDF and PAdES-LTA signatures and flags broken seals, untrusted alterations, or suspicious fonts.",
+            body: "Verifies embedded PDF signatures and flags broken seals and changes made after signing.",
           },
           {
             title: "Visual tampering & hidden text",
-            body: "Finds whiteout overlays covering existing text, invisible text layers, and visual pixel diffs between revisions.",
+            body: "Finds whiteout overlays covering existing text, and invisible text layers.",
           },
           {
             title: "Image & metadata inspection",
@@ -623,10 +619,6 @@ export const en: Dict = {
             body: "Keyboard navigation, visible focus, checked contrast, reduced motion when your system asks for it.",
           },
           { title: "Mobile", body: "Every page stays usable on a phone." },
-          {
-            title: "Bulk delete",
-            body: "Select several workflows and archive them together, with confirmation.",
-          },
         ],
       },
     ],
@@ -664,7 +656,7 @@ export const en: Dict = {
     meta: {
       title: "Security: identity, RLS isolation, audit chains, supply chain",
       description:
-        "Keycloak 26 OIDC with two-factor for administrators, five roles and 11 permissions, PostgreSQL 18 FORCE RLS, SHA-256 audit hash chains, sandboxed forensics, hardened containers, and five signed images.",
+        "Keycloak 26 OIDC with two-factor for the first administrator, five roles and 11 permissions, PostgreSQL 18 FORCE RLS, SHA-256 audit hash chains, sandboxed forensics, hardened containers, and five signed images.",
     },
     hero: {
       title: "Security is not a product option",
@@ -755,7 +747,7 @@ export const en: Dict = {
         points: [
           {
             title: "Hardened containers",
-            body: "Non-root users, read-only root file systems, no privilege escalation, capped memory for every service.",
+            body: "Non-root users where the image allows it, read-only root file systems for most services, no privilege escalation, capped memory for every service.",
           },
           {
             title: "No public ports",
@@ -895,15 +887,11 @@ export const en: Dict = {
           },
           {
             title: "Sharp pages, image second-read",
-            body: "PDF pages render at 170 DPI and small photos are upscaled to 3 megapixels. Images are read twice by default (configurable to all documents) so disagreements trigger review. Page caps default to 30 per run on the hosted stack (configurable up to 99 per document).",
+            body: "PDF pages render at 170 DPI and small photos are upscaled to 3 megapixels. Images are read twice by default (configurable to all documents) so disagreements trigger review. Page caps default to 30 per document on the hosted stack (configurable up to 99).",
           },
           {
             title: "GPU on demand",
             body: "In managed mode, the GPU switches off after ten minutes without requests and resumes from a memory snapshot in seconds; one container at most.",
-          },
-          {
-            title: "Start-up announced",
-            body: "Before extracting, the worker checks whether the model is awake; if not, the run shows “GPU waking up”.",
           },
           {
             title: "Measured",
@@ -951,7 +939,7 @@ export const en: Dict = {
           },
           {
             title: "Traces",
-            body: "OpenTelemetry from the API to the workers, collected by an OpenTelemetry Collector.",
+            body: "OpenTelemetry from the API to the workers, sent to the OTLP endpoint you configure.",
           },
           {
             title: "Logs, errors and alerts",

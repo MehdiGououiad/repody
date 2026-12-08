@@ -170,11 +170,11 @@ export const fr = {
       items: [
         {
           title: "Vos données restent chez vous",
-          body: "Base de données, stockage et modèle tournent dans votre réseau. Aucune donnée n'est envoyée à un tiers.",
+          body: "Base de données, stockage et modèle tournent dans votre réseau : aucun document n'en sort.",
         },
         {
           title: "Votre SSO, vos rôles",
-          body: "OpenID Connect avec Keycloak, PKCE S256, double authentification pour les administrateurs, chaque connexion conservée 90 jours, et cinq rôles aux 11 permissions précises.",
+          body: "OpenID Connect avec Keycloak, PKCE S256, double authentification obligatoire pour le premier administrateur, chaque connexion conservée 90 jours, et cinq rôles aux 11 permissions précises.",
         },
         {
           title: "Cloisonnement RLS et chaîne d'audit",
@@ -182,7 +182,7 @@ export const fr = {
         },
         {
           title: "Conteneurs durcis",
-          body: "Utilisateurs non root, systèmes de fichiers en lecture seule, aucune élévation de privilèges, mémoire plafonnée.",
+          body: "Utilisateurs non root, systèmes de fichiers en lecture seule pour la plupart des services, aucune élévation de privilèges, mémoire plafonnée.",
         },
         {
           title: "Images signées et vérifiées",
@@ -269,7 +269,7 @@ export const fr = {
       items: [
         {
           q: "Où sont stockés nos documents ?",
-          a: "Sur vos serveurs. Repody s'installe dans votre infrastructure (un serveur ou un cluster Kubernetes) avec sa base PostgreSQL, son stockage objet compatible S3 et son serveur de modèle. Aucun document n'est envoyé à un service tiers.",
+          a: "Sur vos serveurs. Repody s'installe dans votre infrastructure (un serveur ou un cluster Kubernetes) avec sa base PostgreSQL, son stockage objet compatible S3 et son serveur de modèle. Installé sur vos serveurs, aucun document n'est envoyé à un service tiers.",
         },
         {
           q: "Faut-il un GPU ?",
@@ -277,7 +277,7 @@ export const fr = {
         },
         {
           q: "Quels documents et quelles langues ?",
-          a: "PDF, PNG, JPEG et WebP, jusqu'à 20 fichiers et 25 Mio au total par dossier/exécution. Le plafond par défaut est de 30 pages par exécution sur la pile hébergée (configurable jusqu'à 99 pages par document) ; tout dépassement est refusé avant facturation. Le modèle lit le français, l'anglais et les principales langues européennes ; l'interface est en français et en anglais.",
+          a: "PDF, PNG, JPEG et WebP, jusqu'à 20 fichiers et 25 Mio au total par dossier/exécution. Par défaut, 30 pages par document au plus sont lues sur la pile hébergée (configurable jusqu'à 99) ; un document plus long part en revue avec le nombre de pages lues. Le modèle lit le français, l'anglais et les principales langues européennes ; l'interface est en français et en anglais.",
         },
         {
           q: "Quelle précision attendre ?",
@@ -413,16 +413,12 @@ export const fr = {
             body: "File d'attente et position, démarrage du modèle, extraction de chaque document, règles, enregistrement : chaque étape avec sa durée.",
           },
           {
-            title: "Démarrage du GPU visible",
-            body: "Quand le modèle était en veille, l'étape le dit et indique la durée habituelle, au lieu d'une attente muette.",
-          },
-          {
             title: "Documents en parallèle",
             body: "Les documents d'une exécution sont extraits en même temps, dans la limite fixée pour le serveur de modèle.",
           },
           {
             title: "Limites claires",
-            body: "Jusqu'à 20 fichiers et 25 Mio au total par dossier/exécution, type vérifié par octets magiques (PDF, PNG, JPEG, WebP), et tout document dépassant la limite de pages refusé avant facturation.",
+            body: "Jusqu'à 20 fichiers et 25 Mio au total par dossier/exécution, type vérifié par octets magiques (PDF, PNG, JPEG, WebP), et tout document dépassant la limite de pages envoyé en revue.",
           },
           {
             title: "Des exécutions qui reprennent",
@@ -458,7 +454,7 @@ export const fr = {
           },
           {
             title: "Pages tronquées signalées",
-            body: "Si un document dépasse la limite de pages, le rapport indique combien ont été lues.",
+            body: "Si un document dépasse la limite de pages, il part en revue et le rapport indique combien de pages ont été lues.",
           },
           {
             title: "Les pages à côté des valeurs",
@@ -534,15 +530,15 @@ export const fr = {
         points: [
           {
             title: "Forensique des révisions PDF",
-            body: "Détecte les sauvegardes incrémentales, modifications post-signature et altérations cachées sur chaque révision PDF.",
+            body: "Détecte les sauvegardes incrémentales, modifications post-signature et altérations cachées entre les révisions enregistrées d'un PDF.",
           },
           {
             title: "Signatures cryptographiques",
-            body: "Vérifie les signatures PDF et PAdES-LTA embarquées et signale sceaux rompus, modifications non fiables ou polices suspectes.",
+            body: "Vérifie les signatures PDF embarquées et signale les sceaux rompus et les modifications faites après signature.",
           },
           {
             title: "Masquage visuel et texte caché",
-            body: "Repère les recouvrements blancs masquant du texte, les couches invisibles et les différences visuelles entre révisions.",
+            body: "Repère les recouvrements blancs masquant du texte et les couches de texte invisibles.",
           },
           {
             title: "Inspection d'images et métadonnées",
@@ -621,10 +617,6 @@ export const fr = {
             body: "Navigation au clavier, focus visible, contrastes vérifiés, mouvements réduits si votre système le demande.",
           },
           { title: "Mobile", body: "Toutes les pages restent utilisables sur un téléphone." },
-          {
-            title: "Suppression groupée",
-            body: "Sélectionnez plusieurs workflows et archivez-les ensemble, avec confirmation.",
-          },
         ],
       },
     ],
@@ -663,7 +655,7 @@ export const fr = {
     meta: {
       title: "Sécurité : identité, isolation RLS, chaînes d'audit, chaîne logicielle",
       description:
-        "OIDC Keycloak 26 avec double authentification pour les administrateurs, cinq rôles et 11 permissions, PostgreSQL 18 FORCE RLS, chaîne d'audit SHA-256, forensique en bac à sable, conteneurs durcis et cinq images signées.",
+        "OIDC Keycloak 26 avec double authentification pour le premier administrateur, cinq rôles et 11 permissions, PostgreSQL 18 FORCE RLS, chaîne d'audit SHA-256, forensique en bac à sable, conteneurs durcis et cinq images signées.",
     },
     hero: {
       title: "La sécurité n'est pas une option du produit",
@@ -754,7 +746,7 @@ export const fr = {
         points: [
           {
             title: "Conteneurs durcis",
-            body: "Utilisateurs non root, système de fichiers racine en lecture seule, aucune élévation de privilèges, mémoire plafonnée pour chaque service.",
+            body: "Utilisateurs non root quand l'image le permet, système de fichiers racine en lecture seule pour la plupart des services, aucune élévation de privilèges, mémoire plafonnée pour chaque service.",
           },
           {
             title: "Aucun port public",
@@ -894,15 +886,11 @@ export const fr = {
           },
           {
             title: "Pages nettes, double lecture des images",
-            body: "Les pages PDF sont rendues à 170 DPI et les petites photos agrandies à 3 mégapixels. Les images sont relues deux fois par défaut (configurable pour tous les documents) afin d'envoyer toute divergence en revue. Le plafond par défaut est de 30 pages par exécution sur la pile hébergée (configurable jusqu'à 99 par document).",
+            body: "Les pages PDF sont rendues à 170 DPI et les petites photos agrandies à 3 mégapixels. Les images sont relues deux fois par défaut (configurable pour tous les documents) afin d'envoyer toute divergence en revue. Le plafond par défaut est de 30 pages par document sur la pile hébergée (configurable jusqu'à 99).",
           },
           {
             title: "GPU à la demande",
             body: "En mode managé, le GPU s'éteint après dix minutes sans requête et repart d'un instantané mémoire en quelques secondes ; un seul conteneur au plus.",
-          },
-          {
-            title: "Démarrage annoncé",
-            body: "Avant d'extraire, le worker vérifie si le modèle est éveillé ; sinon l'exécution affiche « Démarrage du GPU ».",
           },
           {
             title: "Mesuré",
@@ -950,7 +938,7 @@ export const fr = {
           },
           {
             title: "Traces",
-            body: "OpenTelemetry de l'API aux workers, collectées par un OpenTelemetry Collector.",
+            body: "OpenTelemetry de l'API aux workers, envoyées au point OTLP que vous configurez.",
           },
           {
             title: "Journaux, erreurs et alertes",
