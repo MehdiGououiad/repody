@@ -1,7 +1,7 @@
 """Turn findings into a review decision. Nothing is rejected automatically.
 
 Fraud decides whether a person should look: the codes in ``REVIEW_CODES`` (a broken signature, a
-change after signing, text that changed between saved versions, opaque whiteout over text, image
+change after signing, text that changed between saved versions, opaque whiteout or an annotation over text, image
 timestamp paradoxes) and a document it could not fully inspect (``NOT_INSPECTED``: another file
 type, encrypted, over a size limit, unreadable, unverified signature, unreadable revision) send it
 to review. Everything else, JavaScript, attached files, and editor metadata included, is context
@@ -45,6 +45,7 @@ REVIEW_CODES = NOT_INSPECTED | frozenset(
         "PDF_REVISION_TEXT_ALTERED",
         "PDF_REVISION_AMOUNT_ALTERED",
         "PDF_TEXT_COVERED",
+        "PDF_ANNOTATION_OVER_TEXT",
         "PDF_HIDDEN_TEXT",
         "IMAGE_TIMESTAMP_PARADOX",
     }
