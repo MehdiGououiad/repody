@@ -4,10 +4,12 @@ from functools import lru_cache
 from typing import Literal
 
 from pydantic import NonNegativeInt, PositiveFloat, PositiveInt, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
+
+from repody_common.storage import S3Settings
 
 
-class IdpWorkerSettings(BaseSettings):
+class IdpWorkerSettings(S3Settings):
     """Configuration for stateless IDP extraction workers (ADR 014, ADR 015)."""
 
     model_config = SettingsConfigDict(
@@ -21,12 +23,6 @@ class IdpWorkerSettings(BaseSettings):
     debug: bool = False
 
     # Object storage (SeaweedFS / S3)
-    s3_endpoint_url: str = "http://localhost:8333"
-    s3_region: str = "us-east-1"
-    s3_access_key: str = "repody"
-    s3_secret_key: SecretStr = SecretStr("")
-    s3_bucket: str = "audit-documents"
-    s3_source_buckets: str = ""
 
     # Inference (OpenAI-compatible vLLM on Modal or local llama-server)
     inference_base_url: str = "http://localhost:8081/v1"

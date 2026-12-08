@@ -3,11 +3,13 @@
 import asyncio
 from collections.abc import Iterable
 from contextlib import closing
-from typing import Any
+from typing import Any, Self
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings
 
 MISSING_BUCKET_CODES = frozenset({"404", "NoSuchBucket"})
 MISSING_OBJECT_CODES = frozenset({"404", "NoSuchKey", "NoSuchBucket", "NotFound"})
@@ -48,8 +50,31 @@ def _read_limited_body(response: dict[str, Any], max_bytes: int | None) -> bytes
         return data
 
 
+class S3Settings(BaseSettings):
+    """The S3 fields every service's settings share: each service subclasses it with its own env
+    prefix (``REPODY_CORE_``, ``AUDIT_``, ``FRAUD_``)."""
+
+    s3_endpoint_url: str = "http://localhost:8333"
+    s3_region: str = "us-east-1"
+    s3_access_key: str = "repody"
+    s3_secret_key: SecretStr = SecretStr("")
+    s3_bucket: str = "audit-documents"
+    s3_source_buckets: str = ""  # comma-separated buckets this service may also read
+
+
 class S3ObjectStore:
     """Thread-safe boto3 S3 wrapper running blocking calls in ``asyncio.to_thread``."""
+
+    @classmethod
+    def from_settings(cls, settings: S3Settings) -> Self:
+        return cls(
+            endpoint_url=settings.s3_endpoint_url,
+            region=settings.s3_region,
+            access_key=settings.s3_access_key,
+            secret_key=settings.s3_secret_key.get_secret_value(),
+            bucket=settings.s3_bucket,
+            source_buckets=settings.s3_source_buckets.split(","),
+        )
 
     def __init__(
         self,
