@@ -265,6 +265,8 @@ jobs:
             echo "::notice::${TARGET} has no tester account: no smoke test (deploy/vps/README.md, \"Tools\")"
             exit 0
           fi
+          # Idempotent: (re)creates repody-tester with the .env secret, e.g. after a fresh realm import.
+          remote "cd ${DIR} && sh tools/setup-tester-client.sh" | grep -v '^{' || true
           remote "cd ${DIR} && export TESTER_CLIENT_SECRET=\$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-) \
             && docker compose -p ${PROJECT} --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET core-api python - < tools/smoke_test.py" \
             | grep -v '^{'
