@@ -46,8 +46,11 @@ def setup_observability(
         wrapper_class=structlog.make_filtering_bound_logger(level),
         cache_logger_on_first_use=True,
     )
+    # structlog's dict_tracebacks includes each frame's local variables: those can hold document
+    # text, so JSON logs (shipped to Loki) keep the frames and drop the locals.
+    no_locals = structlog.tracebacks.ExceptionDictTransformer(show_locals=False)
     renderers: list[structlog.types.Processor] = (
-        [structlog.processors.dict_tracebacks, structlog.processors.JSONRenderer()]
+        [structlog.processors.ExceptionRenderer(no_locals), structlog.processors.JSONRenderer()]
         if log_json
         else [structlog.dev.ConsoleRenderer()]
     )
