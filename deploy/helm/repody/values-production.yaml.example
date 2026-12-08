@@ -6,12 +6,12 @@
 #   REPODY_CORE_DATABASE_URL          postgresql+asyncpg://repody_core_app:…@postgres-rw.repody-data.svc:5432/repody_core
 #   REPODY_CORE_MIGRATOR_DATABASE_URL DDL owner for pre-upgrade Job (set migrations.database.secretKey to REPODY_CORE_DATABASE_URL only if using a single role)
 #   HATCHET_CLIENT_TOKEN              a Hatchet API token
-#   AUDIT_S3_ACCESS_KEY               AUDIT_S3_SECRET_KEY
+#   IDP_S3_ACCESS_KEY               IDP_S3_SECRET_KEY
 #   AUTH_SECRET                       (openssl rand -base64 32)
 #   AUTH_KEYCLOAK_CLIENT_SECRET
 #   KEYCLOAK_ADMIN_CLIENT_SECRET      (optional, for Admin tenant/member management)
 #   TURNSTILE_SECRET                  (optional, when public access requests are enabled)
-#   AUDIT_INFERENCE_API_KEY           (optional, when inference endpoint requires a bearer token)
+#   IDP_INFERENCE_API_KEY           (optional, when inference endpoint requires a bearer token)
 #   REPODY_LICENSE_TOKEN              (optional, offline Ed25519 license JWT)
 #   REPODY_LICENSE_PUBLIC_KEY         (optional, offline Ed25519 public key PEM)
 #   BUGSINK_DSN                       (optional)
@@ -57,17 +57,17 @@ existingSecret: repody-runtime-secrets
 #     secretKey: uri
 
 config:
-  AUDIT_DEPLOYMENT_ENVIRONMENT: production
-  AUDIT_OIDC_ENABLED: "true"
-  AUDIT_OIDC_ISSUER: https://auth.example.com/realms/repody
-  AUDIT_OIDC_AUDIENCE: repody-api
-  AUDIT_S3_ENDPOINT_URL: https://s3.example.com
-  AUDIT_S3_BUCKET: audit-documents
-  AUDIT_INFERENCE_BASE_URL: https://vlm.example.com/v1
-  AUDIT_INFERENCE_MODEL: nuextract3-q8_0
-  AUDIT_INFERENCE_TIMEOUT_SECONDS: "180"
-  AUDIT_RUN_TIMEOUT_MINUTES: "5"
-  AUDIT_LOG_JSON: "true"
+  IDP_DEPLOYMENT_ENVIRONMENT: production
+  REPODY_OIDC_ENABLED: "true"
+  REPODY_OIDC_ISSUER: https://auth.example.com/realms/repody
+  REPODY_OIDC_AUDIENCE: repody-api
+  IDP_S3_ENDPOINT_URL: https://s3.example.com
+  IDP_S3_BUCKET: audit-documents
+  IDP_INFERENCE_BASE_URL: https://vlm.example.com/v1
+  IDP_INFERENCE_MODEL: nuextract3-q8_0
+  IDP_INFERENCE_TIMEOUT_SECONDS: "180"
+  IDP_RUN_TIMEOUT_MINUTES: "5"
+  IDP_LOG_JSON: "true"
 
 web:
   keycloakClientId: repody-web

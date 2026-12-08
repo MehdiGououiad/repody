@@ -10,7 +10,7 @@ export function keycloakIssuer(): string | undefined {
 /** Sign-in is on when Keycloak and the session secret are set, unless explicitly disabled. */
 export function isOidcEnabled(): boolean {
   return Boolean(
-    process.env.AUDIT_OIDC_ENABLED !== "false" &&
+    process.env.REPODY_OIDC_ENABLED !== "false" &&
     keycloakIssuer() &&
     process.env.AUTH_KEYCLOAK_ID?.trim() &&
     process.env.BETTER_AUTH_SECRET?.trim(),

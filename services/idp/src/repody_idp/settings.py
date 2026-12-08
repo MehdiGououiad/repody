@@ -1,4 +1,4 @@
-"""Environment settings for the ``repody-idp`` Hatchet worker (``AUDIT_*``)."""
+"""Environment settings for the ``repody-idp`` Hatchet worker (``IDP_*``)."""
 
 from functools import lru_cache
 from typing import Literal
@@ -13,7 +13,7 @@ class IdpWorkerSettings(S3Settings):
     """Configuration for stateless IDP extraction workers (ADR 014, ADR 015)."""
 
     model_config = SettingsConfigDict(
-        env_prefix="AUDIT_",
+        env_prefix="IDP_",
         env_file=".env",
         extra="ignore",
     )

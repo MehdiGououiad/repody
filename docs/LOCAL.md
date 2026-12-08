@@ -23,7 +23,7 @@ and Linux. Every command: [COMMANDS.md](./COMMANDS.md).
    Then set `LLAMACPP_MODEL` and `LLAMACPP_MMPROJ` in `deploy/llamacpp/paths.local.env`.
 
 `bun run platform` sends local IDP extraction to `:8081` on the host
-(`host.docker.internal:8081/v1`) unless `AUDIT_INFERENCE_BASE_URL` is set in `.env.platform.local`.
+(`host.docker.internal:8081/v1`) unless `IDP_INFERENCE_BASE_URL` is set in `.env.platform.local`.
 No GPU here? Run llama-server on another machine and forward its port to the host's `:8081` (for
 example `ssh -L 8081:localhost:8081 gpu-box`), then start with `--no-nuextract`. Without a model,
 everything but extraction works.

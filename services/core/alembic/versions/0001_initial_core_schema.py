@@ -66,7 +66,7 @@ def upgrade() -> None:
         sa.Column("case_id", sa.String(), nullable=False),
         sa.Column(
             "module",
-            sa.Enum("core", "idp", "fraud", "operator", name="modulesource", native_enum=False),
+            sa.Enum("core", "idp", "fraud", name="modulesource", native_enum=False),
             nullable=False,
         ),
         sa.Column(
@@ -271,7 +271,7 @@ def upgrade() -> None:
         sa.Column("account_id", sa.String(), nullable=False),
         sa.Column(
             "module",
-            sa.Enum("core", "idp", "fraud", "operator", name="modulesource", native_enum=False),
+            sa.Enum("core", "idp", "fraud", name="modulesource", native_enum=False),
             nullable=False,
         ),
         sa.Column("unit_kind", sa.String(), nullable=False),

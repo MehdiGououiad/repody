@@ -16,5 +16,5 @@ kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "repody.fullname
 Runtime credentials come from Secret {{ .Values.existingSecret | quote }}; settings from
 ConfigMap {{ include "repody.fullname" . }}-config.
 {{- if .Values.modules.idp.enabled }}
-IDP inference runs outside this chart: AUDIT_INFERENCE_BASE_URL = {{ index .Values.config "AUDIT_INFERENCE_BASE_URL" }}
+IDP inference runs outside this chart: IDP_INFERENCE_BASE_URL = {{ index .Values.config "IDP_INFERENCE_BASE_URL" }}
 {{- end }}

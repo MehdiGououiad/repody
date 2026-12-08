@@ -31,7 +31,7 @@ _CHECKS = (
         "status IN ('waiting_maker', 'waiting_checker', 'approved', 'rejected', "
         "'returned_to_maker')",
     ),
-    ("ck_artifacts_module", "artifacts", "module IN ('core', 'idp', 'fraud', 'operator')"),
+    ("ck_artifacts_module", "artifacts", "module IN ('core', 'idp', 'fraud')"),
 )
 
 

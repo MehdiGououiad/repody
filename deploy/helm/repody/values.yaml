@@ -42,8 +42,8 @@ images:
 # Secret holding runtime credentials (create via External Secrets / Vault / SOPS):
 #   REPODY_CORE_DATABASE_URL (NOBYPASSRLS app role),
 #   REPODY_CORE_MIGRATOR_DATABASE_URL (optional DDL owner; falls back to REPODY_CORE_DATABASE_URL),
-#   HATCHET_CLIENT_TOKEN, AUDIT_S3_ACCESS_KEY, AUDIT_S3_SECRET_KEY,
-#   AUTH_SECRET, AUTH_KEYCLOAK_CLIENT_SECRET, and optionally AUDIT_INFERENCE_API_KEY, BUGSINK_DSN,
+#   HATCHET_CLIENT_TOKEN, IDP_S3_ACCESS_KEY, IDP_S3_SECRET_KEY,
+#   AUTH_SECRET, AUTH_KEYCLOAK_CLIENT_SECRET, and optionally IDP_INFERENCE_API_KEY, BUGSINK_DSN,
 #   KEYCLOAK_ADMIN_CLIENT_SECRET, TURNSTILE_SECRET, REPODY_LICENSE_TOKEN, REPODY_LICENSE_PUBLIC_KEY.
 existingSecret: repody-runtime-secrets
 
@@ -56,25 +56,25 @@ license:
 
 # Non-secret settings, rendered into the ConfigMap as-is (deploy/ENV.md).
 config:
-  AUDIT_DEPLOYMENT_ENVIRONMENT: production
-  AUDIT_OIDC_ENABLED: "true"
-  AUDIT_OIDC_ISSUER: https://auth.example.com/realms/repody
-  AUDIT_OIDC_AUDIENCE: repody-api
-  AUDIT_S3_ENDPOINT_URL: https://s3.example.com
-  AUDIT_S3_BUCKET: audit-documents
-  AUDIT_INFERENCE_BASE_URL: https://vlm.example.com/v1
-  AUDIT_INFERENCE_MODEL: nuextract3-q8_0
-  AUDIT_LOG_JSON: "true"
-  # AUDIT_TENANCY: shared
-  # AUDIT_KEYCLOAK_INTERNAL_ISSUER: http://keycloak.keycloak.svc:8080/realms/repody
-  # AUDIT_OIDC_JWKS_URL: http://keycloak.keycloak.svc:8080/realms/repody/protocol/openid-connect/certs
-  # AUDIT_CREDITS_ENFORCED: "false"
-  # AUDIT_ACCESS_REQUESTS_ENABLED: "false"
-  # AUDIT_ACCESS_REQUEST_ORIGIN: https://repody.com
-  # AUDIT_INFERENCE_CONCURRENCY: "1"
-  # AUDIT_INFERENCE_CONTEXT_TOKENS: "131072"
-  # AUDIT_SECOND_READ: "images"
-  # AUDIT_MAX_PAGES_PER_DOCUMENT: "99"
+  IDP_DEPLOYMENT_ENVIRONMENT: production
+  REPODY_OIDC_ENABLED: "true"
+  REPODY_OIDC_ISSUER: https://auth.example.com/realms/repody
+  REPODY_OIDC_AUDIENCE: repody-api
+  IDP_S3_ENDPOINT_URL: https://s3.example.com
+  IDP_S3_BUCKET: audit-documents
+  IDP_INFERENCE_BASE_URL: https://vlm.example.com/v1
+  IDP_INFERENCE_MODEL: nuextract3-q8_0
+  IDP_LOG_JSON: "true"
+  # REPODY_TENANCY: shared
+  # REPODY_KEYCLOAK_INTERNAL_ISSUER: http://keycloak.keycloak.svc:8080/realms/repody
+  # REPODY_OIDC_JWKS_URL: http://keycloak.keycloak.svc:8080/realms/repody/protocol/openid-connect/certs
+  # REPODY_CREDITS_ENFORCED: "false"
+  # REPODY_ACCESS_REQUESTS_ENABLED: "false"
+  # REPODY_ACCESS_REQUEST_ORIGIN: https://repody.com
+  # IDP_INFERENCE_CONCURRENCY: "1"
+  # IDP_INFERENCE_CONTEXT_TOKENS: "131072"
+  # IDP_SECOND_READ: "images"
+  # IDP_MAX_PAGES_PER_DOCUMENT: "99"
   # HATCHET_CLIENT_HOST_PORT: hatchet-engine.hatchet.svc:7070
   # HATCHET_CLIENT_SERVER_URL: http://hatchet-api.hatchet.svc:8080
   # HATCHET_CLIENT_TLS_STRATEGY: none
@@ -99,8 +99,8 @@ core:
     endpointUrl: ""
     region: us-east-1
     existingSecret: ""
-    accessKeySecretKey: AUDIT_S3_ACCESS_KEY
-    secretKeySecretKey: AUDIT_S3_SECRET_KEY
+    accessKeySecretKey: IDP_S3_ACCESS_KEY
+    secretKeySecretKey: IDP_S3_SECRET_KEY
   database:
     existingSecret: ""
     secretKey: REPODY_CORE_DATABASE_URL
@@ -127,7 +127,7 @@ core:
 worker:
   replicas: 2
   concurrency: 1
-  # Above config.AUDIT_RUN_TIMEOUT_MINUTES (5 minutes default): a rollout lets a run finish.
+  # Above config.IDP_RUN_TIMEOUT_MINUTES (5 minutes default): a rollout lets a run finish.
   terminationGracePeriodSeconds: 330
   resources:
     requests: { cpu: 250m, memory: 768Mi, ephemeral-storage: 128Mi }
@@ -143,8 +143,8 @@ fraud:
     region: us-east-1
     bucket: fraud-artifacts
     existingSecret: ""
-    accessKeySecretKey: AUDIT_S3_ACCESS_KEY
-    secretKeySecretKey: AUDIT_S3_SECRET_KEY
+    accessKeySecretKey: IDP_S3_ACCESS_KEY
+    secretKeySecretKey: IDP_S3_SECRET_KEY
   # Non-secret FRAUD_* tuning overrides (no secrets/passwords/tokens).
   config: {}
   workers:

@@ -437,7 +437,7 @@ Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 | Service                | Limit                                  | Notes                                                                                                        |
 | ---------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `fraud-worker`         | 2 GiB                                  | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                              |
-| `idp-worker`           | 1.5 GiB                                | Renders PDF pages; up to `AUDIT_WORKER_CONCURRENCY` tasks at once                                            |
+| `idp-worker`           | 1.5 GiB                                | Renders PDF pages; up to `IDP_WORKER_CONCURRENCY` tasks at once                                              |
 | `keycloak`             | 1.5 GiB                                | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                                     |
 | `postgres`             | 1 GiB                                  | Postgres 18 (`shared_buffers=256MB`, `effective_cache_size=640MB`, `wal_compression=lz4`, 256 MB `shm_size`) |
 | `core-api`             | 768 MiB                                | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                         |
@@ -450,7 +450,7 @@ Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 | `loki, alloy, grafana` | 1 GiB, 256 MiB, 768 MiB                | Optional `logs` profile                                                                                      |
 | **Total limits**       | **~9.4 GiB** (~12.1 GiB with profiles) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack                                        |
 
-Model calls go to Modal, 4 at a time (`AUDIT_INFERENCE_CONCURRENCY`, matching Modal `MAX_INPUTS`).
+Model calls go to Modal, 4 at a time (`IDP_INFERENCE_CONCURRENCY`, matching Modal `MAX_INPUTS`).
 Every container runs with `no-new-privileges:true` (enforced by `check_compose.py`), and all
 Repody app containers plus `seaweedfs`, `cloudflared`, `loki`, `alloy`, and `bugsink-init` run
 with `cap_drop: [ALL]` and read-only root filesystems.

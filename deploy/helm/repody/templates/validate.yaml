@@ -16,17 +16,14 @@ also needs OIDC and immutable images.
 {{- fail (printf "fraud.config.%s is a credential: put it in the %q Secret, not in fraud.config" $key $.Values.existingSecret) }}
 {{- end }}
 {{- end }}
-{{- if hasKey .Values.config "AUDIT_REQUIRE_CLIENT_GROUP" }}
-{{- fail "config.AUDIT_REQUIRE_CLIENT_GROUP was replaced by config.AUDIT_TENANCY (\"shared\" or \"single\")" }}
-{{- end }}
-{{- with (index .Values.config "AUDIT_TENANCY") }}
+{{- with (index .Values.config "REPODY_TENANCY") }}
 {{- if not (has (toString .) (list "shared" "single")) }}
-{{- fail (printf "config.AUDIT_TENANCY must be shared or single, not %q" (toString .)) }}
+{{- fail (printf "config.REPODY_TENANCY must be shared or single, not %q" (toString .)) }}
 {{- end }}
 {{- end }}
-{{- if has (toString (index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT")) (list "production" "staging") }}
-{{- if ne (toString (index .Values.config "AUDIT_OIDC_ENABLED")) "true" }}
-{{- fail "production and staging require config.AUDIT_OIDC_ENABLED=\"true\"" }}
+{{- if has (toString (index .Values.config "IDP_DEPLOYMENT_ENVIRONMENT")) (list "production" "staging") }}
+{{- if ne (toString (index .Values.config "REPODY_OIDC_ENABLED")) "true" }}
+{{- fail "production and staging require config.REPODY_OIDC_ENABLED=\"true\"" }}
 {{- end }}
 {{- range $name, $image := .Values.images }}
 {{- if and (not $image.digest) (has (toString $image.tag) (list "" "latest")) }}

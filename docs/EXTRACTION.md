@@ -19,12 +19,12 @@ Only wiring and limits; requests follow the model card (`extraction/nuextract.py
 reference: [deploy/ENV.md](../deploy/ENV.md).
 
 ```env
-AUDIT_INFERENCE_BASE_URL=http://127.0.0.1:8081/v1
-AUDIT_INFERENCE_MODEL=nuextract3-q8_0
-AUDIT_INFERENCE_API_KEY=
+IDP_INFERENCE_BASE_URL=http://127.0.0.1:8081/v1
+IDP_INFERENCE_MODEL=nuextract3-q8_0
+IDP_INFERENCE_API_KEY=
 
-AUDIT_INFERENCE_TIMEOUT_SECONDS=180
-AUDIT_MAX_PAGES_PER_DOCUMENT=99            # default: 99
+IDP_INFERENCE_TIMEOUT_SECONDS=180
+IDP_MAX_PAGES_PER_DOCUMENT=99            # default: 99
 ```
 
 ### Local development
@@ -45,11 +45,11 @@ Set the endpoints in the chart's `config` (`deploy/helm/repody/values.yaml`):
 
 ```yaml
 config:
-  AUDIT_INFERENCE_BASE_URL: https://your-inference-host/v1
-  AUDIT_INFERENCE_MODEL: nuextract3-q8_0
+  IDP_INFERENCE_BASE_URL: https://your-inference-host/v1
+  IDP_INFERENCE_MODEL: nuextract3-q8_0
 ```
 
-Put `AUDIT_INFERENCE_API_KEY` in the runtime secret when the endpoint requires auth.
+Put `IDP_INFERENCE_API_KEY` in the runtime secret when the endpoint requires auth.
 
 ### NuExtract3 requests ([model card](https://huggingface.co/numind/NuExtract3), vLLM examples)
 
@@ -62,7 +62,7 @@ Put `AUDIT_INFERENCE_API_KEY` in the runtime secret when the endpoint requires a
 | In-context examples | `developer` messages, input then expected output                                                                                                                                                                                                                    |
 | Markdown            | `chat_template_kwargs.mode: "markdown"`, `enable_thinking: false`, temperature **0.2** (the card's non-thinking mode; its Markdown code example uses 1, which on staging scored 96.1 against 98.4 on 11 hard pages, and 73.9 against 93.8 on a handwritten invoice) |
 
-### Second read (`AUDIT_SECOND_READ`)
+### Second read (`IDP_SECOND_READ`)
 
 The model's misreads depend on the size of the page it sees, and repeat at that size. So each
 document with fields is read twice, at once: as above, and at half those pixels
@@ -82,7 +82,7 @@ read caught 45 of 45 wrong values and sent 2.4 % of right values to review.
 ### Endpoint check
 
 ```bash
-curl -s "$AUDIT_INFERENCE_BASE_URL/models"
+curl -s "$IDP_INFERENCE_BASE_URL/models"
 bun run llamacpp:verify
 ```
 
@@ -102,11 +102,11 @@ Follow the [NuExtract3 guide](https://github.com/numindai/nuextract) - do not ha
 
 ### Troubleshooting (NuExtract)
 
-| Symptom                     | Check                                                                                                                          |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `Repody VLM is unavailable` | Workers reach `$AUDIT_INFERENCE_BASE_URL/models`                                                                               |
-| 401/403                     | `AUDIT_INFERENCE_API_KEY`                                                                                                      |
-| Timeout                     | Raise `AUDIT_RUN_TIMEOUT_MINUTES` and `AUDIT_INFERENCE_TIMEOUT_SECONDS` (≤ run timeout). VPS Compose defaults to 12 min / 600s |
-| Wrong JSON                  | llama-server started with `--jinja`                                                                                            |
-| Truncated output            | Reduce schema size or set page cap                                                                                             |
-| Digits wrong / extra zeros  | Prefer the Q8_0 GGUF; `verbatim-string` + length/location in description                                                       |
+| Symptom                     | Check                                                                                                                      |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `Repody VLM is unavailable` | Workers reach `$IDP_INFERENCE_BASE_URL/models`                                                                             |
+| 401/403                     | `IDP_INFERENCE_API_KEY`                                                                                                    |
+| Timeout                     | Raise `IDP_RUN_TIMEOUT_MINUTES` and `IDP_INFERENCE_TIMEOUT_SECONDS` (≤ run timeout). VPS Compose defaults to 12 min / 600s |
+| Wrong JSON                  | llama-server started with `--jinja`                                                                                        |
+| Truncated output            | Reduce schema size or set page cap                                                                                         |
+| Digits wrong / extra zeros  | Prefer the Q8_0 GGUF; `verbatim-string` + length/location in description                                                   |

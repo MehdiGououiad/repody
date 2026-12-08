@@ -16,10 +16,10 @@ import time
 from pathlib import Path
 
 os.environ.update(
-    AUDIT_INFERENCE_BASE_URL="http://127.0.0.1:8081/v1",
-    AUDIT_INFERENCE_MODEL="nuextract3-q8_0",
-    AUDIT_INFERENCE_TIMEOUT_SECONDS="900",
-    AUDIT_RUN_TIMEOUT_MINUTES="20",
+    IDP_INFERENCE_BASE_URL="http://127.0.0.1:8081/v1",
+    IDP_INFERENCE_MODEL="nuextract3-q8_0",
+    IDP_INFERENCE_TIMEOUT_SECONDS="900",
+    IDP_RUN_TIMEOUT_MINUTES="20",
 )
 
 from repody_common.document_templates import DocumentDef  # noqa: E402

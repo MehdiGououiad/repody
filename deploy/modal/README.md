@@ -136,15 +136,15 @@ or with `modal workspace proxy-tokens create`. The secret is shown only once.
 Set these in the backend's environment (in production, the runtime Secret; never commit the token):
 
 ```bash
-AUDIT_INFERENCE_BASE_URL=https://<workspace>--repody-nuextract-vllm-serve.<region>.modal.run/v1
-AUDIT_INFERENCE_API_KEY=wk-….ws-…         # the token id, a dot, the token secret
-AUDIT_INFERENCE_MODEL=numind/NuExtract3
-AUDIT_MAX_PAGES_PER_DOCUMENT=99
-AUDIT_INFERENCE_CONTEXT_TOKENS=131072
+IDP_INFERENCE_BASE_URL=https://<workspace>--repody-nuextract-vllm-serve.<region>.modal.run/v1
+IDP_INFERENCE_API_KEY=wk-….ws-…         # the token id, a dot, the token secret
+IDP_INFERENCE_MODEL=numind/NuExtract3
+IDP_MAX_PAGES_PER_DOCUMENT=99
+IDP_INFERENCE_CONTEXT_TOKENS=131072
 ```
 
 A request takes at most 99 images (the card's `--limit-mm-per-prompt`), so
-`AUDIT_MAX_PAGES_PER_DOCUMENT=99` cuts a longer PDF to its first 99 pages instead of failing.
+`IDP_MAX_PAGES_PER_DOCUMENT=99` cuts a longer PDF to its first 99 pages instead of failing.
 
 The tighter limit is the context, 131,072 tokens (`--max-model-len`). One token covers 32 × 32
 pixels, so the page sizes are:
@@ -156,7 +156,7 @@ pixels, so the page sizes are:
 | Legal           | ~3,400 | ~33                                                               |
 | A3              | ~5,500 | ~20                                                               |
 
-In-context examples come on top. `AUDIT_INFERENCE_CONTEXT_TOKENS=131072` makes the backend refuse a
+In-context examples come on top. `IDP_INFERENCE_CONTEXT_TOKENS=131072` makes the backend refuse a
 document that would not fit (422, when the run starts), instead of vLLM refusing it on the GPU.
 
 `modal deploy` prints the app's dashboard link. To get the URL itself:
@@ -164,7 +164,7 @@ document that would not fit (422, when the run starts), instead of vLLM refusing
 
 A request that waits through a cold start gets a 303 to its result after 150 s. The openai SDK follows
 it. A start that builds a snapshot takes up to about 8.5 minutes, longer than the backend's defaults
-(`AUDIT_INFERENCE_TIMEOUT_SECONDS=180`, `AUDIT_RUN_TIMEOUT_MINUTES=5`). So after a deploy, wake the GPU
+(`IDP_INFERENCE_TIMEOUT_SECONDS=180`, `IDP_RUN_TIMEOUT_MINUTES=5`). So after a deploy, wake the GPU
 with the check below until it answers. Do it once per GPU type that comes up, or raise both settings,
 to `600` and `12`.
 
@@ -178,7 +178,7 @@ documents, plus the first slow starts after each deploy.
 ## Check it
 
 ```bash
-curl -L -H "Authorization: Bearer $AUDIT_INFERENCE_API_KEY" "$MODAL_URL/v1/models"
+curl -L -H "Authorization: Bearer $IDP_INFERENCE_API_KEY" "$MODAL_URL/v1/models"
 ```
 
 Logs: `modal app logs repody-nuextract --since 1h`. Look for "Creating GPU memory snapshot" and

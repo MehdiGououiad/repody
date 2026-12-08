@@ -8,7 +8,7 @@ export type ModuleManifest = {
   basePath: string;
 };
 
-const VALID_MODULES = new Set<ModuleId>(["idp", "fraud", "operator"]);
+const VALID_MODULES = new Set<ModuleId>(["idp", "fraud"]);
 
 export const PLATFORM_MANIFESTS: readonly ModuleManifest[] = [
   {
