@@ -6,18 +6,15 @@ from functools import cache
 import structlog
 from hatchet_sdk import DesiredWorkerLabel, Hatchet
 from hatchet_sdk.exceptions import IdempotencyCollisionError
-from hatchet_sdk.runnables.workflow import Standalone
 
 from repody_common.contracts import (
     FRAUD_INSPECT_FILE_TASK as FRAUD_INSPECT_FILE_TASK,
 )
 from repody_common.contracts import (
-    IDP_CAPPED_EXTRACT_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
     FourEyesApprovalEvent,
     FraudInspectFileInput,
     FraudInspectFileOutput,
-    IdpCappedExtractDocumentInput,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
@@ -30,7 +27,6 @@ from repody_core.settings import get_settings
 log = structlog.get_logger(__name__)
 
 APPROVAL_DECIDED_EVENT = "approval:decided"
-CREDIT_ADMISSION_LABEL = "core-credit-reservations"
 
 
 @cache
@@ -64,8 +60,6 @@ class HatchetEventPublisher:
             input_validator=PipelineTaskInput,
         )
         labels = [DesiredWorkerLabel(key="pool", value="core", required=True)]
-        if task_input.idp_page_limit is not None:
-            labels.append(DesiredWorkerLabel(key=CREDIT_ADMISSION_LABEL, value=1, required=True))
         try:
             ref = await stub.aio_run_no_wait(task_input, desired_worker_labels=labels)
         except IdempotencyCollisionError as exc:
@@ -93,11 +87,6 @@ class HatchetStageInvoker:
             input_validator=IdpExtractDocumentInput,
             output_validator=IdpExtractDocumentOutput,
         )
-        self._capped_extract_stub = client.stubs.task(
-            name=IDP_CAPPED_EXTRACT_TASK,
-            input_validator=IdpCappedExtractDocumentInput,
-            output_validator=IdpExtractDocumentOutput,
-        )
         self._fraud_inspect_stub = client.stubs.task(
             name=FRAUD_INSPECT_FILE_TASK,
             input_validator=FraudInspectFileInput,
@@ -107,21 +96,7 @@ class HatchetStageInvoker:
     async def extract_documents(
         self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
     ) -> list[IdpExtractDocumentOutput]:
-        capped = [
-            document
-            for document in documents
-            if isinstance(document, IdpCappedExtractDocumentInput)
-        ]
-        if capped:
-            if len(capped) != len(documents):
-                raise ValueError("A stage cannot mix capped and uncapped extraction.")
-            return await self._extract_batch(self._capped_extract_stub, capped, stage_id)
-        return await self._extract_batch(self._extract_stub, documents, stage_id)
-
-    @staticmethod
-    async def _extract_batch[T: IdpExtractDocumentInput](
-        stub: Standalone[T, IdpExtractDocumentOutput], documents: list[T], stage_id: str | None
-    ) -> list[IdpExtractDocumentOutput]:
+        stub = self._extract_stub
         outcomes = await stub.aio_run_many(
             [
                 stub.create_bulk_run_item(

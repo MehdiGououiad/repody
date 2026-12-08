@@ -12,7 +12,6 @@ CONTRACT_VERSION = "1.0"
 
 PIPELINE_WORKFLOW = "pipeline-execute"
 IDP_EXTRACT_DOCUMENT_TASK = "idp.extract_document.v1"
-IDP_CAPPED_EXTRACT_TASK = "idp.extract_document.v2"
 MAX_TASK_PAYLOAD_BYTES = 256 * 1024
 MAX_IDP_REPORT_BYTES = 2 * 1024 * 1024
 FRAUD_INSPECT_FILE_TASK = "fraud.inspect_file.v1"
@@ -149,6 +148,8 @@ class IdpExtractDocumentInput(BaseModel):
     account_id: str | None = None
     source: ArtifactRef
     template: DocumentDef
+    # Pages read at most: Core sets it when the run's credits were reserved for that many pages.
+    page_limit: int | None = Field(default=None, ge=1, le=200)
 
     @model_validator(mode="after")
     def validate_task_input(self) -> Self:
@@ -159,12 +160,6 @@ class IdpExtractDocumentInput(BaseModel):
         if len(self.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
             raise ValueError("The document task exceeds the 256 KiB payload limit.")
         return self
-
-
-class IdpCappedExtractDocumentInput(IdpExtractDocumentInput):
-    """Extraction with a required page limit for a Core credit reservation."""
-
-    page_limit: int = Field(ge=1, le=200)
 
 
 class IdpDocumentExtraction(BaseModel):

@@ -17,7 +17,6 @@ from repody_common.contracts import (
     FraudInspectFileInput,
     FraudInspectFileOutput,
     FraudSeverity,
-    IdpCappedExtractDocumentInput,
     IdpDocumentContext,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
@@ -460,7 +459,7 @@ async def execute_pipeline_stages(
         elif isinstance(stage, (IdpDocumentsStage, PublishedWorkflowStage)):
             if task_input.idp_page_limit is not None:
                 if begin_extraction is None:
-                    raise RuntimeError("A capped extraction needs a Core credit reservation.")
+                    raise RuntimeError("A page-limited extraction needs a Core credit reservation.")
                 if not await begin_extraction(position):
                     return finish("cancelled")
             later_stages = stages[position + 1 :]
@@ -639,26 +638,18 @@ async def _run_idp_extractions(
 ) -> list[IdpExtractDocumentOutput]:
     case = task_input.case
     by_id = {artifact.artifact_id: artifact for artifact in artifacts}
-    inputs: list[IdpExtractDocumentInput] = [
+    limit = task_input.idp_page_limit
+    inputs = [
         IdpExtractDocumentInput(
-            account_id=case.account_id, source=by_id[entry.artifact_id], template=entry.template
+            account_id=case.account_id,
+            source=(source := by_id[entry.artifact_id]),
+            template=entry.template,
+            page_limit=(
+                None if limit is None else 1 if source.mime_type.startswith("image/") else limit
+            ),
         )
         for entry in stage.documents
     ]
-    if task_input.idp_page_limit is not None:
-        inputs = [
-            IdpCappedExtractDocumentInput(
-                account_id=document.account_id,
-                source=document.source,
-                template=document.template,
-                page_limit=(
-                    1
-                    if document.source.mime_type.startswith("image/")
-                    else task_input.idp_page_limit
-                ),
-            )
-            for document in inputs
-        ]
     return await invoker.extract_documents(inputs, stage_id=stage_id)
 
 

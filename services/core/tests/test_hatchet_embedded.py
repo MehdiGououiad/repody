@@ -98,7 +98,7 @@ async def test_core_workflows_register_cleanly_on_embedded_hatchet() -> None:
             "repody-core-embedded-test",
             slots=2,
             durable_slots=2,
-            labels={"pool": "core", "core-credit-reservations": 1},
+            labels={"pool": "core"},
             workflows=workflows,
         )
         # Registers every workflow against the real Hatchet engine, validating CEL expressions,

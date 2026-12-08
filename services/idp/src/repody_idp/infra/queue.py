@@ -5,9 +5,6 @@ from functools import cache
 from hatchet_sdk import Hatchet
 
 from repody_common.contracts import (
-    IDP_CAPPED_EXTRACT_TASK as IDP_CAPPED_EXTRACT_TASK,
-)
-from repody_common.contracts import (
     IDP_EXTRACT_DOCUMENT_TASK as IDP_EXTRACT_DOCUMENT_TASK,
 )
 

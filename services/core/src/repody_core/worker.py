@@ -42,7 +42,6 @@ from repody_core.domain.hashing import canonical_sha256
 from repody_core.infra import db
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
-    CREDIT_ADMISSION_LABEL,
     PIPELINE_WORKFLOW,
     HatchetEventPublisher,
     HatchetStageInvoker,
@@ -384,10 +383,7 @@ def build_pipeline_workflows(
         name="core.begin_extraction_credit",
         input_validator=ExtractionCreditStart,
         execution_timeout=_DB_HELPER_TIMEOUT,
-        desired_worker_labels=[
-            *core_pool,
-            DesiredWorkerLabel(key=CREDIT_ADMISSION_LABEL, value=1, required=True),
-        ],
+        desired_worker_labels=core_pool,
         retries=2,
     )(begin_extraction_credit)
 
@@ -628,7 +624,7 @@ def main() -> None:
         "repody-core-worker",
         slots=settings.worker_concurrency,
         durable_slots=settings.worker_concurrency,
-        labels={"pool": "core", CREDIT_ADMISSION_LABEL: 1},
+        labels={"pool": "core"},
         workflows=workflows,
         lifespan=lifespan,
     )

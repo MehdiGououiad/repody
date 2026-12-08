@@ -5,7 +5,6 @@ import hashlib
 from repody_common.contracts import (
     MAX_IDP_REPORT_BYTES,
     ArtifactRef,
-    IdpCappedExtractDocumentInput,
     IdpDocumentExtraction,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
@@ -37,10 +36,9 @@ async def extract_source_document(
     """Download, verify, extract, and persist one document's immutable JSON report."""
     settings = get_settings()
     source = payload.source
-    page_limit = payload.page_limit if isinstance(payload, IdpCappedExtractDocumentInput) else None
 
     data = await _read_verified_source(storage, source, max_bytes=settings.max_upload_bytes)
-    fields, meta = await extract(payload.template, data, page_limit=page_limit)
+    fields, meta = await extract(payload.template, data, page_limit=payload.page_limit)
     result = IdpDocumentExtraction(
         fields={field.key: field.value for field in fields},
         meta=meta,

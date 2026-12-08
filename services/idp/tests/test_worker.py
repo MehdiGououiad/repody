@@ -10,11 +10,9 @@ from hatchet_sdk.exceptions import NonRetryableException
 from PIL import Image
 
 from repody_common.contracts import (
-    IDP_CAPPED_EXTRACT_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
     ArtifactRef,
     ExtractionMeta,
-    IdpCappedExtractDocumentInput,
     IdpDocumentExtraction,
     IdpExtractDocumentInput,
 )
@@ -100,7 +98,7 @@ async def test_extract_source_document_persists_immutable_report_and_respects_pa
 
     monkeypatch.setattr("repody_idp.app.extract_document.extract", fake_extract)
     template = DocumentDef(id="inv", schema=[SchemaField(name="total", template_type="number")])
-    payload = IdpCappedExtractDocumentInput(
+    payload = IdpExtractDocumentInput(
         account_id="acc-1", source=src, template=template, page_limit=5
     )
 
@@ -134,9 +132,7 @@ async def test_extract_source_document_sends_to_review_when_pages_were_left_out(
     monkeypatch.setattr("repody_idp.app.extract_document.extract", fake_extract)
     template = DocumentDef(id="inv", schema=[SchemaField(name="total", template_type="number")])
     out = await extract_source_document(
-        IdpCappedExtractDocumentInput(
-            account_id="acc-1", source=src, template=template, page_limit=20
-        ),
+        IdpExtractDocumentInput(account_id="acc-1", source=src, template=template, page_limit=20),
         storage=storage,
     )
     assert out.pages_processed == 20
@@ -242,11 +238,10 @@ def test_worker_registers_v1_and_v2_idp_tasks_with_observability(
     assert config["labels"] == {"pool": "idp"}
     assert config["slots"] == 3
     assert config["lifespan"] is worker.lifespan
-    assert set(config["workflows"]) == {IDP_EXTRACT_DOCUMENT_TASK, IDP_CAPPED_EXTRACT_TASK}
+    assert set(config["workflows"]) == {IDP_EXTRACT_DOCUMENT_TASK}
     task_options = {call.kwargs["name"]: call.kwargs for call in client.task.call_args_list}
     expected_labels = [DesiredWorkerLabel(key="pool", value="idp", required=True)]
     assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["desired_worker_labels"] == expected_labels
-    assert task_options[IDP_CAPPED_EXTRACT_TASK]["desired_worker_labels"] == expected_labels
     assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["concurrency"][0].max_runs == 2
     assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["rate_limits"][0].limit == 10
     client.worker.return_value.start.assert_called_once_with()
