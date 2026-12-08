@@ -34,8 +34,8 @@ It does the following:
    the server to the digests it verified.
 2. Joins your tailnet as an ephemeral `tag:ci` node, signing in with GitHub's OIDC token; no
    Tailscale secret is stored.
-3. Sends `compose.yaml` over Tailscale SSH, stages `.next`, runs `core-migrate`, preserves `.prev`
-   rollback copies, and promotes `release.env` atomically.
+3. Sends `compose.yaml` over Tailscale SSH, stages `.next`, runs `core-migrate`, keeps the running
+   release as `.prev`, and promotes `release.env` atomically.
 4. Pulls with that run's short-lived token, then logs the server out of the registry.
 5. Runs `docker compose up -d --wait`, then checks that the public app answers.
 6. Runs the [smoke test](#tools) when the stack has a tester account.
@@ -203,7 +203,9 @@ deploy creates the databases. Postgres turns healthy and the migrations run firs
 release that is running: a failing migration stops the deploy before any service is recreated,
 so the stack keeps running its previous release. Then SeaweedFS and Hatchet Lite turn healthy,
 `hatchet-token` writes a new Hatchet API token, and Keycloak, the API, the workers, web and
-cloudflared start. The run fails if any health check fails, or if `https://app.example.com` doesn't answer.
+cloudflared start. If a service does not turn healthy, the deploy restores the `.prev` files,
+starts the previous release again (migrations are expand/contract, so it runs on the new schema),
+and fails. The run also fails if `https://app.example.com` doesn't answer.
 
 **Rolling back** is the same thing: run Deploy from the previous version's tag. The migrations are
 forward-only, so check the release notes before going back across a schema change.
