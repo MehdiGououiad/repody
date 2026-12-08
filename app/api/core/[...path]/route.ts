@@ -23,6 +23,13 @@ const ALLOWED_REQUEST_HEADERS = new Set([
   "idempotency-key",
   "x-request-id",
 ]);
+// Public routes are called cross-origin (the marketing site's contact form): Core's CORS
+// middleware needs these to recognize and answer the browser's preflight.
+const PUBLIC_CORS_REQUEST_HEADERS = new Set([
+  "origin",
+  "access-control-request-method",
+  "access-control-request-headers",
+]);
 const HOP_BY_HOP = new Set([
   "connection",
   "keep-alive",
@@ -114,7 +121,10 @@ async function forwardToCore(
       upstreamHeaders.set(lower, value);
     } else if (!oidcEnabled && lower === "x-dev-user") {
       upstreamHeaders.set(lower, value);
-    } else if (publicRoute && lower === "cf-connecting-ip") {
+    } else if (
+      publicRoute &&
+      (lower === "cf-connecting-ip" || PUBLIC_CORS_REQUEST_HEADERS.has(lower))
+    ) {
       upstreamHeaders.set(lower, value);
     }
   }

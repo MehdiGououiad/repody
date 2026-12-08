@@ -74,7 +74,8 @@
         }
       ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${REPODY_APP_URL}/login##http://localhost:3000/login##http://127.0.0.1:3000/login##http://app.repody.local/login"
       }
     },
     {

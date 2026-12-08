@@ -49,7 +49,7 @@ function AccountMenu() {
   const name = account ? (account.name ?? account.email ?? t("account")) : t("devModeBadge");
 
   return (
-    <Menu onAction={(value) => (value === "sign-out" ? void signOutToLogin() : undefined)}>
+    <Menu onAction={(value) => (value === "sign-out" ? signOutToLogin() : undefined)}>
       <MenuTrigger className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-1.5 text-start transition-colors duration-100 hover:bg-hover data-open:bg-hover">
         <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-wash text-2xs font-semibold text-accent-ink">
           {account ? initials(account) : "D"}

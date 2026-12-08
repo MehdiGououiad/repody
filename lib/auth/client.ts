@@ -1,12 +1,13 @@
 "use client";
 
-/** End the session and go to the login page (back to `returnTo` after signing in again). */
-export async function signOutToLogin(returnTo?: string): Promise<void> {
-  await fetch("/api/auth/sign-out", {
-    method: "POST",
-    credentials: "same-origin",
-  }).catch(() => undefined);
-  const login = new URL("/login", window.location.origin);
-  if (returnTo) login.searchParams.set("callbackUrl", returnTo);
-  window.location.assign(login);
+/**
+ * End the session and go to the login page. With `returnTo` (the API refused the token), only the
+ * app's cookies are cleared and sign-in returns there; without it (the user signed out), the
+ * Keycloak session ends too.
+ */
+export function signOutToLogin(returnTo?: string): void {
+  const logout = new URL("/logout", window.location.origin);
+  if (returnTo) logout.searchParams.set("callbackUrl", returnTo);
+  else logout.searchParams.set("sso", "1");
+  window.location.assign(logout);
 }
