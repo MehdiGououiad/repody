@@ -103,7 +103,9 @@ services:
   postgres:
     <<: *hardening
     image: postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
-    # Connections budget: Hatchet 30, Keycloak 20, core-api 14, core-worker 14, Bugsink/backups ~10 <= 120.
+    # Connections budget (max_connections=120): Hatchet 45 (main 30, OLAP 10, pub/sub 5),
+    # Keycloak 20, core-api 14, core-worker 14, core-migrate 2, Bugsink/backups ~10, and 3
+    # reserved for superusers = 108.
     command:
       - postgres
       - -c
@@ -171,7 +173,10 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://hatchet:${HATCHET_DB_PASSWORD:?}@postgres:5432/hatchet?sslmode=disable
+      # Hatchet opens three pools: main, OLAP (defaults to the main size) and pub/sub.
       DATABASE_MAX_CONNS: "30"
+      OLAP_DATABASE_MAX_CONNS: "10"
+      SERVER_MSGQUEUE_PUBSUB_POSTGRES_MAX_CONNS: "5"
       SERVER_MSGQUEUE_KIND: postgres
       SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD: 168h
       SERVER_URL: http://localhost:${HATCHET_DASHBOARD_PORT:-8888}
