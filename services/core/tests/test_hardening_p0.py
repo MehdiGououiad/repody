@@ -11,7 +11,6 @@ from hatchet_sdk import NonRetryableException
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.contracts import (
     ArtifactRef,
@@ -46,10 +45,10 @@ from repody_core.settings import get_settings
 from repody_core.worker import finalize_idp_stage_task
 
 
-async def test_postgres_rls_enforces_tenant_isolation_under_nobyassrls_role(
-    core_store: CoreStore, db_session: AsyncSession
+async def test_postgres_rls_enforces_tenant_isolation_for_core_role(
+    core_store: CoreStore,
 ) -> None:
-    """Verify FORCE ROW LEVEL SECURITY isolates tenants when querying as a NOBYPASSRLS role."""
+    """FORCE ROW LEVEL SECURITY isolates tenants for Core's NOBYPASSRLS role (see conftest)."""
     case_a = await core_store.create_case(
         case_id=new_id("case"),
         actor_sub="alice",
@@ -61,29 +60,7 @@ async def test_postgres_rls_enforces_tenant_isolation_under_nobyassrls_role(
         request=CreateCaseRequest(account_id="client-beta", external_ref="BETA-1"),
     )
 
-    # Create a session-local non-superuser NOBYPASSRLS role and grant table permissions.
-    await db_session.execute(
-        text(
-            """
-            DO $$
-            BEGIN
-                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'repody_rls_probe') THEN
-                    CREATE ROLE repody_rls_probe NOLOGIN NOSUPERUSER NOBYPASSRLS;
-                END IF;
-            END $$;
-            """
-        )
-    )
-    await db_session.execute(
-        text(
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO repody_rls_probe"
-        )
-    )
-    await db_session.commit()
-
     async with db.get_engine().begin() as conn:
-        await conn.execute(text("SET LOCAL ROLE repody_rls_probe"))
-
         # Unset context fails closed (0 rows visible).
         rows = (await conn.execute(text("SELECT id FROM cases"))).scalars().all()
         assert rows == []
