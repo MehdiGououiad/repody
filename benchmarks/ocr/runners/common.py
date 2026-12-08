@@ -54,7 +54,7 @@ def run(model: str, meta: dict, infer: Callable[[Path], str], *, warmup: bool = 
         started = time.perf_counter()
         try:
             text = infer(pdf)
-        except Exception as exc:  # a failed page scores zero; the run goes on
+        except Exception as exc:  # noqa: BLE001 (a failed page scores zero; the run goes on)
             print(f"{pdf.stem}: FAILED {type(exc).__name__}: {exc}", flush=True)
             continue
         timings[pdf.stem] = round(time.perf_counter() - started, 2)

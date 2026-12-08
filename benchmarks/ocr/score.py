@@ -36,7 +36,7 @@ VARIANTS = ("digital", "scan", "lowres", "photo", "fax", "real")
 
 def norm(text: str, lenient: bool = False) -> str:
     text = unicodedata.normalize("NFKC", html.unescape(text)).casefold()
-    text = text.replace("\\", "").replace("’", "'").replace("«", '"').replace("»", '"')
+    text = text.replace("\\", "").replace("\u2019", "'").replace("«", '"').replace("»", '"')
     if lenient:
         text = text.replace(",", ".")
     return re.sub(r"\s+", " ", text).strip()
@@ -53,8 +53,7 @@ def plain(raw: str) -> str:
     text = re.sub(r"<[^>]+>", " ", text)
     text = re.sub(r"(?m)^\s*(#{1,6}|[-*+]\s|>\s)", " ", text)
     text = re.sub(r"\*\*|__|`", "", text)
-    text = re.sub(r"\$+([^$]*)\$+", r"\1", text)  # inline math markers around plain text
-    return text
+    return re.sub(r"\$+([^$]*)\$+", r"\1", text)  # inline math markers around plain text
 
 
 def rows(raw: str, lenient: bool) -> list[list[str]]:
@@ -72,7 +71,8 @@ def rows(raw: str, lenient: bool) -> list[list[str]]:
 def row_found(gold_row: list[str], candidates: list[list[str]], lenient: bool) -> bool:
     cells = [norm(c, lenient) for c in gold_row if c.strip()]
     return any(
-        all(max((fuzz.ratio(c, o) for o in out), default=0) >= THRESHOLD for c in cells) for out in candidates
+        all(max((fuzz.ratio(c, o) for o in out), default=0) >= THRESHOLD for c in cells)
+        for out in candidates
     )
 
 
@@ -82,14 +82,23 @@ def score_page(gold: dict, raw: str, lenient: bool = False) -> dict[str, float |
     values = [v for v in gold["values"] if len(squash(v)) >= 3]
     value_score = sum(squash(v, lenient) in flat for v in values) / len(values) if values else None
     lines = gold["lines"]
-    line_score = sum(fuzz.partial_ratio(norm(line, lenient), text) >= THRESHOLD for line in lines) / len(lines)
+    line_score = sum(
+        fuzz.partial_ratio(norm(line, lenient), text) >= THRESHOLD for line in lines
+    ) / len(lines)
     table_rows = [row for table in gold["tables"] for row in table]
     out_rows = rows(raw, lenient)
     table_score = (
-        sum(row_found(r, out_rows, lenient) for r in table_rows) / len(table_rows) if table_rows else None
+        sum(row_found(r, out_rows, lenient) for r in table_rows) / len(table_rows)
+        if table_rows
+        else None
     )
     parts = [s for s in (value_score, line_score, table_score) if s is not None]
-    return {"values": value_score, "lines": line_score, "tables": table_score, "score": sum(parts) / len(parts)}
+    return {
+        "values": value_score,
+        "lines": line_score,
+        "tables": table_score,
+        "score": sum(parts) / len(parts),
+    }
 
 
 def mean(xs: list[float | None]) -> float | None:
@@ -105,8 +114,16 @@ def main() -> None:
     golds = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(GOLD.glob("*.json"))}
     results = {}
     for model_dir in sorted(p for p in OUT.iterdir() if p.is_dir()):
-        timings = json.loads((model_dir / "timings.json").read_text()) if (model_dir / "timings.json").exists() else {}
-        meta = json.loads((model_dir / "meta.json").read_text()) if (model_dir / "meta.json").exists() else {}
+        timings = (
+            json.loads((model_dir / "timings.json").read_text())
+            if (model_dir / "timings.json").exists()
+            else {}
+        )
+        meta = (
+            json.loads((model_dir / "meta.json").read_text())
+            if (model_dir / "meta.json").exists()
+            else {}
+        )
         strict, lenient = {}, {}
         for page_id, gold in golds.items():
             out = model_dir / f"{page_id}.txt"
@@ -130,7 +147,9 @@ def main() -> None:
             "missing": sum(s["missing"] for s in strict.values()),
             "median_s": statistics.median(timings.values()) if timings else None,
         }
-    (HERE / "results.json").write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
+    (HERE / "results.json").write_text(
+        json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8"
+    )
 
     ranked = sorted(results.items(), key=lambda kv: -(kv[1]["lenient"] or 0))
     heads = ["Digital", "Scan", "Low-res", "Photo", "Fax", "Real"]
@@ -139,7 +158,9 @@ def main() -> None:
         "",
         "Ranked by the lenient score (decimal comma = point). Component and variant columns are lenient.",
         "",
-        "| Model | Lenient | Strict | Values | Lines | Tables | " + " | ".join(heads) + " | s/page | Missing | Runtime |",
+        "| Model | Lenient | Strict | Values | Lines | Tables | "
+        + " | ".join(heads)
+        + " | s/page | Missing | Runtime |",
         "|---" * (9 + len(heads)) + "|",
     ]
     for name, r in ranked:
@@ -152,10 +173,19 @@ def main() -> None:
         )
     real = [p for p in golds if p.endswith("__real")]
     if real:
-        lines += ["", "## Real documents (lenient)", "", "| Page | " + " | ".join(n for n, _ in ranked) + " |",
-                  "|---" * (1 + len(ranked)) + "|"]
+        lines += [
+            "",
+            "## Real documents (lenient)",
+            "",
+            "| Page | " + " | ".join(n for n, _ in ranked) + " |",
+            "|---" * (1 + len(ranked)) + "|",
+        ]
         for page in real:
-            lines.append(f"| {page} | " + " | ".join(pct(r["pages_lenient"][page]["score"]) for _, r in ranked) + " |")
+            lines.append(
+                f"| {page} | "
+                + " | ".join(pct(r["pages_lenient"][page]["score"]) for _, r in ranked)
+                + " |"
+            )
     (HERE / "results.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 

@@ -23,7 +23,14 @@ def infer(pdf) -> str:
     body = {
         "model": "nuextract3-q8_0",
         "temperature": 0.0,
-        "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}}]}],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}}
+                ],
+            }
+        ],
         "chat_template_kwargs": {"mode": "markdown", "enable_thinking": False},
     }
     response = httpx.post(URL, json=body, timeout=900)
@@ -34,6 +41,11 @@ def infer(pdf) -> str:
 # BENCH_NAME / BENCH_RUNTIME label a run on another server setup (see run_vulkan4.sh).
 run(
     os.environ.get("BENCH_NAME", "nuextract3-q8_0"),
-    {"runtime": os.environ.get("BENCH_RUNTIME", "llama.cpp b12098 Vulkan, Q8_0 (Repody's server flags)"), "weights": "numind/NuExtract3-GGUF"},
+    {
+        "runtime": os.environ.get(
+            "BENCH_RUNTIME", "llama.cpp b12098 Vulkan, Q8_0 (Repody's server flags)"
+        ),
+        "weights": "numind/NuExtract3-GGUF",
+    },
     infer,
 )

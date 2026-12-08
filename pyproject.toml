@@ -64,3 +64,8 @@ ban-relative-imports = "all"
 "services/*/tests/**" = ["ARG001", "ARG002", "S101", "S105", "S106"]
 # Settings are read once: the test database URL is set before the first service import.
 "services/*/tests/conftest.py" = ["E402"]
+# Command-line scripts: they report on stdout, build seeded synthetic documents and fetch
+# public sample documents by URL.
+"benchmarks/ocr/**" = ["T201", "S311", "S310"]
+# Modal streams the container's stdout to its logs.
+"deploy/modal/**" = ["T201"]

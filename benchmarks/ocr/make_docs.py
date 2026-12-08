@@ -44,7 +44,9 @@ class Page:
     tables: list[list[list[str]]] = field(default_factory=list)
     y: float = H - 25 * mm
 
-    def text(self, s: str, *, size: float = 10, bold: bool = False, x: float = 20 * mm, gap: float = 5.2) -> None:
+    def text(
+        self, s: str, *, size: float = 10, bold: bool = False, x: float = 20 * mm, gap: float = 5.2
+    ) -> None:
         self.canvas.setFont("Helvetica-Bold" if bold else "Helvetica", size)
         self.canvas.drawString(x, self.y, s)
         self.lines.append(s)
@@ -105,21 +107,49 @@ def eur(v: float, lang: str) -> str:
 
 def invoice(p: Page, rng: random.Random, lang: str) -> None:
     fr = lang == "fr"
-    vendor = rng.choice(["Atelier Moreau SARL", "Boulangerie Lefèvre", "Cabinet Dubois & Associés"]) if fr else rng.choice(["Northwind Supplies Ltd", "Harbor Logistics Inc."])
+    vendor = (
+        rng.choice(["Atelier Moreau SARL", "Boulangerie Lefèvre", "Cabinet Dubois & Associés"])
+        if fr
+        else rng.choice(["Northwind Supplies Ltd", "Harbor Logistics Inc."])
+    )
     number = f"{'FAC' if fr else 'INV'}-2026-{rng.randint(1000, 9999)}"
     p.text(vendor, size=16, bold=True, gap=7)
     p.text("12 rue des Lilas, 69003 Lyon" if fr else "48 King Street, Manchester M2 4LQ")
-    p.pair("SIRET :" if fr else "VAT No:", f"{rng.randint(100, 999)} {rng.randint(100, 999)} {rng.randint(100, 999)} 000{rng.randint(10, 99)}" if fr else f"GB{rng.randint(100000000, 999999999)}")
+    p.pair(
+        "SIRET :" if fr else "VAT No:",
+        f"{rng.randint(100, 999)} {rng.randint(100, 999)} {rng.randint(100, 999)} 000{rng.randint(10, 99)}"
+        if fr
+        else f"GB{rng.randint(100000000, 999999999)}",
+    )
     p.y -= 4 * mm
     p.text("FACTURE" if fr else "INVOICE", size=14, bold=True, gap=7)
     p.pair("Facture n° :" if fr else "Invoice number:", number)
     p.pair("Date :" if fr else "Date:", f"{rng.randint(10, 28)}/0{rng.randint(1, 9)}/2026")
     p.pair("Échéance :" if fr else "Due date:", f"{rng.randint(10, 28)}/1{rng.randint(0, 2)}/2026")
-    p.text("Client : Société Générale de Transport, 5 avenue Foch, 75116 Paris" if fr else "Bill to: Acme Retail Group, 300 Market St, Leeds LS1 6AB")
+    p.text(
+        "Client : Société Générale de Transport, 5 avenue Foch, 75116 Paris"
+        if fr
+        else "Bill to: Acme Retail Group, 300 Market St, Leeds LS1 6AB"
+    )
     p.y -= 3 * mm
     items = rng.sample(
-        ["Maintenance annuelle", "Installation réseau", "Licence logicielle", "Formation (2 jours)", "Audit de sécurité", "Déplacement"]
-        if fr else ["Annual maintenance", "Network installation", "Software licence", "Training (2 days)", "Security audit", "Travel"],
+        [
+            "Maintenance annuelle",
+            "Installation réseau",
+            "Licence logicielle",
+            "Formation (2 jours)",
+            "Audit de sécurité",
+            "Déplacement",
+        ]
+        if fr
+        else [
+            "Annual maintenance",
+            "Network installation",
+            "Software licence",
+            "Training (2 days)",
+            "Security audit",
+            "Travel",
+        ],
         5,
     )
     rows, subtotal = [], 0.0
@@ -128,14 +158,29 @@ def invoice(p: Page, rng: random.Random, lang: str) -> None:
         total = round(qty * unit, 2)
         subtotal += total
         rows.append([item, str(qty), eur(unit, lang), eur(total, lang)])
-    p.table(["Désignation", "Qté", "Prix unitaire HT", "Total HT"] if fr else ["Description", "Qty", "Unit price", "Amount"], rows, [70, 18, 40, 40])
+    p.table(
+        ["Désignation", "Qté", "Prix unitaire HT", "Total HT"]
+        if fr
+        else ["Description", "Qty", "Unit price", "Amount"],
+        rows,
+        [70, 18, 40, 40],
+    )
     tax = round(subtotal * 0.2, 2)
     p.pair("Total HT :" if fr else "Subtotal:", eur(subtotal, lang), x=110 * mm)
     p.pair("TVA 20 % :" if fr else "VAT 20%:", eur(tax, lang), x=110 * mm)
     p.pair("Total TTC :" if fr else "Total due:", eur(subtotal + tax, lang), x=110 * mm)
     p.y -= 6 * mm
-    p.pair("IBAN :" if fr else "IBAN:", f"FR76 3000 {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} 123" if fr else f"GB29 NWBK 6016 1331 {rng.randint(1000, 9999)} {rng.randint(10, 99)}")
-    p.text("Pénalités de retard : trois fois le taux d'intérêt légal." if fr else "Payment terms: 30 days net. Late payments incur interest at 8% above base rate.")
+    p.pair(
+        "IBAN :" if fr else "IBAN:",
+        f"FR76 3000 {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} 123"
+        if fr
+        else f"GB29 NWBK 6016 1331 {rng.randint(1000, 9999)} {rng.randint(10, 99)}",
+    )
+    p.text(
+        "Pénalités de retard : trois fois le taux d'intérêt légal."
+        if fr
+        else "Payment terms: 30 days net. Late payments incur interest at 8% above base rate."
+    )
 
 
 def purchase_order(p: Page, rng: random.Random) -> None:
@@ -146,7 +191,16 @@ def purchase_order(p: Page, rng: random.Random) -> None:
     p.text("Livraison : Entrepôt Nord, 18 chemin du Port, 59140 Dunkerque")
     p.y -= 3 * mm
     rows, total = [], 0.0
-    for ref, label in rng.sample([("TL-204", "Tôle acier 2 mm"), ("VR-118", "Vis inox M8"), ("PR-330", "Profilé alu 40x40"), ("CH-907", "Charnière renforcée"), ("JT-055", "Joint caoutchouc")], 4):
+    for ref, label in rng.sample(
+        [
+            ("TL-204", "Tôle acier 2 mm"),
+            ("VR-118", "Vis inox M8"),
+            ("PR-330", "Profilé alu 40x40"),
+            ("CH-907", "Charnière renforcée"),
+            ("JT-055", "Joint caoutchouc"),
+        ],
+        4,
+    ):
         qty, unit = rng.randint(5, 400), rng.randint(2, 90) + 0.5
         total += qty * unit
         rows.append([f"{ref} {label}", str(qty), eur(unit, "fr"), eur(qty * unit, "fr")])
@@ -158,18 +212,40 @@ def purchase_order(p: Page, rng: random.Random) -> None:
 def bank_statement(p: Page, rng: random.Random) -> None:
     p.text("RELEVÉ DE COMPTE", size=15, bold=True, gap=7)
     p.text("Banque Populaire du Rhône — Agence Bellecour")
-    p.pair("Compte n° :", f"{rng.randint(10000, 99999)} {rng.randint(10000, 99999)} {rng.randint(10000000000, 99999999999)} {rng.randint(10, 99)}")
+    p.pair(
+        "Compte n° :",
+        f"{rng.randint(10000, 99999)} {rng.randint(10000, 99999)} {rng.randint(10000000000, 99999999999)} {rng.randint(10, 99)}",
+    )
     p.pair("Période :", "du 01/10/2026 au 31/10/2026")
     p.y -= 3 * mm
     balance = rng.randint(2000, 9000) + 0.37
     p.pair("Solde initial :", eur(balance, "fr"))
     rows = []
-    labels = ["CB CARREFOUR LYON", "VIR SALAIRE OCTOBRE", "PRLV EDF", "CB SNCF CONNECT", "CHQ 0004521", "VIR LOYER", "CB AMAZON EU", "PRLV FREE MOBILE", "CB PHARMACIE CENTRALE", "VIR REMBOURSEMENT", "FRAIS TENUE DE COMPTE", "CB DECATHLON"]
+    labels = [
+        "CB CARREFOUR LYON",
+        "VIR SALAIRE OCTOBRE",
+        "PRLV EDF",
+        "CB SNCF CONNECT",
+        "CHQ 0004521",
+        "VIR LOYER",
+        "CB AMAZON EU",
+        "PRLV FREE MOBILE",
+        "CB PHARMACIE CENTRALE",
+        "VIR REMBOURSEMENT",
+        "FRAIS TENUE DE COMPTE",
+        "CB DECATHLON",
+    ]
     for day, label in enumerate(rng.sample(labels, 10), start=2):
         amount = rng.randint(5, 900) + rng.choice([0.1, 0.45, 0.99, 0.0])
-        credit = label.startswith("VIR SALAIRE") or label.startswith("VIR REMB")
+        credit = label.startswith(("VIR SALAIRE", "VIR REMB"))
         balance += amount if credit else -amount
-        rows.append([f"{day:02d}/10 {label}", "" if credit else eur(amount, "fr"), eur(amount, "fr") if credit else ""])
+        rows.append(
+            [
+                f"{day:02d}/10 {label}",
+                "" if credit else eur(amount, "fr"),
+                eur(amount, "fr") if credit else "",
+            ]
+        )
     p.table(["Date / Libellé", "Débit", "Crédit"], rows, [100, 34, 34])
     p.pair("Nouveau solde :", eur(balance, "fr"))
 
@@ -180,7 +256,18 @@ def receipt(p: Page, rng: random.Random) -> None:
     p.pair("Ticket", f"n° {rng.randint(100000, 999999)}", x=60 * mm)
     p.y -= 2 * mm
     total = 0.0
-    for name in rng.sample(["LAIT DEMI-ECREME 1L", "PAIN DE CAMPAGNE", "POMMES GALA 1KG", "CAFE MOULU 250G", "YAOURT NATURE X8", "HUILE D'OLIVE 75CL", "RIZ BASMATI 1KG"], 6):
+    for name in rng.sample(
+        [
+            "LAIT DEMI-ECREME 1L",
+            "PAIN DE CAMPAGNE",
+            "POMMES GALA 1KG",
+            "CAFE MOULU 250G",
+            "YAOURT NATURE X8",
+            "HUILE D'OLIVE 75CL",
+            "RIZ BASMATI 1KG",
+        ],
+        6,
+    ):
         price = rng.randint(1, 9) + rng.choice([0.15, 0.49, 0.89, 0.05])
         total += price
         p.canvas.setFont("Courier", 10)
@@ -204,7 +291,10 @@ def form(p: Page, rng: random.Random) -> None:
         ("Date de création :", f"1{rng.randint(0, 9)}/0{rng.randint(1, 9)}/2019"),
         ("Capital social :", eur(rng.randint(10, 500) * 1000, "fr")),
         ("Dirigeant :", "Mme Claire Garnier"),
-        ("Téléphone :", f"04 7{rng.randint(1, 9)} {rng.randint(10, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)}"),
+        (
+            "Téléphone :",
+            f"04 7{rng.randint(1, 9)} {rng.randint(10, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)}",
+        ),
         ("Courriel :", "contact@garnier-transports.fr"),
         ("Chiffre d'affaires 2025 :", eur(rng.randint(200, 9000) * 1000 + 450, "fr")),
     ]:
@@ -222,8 +312,19 @@ def long_invoice(p: Page, rng: random.Random) -> None:
     p.pair("Facture n° :", f"DES-{rng.randint(100000, 999999)}")
     p.pair("Date :", "03/11/2026")
     rows, subtotal = [], 0.0
-    parts = ["Câble R2V 3G2,5", "Disjoncteur 16A", "Gaine ICTA 20mm", "Boîte de dérivation", "Interrupteur va-et-vient",
-             "Prise 2P+T", "Tableau 3 rangées", "Différentiel 40A 30mA", "Spot LED encastré", "Domino 12 bornes", "Goulotte 40x25"]
+    parts = [
+        "Câble R2V 3G2,5",
+        "Disjoncteur 16A",
+        "Gaine ICTA 20mm",
+        "Boîte de dérivation",
+        "Interrupteur va-et-vient",
+        "Prise 2P+T",
+        "Tableau 3 rangées",
+        "Différentiel 40A 30mA",
+        "Spot LED encastré",
+        "Domino 12 bornes",
+        "Goulotte 40x25",
+    ]
     for k in range(22):
         ref = f"{rng.choice('ABCDEFGH')}{rng.randint(1000, 9999)}"
         qty, unit = rng.randint(1, 60), rng.randint(1, 240) + rng.choice([0.15, 0.5, 0.99, 0.0])
@@ -240,24 +341,59 @@ def long_invoice(p: Page, rng: random.Random) -> None:
 def dense_statement(p: Page, rng: random.Random) -> None:
     """A bank statement of 30 operations in 7 pt with no ruling lines."""
     p.text("CRÉDIT MUTUEL DE BRETAGNE - Relevé n° 11", size=12, bold=True, gap=6)
-    p.pair("IBAN :", f"FR76 1558 9{rng.randint(100, 999)} {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} {rng.randint(100, 999)}", size=9)
-    labels = ["CB LECLERC BREST", "PRLV URSSAF", "VIR CLIENT DUPONT", "CB TOTAL ENERGIES", "PRLV ORANGE PRO", "VIR FOURNISSEUR ALBA",
-              "CB METRO QUIMPER", "COMMISSION CB", "VIR CLIENT KERGOAT", "PRLV ASSURANCE AXA"]
+    p.pair(
+        "IBAN :",
+        f"FR76 1558 9{rng.randint(100, 999)} {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} {rng.randint(1000, 9999)} {rng.randint(100, 999)}",
+        size=9,
+    )
+    labels = [
+        "CB LECLERC BREST",
+        "PRLV URSSAF",
+        "VIR CLIENT DUPONT",
+        "CB TOTAL ENERGIES",
+        "PRLV ORANGE PRO",
+        "VIR FOURNISSEUR ALBA",
+        "CB METRO QUIMPER",
+        "COMMISSION CB",
+        "VIR CLIENT KERGOAT",
+        "PRLV ASSURANCE AXA",
+    ]
     rows = []
     for day in range(30):
         label = rng.choice(labels)
         amount = rng.randint(3, 2500) + rng.choice([0.2, 0.47, 0.99, 0.0])
         credit = label.startswith("VIR CLIENT")
-        rows.append([f"{day % 28 + 1:02d}/10 {label}", "" if credit else eur(amount, "fr"), eur(amount, "fr") if credit else ""])
+        rows.append(
+            [
+                f"{day % 28 + 1:02d}/10 {label}",
+                "" if credit else eur(amount, "fr"),
+                eur(amount, "fr") if credit else "",
+            ]
+        )
     p.table(["Opération", "Débit", "Crédit"], rows, [100, 34, 34], size=7, ruled=False)
 
 
 CONTRACT = [
-    ("Article 1 - Objet", "Le présent contrat a pour objet de définir les conditions dans lesquelles le Prestataire assure la maintenance des équipements informatiques du Client."),
-    ("Article 2 - Durée", "Le contrat est conclu pour une durée de trente-six (36) mois à compter du 1er janvier 2027. Il se renouvelle par tacite reconduction pour des périodes de douze mois."),
-    ("Article 3 - Prix", "En contrepartie des prestations, le Client verse une redevance annuelle de 18 450,00 € HT, payable par trimestre à terme échu, soit 4 612,50 € HT par trimestre."),
-    ("Article 4 - Résiliation", "Chaque partie peut résilier le contrat par lettre recommandée avec accusé de réception, moyennant un préavis de trois mois avant l'échéance annuelle."),
-    ("Article 5 - Responsabilité", "La responsabilité du Prestataire est limitée aux dommages directs et ne peut excéder le montant des sommes versées au cours des douze derniers mois."),
+    (
+        "Article 1 - Objet",
+        "Le présent contrat a pour objet de définir les conditions dans lesquelles le Prestataire assure la maintenance des équipements informatiques du Client.",
+    ),
+    (
+        "Article 2 - Durée",
+        "Le contrat est conclu pour une durée de trente-six (36) mois à compter du 1er janvier 2027. Il se renouvelle par tacite reconduction pour des périodes de douze mois.",
+    ),
+    (
+        "Article 3 - Prix",
+        "En contrepartie des prestations, le Client verse une redevance annuelle de 18 450,00 € HT, payable par trimestre à terme échu, soit 4 612,50 € HT par trimestre.",
+    ),
+    (
+        "Article 4 - Résiliation",
+        "Chaque partie peut résilier le contrat par lettre recommandée avec accusé de réception, moyennant un préavis de trois mois avant l'échéance annuelle.",
+    ),
+    (
+        "Article 5 - Responsabilité",
+        "La responsabilité du Prestataire est limitée aux dommages directs et ne peut excéder le montant des sommes versées au cours des douze derniers mois.",
+    ),
 ]
 
 
@@ -301,9 +437,13 @@ def scan(pdf: bytes, rng: random.Random, dpi: int) -> bytes:
     """A photocopy: rasterised at `dpi`, tilted, grey noise, blur, JPEG, wrapped back in a PDF."""
     with pdfium.PdfDocument(pdf) as doc:
         image = doc[0].render(scale=dpi / 72).to_pil().convert("L")
-    image = image.rotate(rng.uniform(-1.8, 1.8), resample=Image.Resampling.BICUBIC, expand=False, fillcolor=255)
+    image = image.rotate(
+        rng.uniform(-1.8, 1.8), resample=Image.Resampling.BICUBIC, expand=False, fillcolor=255
+    )
     noise = np.random.default_rng(rng.randint(0, 2**31)).normal(0, 14, (image.height, image.width))
-    image = Image.fromarray(np.clip(np.asarray(image, dtype=np.float32) * 0.93 + 10 + noise, 0, 255).astype("uint8"))
+    image = Image.fromarray(
+        np.clip(np.asarray(image, dtype=np.float32) * 0.93 + 10 + noise, 0, 255).astype("uint8")
+    )
     image = image.filter(ImageFilter.GaussianBlur(0.6))
     jpeg = io.BytesIO()
     image.save(jpeg, "JPEG", quality=55)
@@ -332,14 +472,30 @@ def photo(pdf: bytes, rng: random.Random) -> bytes:
     desk = Image.new("RGB", (int(w * 1.12), int(h * 1.08)), (92, 74, 58))
     desk.paste(page, (int(w * 0.06), int(h * 0.04)))
     dw, dh = desk.size
-    j = lambda: rng.uniform(0.0, 0.05)  # noqa: E731
-    quad = (dw * j(), dh * j(), dw * j(), dh * (1 - j()), dw * (1 - j()), dh * (1 - j()), dw * (1 - j()), dh * j())
-    shot = desk.transform((int(dw * 0.9), int(dh * 0.9)), Image.Transform.QUAD, quad, Image.Resampling.BICUBIC)
+
+    def j() -> float:
+        return rng.uniform(0.0, 0.05)
+
+    quad = (
+        dw * j(),
+        dh * j(),
+        dw * j(),
+        dh * (1 - j()),
+        dw * (1 - j()),
+        dh * (1 - j()),
+        dw * (1 - j()),
+        dh * j(),
+    )
+    shot = desk.transform(
+        (int(dw * 0.9), int(dh * 0.9)), Image.Transform.QUAD, quad, Image.Resampling.BICUBIC
+    )
     arr = np.asarray(shot, dtype=np.float32)
     yy, xx = np.mgrid[0 : arr.shape[0], 0 : arr.shape[1]]
     light = 0.72 + 0.35 * (xx / arr.shape[1]) * (1 - 0.4 * yy / arr.shape[0])
     arr = arr * light[..., None] * np.array([1.0, 0.96, 0.88])
-    shot = Image.fromarray(np.clip(arr, 0, 255).astype("uint8")).filter(ImageFilter.GaussianBlur(1.1))
+    shot = Image.fromarray(np.clip(arr, 0, 255).astype("uint8")).filter(
+        ImageFilter.GaussianBlur(1.1)
+    )
     return as_pdf(shot, 150, 40)
 
 
@@ -375,7 +531,9 @@ def main() -> None:
             variants[f"{name}__fax"] = fax(buffer.getvalue(), random.Random(f"{name}-fax"))
         for page_id, data in variants.items():
             (DOCS / f"{page_id}.pdf").write_bytes(data)
-            (GOLD / f"{page_id}.json").write_text(json.dumps(gold, ensure_ascii=False, indent=1), encoding="utf-8")
+            (GOLD / f"{page_id}.json").write_text(
+                json.dumps(gold, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
     print(f"{len(list(DOCS.glob('*.pdf')))} pages in {DOCS}")
 
 

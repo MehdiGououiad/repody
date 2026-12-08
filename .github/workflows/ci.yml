@@ -43,8 +43,7 @@ jobs:
               - 'services/core/**'
               - 'services/fraud/**'
               - 'services/idp/**'
-              - 'deploy/scripts/local-platform-env.py'
-              - 'deploy/vps/*.py'
+              - '**/*.py'
               - 'lib/api/core-openapi.json'
               - 'lib/api/catalog.json'
               - 'pyproject.toml'
@@ -147,8 +146,8 @@ jobs:
           rm -rf "$wheels"
       - name: Lint and format check (ruff)
         run: |
-          uv run --no-sync --no-build ruff format --check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud services/idp deploy/scripts/local-platform-env.py deploy/vps/check_compose.py deploy/vps/recreate_changed_configs.py deploy/vps/smoke_test.py
-          uv run --no-sync --no-build ruff check benchmarks/fraud packages/repody-common packages/repody-rules services/core services/fraud services/idp deploy/scripts/local-platform-env.py deploy/vps/check_compose.py deploy/vps/recreate_changed_configs.py deploy/vps/smoke_test.py
+          uv run --no-sync --no-build ruff format --check
+          uv run --no-sync --no-build ruff check
       - name: Typecheck (pyright)
         run: |
           uv run --no-sync --no-build pyright benchmarks/fraud

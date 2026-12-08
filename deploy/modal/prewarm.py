@@ -1,4 +1,4 @@
-# ruff: noqa: T201, S603, S607 - a script: it prints progress and runs the Modal CLI
+# ruff: noqa: S603, S607 - a script: it prints progress and runs the Modal CLI
 """Pre-warm the deployed NuExtract app after a deploy, so the slow starts that build its memory
 snapshots (2-3 per GPU type, one per worker type, https://modal.com/docs/guide/memory-snapshots) happen here and not
 on a client's run.

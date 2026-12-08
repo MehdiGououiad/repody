@@ -4,7 +4,7 @@
 # ///
 """Lenient score of each model on each real document (pages ending in `__real`).
 
-    uv run real_scores.py [model ...]     # default: every model in outputs/
+uv run real_scores.py [model ...]     # default: every model in outputs/
 """
 
 import json
@@ -21,7 +21,11 @@ print("| Model | Mean | " + " | ".join(p.removesuffix("__real") for p in pages) 
 print("|---" * (len(pages) + 3) + "|")
 for model in models:
     folder = HERE / "outputs" / model
-    timings = json.loads((folder / "timings.json").read_text()) if (folder / "timings.json").exists() else {}
+    timings = (
+        json.loads((folder / "timings.json").read_text())
+        if (folder / "timings.json").exists()
+        else {}
+    )
     scores = []
     for page in pages:
         out = folder / f"{page}.txt"
