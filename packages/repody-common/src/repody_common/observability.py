@@ -14,8 +14,10 @@ from uuid import uuid4
 
 import sentry_sdk
 import structlog
+from sentry_sdk.integrations.logging import LoggingIntegration
 
 if TYPE_CHECKING:
+    from sentry_sdk._types import KeyValueCollectionBehaviour
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -70,9 +72,30 @@ def setup_observability(
     if quiet_health_paths and not any(isinstance(f, _QuietHealthChecks) for f in access.filters):
         access.addFilter(_QuietHealthChecks(tuple(quiet_health_paths)))
 
-    # Errors only: tracing is handled by OpenTelemetry when OTEL_SDK_DISABLED=false.
-    # No local variables in reports: document bytes and extracted PII must never leave the service.
-    sentry_sdk.init(environment=deployment_environment, include_local_variables=False)
+    # Errors only: tracing is handled by OpenTelemetry when OTEL_SDK_DISABLED=false, and logs go
+    # to Loki. ERROR log records still become events (SDK 3 no longer enables this by default).
+    # Nothing from a request or a stack frame is sent: document bytes and extracted PII must never
+    # leave the service. https://docs.sentry.io/platforms/python/migration/2.x-to-3.x/
+    off: KeyValueCollectionBehaviour = {"mode": "off"}
+    sentry_sdk.init(
+        environment=deployment_environment,
+        integrations=[
+            LoggingIntegration(breadcrumb_level=logging.INFO, level=None, event_level=logging.ERROR)
+        ],
+        data_collection={
+            "user_info": False,
+            "cookies": off,
+            "http_headers": {"request": off},
+            "http_bodies": [],
+            "url_query_params": off,
+            "graphql": {"document": False, "variables": False},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "queues": False,
+            "stack_frame_variables": False,
+        },
+    )
     if tracing and trace_hatchet:
         _trace_hatchet()
 
