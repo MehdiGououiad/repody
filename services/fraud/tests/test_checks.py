@@ -172,6 +172,11 @@ def test_signatures_trusted_untrusted_and_broken(tmp_path: Path) -> None:
     signed = sign(text_pdf(), cert, key)
     assert [f.code for f in analyze_pdf_signatures(signed)] == ["PDF_SIG_UNTRUSTED_CA"]
     assert analyze_pdf_signatures(signed, trust_store_pem_path=str(cert)) == []
+    (tmp_path / "other").mkdir()
+    other_cert, _ = signing_cert(tmp_path / "other")
+    resigned = analyze_pdf_signatures(signed, trust_store_pem_path=str(other_cert))
+    assert [f.code for f in resigned] == ["PDF_SIG_SIGNER_NOT_TRUSTED"]
+    assert score_findings(resigned, document_type="generic")[2] is True
     broken = signed.replace(b"120.00", b"920.00", 1)
     assert "PDF_SIG_INVALID" in {f.code for f in analyze_pdf_signatures(broken)}
 
