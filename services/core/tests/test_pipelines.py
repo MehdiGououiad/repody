@@ -509,12 +509,12 @@ class _FakeDurableContext:
     async def aio_now(self) -> datetime:
         return self.now
 
-    async def aio_wait_for(self, signal_key: str, condition: Any) -> dict[str, Any]:
+    async def aio_wait_for(self, condition: Any, *, signal_key: str) -> list[Any]:
         self.waits.append((signal_key, condition))
         sleep, _event = condition.conditions
         event = self.events_after.pop(0) if self.events_after else None
         self.now += min(sleep.duration, event) if event is not None else sleep.duration
-        return {}
+        return []
 
 
 class _FakeApprovalReader:

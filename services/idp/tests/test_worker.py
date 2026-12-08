@@ -5,8 +5,8 @@ import io
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from hatchet_sdk import DesiredWorkerLabel
-from hatchet_sdk.exceptions import NonRetryableException
+from hatchet_sdk import DesiredWorkerLabel, WorkerLabel
+from hatchet_sdk.exceptions import NonRetryableError
 from PIL import Image
 
 from repody_common.contracts import (
@@ -162,26 +162,26 @@ async def test_worker_maps_permanent_errors_to_non_retryable_and_keeps_5xx_retry
     storage = InMemoryReportStorage()
     monkeypatch.setattr(worker, "get_s3_storage", lambda: storage)
 
-    # Missing S3 object -> NonRetryableException
-    with pytest.raises(NonRetryableException):
+    # Missing S3 object -> NonRetryableError
+    with pytest.raises(NonRetryableError):
         await worker._run_extraction(payload)
 
-    # PermanentExtractionError -> NonRetryableException
+    # PermanentExtractionError -> NonRetryableError
     monkeypatch.setattr(
         worker,
         "extract_source_document",
         AsyncMock(side_effect=PermanentExtractionError("locked pdf")),
     )
-    with pytest.raises(NonRetryableException, match="locked pdf"):
+    with pytest.raises(NonRetryableError, match="locked pdf"):
         await worker._run_extraction(payload)
 
-    # 4xx ModelRequestError -> NonRetryableException
+    # 4xx ModelRequestError -> NonRetryableError
     monkeypatch.setattr(
         worker,
         "extract_source_document",
         AsyncMock(side_effect=ModelRequestError("bad request", pages_sent=0, non_retryable=True)),
     )
-    with pytest.raises(NonRetryableException, match="bad request"):
+    with pytest.raises(NonRetryableError, match="bad request"):
         await worker._run_extraction(payload)
 
     # 5xx/timeout ModelRequestError -> retryable (propagates ModelRequestError)
@@ -210,7 +210,7 @@ async def test_lifespan_ensures_bucket_and_closes_inference_client(
     close_mock.assert_awaited_once()
 
 
-def test_worker_registers_v1_and_v2_idp_tasks_with_observability(
+def test_worker_registers_the_idp_task_with_observability(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = Mock()
@@ -235,7 +235,7 @@ def test_worker_registers_v1_and_v2_idp_tasks_with_observability(
     assert obs_calls[0][0] == ("staging",)
     assert obs_calls[0][1]["log_json"] is True
     config = client.worker.call_args.kwargs
-    assert config["labels"] == {"pool": "idp"}
+    assert config["labels"] == [WorkerLabel(key="pool", value="idp")]
     assert config["slots"] == 3
     assert config["lifespan"] is worker.lifespan
     assert set(config["workflows"]) == {IDP_EXTRACT_DOCUMENT_TASK}

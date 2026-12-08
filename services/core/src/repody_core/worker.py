@@ -6,17 +6,16 @@ from typing import Any
 
 import structlog
 from hatchet_sdk import (
-    ConcurrencyExpression,
-    ConcurrencyLimitStrategy,
+    ConcurrencyStrategy,
     Context,
     DesiredWorkerLabel,
     DurableContext,
-    EmptyModel,
     EvictionPolicy,
     Hatchet,
-    NonRetryableException,
+    NonRetryableError,
     SleepCondition,
     UserEventCondition,
+    WorkerLabel,
     or_,
 )
 from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone, Workflow
@@ -120,7 +119,7 @@ async def lifespan() -> AsyncGenerator[None]:
     await db.get_engine().dispose()
 
 
-async def recover_dispatches(_input: EmptyModel, _ctx: Any) -> None:
+async def recover_dispatches(_input: None, _ctx: Any) -> None:
     """Every minute: start the pipelines whose dispatch failed, and push the Checker decisions
     whose event failed (the waiting pipeline wakes only on that event or its deadline)."""
     async with db.system_session() as session:
@@ -235,7 +234,7 @@ async def record_pipeline_status(input: PipelineStatusUpdate, _ctx: Any) -> Pipe
             )
             return PipelineStatusReceipt(accepted=False)
         except NotFoundError as exc:
-            raise NonRetryableException(str(exc)) from exc
+            raise NonRetryableError(str(exc)) from exc
         return PipelineStatusReceipt()
 
 
@@ -247,7 +246,7 @@ async def begin_extraction_credit(input: ExtractionCreditStart, _ctx: Any) -> Pi
             )
         except Exception as exc:
             if _is_permanent_error(exc):
-                raise NonRetryableException(str(exc)) from exc
+                raise NonRetryableError(str(exc)) from exc
             raise
         return PipelineStatusReceipt(accepted=accepted)
 
@@ -258,7 +257,7 @@ async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Any) ->
             await SqlCoreStore(session).record_stage_result(input)
         except Exception as exc:
             if _is_permanent_error(exc):
-                raise NonRetryableException(str(exc)) from exc
+                raise NonRetryableError(str(exc)) from exc
             raise
 
 
@@ -273,7 +272,7 @@ async def finalize_idp_stage_task(
                 await SqlCoreStore(session).record_stage_result(record)
     except Exception as exc:
         if _is_permanent_error(exc):
-            raise NonRetryableException(str(exc)) from exc
+            raise NonRetryableError(str(exc)) from exc
         raise
     return summary
 
@@ -315,7 +314,6 @@ async def wait_for_pipeline_approval(
         if remaining < timedelta(seconds=1):
             return PipelineApprovalState(status="timed_out")
         await ctx.aio_wait_for(
-            f"four-eyes:{request.approval_id}:{attempt}",
             or_(
                 SleepCondition(remaining),
                 UserEventCondition(
@@ -325,6 +323,7 @@ async def wait_for_pipeline_approval(
                     consider_events_since=read_at - timedelta(seconds=30),
                 ),
             ),
+            signal_key=f"four-eyes:{request.approval_id}:{attempt}",
         )
         attempt += 1
 
@@ -338,7 +337,7 @@ def build_pipeline_workflows(
     Standalone[PipelineStageRecord, None],
     Standalone[ExtractionCreditStart, PipelineStatusReceipt],
     Standalone[FinalizeIdpStageInput, FinalizeIdpStageOutput],
-    Workflow[EmptyModel],
+    Workflow[None],
 ]:
     """Build Core's Hatchet durable pipeline workflow, failure hook, and non-durable helper tasks."""
     settings = get_settings()
@@ -347,10 +346,10 @@ def build_pipeline_workflows(
     upkeep = client.workflow(
         name="core.pipeline_dispatch_recovery",
         on_crons=["* * * * *"],
-        concurrency=ConcurrencyExpression(
+        concurrency=ConcurrencyStrategy(
             expression="'core-pipeline-dispatch'",
             max_runs=1,
-            limit_strategy=ConcurrencyLimitStrategy.CANCEL_NEWEST,
+            strategy="CANCEL_NEWEST",
         ),
     )
 
@@ -398,13 +397,13 @@ def build_pipeline_workflows(
     pipeline = client.workflow(
         name=PIPELINE_WORKFLOW,
         input_validator=PipelineTaskInput,
-        concurrency=ConcurrencyExpression(
+        concurrency=ConcurrencyStrategy(
             expression=(
                 "has(input.case.account_id) && input.case.account_id != null "
                 "? input.case.account_id : '__default__'"
             ),
             max_runs=settings.max_concurrent_pipelines_per_account,
-            limit_strategy=ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
+            strategy="GROUP_ROUND_ROBIN",
         ),
         idempotency=TTLBasedIdempotencyConfig(
             key_expression="has(input.pipeline_run_id) && input.pipeline_run_id != null "
@@ -519,7 +518,7 @@ def build_pipeline_workflows(
         except Exception as exc:
             await set_status("failed", error=str(exc) or "Pipeline stage failed.")
             if _is_permanent_error(exc):
-                raise NonRetryableException(str(exc)) from exc
+                raise NonRetryableError(str(exc)) from exc
             raise
         if result["status"] == "cancelled":
             return result
@@ -567,14 +566,14 @@ def build_pipeline_workflows(
     )
 
 
-async def prune_access_requests(_input: EmptyModel, _ctx: Any) -> None:
+async def prune_access_requests(_input: None, _ctx: Any) -> None:
     async with db.system_session() as session:
         await SqlCoreStore(session).prune_access_requests(
             retention_days=get_settings().access_request_retention_days
         )
 
 
-async def anchor_audit_checkpoints(_input: EmptyModel, _ctx: Any) -> None:
+async def anchor_audit_checkpoints(_input: None, _ctx: Any) -> None:
     """Daily cron anchoring per-account audit chain tips into ``audit_checkpoints`` and logs."""
     async with db.system_session() as session:
         anchored = await SqlCoreStore(session).anchor_audit_checkpoints()
@@ -599,10 +598,10 @@ def main() -> None:
             name="core.prune_access_requests",
             on_crons=["13 3 * * *"],
             execution_timeout=timedelta(minutes=2),
-            concurrency=ConcurrencyExpression(
+            concurrency=ConcurrencyStrategy(
                 expression="'core-prune-access-requests'",
                 max_runs=1,
-                limit_strategy=ConcurrencyLimitStrategy.CANCEL_NEWEST,
+                strategy="CANCEL_NEWEST",
             ),
             desired_worker_labels=core_pool,
         )(prune_access_requests)
@@ -612,10 +611,10 @@ def main() -> None:
             name="core.anchor_audit_checkpoints",
             on_crons=["17 2 * * *"],
             execution_timeout=timedelta(minutes=2),
-            concurrency=ConcurrencyExpression(
+            concurrency=ConcurrencyStrategy(
                 expression="'core-anchor-audit-checkpoints'",
                 max_runs=1,
-                limit_strategy=ConcurrencyLimitStrategy.CANCEL_NEWEST,
+                strategy="CANCEL_NEWEST",
             ),
             desired_worker_labels=core_pool,
         )(anchor_audit_checkpoints)
@@ -624,7 +623,7 @@ def main() -> None:
         "repody-core-worker",
         slots=settings.worker_concurrency,
         durable_slots=settings.worker_concurrency,
-        labels={"pool": "core"},
+        labels=[WorkerLabel(key="pool", value="core")],
         workflows=workflows,
         lifespan=lifespan,
     )

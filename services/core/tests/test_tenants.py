@@ -5,7 +5,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from hatchet_sdk import EmptyModel
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -307,7 +306,7 @@ async def test_core_accepts_and_decides_access_requests(
     )
     await db_session.execute(update(AccessRequestWindow).values(started_at=old))
     await db_session.commit()
-    await prune_access_requests(EmptyModel(), None)
+    await prune_access_requests(None, None)
     assert await core_store.list_access_requests(status="declined", limit=10, offset=0) == []
     assert len(await core_store.list_access_requests(status="approved", limit=10, offset=0)) == 2
     assert await db_session.scalar(select(func.count()).select_from(AccessRequestWindow)) == 0

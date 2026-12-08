@@ -58,7 +58,7 @@ the claim makes a second delivery a no-op. The failure task only fails a run tha
 
 Deployment: Hatchet Lite (one container, its queue in a `hatchet` database on our Postgres) in
 Compose, locally and on the VPS. On Kubernetes, Hatchet's own Helm chart or Hatchet Cloud, as an
-external service like Postgres. The client is `hatchet-sdk` 1.x, written against the APIs that
+external service like Postgres. The client is `hatchet-sdk` 2.x, written against the APIs that
 2.0 keeps (timedelta durations, `aio_create`, no deprecated calls).
 
 Not adopted, because the workload doesn't need them: durable tasks (a run is one short task),

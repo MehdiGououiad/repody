@@ -55,7 +55,7 @@ that has shipped.
 | `packages/repody-rules/tests/`  | Pure typed rule evaluation, tables, normalization, catalog                           |
 | `services/core/tests/`          | Core API, RLS, lock hierarchy, durable pipelines on real Postgres 18 & Hatchet embed |
 | `services/fraud/tests/`         | Fraud Shield forensics, RSS sandbox, single-open parsing                             |
-| `services/idp/tests/`           | IDP worker extraction pipeline, budgets, NonRetryableException mapping               |
+| `services/idp/tests/`           | IDP worker extraction pipeline, budgets, NonRetryableError mapping                   |
 | `benchmarks/fraud/`             | 11-specimen file-forensic recall benchmark                                           |
 | `lib/**/*.test.ts`              | Frontend helpers (`bun test`)                                                        |
 | `e2e/tests/`                    | Playwright, in the browser, against the Core-only stack                              |

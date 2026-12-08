@@ -41,7 +41,7 @@ class HatchetEventPublisher:
     async def publish_approval_decision(self, event: FourEyesApprovalEvent) -> None:
         if not get_settings().hatchet_enabled:
             return
-        await hatchet().event.aio_push(
+        await hatchet().events.aio_push(
             event_key=APPROVAL_DECIDED_EVENT,
             payload=event.model_dump(mode="json"),
             scope=event.approval_id,
@@ -61,7 +61,9 @@ class HatchetEventPublisher:
         )
         labels = [DesiredWorkerLabel(key="pool", value="core", required=True)]
         try:
-            ref = await stub.aio_run_no_wait(task_input, desired_worker_labels=labels)
+            ref = await stub.aio_run(
+                task_input, wait_for_result=False, desired_worker_labels=labels
+            )
         except IdempotencyCollisionError as exc:
             return exc.existing_run_external_id
         log.info(
