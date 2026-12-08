@@ -78,7 +78,6 @@ def file_finding(
     """A finding about the file itself rather than its content."""
     return FraudFinding(
         detector="intake",
-        tier=1,
         code=code,
         severity=severity,
         signal_class="contextual",

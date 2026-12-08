@@ -589,7 +589,6 @@ async def _run_fraud_stage(
         "analysis_id": analysis_id,
         "risk_score": risk_score,
         "severity": severity,
-        "short_circuit_recommended": False,
         "requires_four_eyes": requires_four_eyes,
         "incomplete_page_coverage": incomplete_coverage,
         "document_type": resolved_doc_type,
@@ -610,7 +609,6 @@ async def _run_fraud_stage(
         risk_score=risk_score,
         severity=severity,
         requires_four_eyes=requires_four_eyes,
-        short_circuit_recommended=False,
         output=output,
         generated_artifacts=previews,
     )

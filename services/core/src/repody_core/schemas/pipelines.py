@@ -88,7 +88,6 @@ class FraudPreCheckStage(BaseModel):
     """Run deterministic pre-extraction Fraud Shield checks."""
 
     kind: Literal["fraud_pre_check"] = "fraud_pre_check"
-    short_circuit_on_critical: bool = True
     document_type: str = Field(default="generic", max_length=80)
 
 
@@ -158,7 +157,6 @@ class StageResultResponse(BaseModel):
     risk_score: int | None = None
     severity: FraudSeverity | None = None
     requires_four_eyes: bool = False
-    short_circuit_recommended: bool = False
     output: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
@@ -237,7 +235,6 @@ class PipelineStageRecord(BaseModel):
     risk_score: int | None = None
     severity: FraudSeverity | None = None
     requires_four_eyes: bool = False
-    short_circuit_recommended: bool = False
     output: dict[str, Any] = Field(default_factory=dict)
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
     # Older Core workers did not meter their stage receipts.

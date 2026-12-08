@@ -17,7 +17,6 @@ from repody_fraud.detectors.intake import (
     FILE_TYPE_NOT_ALLOWED,
     FILE_UNREADABLE,
 )
-from repody_fraud.schemas.policy import DocumentType, ScoreBreakdown
 
 INCOMPLETE_COVERAGE = "INCOMPLETE_PAGE_COVERAGE"
 
@@ -56,21 +55,11 @@ _RANK: dict[FraudSeverity, int] = {"clean": 0, "low": 1, "medium": 2, "high": 3,
 _SCORE: dict[FraudSeverity, int] = {"clean": 0, "low": 10, "medium": 30, "high": 60, "critical": 80}
 
 
-def score_findings(
-    findings: list[FraudFinding], *, document_type: DocumentType
-) -> tuple[int, FraudSeverity, bool, ScoreBreakdown]:
-    """The risk score and severity of the worst finding, and whether a person must review."""
+def score_findings(findings: list[FraudFinding]) -> tuple[int, FraudSeverity, list[str]]:
+    """The risk score and severity of the worst finding, and the codes that need a person."""
     severity: FraudSeverity = "clean"
     for finding in findings:
         if _RANK[finding.severity] > _RANK[severity]:
             severity = finding.severity
     review_codes = sorted({f.code for f in findings if f.code in REVIEW_CODES})
-    requires_review = bool(review_codes)
-    score = _SCORE[severity]
-    breakdown = ScoreBreakdown(
-        document_type=document_type,
-        decision_band="four_eyes_review" if requires_review else "auto_pass",
-        review_codes=review_codes,
-        final_score=score,
-    )
-    return score, severity, requires_review, breakdown
+    return _SCORE[severity], severity, review_codes

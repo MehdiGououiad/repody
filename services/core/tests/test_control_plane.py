@@ -90,12 +90,10 @@ async def test_fraud_scan_submission_is_idempotent_and_serves_stage_results_and_
         )
         finding = FraudFinding(
             detector="financial_math",
-            tier=2,
             code="MATH_TOTAL_MISMATCH",
             severity="high",
             title="Total mismatch",
             detail="Expected 100 != 200.",
-            evidence_artifact_id=preview_ref.artifact_id,
         )
         await core_store.record_stage_result(
             PipelineStageRecord(

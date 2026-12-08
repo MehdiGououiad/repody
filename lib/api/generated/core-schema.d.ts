@@ -1317,7 +1317,7 @@ export interface components {
              * @default source_document
              * @enum {string}
              */
-            kind: "source_document" | "page_preview" | "pdf_revision_diff" | "forensic_heatmap" | "browser_screenshot" | "playwright_trace" | "json_report";
+            kind: "source_document" | "page_preview" | "json_report";
             /** Storage Key */
             storage_key: string;
             /** Bucket */
@@ -1349,7 +1349,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "source_document" | "page_preview" | "pdf_revision_diff" | "forensic_heatmap" | "browser_screenshot" | "playwright_trace" | "json_report";
+            kind: "source_document" | "page_preview" | "json_report";
             /** Storage Key */
             storage_key: string;
             /** Sha256 */
@@ -1381,7 +1381,7 @@ export interface components {
              * @default source_document
              * @enum {string}
              */
-            kind: "source_document" | "page_preview" | "pdf_revision_diff" | "forensic_heatmap" | "browser_screenshot" | "playwright_trace" | "json_report";
+            kind: "source_document" | "page_preview" | "json_report";
             /** Storage Key */
             storage_key: string;
             /** Bucket */
@@ -2129,11 +2129,6 @@ export interface components {
              */
             severity: "clean" | "low" | "medium" | "high" | "critical";
             /**
-             * Short Circuit Recommended
-             * @default false
-             */
-            short_circuit_recommended: boolean;
-            /**
              * Requires Four Eyes
              * @default false
              */
@@ -2220,11 +2215,6 @@ export interface components {
              */
             findings_count: number;
             /**
-             * Short Circuit Recommended
-             * @default false
-             */
-            short_circuit_recommended: boolean;
-            /**
              * Requires Four Eyes
              * @default false
              */
@@ -2255,11 +2245,6 @@ export interface components {
         FraudFinding: {
             /** Detector */
             detector: string;
-            /**
-             * Tier
-             * @enum {integer}
-             */
-            tier: 1 | 2 | 3;
             /** Code */
             code: string;
             /**
@@ -2282,8 +2267,6 @@ export interface components {
             ] | null;
             /** Source Artifact Id */
             source_artifact_id?: string | null;
-            /** Evidence Artifact Id */
-            evidence_artifact_id?: string | null;
             /**
              * Signal Class
              * @default corroborating
@@ -2333,11 +2316,6 @@ export interface components {
              * @enum {string}
              */
             kind: "fraud_pre_check";
-            /**
-             * Short Circuit On Critical
-             * @default true
-             */
-            short_circuit_on_critical: boolean;
             /**
              * Document Type
              * @default generic
@@ -2840,11 +2818,6 @@ export interface components {
              * @default false
              */
             requires_four_eyes: boolean;
-            /**
-             * Short Circuit Recommended
-             * @default false
-             */
-            short_circuit_recommended: boolean;
             /** Output */
             output?: {
                 [key: string]: unknown;

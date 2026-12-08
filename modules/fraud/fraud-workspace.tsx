@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronLeft, ChevronRight, Eye, Plus, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, Plus, RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -91,11 +91,6 @@ function AnalysisRow({ item, index }: { item: FraudAnalysisSummary; index: numbe
             <span className="inline-flex h-5 items-center gap-1 rounded-full bg-warn-wash px-2 text-2xs font-medium text-warn-ink">
               <Eye className="size-3" aria-hidden />
               {t("queue.fourEyesBadge")}
-            </span>
-          ) : item.short_circuit_recommended ? (
-            <span className="inline-flex h-5 items-center gap-1 rounded-full bg-fail-wash px-2 text-2xs font-medium text-fail-ink">
-              <AlertTriangle className="size-3" aria-hidden />
-              {t("queue.shortCircuit")}
             </span>
           ) : (
             <span className="text-xs text-ink-3">—</span>

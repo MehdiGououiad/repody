@@ -749,10 +749,6 @@
     "scanFailed": "Forensic scan failed.",
     "viewerEmpty": "Upload an image or PDF with visual evidence to inspect overlays and revision diffs.",
     "viewerToolbarLabel": "Forensic viewer controls",
-    "tabHeatmap": "Heatmap overlay",
-    "tabRevisionDiff": "Revision diff",
-    "tabOriginal": "Original",
-    "overlayOpacity": "Overlay",
     "hideBoxes": "Hide boxes",
     "showBoxes": "Show boxes",
     "toggleBoxes": "Toggle bounding boxes",
@@ -764,16 +760,12 @@
     "artifactPage": "Page {page}",
     "artifactPosition": "{current} / {total}",
     "documentAlt": "Inspected document page",
-    "heatmapAlt": "Forensic tampering heatmap overlay",
-    "diffAlt": "PDF revision visual comparison",
     "resizePanels": "Resize forensic viewer and findings panels",
     "riskScore": "Forensic Risk Score",
-    "shortCircuitRecommended": "Short-circuit recommended",
     "fourEyesRequired": "Four-Eyes review required",
     "escalateToCases": "Escalate to Pipelines & Approvals",
     "viewLinkedCase": "Open linked case",
     "noFindings": "No tampering indicators or integrity anomalies detected.",
-    "hasEvidence": "Visual evidence",
     "hasBbox": "Region localized",
     "findingsCount": "{count, plural, =0 {No findings} one {1 finding} other {# findings}}",
     "unnamedDocument": "Structured JSON check",
@@ -788,11 +780,6 @@
       "medium": "Medium",
       "high": "High",
       "critical": "Critical"
-    },
-    "tier": {
-      "1": "Tier 1 · Structure, Signatures & Provenance",
-      "2": "Tier 2 · Cross-Field Math & Identity",
-      "3": "Tier 3 · Visual Pixel Forensics"
     },
     "filters": {
       "severity": "Filter by severity",
@@ -822,7 +809,6 @@
       "offlineHint": "The forensic backend could not be reached. Verify the service is running or start a new scan once connected.",
       "retry": "Retry",
       "fourEyesFlagged": "{count} Four-Eyes",
-      "shortCircuit": "Short-circuit",
       "fourEyesBadge": "Four-Eyes"
     }
   },

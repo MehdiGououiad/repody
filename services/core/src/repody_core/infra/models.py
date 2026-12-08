@@ -227,9 +227,6 @@ class PipelineStageResult(Base):
     risk_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     severity: Mapped[FraudSeverity | None] = mapped_column(String(16), nullable=True)
     requires_four_eyes: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    short_circuit_recommended: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="false"
-    )
     output: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     created_at: Mapped[CreatedAt]
 

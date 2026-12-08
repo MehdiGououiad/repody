@@ -346,7 +346,7 @@ async def test_pre_check_routes_critical_fraud_to_four_eyes_never_auto_rejects()
             pipeline_run_id="pipe-1",
             case=CaseRef(case_id="case-1", artifacts=[_SOURCE]),
             stages=[
-                FraudPreCheckStage(short_circuit_on_critical=True),
+                FraudPreCheckStage(),
                 _EXTRACTION_STAGE,
                 FraudPostVerifyStage(),
                 FourEyesGateStage(approval_id="apr-1"),

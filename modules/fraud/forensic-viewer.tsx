@@ -4,31 +4,19 @@ import { ToolbarButton } from "@ui-sdk/react/toolbar";
 import { ChevronLeft, ChevronRight, RotateCcw, Scan, ZoomIn, ZoomOut } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
-import { ReactCompareSlider, ReactCompareSliderImage } from "react-compare-slider";
 import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  Slider,
-  SliderControl,
-  SliderRange,
-  SliderThumb,
-  SliderTrack,
-} from "@/components/ui/slider";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { ToggleButton, Toolbar, ToolbarSeparator } from "@/components/ui/toolbar";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   artifactImageUrl,
   findingMatchesPage,
-  groupArtifactsByKind,
-  locateFindingEvidence,
   matchEvidencePage,
   normalizeBboxToPercent,
+  previewPages,
 } from "./helpers";
 import type { ArtifactRef, FraudFinding } from "./types";
-
-type ViewerTab = "heatmap" | "diff" | "original";
 
 type ViewerProps = {
   analysisId: string;
@@ -41,8 +29,6 @@ type ViewerProps = {
 function ForensicImageCanvas({
   canvasKey,
   baseImage,
-  overlayUrl,
-  opacity,
   bboxFindings,
   showBoxes,
   onToggleBoxes,
@@ -50,9 +36,7 @@ function ForensicImageCanvas({
   onSelectFinding,
 }: {
   canvasKey: string;
-  baseImage: string | null;
-  overlayUrl?: string | null;
-  opacity: number;
+  baseImage: string;
   bboxFindings: readonly FraudFinding[];
   showBoxes: boolean;
   onToggleBoxes: (next: boolean) => void;
@@ -122,23 +106,12 @@ function ForensicImageCanvas({
               }}
             >
               <div className="relative inline-block">
-                {baseImage ? (
-                  // oxlint-disable-next-line nextjs/no-img-element -- dynamic forensic evidence stream
-                  <img
-                    src={baseImage}
-                    alt={t("documentAlt")}
-                    className="block max-h-[68dvh] w-auto select-none object-contain"
-                  />
-                ) : null}
-                {overlayUrl && baseImage !== overlayUrl ? (
-                  // oxlint-disable-next-line nextjs/no-img-element -- dynamic API heatmap stream
-                  <img
-                    src={overlayUrl}
-                    alt={t("heatmapAlt")}
-                    style={{ opacity: opacity / 100 }}
-                    className="pointer-events-none absolute inset-0 size-full object-contain"
-                  />
-                ) : null}
+                {/* oxlint-disable-next-line nextjs/no-img-element -- page preview streamed by the API */}
+                <img
+                  src={baseImage}
+                  alt={t("documentAlt")}
+                  className="block max-h-[68dvh] w-auto select-none object-contain"
+                />
                 {showBoxes
                   ? bboxFindings.map((item) => {
                       if (!item.bbox) return null;
@@ -183,6 +156,7 @@ function ForensicImageCanvas({
   );
 }
 
+/** The document's page previews, with a box over each finding that points to a place on the page. */
 export function ForensicViewer({
   analysisId,
   artifacts,
@@ -191,133 +165,37 @@ export function ForensicViewer({
   onSelectFinding,
 }: ViewerProps) {
   const t = useTranslations("fraud");
-  const { sources, heatmaps, diffs } = useMemo(() => groupArtifactsByKind(artifacts), [artifacts]);
-  const legacySingleSource = useMemo(() => {
-    const ids = new Set(
-      artifacts.map((art) => art.source_artifact_id).filter((id): id is string => Boolean(id)),
-    );
-    return ids.size <= 1;
-  }, [artifacts]);
-
-  const initialTab: ViewerTab =
-    diffs.length > 0 && selectedFinding?.code === "PDF_REVISION_VISUAL_CHANGE"
-      ? "diff"
-      : heatmaps.length > 0 || sources.length > 0
-        ? "heatmap"
-        : diffs.length > 0
-          ? "diff"
-          : "original";
-
-  const locatedForSelected = useMemo(
-    () =>
-      selectedFinding
-        ? locateFindingEvidence(
-            selectedFinding,
-            { heatmap: heatmaps, diff: diffs, original: sources },
-            legacySingleSource,
-          )
-        : null,
-    [selectedFinding, heatmaps, diffs, sources, legacySingleSource],
+  const pages = useMemo(() => previewPages(artifacts), [artifacts]);
+  const singleSource = useMemo(
+    () => new Set(artifacts.map((art) => art.source_artifact_id).filter(Boolean)).size <= 1,
+    [artifacts],
+  );
+  const [showBoxes, setShowBoxes] = useState(true);
+  // The page the reviewer picked, until they select another finding.
+  const [picked, setPicked] = useState<{ finding: FraudFinding | null; index: number } | null>(
+    null,
   );
 
-  const [tabOverride, setTabOverride] = useState<{
-    finding: FraudFinding | null;
-    tab: ViewerTab;
-  } | null>(null);
-  const [opacity, setOpacity] = useState(75);
-  const [showBoxes, setShowBoxes] = useState(true);
-  const [heatmapOverride, setHeatmapOverride] = useState<{
-    finding: FraudFinding | null;
-    index: number;
-  } | null>(null);
-  const [diffOverride, setDiffOverride] = useState<{
-    finding: FraudFinding | null;
-    index: number;
-  } | null>(null);
-  const [sourceOverride, setSourceOverride] = useState<{
-    finding: FraudFinding | null;
-    index: number;
-  } | null>(null);
-
-  const activeTab: ViewerTab =
-    tabOverride?.finding === selectedFinding
-      ? tabOverride.tab
-      : (locatedForSelected?.tab ?? initialTab);
-  const heatmapIndex =
-    heatmapOverride?.finding === selectedFinding
-      ? heatmapOverride.index
-      : locatedForSelected?.tab === "heatmap"
-        ? locatedForSelected.index
-        : 0;
-  const diffIndex =
-    diffOverride?.finding === selectedFinding
-      ? diffOverride.index
-      : locatedForSelected?.tab === "diff"
-        ? locatedForSelected.index
-        : 0;
-  const sourceIndex =
-    sourceOverride?.finding === selectedFinding
-      ? sourceOverride.index
-      : locatedForSelected?.tab === "original"
-        ? locatedForSelected.index
-        : 0;
-
-  const setActiveTab = (tab: ViewerTab) => setTabOverride({ finding: selectedFinding, tab });
-  const setHeatmapIndex = (next: number | ((prev: number) => number)) =>
-    setHeatmapOverride({
-      finding: selectedFinding,
-      index: typeof next === "function" ? next(heatmapIndex) : next,
-    });
-  const setDiffIndex = (next: number | ((prev: number) => number)) =>
-    setDiffOverride({
-      finding: selectedFinding,
-      index: typeof next === "function" ? next(diffIndex) : next,
-    });
-  const setSourceIndex = (next: number | ((prev: number) => number)) =>
-    setSourceOverride({
-      finding: selectedFinding,
-      index: typeof next === "function" ? next(sourceIndex) : next,
-    });
-
-  const activeHeatmap = heatmaps[Math.min(heatmapIndex, Math.max(0, heatmaps.length - 1))] ?? null;
-  const activeDiff = diffs[Math.min(diffIndex, Math.max(0, diffs.length - 1))] ?? null;
-  const activeSource = useMemo(() => {
-    const paired =
-      activeTab === "heatmap" ? activeHeatmap : activeTab === "diff" ? activeDiff : null;
-    if (paired) {
-      const matchedIdx = matchEvidencePage(
-        sources,
-        paired.page,
-        paired.artifact.source_artifact_id,
-        legacySingleSource,
-      );
-      if (matchedIdx >= 0) return sources[matchedIdx] ?? null;
-    }
-    return sources[Math.min(sourceIndex, Math.max(0, sources.length - 1))] ?? null;
-  }, [activeTab, activeHeatmap, activeDiff, sources, sourceIndex, legacySingleSource]);
-
-  const sourceUrl = activeSource
-    ? artifactImageUrl(analysisId, activeSource.artifact.artifact_id)
-    : null;
-  const heatmapUrl = activeHeatmap
-    ? artifactImageUrl(analysisId, activeHeatmap.artifact.artifact_id)
-    : null;
-  const diffUrl = activeDiff ? artifactImageUrl(analysisId, activeDiff.artifact.artifact_id) : null;
-  const baseImage = sourceUrl ?? heatmapUrl;
-
-  const activeEvidence =
-    activeTab === "diff"
-      ? activeDiff
-      : activeTab === "original"
-        ? activeSource
-        : (activeHeatmap ?? activeSource);
+  const findingIndex = selectedFinding
+    ? matchEvidencePage(
+        pages,
+        selectedFinding.page,
+        selectedFinding.source_artifact_id,
+        singleSource,
+      )
+    : -1;
+  const index = Math.min(
+    picked?.finding === selectedFinding ? picked.index : Math.max(0, findingIndex),
+    Math.max(0, pages.length - 1),
+  );
+  const active = pages[index] ?? null;
 
   const bboxFindings = useMemo(
-    () => findings.filter((item) => findingMatchesPage(item, activeEvidence, legacySingleSource)),
-    [findings, activeEvidence, legacySingleSource],
+    () => findings.filter((item) => findingMatchesPage(item, active, singleSource)),
+    [findings, active, singleSource],
   );
 
-  if (!baseImage && !diffUrl) {
+  if (!active) {
     return (
       <div className="bg-ruled flex h-full min-h-[380px] flex-col items-center justify-center p-8 text-center">
         <p className="max-w-sm text-[13px] text-ink-3">{t("viewerEmpty")}</p>
@@ -325,129 +203,25 @@ export function ForensicViewer({
     );
   }
 
-  const activeList = activeTab === "diff" ? diffs : activeTab === "original" ? sources : heatmaps;
-  const activeListIndex =
-    activeTab === "diff"
-      ? Math.min(diffIndex, Math.max(0, diffs.length - 1))
-      : activeTab === "original"
-        ? Math.min(sourceIndex, Math.max(0, sources.length - 1))
-        : Math.min(heatmapIndex, Math.max(0, heatmaps.length - 1));
-
-  function setListIndex(next: number) {
-    if (activeTab === "diff") {
-      setDiffIndex(next);
-    } else if (activeTab === "original") {
-      setSourceIndex(next);
-    } else {
-      setHeatmapIndex(next);
-    }
-  }
+  const showPage = (next: number) => setPicked({ finding: selectedFinding, index: next });
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      <Tabs
-        value={activeTab}
-        onValueChange={(value) => {
-          if (value === "heatmap" || value === "diff" || value === "original") {
-            setActiveTab(value);
-          }
-        }}
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel px-3 py-2">
-          <TabsList variant="segmented">
-            <TabsTab value="heatmap" disabled={!baseImage}>
-              {t("tabHeatmap")}
-            </TabsTab>
-            <TabsTab value="diff" disabled={!diffUrl}>
-              {t("tabRevisionDiff")}
-            </TabsTab>
-            {sourceUrl ? <TabsTab value="original">{t("tabOriginal")}</TabsTab> : null}
-          </TabsList>
+      <ForensicImageCanvas
+        canvasKey={active.artifact.artifact_id}
+        baseImage={artifactImageUrl(analysisId, active.artifact.artifact_id)}
+        bboxFindings={bboxFindings}
+        showBoxes={showBoxes}
+        onToggleBoxes={setShowBoxes}
+        selectedFinding={selectedFinding}
+        onSelectFinding={onSelectFinding}
+      />
 
-          {activeTab === "heatmap" && heatmapUrl && baseImage !== heatmapUrl ? (
-            <div className="flex items-center gap-2.5 text-xs text-ink-2">
-              <span className="shrink-0 text-ink-3">{t("overlayOpacity")}</span>
-              <Slider
-                min={0}
-                max={100}
-                step={5}
-                value={opacity}
-                onValueChange={(next) =>
-                  setOpacity(typeof next === "number" ? next : (next[0] ?? 75))
-                }
-                className="w-24"
-              >
-                <SliderControl>
-                  <SliderTrack>
-                    <SliderRange />
-                    <SliderThumb aria-label={t("overlayOpacity")} />
-                  </SliderTrack>
-                </SliderControl>
-              </Slider>
-              <span className="w-9 text-end font-mono text-xs tabular-nums text-ink-3">
-                {opacity}%
-              </span>
-            </div>
-          ) : null}
-        </div>
-
-        <TabsPanel value="heatmap" className="flex min-h-0 flex-1 flex-col">
-          <ForensicImageCanvas
-            canvasKey={`heatmap-${activeHeatmap?.artifact.artifact_id ?? activeSource?.artifact.artifact_id ?? "none"}`}
-            baseImage={baseImage}
-            overlayUrl={heatmapUrl}
-            opacity={opacity}
-            bboxFindings={bboxFindings}
-            showBoxes={showBoxes}
-            onToggleBoxes={setShowBoxes}
-            selectedFinding={selectedFinding}
-            onSelectFinding={onSelectFinding}
-          />
-        </TabsPanel>
-
-        <TabsPanel value="diff" className="flex min-h-0 flex-1 items-center justify-center p-4">
-          {diffUrl ? (
-            <div className="max-h-[72dvh] w-full overflow-hidden rounded-lg border border-line bg-panel shadow-panel">
-              {sourceUrl && sourceUrl !== diffUrl ? (
-                <ReactCompareSlider
-                  itemOne={<ReactCompareSliderImage src={sourceUrl} alt={t("documentAlt")} />}
-                  itemTwo={<ReactCompareSliderImage src={diffUrl} alt={t("diffAlt")} />}
-                  className="max-h-[70dvh]"
-                />
-              ) : (
-                // oxlint-disable-next-line nextjs/no-img-element -- composite side-by-side PDF revision PNG emitted by repody-fraud
-                <img
-                  src={diffUrl}
-                  alt={t("diffAlt")}
-                  className="mx-auto block max-h-[70dvh] w-auto object-contain"
-                />
-              )}
-            </div>
-          ) : null}
-        </TabsPanel>
-
-        {sourceUrl ? (
-          <TabsPanel value="original" className="flex min-h-0 flex-1 flex-col">
-            <ForensicImageCanvas
-              canvasKey={`original-${activeSource?.artifact.artifact_id ?? "preview"}`}
-              baseImage={sourceUrl}
-              opacity={0}
-              bboxFindings={bboxFindings}
-              showBoxes={showBoxes}
-              onToggleBoxes={setShowBoxes}
-              selectedFinding={selectedFinding}
-              onSelectFinding={onSelectFinding}
-            />
-          </TabsPanel>
-        ) : null}
-      </Tabs>
-
-      {activeList.length > 1 ? (
+      {pages.length > 1 ? (
         <div className="flex items-center justify-between gap-2 border-t border-line bg-panel px-3 py-1.5">
           <div className="flex items-center gap-1 overflow-x-auto">
-            {activeList.map((entry, idx) => {
-              const isActive = idx === activeListIndex;
+            {pages.map((entry, idx) => {
+              const isActive = idx === index;
               return (
                 <Button
                   key={entry.artifact.artifact_id}
@@ -455,7 +229,7 @@ export function ForensicViewer({
                   variant={isActive ? "secondary" : "ghost"}
                   size="xs"
                   aria-pressed={isActive}
-                  onClick={() => setListIndex(idx)}
+                  onClick={() => showPage(idx)}
                 >
                   {t("artifactPage", { page: entry.page })}
                 </Button>
@@ -463,15 +237,13 @@ export function ForensicViewer({
             })}
           </div>
           <div className="flex shrink-0 items-center gap-1 text-xs tabular-nums text-ink-3">
-            <span>
-              {t("artifactPosition", { current: activeListIndex + 1, total: activeList.length })}
-            </span>
+            <span>{t("artifactPosition", { current: index + 1, total: pages.length })}</span>
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              disabled={activeListIndex <= 0}
-              onClick={() => setListIndex(Math.max(0, activeListIndex - 1))}
+              disabled={index <= 0}
+              onClick={() => showPage(index - 1)}
               aria-label={t("prevArtifact")}
             >
               <ChevronLeft aria-hidden />
@@ -480,8 +252,8 @@ export function ForensicViewer({
               type="button"
               variant="ghost"
               size="icon-xs"
-              disabled={activeListIndex >= activeList.length - 1}
-              onClick={() => setListIndex(Math.min(activeList.length - 1, activeListIndex + 1))}
+              disabled={index >= pages.length - 1}
+              onClick={() => showPage(index + 1)}
               aria-label={t("nextArtifact")}
             >
               <ChevronRight aria-hidden />

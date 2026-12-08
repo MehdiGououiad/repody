@@ -153,7 +153,7 @@ def test_unreadable_earlier_revision_requires_review() -> None:
     codes = {f.code for f in findings}
     assert "PDF_REVISION_UNREADABLE" in codes
     assert "PDF_REVISION_UNREADABLE" in NOT_INSPECTED
-    assert score_findings(findings, document_type="invoice")[2] is True
+    assert score_findings(findings)[2]
 
 
 def test_text_added_without_amounts_is_a_text_change() -> None:
@@ -176,7 +176,7 @@ def test_signatures_trusted_untrusted_and_broken(tmp_path: Path) -> None:
     other_cert, _ = signing_cert(tmp_path / "other")
     resigned = analyze_pdf_signatures(signed, trust_store_pem_path=str(other_cert))
     assert [f.code for f in resigned] == ["PDF_SIG_SIGNER_NOT_TRUSTED"]
-    assert score_findings(resigned, document_type="generic")[2] is True
+    assert score_findings(resigned)[2]
     broken = signed.replace(b"120.00", b"920.00", 1)
     assert "PDF_SIG_INVALID" in {f.code for f in analyze_pdf_signatures(broken)}
 
@@ -193,7 +193,7 @@ def test_unavailable_signature_verification_requires_review(
     monkeypatch.setattr(pdf_signatures, "validate_pdf_signature", unavailable)
     findings = analyze_pdf_signatures(signed)
     assert [f.code for f in findings] == ["PDF_SIG_UNVERIFIED"]
-    assert score_findings(findings, document_type="generic")[2] is True
+    assert score_findings(findings)[2]
 
 
 def test_an_edit_after_signing_needs_review(tmp_path: Path) -> None:

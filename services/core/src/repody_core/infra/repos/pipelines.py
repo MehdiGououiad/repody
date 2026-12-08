@@ -57,7 +57,6 @@ def stage_result_to_schema(row: PipelineStageResult) -> StageResultResponse:
         risk_score=row.risk_score,
         severity=row.severity,
         requires_four_eyes=row.requires_four_eyes,
-        short_circuit_recommended=row.short_circuit_recommended,
         output=dict(row.output or {}),
         created_at=row.created_at,
     )
@@ -93,7 +92,6 @@ def _stage_row_to_fraud_summary(row: PipelineStageResult) -> FraudAnalysisSummar
         risk_score=int(row.risk_score or 0),
         severity=row.severity or "clean",
         findings_count=len(findings) if isinstance(findings, list) else 0,
-        short_circuit_recommended=bool(row.short_circuit_recommended),
         requires_four_eyes=bool(row.requires_four_eyes),
         artifact_count=len(artifacts) if isinstance(artifacts, list) else 0,
         document_type=str(out.get("document_type") or "generic"),
@@ -113,7 +111,6 @@ def _stage_row_to_fraud_detail(row: PipelineStageResult) -> FraudAnalysisDetail:
         mode=_STAGE_KIND_TO_MODE.get(row.stage_kind, "standalone"),
         risk_score=int(row.risk_score or 0),
         severity=row.severity or "clean",
-        short_circuit_recommended=bool(row.short_circuit_recommended),
         requires_four_eyes=bool(row.requires_four_eyes),
         findings=[FraudFinding.model_validate(item) for item in out.get("findings") or []],
         generated_artifacts=[
@@ -383,7 +380,6 @@ class PipelinesRepo:
             risk_score=record.risk_score,
             severity=record.severity,
             requires_four_eyes=record.requires_four_eyes,
-            short_circuit_recommended=record.short_circuit_recommended,
             output=record.output,
             created_at=now,
         )

@@ -73,10 +73,6 @@ def upgrade() -> None:
             "kind",
             sa.Enum(
                 "source_document",
-                "pdf_revision_diff",
-                "forensic_heatmap",
-                "browser_screenshot",
-                "playwright_trace",
                 "json_report",
                 name="artifactkind",
                 native_enum=False,
