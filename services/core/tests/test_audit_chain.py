@@ -84,7 +84,7 @@ def test_audit_chain_detects_tampering_and_missing_links() -> None:
 
 
 async def test_stored_audit_chain_verifies_across_multiple_batches(
-    core_store: Any, db_session: AsyncSession
+    core_store: Any, db_session: AsyncSession, owner_session: AsyncSession
 ) -> None:
     """Audit chain verification must paginate past a single batch and catch later tampering."""
     from repody_core.schemas.cases import CreateCaseRequest
@@ -125,21 +125,21 @@ async def test_stored_audit_chain_verifies_across_multiple_batches(
         )
     await db_session.rollback()
 
-    # Even if a superuser bypasses the trigger and tampers with a row, streaming verification catches it.
-    await db_session.execute(
+    # Even if the table owner bypasses the trigger and tampers with a row, verification catches it.
+    await owner_session.execute(
         text("ALTER TABLE audit_events DISABLE TRIGGER trg_audit_events_append_only")
     )
     try:
-        await db_session.execute(
+        await owner_session.execute(
             text("""UPDATE audit_events SET detail = '{"tampered": true}' WHERE id = :id"""),
             {"id": fourth_id},
         )
-        await db_session.commit()
+        await owner_session.commit()
     finally:
-        await db_session.execute(
+        await owner_session.execute(
             text("ALTER TABLE audit_events ENABLE TRIGGER trg_audit_events_append_only")
         )
-        await db_session.commit()
+        await owner_session.commit()
 
     broken_res = await verify_stored_audit_chain(core_store, batch_size=2)
     assert broken_res.valid is False

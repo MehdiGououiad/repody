@@ -121,7 +121,7 @@ async def test_concurrent_stage_writes_return_one_immutable_receipt(
     await _queued(core_store, "pipe-receipt")
 
     async def write_stage(value: int) -> dict[str, Any]:
-        async with db.get_session_factory()() as session:
+        async with db.system_session() as session:
             record = PipelineStageRecord(
                 pipeline_id="pipe-receipt",
                 case_id="case-pipe-receipt",

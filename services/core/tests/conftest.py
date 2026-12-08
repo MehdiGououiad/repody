@@ -3,7 +3,9 @@ Hatchet, object storage and the licence.
 
 Tests use the real ``SqlCoreStore`` on a database created for the session (from
 ``REPODY_TEST_POSTGRES_URL``, a server URL whose database part is ignored) and emptied before each
-test, so they exercise the same SQL, constraints and locks as production.
+test, so they exercise the same SQL, constraints and locks as production. As in production, the
+migrations run as the database owner and Core connects as a NOSUPERUSER NOBYPASSRLS role, so the
+row-level security policies apply to every test.
 """
 
 import os
@@ -17,9 +19,12 @@ _ADMIN_URL = make_url(
     or "postgresql+asyncpg://audit:audit-local-dev@127.0.0.1:5432/postgres"  # the dev stack
 ).set(database="postgres")
 _TEST_DB = f"repody_core_test_{uuid4().hex}"
-os.environ["REPODY_CORE_DATABASE_URL"] = _ADMIN_URL.set(database=_TEST_DB).render_as_string(
-    hide_password=False
-)
+_APP_ROLE = "repody_core_app_test"
+_APP_PASSWORD = uuid4().hex
+_OWNER_URL = _ADMIN_URL.set(database=_TEST_DB).render_as_string(hide_password=False)
+os.environ["REPODY_CORE_DATABASE_URL"] = (
+    _ADMIN_URL.set(database=_TEST_DB, username=_APP_ROLE, password=_APP_PASSWORD)
+).render_as_string(hide_password=False)
 
 import asyncio
 import subprocess
@@ -32,8 +37,8 @@ import asyncpg
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from repody_common.contracts import FourEyesApprovalEvent
 from repody_common.entitlements import (
@@ -52,16 +57,37 @@ _CORE = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(scope="session")
 async def database() -> AsyncIterator[None]:
-    """Create and migrate this session's database; drop only that database afterwards."""
+    """Create and migrate this session's database; drop only that database afterwards.
+
+    The grants mirror ``deploy/postgres/init-module-dbs.sh`` for ``repody_core_app``.
+    """
     admin_dsn = _ADMIN_URL.set(drivername="postgresql").render_as_string(hide_password=False)
     admin = await asyncpg.connect(admin_dsn)
     try:
         await admin.execute(f'CREATE DATABASE "{_TEST_DB}"')
+        await admin.execute(
+            f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{_APP_ROLE}') THEN "
+            f"CREATE ROLE {_APP_ROLE} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; "
+            "END IF; END $$"
+        )
+        await admin.execute(f"ALTER ROLE {_APP_ROLE} PASSWORD '{_APP_PASSWORD}'")
     finally:
         await admin.close()
     try:
         migrate = [sys.executable, "-m", "alembic", "upgrade", "head"]
-        await asyncio.to_thread(subprocess.run, migrate, cwd=_CORE, check=True)
+        env = {**os.environ, "REPODY_CORE_DATABASE_URL": _OWNER_URL}
+        await asyncio.to_thread(subprocess.run, migrate, cwd=_CORE, env=env, check=True)
+        owner = await asyncpg.connect(_owner_dsn())
+        try:
+            await owner.execute(
+                f'GRANT CONNECT ON DATABASE "{_TEST_DB}" TO {_APP_ROLE}; '
+                f"GRANT USAGE ON SCHEMA public TO {_APP_ROLE}; "
+                f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {_APP_ROLE}; "
+                f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {_APP_ROLE}; "
+                f"GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO {_APP_ROLE}"
+            )
+        finally:
+            await owner.close()
         yield
     finally:
         await db.get_engine().dispose()
@@ -72,14 +98,32 @@ async def database() -> AsyncIterator[None]:
             await admin.close()
 
 
+def _owner_dsn() -> str:
+    return make_url(_OWNER_URL).set(drivername="postgresql").render_as_string(hide_password=False)
+
+
 @pytest.fixture
 async def db_session(database: None) -> AsyncIterator[AsyncSession]:
-    """A session on an empty database: tests read and change rows through it directly."""
-    async with db.get_engine().begin() as conn:
+    """A session on an empty database, bound like Core's workers (system context, under RLS)."""
+    owner = await asyncpg.connect(_owner_dsn())
+    try:
         tables = ", ".join(t.name for t in reversed(db.Base.metadata.sorted_tables))
-        await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
-    async with db.get_session_factory()() as session:
+        await owner.execute(f"TRUNCATE {tables} CASCADE")
+    finally:
+        await owner.close()
+    async with db.system_session() as session:
         yield session
+
+
+@pytest.fixture
+async def owner_session(database: None) -> AsyncIterator[AsyncSession]:
+    """A session as the database owner, for tests that change what Core itself cannot."""
+    engine = create_async_engine(_OWNER_URL, poolclass=NullPool)
+    try:
+        async with AsyncSession(engine) as session:
+            yield session
+    finally:
+        await engine.dispose()
 
 
 @pytest.fixture
