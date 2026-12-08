@@ -115,6 +115,34 @@ async def test_extract_source_document_persists_immutable_report_and_respects_pa
     assert stored.fields == {"total": 120.5}
 
 
+async def test_extract_source_document_sends_to_review_when_pages_were_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    storage = InMemoryReportStorage()
+    raw = _png_bytes()
+    src = _source(raw)
+    storage.objects[src.storage_key] = raw
+
+    async def fake_extract(
+        _template: DocumentDef, _data: bytes, *, page_limit: int | None = None
+    ) -> tuple[list[FieldValue], ExtractionMeta]:
+        return (
+            [FieldValue(key="total", description="", type="number", value=120.5)],
+            ExtractionMeta(fields_extracted=1, pages_rendered=25, pages_sent=20),
+        )
+
+    monkeypatch.setattr("repody_idp.app.extract_document.extract", fake_extract)
+    template = DocumentDef(id="inv", schema=[SchemaField(name="total", template_type="number")])
+    out = await extract_source_document(
+        IdpCappedExtractDocumentInput(
+            account_id="acc-1", source=src, template=template, page_limit=20
+        ),
+        storage=storage,
+    )
+    assert out.pages_processed == 20
+    assert out.requires_review is True
+
+
 async def test_extract_source_document_rejects_digest_mismatch() -> None:
     storage = InMemoryReportStorage()
     raw = _png_bytes()
