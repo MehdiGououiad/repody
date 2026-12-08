@@ -1,7 +1,7 @@
 # ruff: noqa: T201 - a script: it reports on stdout
 """Production & staging smoke test: one real Core pipeline end to end as repody-tester.
 
-Runs inside the core-api container (Core API, Postgres 18 with RLS, SeaweedFS, Hatchet,
+Runs inside the core-api container (Core API, Postgres 19 with RLS, SeaweedFS, Hatchet,
 core-worker, fraud-worker, idp-worker, and Modal NuExtract3 are all real):
 
     export TESTER_CLIENT_SECRET=$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-)

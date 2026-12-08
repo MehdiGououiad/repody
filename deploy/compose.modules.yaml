@@ -97,7 +97,7 @@ services:
 
   postgres:
     <<: *hardening
-    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    image: postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     command:
       - postgres
       - -c
@@ -117,7 +117,7 @@ services:
       - -c
       - wal_compression=lz4
       - -c
-      - io_workers=2
+      - io_max_workers=2
       - -c
       - shared_preload_libraries=pg_stat_statements
       - -c

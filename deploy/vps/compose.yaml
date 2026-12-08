@@ -4,7 +4,7 @@
 #   docker compose --env-file .env --env-file release.env up -d --wait
 #
 # The same file runs staging beside production (its own directory, COMPOSE_PROJECT_NAME, volumes,
-# network, secrets, tunnel, and Modal staging GPU). One Postgres 18 cluster hosts repody_core
+# network, secrets, tunnel, and Modal staging GPU). One Postgres 19 cluster hosts repody_core
 # (least-privilege migrator + NOBYPASSRLS app roles), keycloak, hatchet, and optional bugsink.
 # Product modules (idp-worker, fraud-worker) are 100% stateless Hatchet workers with zero DB access.
 
@@ -102,7 +102,7 @@ x-fraud-env: &fraud-env
 services:
   postgres:
     <<: *hardening
-    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    image: postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     # Connections budget: Hatchet 30, Keycloak 20, core-api 14, core-worker 14, Bugsink/backups ~10 <= 120.
     command:
       - postgres
@@ -127,7 +127,7 @@ services:
       - -c
       - min_wal_size=128MB
       - -c
-      - io_workers=2
+      - io_max_workers=2
       - -c
       - shared_preload_libraries=pg_stat_statements
       - -c
@@ -498,7 +498,7 @@ services:
   bugsink-init:
     <<: *app-container
     profiles: [errors]
-    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    image: postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     restart: "no"
     depends_on:
       postgres:

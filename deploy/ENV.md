@@ -10,7 +10,7 @@ through Pydantic Settings; anything unset uses the code default below.
 
 ## Core Spine (`REPODY_CORE_*`)
 
-Core Spine is the sole HTTP API and PostgreSQL 18 owner (`repody_core`).
+Core Spine is the sole HTTP API and PostgreSQL 19 owner (`repody_core`).
 
 | Variable                                                  | Default                                     | Purpose                                                                                                                                |
 | --------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,7 +26,7 @@ Core Spine is the sole HTTP API and PostgreSQL 18 owner (`repody_core`).
 | `REPODY_CORE_LICENSE_TOKEN` / `_LICENSE_PUBLIC_KEY_PEM`   | unset                                       | Offline Ed25519 license JWT and public key PEM (secret)                                                                                |
 | `REPODY_CORE_OIDC_ENABLED`                                | `false`                                     | Require Keycloak Bearer JWTs (fail-closed outside `development`/`local`/`test`)                                                        |
 | `REPODY_CORE_OIDC_ISSUER` / `_AUDIENCE` / `_JWKS_URL`     | —                                           | Realm URL, expected `aud` (`repody-api`), and optional internal JWKS URL                                                               |
-| `REPODY_CORE_TENANCY`                                     | `shared`                                    | `shared` (fail-closed per `client-*` Keycloak group + Postgres 18 `FORCE RLS`) or `single`                                             |
+| `REPODY_CORE_TENANCY`                                     | `shared`                                    | `shared` (fail-closed per `client-*` Keycloak group + Postgres 19 `FORCE RLS`) or `single`                                             |
 | `REPODY_CORE_KEYCLOAK_INTERNAL_ISSUER`                    | `REPODY_CORE_OIDC_ISSUER`                   | Internal Keycloak realm URL for Admin API calls (e.g. `http://keycloak:8080/realms/repody`)                                            |
 | `REPODY_CORE_KEYCLOAK_ADMIN_CLIENT_ID` / `_CLIENT_SECRET` | `repody-admin` / unset                      | Service account for Admin tenant/user management (`kc-admin-api` scope required on Keycloak 26.8.2+) (secret)                          |
 | `REPODY_CORE_HATCHET_ENABLED` / `_WORKER_CONCURRENCY`     | `false` / `8`                               | Enable durable pipeline dispatch (`true` in Compose/Helm) and `pool=core` worker slots                                                 |

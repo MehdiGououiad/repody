@@ -1,6 +1,6 @@
 # Repody app chart: Core Spine (single HTTP API & Postgres owner), stateless IDP & Fraud Hatchet
 # workers, stateless Next.js web shell, migrations Job, and Ingress.
-# PostgreSQL 18, Hatchet, S3-compatible storage, Keycloak 26, and optional inference endpoints are
+# PostgreSQL 19, Hatchet, S3-compatible storage, Keycloak 26, and optional inference endpoints are
 # external services you point the chart at.
 
 nameOverride: ""

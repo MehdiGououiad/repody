@@ -361,7 +361,7 @@ Two kinds, for two failures:
 | Database dump (`pg_dumpall`)                                                  | `backups/` on the server, last 10 kept | before every deploy | a bad release or migration |
 | **Off-site** (`tools/backup.sh`): every database, Hatchet keys, and documents | Cloudflare R2, encrypted with restic   | every night         | losing the server          |
 
-Each run writes one atomic `recovery-set` snapshot: the single Postgres 18 cluster dump
+Each run writes one atomic `recovery-set` snapshot: the single Postgres 19 cluster dump
 (`repody_core`, `keycloak`, `hatchet`, optional `bugsink`), Hatchet's encryption keys
 (`hatchet-config`), the SeaweedFS documents, and `manifest.json`. The off-site copy keeps 7 daily,
 4 weekly and 12 monthly recovery sets. restic encrypts everything before it leaves the server, and
@@ -393,7 +393,7 @@ runs from its pinned image: nothing is installed.
    bash tools/backup.sh restore-test
    ```
 
-   The restore test restores the latest `recovery-set` snapshot into a throwaway Postgres 18
+   The restore test restores the latest `recovery-set` snapshot into a throwaway Postgres 19
    container, verifies `repody_core` (`workflows`, `cases`, `pipeline_runs`, `audit_events`),
    Keycloak's users, Hatchet's tenants, and non-empty `hatchet-config`, and starts an isolated
    SeaweedFS container to read back recent Core artifacts and verify SHA-256 and byte size byte for
@@ -441,7 +441,7 @@ Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 | `fraud-worker`         | 2 GiB                                  | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                              |
 | `idp-worker`           | 1.5 GiB                                | Renders PDF pages; up to `IDP_WORKER_CONCURRENCY` tasks at once                                              |
 | `keycloak`             | 1.5 GiB                                | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                                     |
-| `postgres`             | 1 GiB                                  | Postgres 18 (`shared_buffers=256MB`, `effective_cache_size=640MB`, `wal_compression=lz4`, 256 MB `shm_size`) |
+| `postgres`             | 1 GiB                                  | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=640MB`, `wal_compression=lz4`, 256 MB `shm_size`) |
 | `core-api`             | 768 MiB                                | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                         |
 | `core-worker`          | 768 MiB                                | Durable Hatchet orchestrator (`pool=core`)                                                                   |
 | `hatchet-lite`         | 768 MiB                                | Hatchet engine, API and loopback dashboard                                                                   |
@@ -459,7 +459,7 @@ with `cap_drop: [ALL]` and read-only root filesystems.
 
 ## Postgres
 
-One Postgres 18 cluster per stack holds `repody_core`, `keycloak`, `hatchet`, and optional
+One Postgres 19 cluster per stack holds `repody_core`, `keycloak`, `hatchet`, and optional
 `bugsink`. Its connection budget (`max_connections=120`) and NVMe settings live in `compose.yaml`:
 
 - **Statements slower than 500 ms** are logged without their parameters, which can be client data.
@@ -469,6 +469,13 @@ One Postgres 18 cluster per stack holds `repody_core`, `keycloak`, `hatchet`, an
   ```bash
   docker compose --env-file .env --env-file release.env exec postgres psql -U repody -d repody_core -c "SELECT calls, round(mean_exec_time) AS mean_ms, left(query, 120) FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 15"
   ```
+
+- **A new major version** (for example 18 to 19) keeps its data in its own folder on the
+  `postgres-data` volume (`/var/lib/postgresql/<major>/docker`). The first deploy on it starts an
+  empty cluster: the init script creates the roles and databases, `core-migrate` the schema,
+  Keycloak imports the realm. The previous major's folder stays on the volume, so going back to
+  the previous release finds its data. To keep the data across a major version instead, restore
+  the deploy's `backups/pre-*.sql.gz` dump into the new cluster ([Backups](#backups)).
 
 ## Hatchet
 

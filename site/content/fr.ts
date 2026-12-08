@@ -178,7 +178,7 @@ export const fr = {
         },
         {
           title: "Cloisonnement RLS et chaîne d'audit",
-          body: "PostgreSQL 18 FORCE ROW LEVEL SECURITY (NOBYPASSRLS) isole chaque client, et une chaîne d'audit SHA-256 en ajout seul trace chaque décision.",
+          body: "PostgreSQL 19 FORCE ROW LEVEL SECURITY (NOBYPASSRLS) isole chaque client, et une chaîne d'audit SHA-256 en ajout seul trace chaque décision.",
         },
         {
           title: "Conteneurs durcis",
@@ -293,7 +293,7 @@ export const fr = {
         },
         {
           q: "Qui peut voir quoi ?",
-          a: "Les accès passent par votre fournisseur d'identité. Cinq rôles (lecteur, opérateur, vérificateur, administrateur, administrateur de la plateforme) donnent 11 permissions précises, avec séparation Quatre Yeux (Maker ≠ Checker) et PostgreSQL 18 FORCE ROW LEVEL SECURITY entre clients.",
+          a: "Les accès passent par votre fournisseur d'identité. Cinq rôles (lecteur, opérateur, vérificateur, administrateur, administrateur de la plateforme) donnent 11 permissions précises, avec séparation Quatre Yeux (Maker ≠ Checker) et PostgreSQL 19 FORCE ROW LEVEL SECURITY entre clients.",
         },
         {
           q: "Que se passe-t-il si un serveur tombe pendant une exécution ?",
@@ -301,7 +301,7 @@ export const fr = {
         },
         {
           q: "Peut-on proposer Repody à nos propres clients ?",
-          a: "Oui. Une installation sert plusieurs entreprises clientes, chacune isolée par PostgreSQL 18 FORCE RLS. Vous invitez leurs utilisateurs, leur accordez des crédits (un par page extraite) et suivez leur consommation depuis l'espace d'administration.",
+          a: "Oui. Une installation sert plusieurs entreprises clientes, chacune isolée par PostgreSQL 19 FORCE RLS. Vous invitez leurs utilisateurs, leur accordez des crédits (un par page extraite) et suivez leur consommation depuis l'espace d'administration.",
         },
         {
           q: "Comment se passent les mises à jour ?",
@@ -557,12 +557,12 @@ export const fr = {
       {
         id: "admin",
         title: "Clients, utilisateurs et crédits",
-        lead: "Une installation sert plusieurs entreprises clientes, strictement isolées par PostgreSQL 18 FORCE RLS.",
+        lead: "Une installation sert plusieurs entreprises clientes, strictement isolées par PostgreSQL 19 FORCE RLS.",
         shot: null,
         points: [
           {
             title: "Entreprises clientes",
-            body: "Un client est un groupe de votre fournisseur d'identité. PostgreSQL 18 FORCE ROW LEVEL SECURITY garantit que chaque compte ne lit que ses propres lignes.",
+            body: "Un client est un groupe de votre fournisseur d'identité. PostgreSQL 19 FORCE ROW LEVEL SECURITY garantit que chaque compte ne lit que ses propres lignes.",
           },
           {
             title: "Utilisateurs et cinq rôles",
@@ -655,7 +655,7 @@ export const fr = {
     meta: {
       title: "Sécurité : identité, isolation RLS, chaînes d'audit, chaîne logicielle",
       description:
-        "OIDC Keycloak 26 avec double authentification pour le premier administrateur, cinq rôles et 11 permissions, PostgreSQL 18 FORCE RLS, chaîne d'audit SHA-256, forensique en bac à sable, conteneurs durcis et cinq images signées.",
+        "OIDC Keycloak 26 avec double authentification pour le premier administrateur, cinq rôles et 11 permissions, PostgreSQL 19 FORCE RLS, chaîne d'audit SHA-256, forensique en bac à sable, conteneurs durcis et cinq images signées.",
     },
     hero: {
       title: "La sécurité n'est pas une option du produit",
@@ -697,7 +697,7 @@ export const fr = {
             body: "Connexions, échecs et modifications d'administration sont conservés 90 jours ; un compte se verrouille après 10 tentatives échouées.",
           },
           {
-            title: "PostgreSQL 18 FORCE RLS",
+            title: "PostgreSQL 19 FORCE RLS",
             body: "Le rôle applicatif possède NOBYPASSRLS et chaque table multi-tenant applique des politiques RLS par compte client.",
           },
         ],
@@ -831,7 +831,7 @@ export const fr = {
       workers: "Workers durables",
       workersTech: "Hatchet · Core · IDP · Fraud",
       db: "Base de données",
-      dbTech: "PostgreSQL 18 · RLS",
+      dbTech: "PostgreSQL 19 · RLS",
       storage: "Stockage objet",
       storageTech: "Compatible S3",
       idp: "Identité",
@@ -859,7 +859,7 @@ export const fr = {
             body: "Hatchet orchestre les pipelines durables entre Core, extraction IDP (services/idp) et forensique Fraud Shield (services/fraud) — workers sans état ni accès base de données.",
           },
           {
-            title: "PostgreSQL 18",
+            title: "PostgreSQL 19",
             body: "Dossiers, workflows, pipelines, validations Quatre Yeux et chaînes d'audit SHA-256 avec FORCE RLS ; Alembic s'exécute sous un rôle migrator dédié.",
           },
           {
@@ -969,7 +969,7 @@ export const fr = {
         },
         {
           title: "Orchestration durable",
-          body: "Core enregistre le dossier et le pipeline dans PostgreSQL 18 (FORCE RLS) et déclenche le workflow durable Hatchet.",
+          body: "Core enregistre le dossier et le pipeline dans PostgreSQL 19 (FORCE RLS) et déclenche le workflow durable Hatchet.",
         },
         {
           title: "Forensique (optionnel)",
@@ -996,7 +996,7 @@ export const fr = {
         {
           adr: "016",
           title: "Durcissement Core-only v2.0",
-          body: "API HTTP Core Spine unique, workers Hatchet IDP et Fraud sans état, PostgreSQL 18 FORCE RLS, validations Quatre Yeux et chaînes d'audit SHA-256.",
+          body: "API HTTP Core Spine unique, workers Hatchet IDP et Fraud sans état, PostgreSQL 19 FORCE RLS, validations Quatre Yeux et chaînes d'audit SHA-256.",
         },
         {
           adr: "015",
@@ -1307,7 +1307,7 @@ export const fr = {
         },
         {
           title: "Environnement local complet",
-          body: "Toute la plateforme modulaire (Core, IDP, Fraud, Web, PostgreSQL 18, Hatchet, SeaweedFS, Keycloak) démarre en une commande.",
+          body: "Toute la plateforme modulaire (Core, IDP, Fraud, Web, PostgreSQL 19, Hatchet, SeaweedFS, Keycloak) démarre en une commande.",
         },
         {
           title: "Système de design",

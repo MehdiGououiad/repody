@@ -9,7 +9,7 @@ and Linux. Every command: [COMMANDS.md](./COMMANDS.md).
 | Part                                           | Where                                                                        |
 | ---------------------------------------------- | ---------------------------------------------------------------------------- |
 | Core API/worker, IDP & Fraud workers, web app  | Containers built from this checkout (`repody-*:dev`, cached)                 |
-| Postgres 18, Hatchet Lite, SeaweedFS, Keycloak | Containers ([`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml)) |
+| Postgres 19, Hatchet Lite, SeaweedFS, Keycloak | Containers ([`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml)) |
 | NuExtract3 on `:8081`                          | The host: llama-server ([deploy/llamacpp](../deploy/llamacpp/README.md))     |
 
 ## Prerequisites (once)
@@ -49,7 +49,7 @@ These defaults are for a trusted laptop only: do not expose the Compose ports to
 ## Modular Compose profiles (Core + IDP + Fraud Shield)
 
 To run isolated product module combinations locally or on a single on-premises host on one
-PostgreSQL 18 cluster (`repody_core` only; IDP and Fraud workers are stateless), use
+PostgreSQL 19 cluster (`repody_core` only; IDP and Fraud workers are stateless), use
 [`deploy/compose.modules.yaml`](../deploy/compose.modules.yaml) with Compose profiles:
 
 ```bash

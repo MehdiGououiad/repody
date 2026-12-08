@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Off-site backups of a Repody stack (deploy/vps/README.md, "Backups"): the single Postgres 18
+# Off-site backups of a Repody stack (deploy/vps/README.md, "Backups"): the single Postgres 19
 # cluster (repody_core, keycloak, hatchet, optional bugsink), SeaweedFS documents, and Hatchet's
 # encryption keys (hatchet-config), encrypted by restic into object storage (Cloudflare R2).
 # Run it from the stack's directory, as deploy:
@@ -19,7 +19,7 @@ umask 077
 
 IMAGE="restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510"
 # The restore test loads the dumps and serves the documents with the images the stack runs.
-POSTGRES_IMAGE="postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015"
+POSTGRES_IMAGE="postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa"
 SEAWEEDFS_IMAGE="chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d"
 VERIFY_SAMPLE=50
 CONFIG="${HOME}/.config/repody-backup.env"
@@ -82,7 +82,7 @@ backup() {
   local started
   started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   restic cat config > /dev/null 2>&1 || restic init || return
-  # Dump the single Postgres 18 cluster first (documents are append-only).
+  # Dump the single Postgres 19 cluster first (documents are append-only).
   # --clean --if-exists lets DR restores overwrite an initialized cluster cleanly.
   "${compose[@]}" exec -T postgres pg_dumpall -U repody --clean --if-exists > "${work}/postgres.sql" || return
   chmod 600 "${work}/postgres.sql"
