@@ -13,6 +13,7 @@ import pytest
 
 from repody_common.contracts import ArtifactRef
 from repody_fraud.app.service import inspect_file
+from repody_fraud.schemas.analyses import FileInspection
 
 _BENCH_DIR = Path(__file__).resolve().parent
 
@@ -103,8 +104,10 @@ def test_smoke_corpus_is_deterministic_passes_validation_and_hits_expected_codes
             mime_type=mime,
             byte_size=len(data),
         )
-        result = inspect_file(ref, data, max_pages=10, trust_store=None)
-        observed_codes = {item["code"] for item in result["findings"]}
+        result = FileInspection.model_validate(
+            inspect_file(ref, data, max_pages=10, trust_store=None)
+        )
+        observed_codes = {finding.code for finding in result.findings}
         expected = set(sample.expected_codes)
         assert expected <= observed_codes, (
             f"Specimen {sample.id} missed expected codes {expected - observed_codes}; "
