@@ -89,9 +89,9 @@ license:
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
 | PostgreSQL        | Managed Postgres, or [CloudNativePG](https://cloudnative-pg.io/) ([examples](../deploy/managed/cloudnativepg/))          | `REPODY_CORE_DATABASE_URL` (+ optional `REPODY_CORE_MIGRATOR_DATABASE_URL`) in Secret(s)                                     |
 | Hatchet           | [Hatchet's Helm chart](https://docs.hatchet.run/self-hosting/kubernetes-quickstart) (on your Postgres), or Hatchet Cloud | `HATCHET_CLIENT_TOKEN` in the Secret; `config.HATCHET_CLIENT_HOST_PORT` when the token's address is not reachable in-cluster |
-| S3 object storage | AWS S3, SeaweedFS, Ceph RGW / ODF                                                                                        | `config.AUDIT_S3_ENDPOINT_URL`, `fraud.s3.*`, keys in the Secret                                                             |
-| OIDC provider     | Keycloak (operator or managed), configured as in [Keycloak in production](#keycloak-in-production)                       | `config.AUDIT_OIDC_ISSUER`, `config.AUDIT_OIDC_AUDIENCE`, `web.keycloakClientId`                                             |
-| Document model    | llama-server / vLLM serving NuExtract3 ([EXTRACTION.md](./EXTRACTION.md))                                                | `config.AUDIT_INFERENCE_BASE_URL` (IDP module only)                                                                          |
+| S3 object storage | AWS S3, SeaweedFS, Ceph RGW / ODF                                                                                        | `config.IDP_S3_ENDPOINT_URL`, `fraud.s3.*`, keys in the Secret                                                               |
+| OIDC provider     | Keycloak (operator or managed), configured as in [Keycloak in production](#keycloak-in-production)                       | `config.REPODY_OIDC_ISSUER`, `config.REPODY_OIDC_AUDIENCE`, `web.keycloakClientId`                                           |
+| Document model    | llama-server / vLLM serving NuExtract3 ([EXTRACTION.md](./EXTRACTION.md))                                                | `config.IDP_INFERENCE_BASE_URL` (IDP module only)                                                                            |
 | Secrets           | External Secrets Operator + Vault                                                                                        | `existingSecret`, optional `database.existingSecret`, `core.database.existingSecret`, `license.existingSecret`               |
 
 The pods run with the restricted security context (`runAsNonRoot`, `RuntimeDefault` seccomp,
@@ -110,9 +110,9 @@ kubectl create namespace repody
 kubectl -n repody create secret generic repody-runtime \
   --from-literal=REPODY_CORE_DATABASE_URL=postgresql+asyncpg://<user>:<password>@host.docker.internal:5432/repody_core \
   --from-literal=HATCHET_CLIENT_TOKEN=<token> \
-  --from-literal=AUDIT_S3_ACCESS_KEY=<key> --from-literal=AUDIT_S3_SECRET_KEY=<secret>
+  --from-literal=IDP_S3_ACCESS_KEY=<key> --from-literal=IDP_S3_SECRET_KEY=<secret>
 helm install repody deploy/helm/repody -n repody --set existingSecret=repody-runtime \
-  --set config.AUDIT_DEPLOYMENT_ENVIRONMENT=development --set ingress.enabled=false
+  --set config.IDP_DEPLOYMENT_ENVIRONMENT=development --set ingress.enabled=false
 kubectl -n repody get pods -w
 ```
 
@@ -132,7 +132,7 @@ production Keycloak. Create the realm with:
 | Client `repody-web`   | Confidential; standard flow only (no direct access grants); PKCE `S256`; a generated secret (into the runtime Secret as `AUTH_KEYCLOAK_CLIENT_SECRET`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Redirect URI          | Exactly `https://<app host>/api/auth/callback/keycloak` (no wildcards); web origin `+`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Scopes                | Full scope off; map the realm roles above to the client (Client scopes -> Dedicated scope -> Scope) so access tokens carry them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Audience              | An audience mapper adding `repody-api` to access tokens, and `config.AUDIT_OIDC_AUDIENCE: repody-api` (required in production: the API refuses tokens meant for other clients)                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Audience              | An audience mapper adding `repody-api` to access tokens, and `config.REPODY_OIDC_AUDIENCE: repody-api` (required in production: the API refuses tokens meant for other clients)                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Hostname              | Keycloak hostname v2 with `KC_HOSTNAME` set to its public URL; when the web pods reach it in-cluster (`web.internalIssuer`), also `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true`                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Client groups         | One group `client-<name>` per client company when several share the installation (their users see only its work); a single-client installation needs none                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Groups in tokens      | A Group Membership mapper on `repody-web`: token claim `groups`, full group path off, in the access token                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -160,10 +160,10 @@ ExternalSecret example is [`deploy/client/secrets/runtime.externalsecret.example
 | `REPODY_CORE_DATABASE_URL`                          | Core Spine API & worker (`postgresql+asyncpg://...`, `NOBYPASSRLS` app role)    |
 | `REPODY_CORE_MIGRATOR_DATABASE_URL`                 | Optional DDL owner role (`repody_core_migrator`) for the pre-upgrade migrations |
 | `HATCHET_CLIENT_TOKEN`                              | Core API & workers (`core`, `idp`, `fraud`)                                     |
-| `AUDIT_S3_ACCESS_KEY`, `AUDIT_S3_SECRET_KEY`        | Core Spine, IDP worker, and Fraud worker                                        |
+| `IDP_S3_ACCESS_KEY`, `IDP_S3_SECRET_KEY`            | Core Spine, IDP worker, and Fraud worker                                        |
 | `AUTH_SECRET`                                       | web (Better Auth session encryption, as `BETTER_AUTH_SECRET`)                   |
 | `AUTH_KEYCLOAK_CLIENT_SECRET`                       | web (Keycloak confidential client)                                              |
-| `AUDIT_INFERENCE_API_KEY`                           | IDP workers, optional bearer token for the inference endpoint                   |
+| `IDP_INFERENCE_API_KEY`                             | IDP workers, optional bearer token for the inference endpoint                   |
 | `REPODY_LICENSE_TOKEN`, `REPODY_LICENSE_PUBLIC_KEY` | Core Spine and web, optional offline Ed25519 license JWT and public key PEM     |
 | `BUGSINK_DSN`                                       | optional error tracking                                                         |
 | `KEYCLOAK_ADMIN_CLIENT_SECRET`                      | Core Spine API, optional: the admin area's Keycloak account (`repody-admin`)    |
@@ -174,7 +174,7 @@ The image pull secret comes from [`registry-pull.externalsecret.example.yaml`](.
 
 Copy [`values-production.yaml.example`](../deploy/helm/repody/values-production.yaml.example)
 to a private GitOps repo and fill in `modules.*`, images, hosts, and `config.*`. `config` is
-rendered into the ConfigMap as-is, so its keys are the `AUDIT_*` names from
+rendered into the ConfigMap as-is, so its keys are the `IDP_*` names from
 [deploy/ENV.md](../deploy/ENV.md).
 
 ### 4. Helm install
@@ -206,9 +206,9 @@ Hub + Four-Eyes Cases).
   `fraud-worker` expose no HTTP APIs per [ADR 014](./adr/014-core-orchestrates-agents.md)). Next.js
   proxies browser requests internally via `/api/core/v1/*`, so the same image works on Compose and
   Kubernetes.
-- **OIDC:** browsers use `AUDIT_OIDC_ISSUER` (public URL). If pods cannot reach that URL, set `web.internalIssuer` and `config.AUDIT_OIDC_JWKS_URL` to the in-cluster Keycloak Service.
+- **OIDC:** browsers use `REPODY_OIDC_ISSUER` (public URL). If pods cannot reach that URL, set `web.internalIssuer` and `config.REPODY_OIDC_JWKS_URL` to the in-cluster Keycloak Service.
 - **Uploads:** files go to the Core Spine API in the request (multipart, 25 MiB total), which stores them in S3; only Core and stateless workers reach the buckets.
-- **Inference:** `AUDIT_INFERENCE_BASE_URL` must be reachable from the IDP workers - never `host.docker.internal`.
+- **Inference:** `IDP_INFERENCE_BASE_URL` must be reachable from the IDP workers - never `host.docker.internal`.
 - **NetworkPolicy:** off by default (platform teams usually own it). `networkPolicy.enabled: true` gives least-privilege policies: intra-release traffic (`web` -> `core`), DNS, ingress to `web` (and to `core` only when `ingress.apiHost` is set), Postgres `:5432` egress strictly restricted to Core pods (`core`, `core-worker`, `core-migrations`), and non-DB egress to `networkPolicy.egressCidrs`.
 
 ## Images and releases
@@ -244,11 +244,11 @@ Registry notes (GHCR, Harbor, other OCI registries): [deploy/registry/README.md]
 The chart ships no logging stack: Repody speaks the open standards, and the cluster's own tools
 collect them (OpenShift logging, Elastic, Splunk, Datadog, Grafana Loki, ...).
 
-| Signal | What Repody emits                                                                                                                                                                                                                  | How the cluster collects it                                                                                                                                                                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Logs   | One JSON object per line on stdout (`AUDIT_LOG_JSON=true`): `level`, `event`, `timestamp`, the ids it concerns (`run_id`, `workflow_id`, `account`) and the request's `trace_id`. Never a document's content or an extracted value | The cluster's node agent (Fluent Bit, the OpenTelemetry Collector, Grafana Alloy) reads container stdout like any pod's                                                                                     |
-| Errors | Exceptions with their stack trace, through the Sentry SDK, when `BUGSINK_DSN` is in the Secret (APIs, workers, and web)                                                                                                            | Any Sentry-compatible server: [Bugsink](https://www.bugsink.com/) (Repody's own, PolyForm Shield license), [GlitchTip](https://glitchtip.com/) (MIT) or Sentry. Events carry the image tag as their release |
-| Traces | OTLP, when `OTEL_SDK_DISABLED=false` and `OTEL_EXPORTER_OTLP_ENDPOINT` is set                                                                                                                                                      | An OpenTelemetry Collector (for example its [Helm chart](https://github.com/open-telemetry/opentelemetry-helm-charts/tree/main/charts/opentelemetry-collector)) and any trace backend                       |
+| Signal | What Repody emits                                                                                                                                                                                                                | How the cluster collects it                                                                                                                                                                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Logs   | One JSON object per line on stdout (`IDP_LOG_JSON=true`): `level`, `event`, `timestamp`, the ids it concerns (`run_id`, `workflow_id`, `account`) and the request's `trace_id`. Never a document's content or an extracted value | The cluster's node agent (Fluent Bit, the OpenTelemetry Collector, Grafana Alloy) reads container stdout like any pod's                                                                                     |
+| Errors | Exceptions with their stack trace, through the Sentry SDK, when `BUGSINK_DSN` is in the Secret (APIs, workers, and web)                                                                                                          | Any Sentry-compatible server: [Bugsink](https://www.bugsink.com/) (Repody's own, PolyForm Shield license), [GlitchTip](https://glitchtip.com/) (MIT) or Sentry. Events carry the image tag as their release |
+| Traces | OTLP, when `OTEL_SDK_DISABLED=false` and `OTEL_EXPORTER_OTLP_ENDPOINT` is set                                                                                                                                                    | An OpenTelemetry Collector (for example its [Helm chart](https://github.com/open-telemetry/opentelemetry-helm-charts/tree/main/charts/opentelemetry-collector)) and any trace backend                       |
 
 The Compose profiles of `deploy/vps` (Loki, Alloy, Grafana, Bugsink) are for a single server whose
 containers log to journald; they have no role on Kubernetes.
@@ -257,13 +257,13 @@ containers log to journald; they have no role on Kubernetes.
 
 | Env var                                | Default | Rule                                                              |
 | -------------------------------------- | ------- | ----------------------------------------------------------------- |
-| `AUDIT_RUN_TIMEOUT_MINUTES`            | 5       | Hatchet's execution timeout: a longer run is cancelled and failed |
-| `AUDIT_INFERENCE_TIMEOUT_SECONDS`      | 180     | Per model call, <= run timeout (checked at start)                 |
+| `IDP_RUN_TIMEOUT_MINUTES`              | 5       | Hatchet's execution timeout: a longer run is cancelled and failed |
+| `IDP_INFERENCE_TIMEOUT_SECONDS`        | 180     | Per model call, <= run timeout (checked at start)                 |
 | `worker.terminationGracePeriodSeconds` | 330     | >= worker timeout in seconds                                      |
 
 ### Connection budget
 
-Defaults: `core.database.poolSize=10`, `AUDIT_WORKER_CONCURRENCY=1` (runs per IDP worker pod; IDP
+Defaults: `core.database.poolSize=10`, `IDP_WORKER_CONCURRENCY=1` (runs per IDP worker pod; IDP
 and Fraud workers hold zero database connections).
 
 ```
@@ -290,8 +290,8 @@ Lower the pool settings when Postgres `max_connections` is tight (or put PgBounc
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Pods `CreateContainerConfigError` | `repody-runtime-secrets` (and any per-service DB Secret) exists and has the keys above                                     |
 | Migrations Job fails              | `REPODY_CORE_DATABASE_URL` (or `migrations.database`) reachable from the namespace                                         |
-| Workers cannot extract            | `AUDIT_INFERENCE_BASE_URL` reachable; 401 means `AUDIT_INFERENCE_API_KEY`                                                  |
-| Upload fails                      | `AUDIT_MAX_UPLOAD_BYTES` and the Ingress body size limit                                                                   |
+| Workers cannot extract            | `IDP_INFERENCE_BASE_URL` reachable; 401 means `IDP_INFERENCE_API_KEY`                                                      |
+| Upload fails                      | `IDP_MAX_UPLOAD_BYTES` and the Ingress body size limit                                                                     |
 | Sign-in loops / 401               | Issuer and JWKS reachable from Core and web pods (`web.internalIssuer`)                                                    |
 | `ImagePullBackOff`                | Pull secret; repository includes the registry host                                                                         |
 | Pipeline waits `queued`           | Hatchet's dashboard: `core-worker`, `idp-worker`, and `fraud-worker` connected; per-account round-robin concurrency limits |

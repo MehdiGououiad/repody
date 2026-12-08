@@ -1,4 +1,4 @@
-export type ModuleId = "idp" | "fraud" | "operator";
+export type ModuleId = "idp" | "fraud";
 
 export type LicenseStatus = "active" | "grace" | "expired" | "invalid" | "unconfigured";
 

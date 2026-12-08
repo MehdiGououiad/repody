@@ -101,13 +101,13 @@ envFrom:
 {{- $licPubKey := default "REPODY_LICENSE_PUBLIC_KEY" .Values.license.publicKeyKey -}}
 {{- $coreS3 := .Values.core.s3 | default dict -}}
 {{- $s3Secret := include "repody.secretName" (dict "root" . "override" $coreS3.existingSecret) -}}
-{{- $s3AccessKey := default "AUDIT_S3_ACCESS_KEY" $coreS3.accessKeySecretKey -}}
-{{- $s3SecretKey := default "AUDIT_S3_SECRET_KEY" $coreS3.secretKeySecretKey -}}
-{{- $s3Endpoint := default (index .Values.config "AUDIT_S3_ENDPOINT_URL") $coreS3.endpointUrl -}}
+{{- $s3AccessKey := default "IDP_S3_ACCESS_KEY" $coreS3.accessKeySecretKey -}}
+{{- $s3SecretKey := default "IDP_S3_SECRET_KEY" $coreS3.secretKeySecretKey -}}
+{{- $s3Endpoint := default (index .Values.config "IDP_S3_ENDPOINT_URL") $coreS3.endpointUrl -}}
 - name: REPODY_CORE_DEPLOYMENT_ENVIRONMENT
-  value: {{ index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
+  value: {{ index .Values.config "IDP_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
 - name: REPODY_CORE_LOG_JSON
-  value: {{ index .Values.config "AUDIT_LOG_JSON" | default "true" | toString | quote }}
+  value: {{ index .Values.config "IDP_LOG_JSON" | default "true" | toString | quote }}
 - name: REPODY_CORE_DATABASE_URL
   valueFrom:
     secretKeyRef: { name: {{ $dbSecret }}, key: {{ $dbKey }} }
@@ -120,7 +120,7 @@ envFrom:
 - name: REPODY_CORE_S3_REGION
   value: {{ $coreS3.region | default "us-east-1" | quote }}
 - name: REPODY_CORE_S3_BUCKET
-  value: {{ index .Values.config "AUDIT_S3_BUCKET" | default "audit-documents" | toString | quote }}
+  value: {{ index .Values.config "IDP_S3_BUCKET" | default "audit-documents" | toString | quote }}
 {{- if .Values.modules.fraud.enabled }}
 - name: REPODY_CORE_S3_SOURCE_BUCKETS
   value: {{ .Values.fraud.s3.bucket | default "fraud-artifacts" | quote }}
@@ -134,38 +134,38 @@ envFrom:
 - name: REPODY_CORE_ENABLED_MODULES
   value: {{ include "repody.enabledModules" . | quote }}
 - name: REPODY_CORE_OIDC_ENABLED
-  value: {{ index .Values.config "AUDIT_OIDC_ENABLED" | default "true" | toString | quote }}
+  value: {{ index .Values.config "REPODY_OIDC_ENABLED" | default "true" | toString | quote }}
 - name: REPODY_CORE_TENANCY
-  value: {{ index .Values.config "AUDIT_TENANCY" | default "shared" | toString | quote }}
-{{- with (index .Values.config "AUDIT_OIDC_ISSUER") }}
+  value: {{ index .Values.config "REPODY_TENANCY" | default "shared" | toString | quote }}
+{{- with (index .Values.config "REPODY_OIDC_ISSUER") }}
 - name: REPODY_CORE_OIDC_ISSUER
   value: {{ . | toString | quote }}
 {{- end }}
-{{- $coreAudience := default (index .Values.config "AUDIT_OIDC_AUDIENCE") .Values.core.oidcAudience }}
+{{- $coreAudience := default (index .Values.config "REPODY_OIDC_AUDIENCE") .Values.core.oidcAudience }}
 {{- with $coreAudience }}
 - name: REPODY_CORE_OIDC_AUDIENCE
   value: {{ . | toString | quote }}
 {{- end }}
-{{- with (index .Values.config "AUDIT_OIDC_JWKS_URL") }}
+{{- with (index .Values.config "REPODY_OIDC_JWKS_URL") }}
 - name: REPODY_CORE_OIDC_JWKS_URL
   value: {{ . | toString | quote }}
 {{- end }}
-{{- with (index .Values.config "AUDIT_KEYCLOAK_INTERNAL_ISSUER") }}
+{{- with (index .Values.config "REPODY_KEYCLOAK_INTERNAL_ISSUER") }}
 - name: REPODY_CORE_KEYCLOAK_INTERNAL_ISSUER
   value: {{ . | toString | quote }}
 {{- end }}
 - name: REPODY_CORE_KEYCLOAK_ADMIN_CLIENT_SECRET
   valueFrom:
     secretKeyRef: { name: {{ $secret }}, key: KEYCLOAK_ADMIN_CLIENT_SECRET, optional: true }
-{{- with (index .Values.config "AUDIT_CREDITS_ENFORCED") }}
+{{- with (index .Values.config "REPODY_CREDITS_ENFORCED") }}
 - name: REPODY_CORE_CREDITS_ENFORCED
   value: {{ . | toString | quote }}
 {{- end }}
-{{- with (index .Values.config "AUDIT_ACCESS_REQUESTS_ENABLED") }}
+{{- with (index .Values.config "REPODY_ACCESS_REQUESTS_ENABLED") }}
 - name: REPODY_CORE_ACCESS_REQUESTS_ENABLED
   value: {{ . | toString | quote }}
 {{- end }}
-{{- with (index .Values.config "AUDIT_ACCESS_REQUEST_ORIGIN") }}
+{{- with (index .Values.config "REPODY_ACCESS_REQUEST_ORIGIN") }}
 - name: REPODY_CORE_ACCESS_REQUEST_ORIGIN
   value: {{ . | toString | quote }}
 {{- end }}
@@ -200,16 +200,16 @@ envFrom:
 {{/* Environment variables for stateless repody-idp Hatchet workers (zero DB or Keycloak secrets). */}}
 {{- define "repody.idpWorkerEnv" -}}
 {{- $secret := required "existingSecret is required" .Values.existingSecret -}}
-{{- range $key := list "HATCHET_CLIENT_TOKEN" "AUDIT_S3_ACCESS_KEY" "AUDIT_S3_SECRET_KEY" }}
+{{- range $key := list "HATCHET_CLIENT_TOKEN" "IDP_S3_ACCESS_KEY" "IDP_S3_SECRET_KEY" }}
 - name: {{ $key }}
   valueFrom:
     secretKeyRef: { name: {{ $secret }}, key: {{ $key }} }
 {{- end }}
-- name: AUDIT_INFERENCE_API_KEY
+- name: IDP_INFERENCE_API_KEY
   valueFrom:
-    secretKeyRef: { name: {{ $secret }}, key: AUDIT_INFERENCE_API_KEY, optional: true }
+    secretKeyRef: { name: {{ $secret }}, key: IDP_INFERENCE_API_KEY, optional: true }
 {{- if .Values.modules.fraud.enabled }}
-- name: AUDIT_S3_SOURCE_BUCKETS
+- name: IDP_S3_SOURCE_BUCKETS
   value: {{ .Values.fraud.s3.bucket | default "fraud-artifacts" | quote }}
 {{- end }}
 - name: SENTRY_DSN
@@ -223,13 +223,13 @@ envFrom:
 {{- define "repody.fraudEnv" -}}
 {{- $secret := required "existingSecret is required" .Values.existingSecret -}}
 {{- $s3Secret := include "repody.secretName" (dict "root" . "override" .Values.fraud.s3.existingSecret) -}}
-{{- $s3AccessKey := default "AUDIT_S3_ACCESS_KEY" .Values.fraud.s3.accessKeySecretKey -}}
-{{- $s3SecretKey := default "AUDIT_S3_SECRET_KEY" .Values.fraud.s3.secretKeySecretKey -}}
-{{- $s3Endpoint := default (index .Values.config "AUDIT_S3_ENDPOINT_URL") .Values.fraud.s3.endpointUrl -}}
+{{- $s3AccessKey := default "IDP_S3_ACCESS_KEY" .Values.fraud.s3.accessKeySecretKey -}}
+{{- $s3SecretKey := default "IDP_S3_SECRET_KEY" .Values.fraud.s3.secretKeySecretKey -}}
+{{- $s3Endpoint := default (index .Values.config "IDP_S3_ENDPOINT_URL") .Values.fraud.s3.endpointUrl -}}
 - name: FRAUD_DEPLOYMENT_ENVIRONMENT
-  value: {{ index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
+  value: {{ index .Values.config "IDP_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
 - name: FRAUD_LOG_JSON
-  value: {{ index .Values.config "AUDIT_LOG_JSON" | default "true" | toString | quote }}
+  value: {{ index .Values.config "IDP_LOG_JSON" | default "true" | toString | quote }}
 {{- with $s3Endpoint }}
 - name: FRAUD_S3_ENDPOINT_URL
   value: {{ . | toString | quote }}
@@ -239,7 +239,7 @@ envFrom:
 - name: FRAUD_S3_BUCKET
   value: {{ .Values.fraud.s3.bucket | default "fraud-artifacts" | quote }}
 - name: FRAUD_S3_SOURCE_BUCKETS
-  value: {{ index .Values.config "AUDIT_S3_BUCKET" | default "audit-documents" | toString | quote }}
+  value: {{ index .Values.config "IDP_S3_BUCKET" | default "audit-documents" | toString | quote }}
 - name: FRAUD_S3_ACCESS_KEY
   valueFrom:
     secretKeyRef: { name: {{ $s3Secret }}, key: {{ $s3AccessKey }} }

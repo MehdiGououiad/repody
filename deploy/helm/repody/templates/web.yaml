@@ -38,12 +38,12 @@ spec:
               value: {{ include "repody.enabledModules" . | quote }}
             - name: INTERNAL_CORE_API_URL
               value: http://{{ include "repody.fullname" . }}-core:8000
-            - name: AUDIT_OIDC_ENABLED
-              value: {{ index .Values.config "AUDIT_OIDC_ENABLED" | toString | quote }}
+            - name: REPODY_OIDC_ENABLED
+              value: {{ index .Values.config "REPODY_OIDC_ENABLED" | toString | quote }}
             - name: AUTH_KEYCLOAK_ID
               value: {{ .Values.web.keycloakClientId | quote }}
             - name: AUTH_KEYCLOAK_ISSUER
-              value: {{ index .Values.config "AUDIT_OIDC_ISSUER" | quote }}
+              value: {{ index .Values.config "REPODY_OIDC_ISSUER" | quote }}
             {{- with .Values.web.internalIssuer }}
             - name: AUTH_KEYCLOAK_INTERNAL_ISSUER
               value: {{ . | quote }}
@@ -66,7 +66,7 @@ spec:
               valueFrom:
                 secretKeyRef: { name: {{ $.Values.existingSecret }}, key: BUGSINK_DSN, optional: true }
             - name: BUGSINK_ENVIRONMENT
-              value: {{ index .Values.config "AUDIT_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
+              value: {{ index .Values.config "IDP_DEPLOYMENT_ENVIRONMENT" | default "production" | toString | quote }}
             - name: SENTRY_RELEASE
               value: {{ .Values.images.web.tag | default .Chart.AppVersion | quote }}
           readinessProbe:

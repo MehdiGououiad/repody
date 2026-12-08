@@ -5,7 +5,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 
-ModuleId = Literal["idp", "fraud", "operator"]
+ModuleId = Literal["idp", "fraud"]
 LicenseStatus = Literal["active", "grace", "expired", "invalid", "unconfigured"]
 
 LICENSE_ISSUER = "repody-licensing"

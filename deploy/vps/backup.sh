@@ -45,10 +45,10 @@ HEALTHCHECK_URL="$(read_env_var "${CONFIG}" HEALTHCHECK_URL)"
 project="$(read_env_var .env COMPOSE_PROJECT_NAME)"
 project="${project:-repody}"
 release="$(read_env_var release.env REPODY_VERSION)"
-s3_bucket="$(read_env_var .env AUDIT_S3_BUCKET)"
+s3_bucket="$(read_env_var .env IDP_S3_BUCKET)"
 s3_bucket="${s3_bucket:-audit-documents}"
 [[ "${s3_bucket}" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] \
-  || { echo "Invalid AUDIT_S3_BUCKET: ${s3_bucket}" >&2; exit 1; }
+  || { echo "Invalid IDP_S3_BUCKET: ${s3_bucket}" >&2; exit 1; }
 
 compose=(docker compose --env-file .env --env-file release.env)
 work="$(mktemp -d "${HOME}/.repody-backup.XXXXXX")"

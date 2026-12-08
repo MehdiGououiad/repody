@@ -41,7 +41,7 @@ x-core-env: &core-env
   REPODY_CORE_S3_ENDPOINT_URL: http://seaweedfs:8333
   REPODY_CORE_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   REPODY_CORE_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
-  REPODY_CORE_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
+  REPODY_CORE_S3_BUCKET: ${IDP_S3_BUCKET:-audit-documents}
   REPODY_CORE_S3_SOURCE_BUCKETS: ${REPODY_CORE_S3_SOURCE_BUCKETS:-${FRAUD_S3_BUCKET:-fraud-artifacts}}
   REPODY_CORE_OIDC_ENABLED: ${OIDC_ENABLED:-false}
   REPODY_CORE_TENANCY: ${TENANCY:-shared}
@@ -60,18 +60,18 @@ x-core-env: &core-env
   OTEL_SDK_DISABLED: "true"
 
 x-idp-env: &idp-env
-  AUDIT_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
-  AUDIT_LOG_JSON: "true"
-  AUDIT_S3_ENDPOINT_URL: http://seaweedfs:8333
-  AUDIT_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
-  AUDIT_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
-  AUDIT_S3_BUCKET: ${AUDIT_S3_BUCKET:-audit-documents}
-  AUDIT_S3_SOURCE_BUCKETS: ${AUDIT_S3_SOURCE_BUCKETS:-fraud-artifacts}
-  AUDIT_INFERENCE_BASE_URL: ${AUDIT_INFERENCE_BASE_URL:-http://host.docker.internal:8081/v1}
-  AUDIT_INFERENCE_API_KEY: ${AUDIT_INFERENCE_API_KEY:-}
-  AUDIT_INFERENCE_MODEL: ${AUDIT_INFERENCE_MODEL:-nuextract3-q8_0}
-  AUDIT_INFERENCE_TIMEOUT_SECONDS: ${AUDIT_INFERENCE_TIMEOUT_SECONDS:-600}
-  AUDIT_RUN_TIMEOUT_MINUTES: ${AUDIT_RUN_TIMEOUT_MINUTES:-12}
+  IDP_DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
+  IDP_LOG_JSON: "true"
+  IDP_S3_ENDPOINT_URL: http://seaweedfs:8333
+  IDP_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
+  IDP_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
+  IDP_S3_BUCKET: ${IDP_S3_BUCKET:-audit-documents}
+  IDP_S3_SOURCE_BUCKETS: ${IDP_S3_SOURCE_BUCKETS:-fraud-artifacts}
+  IDP_INFERENCE_BASE_URL: ${IDP_INFERENCE_BASE_URL:-http://host.docker.internal:8081/v1}
+  IDP_INFERENCE_API_KEY: ${IDP_INFERENCE_API_KEY:-}
+  IDP_INFERENCE_MODEL: ${IDP_INFERENCE_MODEL:-nuextract3-q8_0}
+  IDP_INFERENCE_TIMEOUT_SECONDS: ${IDP_INFERENCE_TIMEOUT_SECONDS:-600}
+  IDP_RUN_TIMEOUT_MINUTES: ${IDP_RUN_TIMEOUT_MINUTES:-12}
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
   HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
   HATCHET_CLIENT_TLS_STRATEGY: none
@@ -84,7 +84,7 @@ x-fraud-env: &fraud-env
   FRAUD_S3_ACCESS_KEY: ${S3_ACCESS_KEY:-repody}
   FRAUD_S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
   FRAUD_S3_BUCKET: ${FRAUD_S3_BUCKET:-fraud-artifacts}
-  FRAUD_S3_SOURCE_BUCKETS: ${FRAUD_S3_SOURCE_BUCKETS:-${AUDIT_S3_BUCKET:-audit-documents}}
+  FRAUD_S3_SOURCE_BUCKETS: ${FRAUD_S3_SOURCE_BUCKETS:-${IDP_S3_BUCKET:-audit-documents}}
   FRAUD_WORKER_CONCURRENCY: ${FRAUD_WORKER_CONCURRENCY:-2}
   FRAUD_SANDBOX_RSS_MB: ${FRAUD_SANDBOX_RSS_MB:-768}
   HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
@@ -337,7 +337,7 @@ services:
     image: ${REPODY_IDP_IMAGE:-repody-idp:dev}
     pull_policy: ${REPODY_PULL_POLICY:-missing}
     command: ["python", "-m", "repody_idp.worker"]
-    stop_grace_period: 13m # above AUDIT_RUN_TIMEOUT_MINUTES (12): a deploy lets a run finish
+    stop_grace_period: 13m # above IDP_RUN_TIMEOUT_MINUTES (12): a deploy lets a run finish
     depends_on:
       hatchet-token:
         condition: service_completed_successfully
@@ -345,7 +345,7 @@ services:
         condition: service_healthy
     environment:
       <<: *idp-env
-      AUDIT_WORKER_CONCURRENCY: ${AUDIT_WORKER_CONCURRENCY:-4}
+      IDP_WORKER_CONCURRENCY: ${IDP_WORKER_CONCURRENCY:-4}
       HATCHET_CLIENT_TOKEN_FILE: /run/hatchet/token
       HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED: "true"
     volumes:
@@ -418,7 +418,7 @@ services:
     environment:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
       BETTER_AUTH_SECRET: ${AUTH_SECRET:?set in .env}
-      AUDIT_OIDC_ENABLED: ${OIDC_ENABLED:-false}
+      REPODY_OIDC_ENABLED: ${OIDC_ENABLED:-false}
       AUTH_KEYCLOAK_ID: ${AUTH_KEYCLOAK_ID:-repody-web}
       AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?set in .env}
       AUTH_KEYCLOAK_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}

@@ -4,9 +4,9 @@ Canonical reference for Repody v2.0 runtime configuration. Each Python service r
 through Pydantic Settings; anything unset uses the code default below.
 
 - **Core Spine (`REPODY_CORE_*`):** [`services/core/src/repody_core/settings.py`](../services/core/src/repody_core/settings.py)
-- **IDP Worker (`AUDIT_*`):** [`services/idp/src/repody_idp/settings.py`](../services/idp/src/repody_idp/settings.py)
+- **IDP Worker (`IDP_*`):** [`services/idp/src/repody_idp/settings.py`](../services/idp/src/repody_idp/settings.py)
 - **Fraud Shield Worker (`FRAUD_*`):** [`services/fraud/src/repody_fraud/settings.py`](../services/fraud/src/repody_fraud/settings.py)
-- **Web Shell:** Next.js runtime env (`.env.platform.local` locally via `bun run platform setup`; `deploy/vps/compose.yaml` on VPS; Helm `values.yaml` + `existingSecret` on Kubernetes — note Helm's `config:` ConfigMap maps shared `AUDIT_*` keys into `REPODY_CORE_*` / `FRAUD_*` automatically via `_helpers.tpl`).
+- **Web Shell:** Next.js runtime env (`.env.platform.local` locally via `bun run platform setup`; `deploy/vps/compose.yaml` on VPS; Helm `values.yaml` + `existingSecret` on Kubernetes — note Helm's `config:` ConfigMap maps shared `IDP_*` keys into `REPODY_CORE_*` / `FRAUD_*` automatically via `_helpers.tpl`).
 
 ## Core Spine (`REPODY_CORE_*`)
 
@@ -54,31 +54,31 @@ Production Keycloak realm roles (`viewer`, `operator`, `checker`, `admin`, `plat
 into [`deploy/keycloak/realm-repody.production.json`](keycloak/realm-repody.production.json)
 (see [docs/CLUSTER.md](../docs/CLUSTER.md#keycloak-in-production)).
 
-## IDP Worker (`AUDIT_*`)
+## IDP Worker (`IDP_*`)
 
 Stateless Hatchet worker (`pool=idp`: zero database credentials, zero HTTP API).
 
-| Variable                              | Default                               | Purpose                                                                                                          |
-| ------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `AUDIT_DEPLOYMENT_ENVIRONMENT`        | `development`                         | Environment tag for logs and error tracking                                                                      |
-| `AUDIT_LOG_JSON`                      | `false`                               | JSON log lines (`false`: console)                                                                                |
-| `AUDIT_S3_ENDPOINT_URL` / `_REGION`   | `http://localhost:8333` / `us-east-1` | S3-compatible storage for reading source artifacts and writing extraction reports                                |
-| `AUDIT_S3_ACCESS_KEY` / `_SECRET_KEY` | dev keys                              | S3 credentials (secret)                                                                                          |
-| `AUDIT_S3_BUCKET`                     | `audit-documents`                     | Primary artifact/report bucket                                                                                   |
-| `AUDIT_S3_SOURCE_BUCKETS`             | empty                                 | Comma-separated extra buckets IDP may read (e.g. `fraud-artifacts`)                                              |
-| `AUDIT_INFERENCE_BASE_URL`            | `http://127.0.0.1:8081/v1`            | OpenAI-compatible vLLM / llama-server endpoint serving NuExtract3                                                |
-| `AUDIT_INFERENCE_API_KEY`             | empty                                 | Bearer token / Modal Proxy Token for the inference endpoint (secret)                                             |
-| `AUDIT_INFERENCE_MODEL`               | `nuextract3-q8_0`                     | Served model id (`numind/NuExtract3` on Modal)                                                                   |
-| `AUDIT_INFERENCE_TIMEOUT_SECONDS`     | `180`                                 | Per model call timeout (`600` on VPS); must fit within `AUDIT_RUN_TIMEOUT_MINUTES`                               |
-| `AUDIT_INFERENCE_CONCURRENCY`         | `2`                                   | Model calls in flight per worker process (`4` on VPS, matching Modal `MAX_INPUTS`)                               |
-| `AUDIT_SECOND_READ`                   | `images`                              | Re-read at half resolution to catch misreads: `images` (photos/scans, default), `all` (every document), or `off` |
-| `AUDIT_INFERENCE_CONTEXT_TOKENS`      | unset                                 | Model context length (`131072` on Modal) for upfront token budget checks                                         |
-| `AUDIT_MAX_PAGES_PER_DOCUMENT`        | `99`                                  | Max pages sent per document (match vLLM `--limit-mm-per-prompt`)                                                 |
-| `AUDIT_MAX_OUTPUT_TOKENS`             | `16384`                               | Max model completion tokens                                                                                      |
-| `AUDIT_WORKER_CONCURRENCY`            | `4`                                   | Hatchet worker slots per IDP process                                                                             |
-| `AUDIT_RUN_TIMEOUT_MINUTES`           | `5`                                   | Hatchet execution timeout (`12` on VPS)                                                                          |
-| `AUDIT_RUNS_PER_MINUTE_PER_CLIENT`    | `0`                                   | Optional per-client Hatchet rate limit (`0` = disabled)                                                          |
-| `AUDIT_RUNS_IN_PROGRESS_PER_CLIENT`   | `2`                                   | Per-client concurrent extraction slots (Hatchet round-robin)                                                     |
+| Variable                            | Default                               | Purpose                                                                                                          |
+| ----------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `IDP_DEPLOYMENT_ENVIRONMENT`        | `development`                         | Environment tag for logs and error tracking                                                                      |
+| `IDP_LOG_JSON`                      | `false`                               | JSON log lines (`false`: console)                                                                                |
+| `IDP_S3_ENDPOINT_URL` / `_REGION`   | `http://localhost:8333` / `us-east-1` | S3-compatible storage for reading source artifacts and writing extraction reports                                |
+| `IDP_S3_ACCESS_KEY` / `_SECRET_KEY` | dev keys                              | S3 credentials (secret)                                                                                          |
+| `IDP_S3_BUCKET`                     | `audit-documents`                     | Primary artifact/report bucket                                                                                   |
+| `IDP_S3_SOURCE_BUCKETS`             | empty                                 | Comma-separated extra buckets IDP may read (e.g. `fraud-artifacts`)                                              |
+| `IDP_INFERENCE_BASE_URL`            | `http://127.0.0.1:8081/v1`            | OpenAI-compatible vLLM / llama-server endpoint serving NuExtract3                                                |
+| `IDP_INFERENCE_API_KEY`             | empty                                 | Bearer token / Modal Proxy Token for the inference endpoint (secret)                                             |
+| `IDP_INFERENCE_MODEL`               | `nuextract3-q8_0`                     | Served model id (`numind/NuExtract3` on Modal)                                                                   |
+| `IDP_INFERENCE_TIMEOUT_SECONDS`     | `180`                                 | Per model call timeout (`600` on VPS); must fit within `IDP_RUN_TIMEOUT_MINUTES`                                 |
+| `IDP_INFERENCE_CONCURRENCY`         | `2`                                   | Model calls in flight per worker process (`4` on VPS, matching Modal `MAX_INPUTS`)                               |
+| `IDP_SECOND_READ`                   | `images`                              | Re-read at half resolution to catch misreads: `images` (photos/scans, default), `all` (every document), or `off` |
+| `IDP_INFERENCE_CONTEXT_TOKENS`      | unset                                 | Model context length (`131072` on Modal) for upfront token budget checks                                         |
+| `IDP_MAX_PAGES_PER_DOCUMENT`        | `99`                                  | Max pages sent per document (match vLLM `--limit-mm-per-prompt`)                                                 |
+| `IDP_MAX_OUTPUT_TOKENS`             | `16384`                               | Max model completion tokens                                                                                      |
+| `IDP_WORKER_CONCURRENCY`            | `4`                                   | Hatchet worker slots per IDP process                                                                             |
+| `IDP_RUN_TIMEOUT_MINUTES`           | `5`                                   | Hatchet execution timeout (`12` on VPS)                                                                          |
+| `IDP_RUNS_PER_MINUTE_PER_CLIENT`    | `0`                                   | Optional per-client Hatchet rate limit (`0` = disabled)                                                          |
+| `IDP_RUNS_IN_PROGRESS_PER_CLIENT`   | `2`                                   | Per-client concurrent extraction slots (Hatchet round-robin)                                                     |
 
 ## Fraud Shield Worker (`FRAUD_*`)
 
@@ -108,7 +108,7 @@ Stateless Hatchet worker (`pool=fraud`: zero database credentials, zero HTTP API
 | `AUTH_KEYCLOAK_ID` / `AUTH_KEYCLOAK_SECRET`                                  | Keycloak confidential client (`repody-web`) (secret)                                               |
 | `AUTH_KEYCLOAK_ISSUER`                                                       | Public Keycloak realm URL as reached by browsers                                                   |
 | `AUTH_KEYCLOAK_INTERNAL_ISSUER`                                              | Internal Keycloak realm URL as reached by the web container (`http://keycloak:8080/realms/repody`) |
-| `AUDIT_OIDC_ENABLED`                                                         | `false` disables sign-in for local dev only                                                        |
+| `REPODY_OIDC_ENABLED`                                                        | `false` disables sign-in for local dev only                                                        |
 | `INTERNAL_CORE_API_URL` (or `CORE_API_URL`)                                  | Core Spine base URL for `/api/core/v1/*` BFF (`http://core-api:8000` in Compose)                   |
 | `REPODY_ENABLED_MODULES`                                                     | Comma-separated installed product modules (`idp`, `fraud`, or `idp,fraud`)                         |
 | `BUGSINK_DSN` / `BUGSINK_ENVIRONMENT`                                        | Server-side Bugsink DSN (secret) and runtime environment tag (forwarded to browser client)         |

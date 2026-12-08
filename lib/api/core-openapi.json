@@ -3992,8 +3992,7 @@
             "enum": [
               "core",
               "idp",
-              "fraud",
-              "operator"
+              "fraud"
             ],
             "title": "Module",
             "default": "core"
@@ -4090,8 +4089,7 @@
             "enum": [
               "core",
               "idp",
-              "fraud",
-              "operator"
+              "fraud"
             ],
             "title": "Module"
           },
@@ -4180,8 +4178,7 @@
             "enum": [
               "core",
               "idp",
-              "fraud",
-              "operator"
+              "fraud"
             ],
             "title": "Module",
             "default": "core"
@@ -6170,8 +6167,7 @@
               "type": "string",
               "enum": [
                 "idp",
-                "fraud",
-                "operator"
+                "fraud"
               ]
             },
             "type": "array",
@@ -7515,8 +7511,7 @@
               "type": "string",
               "enum": [
                 "idp",
-                "fraud",
-                "operator"
+                "fraud"
               ]
             },
             "type": "array",

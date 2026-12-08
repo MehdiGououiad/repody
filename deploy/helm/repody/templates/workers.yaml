@@ -38,7 +38,7 @@ spec:
             {{- include "repody.idpWorkerEnv" . | nindent 12 }}
             - name: OTEL_SERVICE_NAME
               value: repody-idp-worker
-            - name: AUDIT_WORKER_CONCURRENCY
+            - name: IDP_WORKER_CONCURRENCY
               value: {{ $worker.concurrency | quote }}
             - name: HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED
               value: "true"

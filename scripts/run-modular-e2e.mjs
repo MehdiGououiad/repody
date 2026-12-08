@@ -127,7 +127,7 @@ function cleanWebEnv(overrides) {
   ]) {
     delete env[key];
   }
-  return { ...env, AUDIT_OIDC_ENABLED: "false", NODE_ENV: "production", ...overrides };
+  return { ...env, REPODY_OIDC_ENABLED: "false", NODE_ENV: "production", ...overrides };
 }
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "repody-modular-e2e-"));

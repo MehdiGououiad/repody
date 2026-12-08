@@ -17,7 +17,7 @@ MAX_TASK_PAYLOAD_BYTES = 256 * 1024
 MAX_IDP_REPORT_BYTES = 2 * 1024 * 1024
 FRAUD_INSPECT_FILE_TASK = "fraud.inspect_file.v1"
 
-ModuleSource = Literal["core", "idp", "fraud", "operator"]
+ModuleSource = Literal["core", "idp", "fraud"]
 ArtifactKind = Literal[
     "source_document",
     "page_preview",
@@ -132,7 +132,7 @@ class ExtractionMeta(CamelModel):
     )
     second_read: SecondRead | None = Field(
         default=None,
-        description="The check read of the document at another size (AUDIT_SECOND_READ): its "
+        description="The check read of the document at another size (IDP_SECOND_READ): its "
         "fields all agreed with the first read, some did not (``unconfirmed``), or it could not "
         "be read. None: no second read.",
     )

@@ -52,7 +52,7 @@ def _read_limited_body(response: dict[str, Any], max_bytes: int | None) -> bytes
 
 class S3Settings(BaseSettings):
     """The S3 fields every service's settings share: each service subclasses it with its own env
-    prefix (``REPODY_CORE_``, ``AUDIT_``, ``FRAUD_``)."""
+    prefix (``REPODY_CORE_``, ``IDP_``, ``FRAUD_``)."""
 
     s3_endpoint_url: str = "http://localhost:8333"
     s3_region: str = "us-east-1"

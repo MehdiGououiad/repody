@@ -90,7 +90,7 @@ const issuer = `http://localhost:${keycloakPort}/realms/repody`;
 const repository = settings.REPODY_IMAGE_REGISTRY?.replace(/\/$/, "") || "";
 const imagePrefix = repository ? `${repository}/` : "";
 const tag = settings.REPODY_IMAGE_TAG || "dev";
-const modelUrl = settings.AUDIT_INFERENCE_BASE_URL;
+const modelUrl = settings.IDP_INFERENCE_BASE_URL;
 const withHostModel =
   enabled.includes("idp") && !modelUrl && !flags["no-nuextract"] && !flags["platform-only"];
 const images = ["core", "web", "keycloak", ...enabled];
@@ -112,10 +112,10 @@ const composeEnv = {
   BETTER_AUTH_URL: webUrl,
   KEYCLOAK_HOSTNAME: `http://localhost:${keycloakPort}`,
   OIDC_ISSUER: issuer,
-  AUDIT_INFERENCE_BASE_URL:
+  IDP_INFERENCE_BASE_URL:
     modelUrl || `http://host.docker.internal:${model.LLAMACPP_PORT || 8081}/v1`,
-  AUDIT_INFERENCE_MODEL:
-    settings.AUDIT_INFERENCE_MODEL || model.LLAMACPP_MODEL_ALIAS || "nuextract3-q8_0",
+  IDP_INFERENCE_MODEL:
+    settings.IDP_INFERENCE_MODEL || model.LLAMACPP_MODEL_ALIAS || "nuextract3-q8_0",
 };
 
 function compose(...args) {
@@ -260,7 +260,7 @@ function runDev() {
     PORT: String(webPort),
     BETTER_AUTH_URL: webUrl,
     BETTER_AUTH_SECRET: resolved.AUTH_SECRET,
-    AUDIT_OIDC_ENABLED: "true",
+    REPODY_OIDC_ENABLED: "true",
     AUTH_KEYCLOAK_ID: "repody-web",
     AUTH_KEYCLOAK_SECRET: resolved.AUTH_KEYCLOAK_CLIENT_SECRET,
     AUTH_KEYCLOAK_ISSUER: issuer,

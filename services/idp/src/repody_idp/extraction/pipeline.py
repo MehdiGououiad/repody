@@ -1,7 +1,7 @@
 """Extract one document: header inspection -> context check -> page render -> VLM -> fields/Markdown.
 
 Every document is inspected via ``render.inspect()`` before calling the GPU: locked PDFs, invalid
-files, and documents exceeding ``AUDIT_INFERENCE_CONTEXT_TOKENS`` fail fast as permanent errors.
+files, and documents exceeding ``IDP_INFERENCE_CONTEXT_TOKENS`` fail fast as permanent errors.
 """
 
 import asyncio

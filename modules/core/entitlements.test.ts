@@ -12,7 +12,6 @@ import {
 const MANIFESTS: readonly ModuleRouteTarget[] = [
   { id: "idp", basePath: "/idp" },
   { id: "fraud", basePath: "/fraud" },
-  { id: "operator", basePath: "/operator" },
 ];
 
 describe("entitlements", () => {

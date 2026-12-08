@@ -285,21 +285,12 @@ const steps = [
       ),
   ],
   [
-    "helm template rejects deprecated AUDIT_REQUIRE_CLIENT_GROUP",
+    "helm template rejects invalid REPODY_TENANCY",
     () =>
       helmRefuses(
-        ["--set", "config.AUDIT_REQUIRE_CLIENT_GROUP=false"],
-        "AUDIT_REQUIRE_CLIENT_GROUP was replaced by config.AUDIT_TENANCY",
-        "helm template unexpectedly allowed deprecated AUDIT_REQUIRE_CLIENT_GROUP",
-      ),
-  ],
-  [
-    "helm template rejects invalid AUDIT_TENANCY",
-    () =>
-      helmRefuses(
-        ["--set", "config.AUDIT_TENANCY=both"],
-        "config.AUDIT_TENANCY must be shared or single",
-        "helm template unexpectedly allowed invalid AUDIT_TENANCY",
+        ["--set", "config.REPODY_TENANCY=both"],
+        "config.REPODY_TENANCY must be shared or single",
+        "helm template unexpectedly allowed invalid REPODY_TENANCY",
       ),
   ],
   ["kustomize CloudNativePG", () => run("kubectl", ["kustomize", "deploy/managed/cloudnativepg"])],

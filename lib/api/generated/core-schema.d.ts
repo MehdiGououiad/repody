@@ -1311,7 +1311,7 @@ export interface components {
              * @default core
              * @enum {string}
              */
-            module: "core" | "idp" | "fraud" | "operator";
+            module: "core" | "idp" | "fraud";
             /**
              * Kind
              * @default source_document
@@ -1344,7 +1344,7 @@ export interface components {
              * Module
              * @enum {string}
              */
-            module: "core" | "idp" | "fraud" | "operator";
+            module: "core" | "idp" | "fraud";
             /**
              * Kind
              * @enum {string}
@@ -1375,7 +1375,7 @@ export interface components {
              * @default core
              * @enum {string}
              */
-            module: "core" | "idp" | "fraud" | "operator";
+            module: "core" | "idp" | "fraud";
             /**
              * Kind
              * @default source_document
@@ -1980,7 +1980,7 @@ export interface components {
              * Modules
              * @default []
              */
-            modules: ("idp" | "fraud" | "operator")[];
+            modules: ("idp" | "fraud")[];
             /** Customer Id */
             customer_id?: string | null;
             /** Expires At */
@@ -2549,7 +2549,7 @@ export interface components {
              */
             status: "active" | "grace" | "expired" | "invalid" | "unconfigured";
             /** Modules */
-            modules: ("idp" | "fraud" | "operator")[];
+            modules: ("idp" | "fraud")[];
         };
         /**
          * PlatformSummaryResponse
