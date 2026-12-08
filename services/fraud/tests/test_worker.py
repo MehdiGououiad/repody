@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from hatchet_sdk import DesiredWorkerLabel
+from hatchet_sdk import DesiredWorkerLabel, WorkerLabel
 
 from repody_fraud import worker
 from repody_fraud.infra.queue import FRAUD_INSPECT_FILE_TASK
@@ -31,7 +31,7 @@ def test_worker_registers_single_fraud_inspect_file_task(monkeypatch: pytest.Mon
     assert obs_calls[0][0] == ("staging",)
     assert obs_calls[0][1]["log_json"] is True
     config = client.worker.call_args.kwargs
-    assert config["labels"] == {"pool": "fraud"}
+    assert config["labels"] == [WorkerLabel(key="pool", value="fraud")]
     assert config["slots"] == 3
     assert config["lifespan"] is worker.lifespan
     assert config["workflows"] == [FRAUD_INSPECT_FILE_TASK]

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from hatchet_sdk import NonRetryableException
+from hatchet_sdk import NonRetryableError
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -295,7 +295,7 @@ async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
         ],
         carry_fields=True,
     )
-    with pytest.raises(NonRetryableException, match="does not match"):
+    with pytest.raises(NonRetryableError, match="does not match"):
         await finalize_idp_stage_task(payload, None)
 
     good_ref = bad_ref.model_copy(update={"sha256": hashlib.sha256(raw).hexdigest()})

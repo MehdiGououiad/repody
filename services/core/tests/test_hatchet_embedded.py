@@ -17,10 +17,10 @@ import asyncpg
 import pytest
 from hatchet_sdk import (
     ClientConfig,
-    ConcurrencyExpression,
-    ConcurrencyLimitStrategy,
+    ConcurrencyStrategy,
     DesiredWorkerLabel,
     Hatchet,
+    WorkerLabel,
 )
 from hatchet_sdk.config import EmbeddedHatchetConfig
 
@@ -64,7 +64,7 @@ async def test_core_workflows_register_cleanly_on_embedded_hatchet() -> None:
             embedded=EmbeddedHatchetConfig(
                 database_url=_sync_pg_url(admin_url, db_name),
                 start_api=False,
-                ready_timeout_seconds=90,
+                ready_timeout=timedelta(seconds=90),
             )
         )
         client = Hatchet.from_embedded(config)
@@ -75,10 +75,10 @@ async def test_core_workflows_register_cleanly_on_embedded_hatchet() -> None:
                 name="core.prune_access_requests",
                 on_crons=["13 3 * * *"],
                 execution_timeout=timedelta(minutes=2),
-                concurrency=ConcurrencyExpression(
+                concurrency=ConcurrencyStrategy(
                     expression="'core-prune-access-requests'",
                     max_runs=1,
-                    limit_strategy=ConcurrencyLimitStrategy.CANCEL_NEWEST,
+                    strategy="CANCEL_NEWEST",
                 ),
                 desired_worker_labels=core_pool,
             )(prune_access_requests),
@@ -86,10 +86,10 @@ async def test_core_workflows_register_cleanly_on_embedded_hatchet() -> None:
                 name="core.anchor_audit_checkpoints",
                 on_crons=["17 2 * * *"],
                 execution_timeout=timedelta(minutes=2),
-                concurrency=ConcurrencyExpression(
+                concurrency=ConcurrencyStrategy(
                     expression="'core-anchor-audit-checkpoints'",
                     max_runs=1,
-                    limit_strategy=ConcurrencyLimitStrategy.CANCEL_NEWEST,
+                    strategy="CANCEL_NEWEST",
                 ),
                 desired_worker_labels=core_pool,
             )(anchor_audit_checkpoints),
@@ -98,7 +98,7 @@ async def test_core_workflows_register_cleanly_on_embedded_hatchet() -> None:
             "repody-core-embedded-test",
             slots=2,
             durable_slots=2,
-            labels={"pool": "core"},
+            labels=[WorkerLabel(key="pool", value="core")],
             workflows=workflows,
         )
         # Registers every workflow against the real Hatchet engine, validating CEL expressions,

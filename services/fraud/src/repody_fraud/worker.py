@@ -5,13 +5,13 @@ from datetime import timedelta
 from typing import Any
 
 from hatchet_sdk import (
-    ConcurrencyExpression,
-    ConcurrencyLimitStrategy,
+    ConcurrencyStrategy,
     Context,
     DesiredWorkerLabel,
     Hatchet,
+    WorkerLabel,
 )
-from hatchet_sdk.exceptions import NonRetryableException
+from hatchet_sdk.exceptions import NonRetryableError
 from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone
 
 from repody_common.contracts import FraudInspectFileInput, FraudInspectFileOutput
@@ -44,13 +44,13 @@ def build_inspect_file_workflow(
     """Register ``fraud.inspect_file.v1`` (single-file stateless forensic inspection)."""
     settings = get_settings()
     concurrency = [
-        ConcurrencyExpression(
+        ConcurrencyStrategy(
             expression=(
                 "has(input.account_id) && input.account_id != null "
                 "&& input.account_id != '' ? 'account:' + input.account_id : 'system'"
             ),
             max_runs=settings.max_runs_per_account,
-            limit_strategy=ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
+            strategy="GROUP_ROUND_ROBIN",
             name="repody-fraud-per-account",
             is_tenant_scoped=True,
         )
@@ -63,7 +63,7 @@ def build_inspect_file_workflow(
         schedule_timeout=timedelta(minutes=60),
         retries=2,
         backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
-        backoff_max_seconds=30,
+        backoff_max=timedelta(seconds=30),
         desired_worker_labels=_FRAUD_POOL,
         concurrency=concurrency,
     )
@@ -74,7 +74,7 @@ def build_inspect_file_workflow(
             return await _service().inspect(input)
         except (ValidationError, ObjectNotFoundError, ObjectAccessDeniedError) as exc:
             detail = exc.detail if isinstance(exc, ValidationError) else str(exc)
-            raise NonRetryableException(detail) from exc
+            raise NonRetryableError(detail) from exc
 
     return inspect_file_task
 
@@ -93,7 +93,7 @@ def main() -> None:
     worker = client.worker(
         "repody-fraud-worker",
         slots=settings.worker_concurrency,
-        labels={"pool": "fraud"},
+        labels=[WorkerLabel(key="pool", value="fraud")],
         workflows=workflows,
         lifespan=lifespan,
     )

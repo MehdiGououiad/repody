@@ -7,7 +7,7 @@ dependencies = [
   "repody-common[observability,s3]",
   "pydantic>=2.14.3",
   "pydantic-settings>=2.16.2",
-  "hatchet-sdk>=1.46.0,<2",
+  "hatchet-sdk>=2.0.2,<3",
   "structlog>=26.1.0",
   "openai>=3.49.0",
   "json-repair>=0.64.9",

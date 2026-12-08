@@ -853,7 +853,7 @@ wheels = [
 
 [[package]]
 name = "hatchet-sdk"
-version = "1.46.0"
+version = "2.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -868,9 +868,9 @@ dependencies = [
     { name = "typing-inspection" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d6/c7/d9635194ac3ccb5fbd2879aa9230afae866be648281ddd38dfb8c9ab13ab/hatchet_sdk-1.46.0.tar.gz", hash = "sha256:ab49e3c5f6fcc6032ce25bad022a850b3a702c46be7c200fbe7715cc8ef5ecfd", size = 5400, upload-time = "2026-11-13T18:50:32.091Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/42/f40e4abd8d10b90e701e62a9de883d681ab800683903439ea3acc6e5fd65/hatchet_sdk-2.0.3.tar.gz", hash = "sha256:1d090f0a4eedb8a1d6b33a1a1519c49dca4ebb75641769ae9ee422507f4ed183", size = 5852, upload-time = "2026-12-08T10:46:10.668Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0a/72/099213eeedb6137315d7142cc0513750349c55e9eda7345b4497fed008cf/hatchet_sdk-1.46.0-py3-none-any.whl", hash = "sha256:d4788d6e4795c5a4a3173165e5a2ec54d7d2523846f502883f4cb1b6022e5983", size = 728450, upload-time = "2026-11-13T18:50:33.922Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/5c/372bddf603a9a4c108b31b4c9a539c069f9d100b7a54f60408865446ccbc/hatchet_sdk-2.0.3-py3-none-any.whl", hash = "sha256:ed6956f6801961e0c5701191caed23a8dda717f1f6ca906e6ed9c99531742d26", size = 750595, upload-time = "2026-12-08T10:46:11.947Z" },
 ]
 
 [package.optional-dependencies]
@@ -2276,7 +2276,7 @@ s3 = [
 requires-dist = [
     { name = "asyncpg", marker = "extra == 'db'", specifier = ">=0.32.0" },
     { name = "boto3", marker = "extra == 's3'", specifier = ">=1.44.16" },
-    { name = "hatchet-sdk", extras = ["otel"], marker = "extra == 'otel'", specifier = ">=1.46.0,<2" },
+    { name = "hatchet-sdk", extras = ["otel"], marker = "extra == 'otel'", specifier = ">=2.0.2,<3" },
     { name = "httpx", marker = "extra == 'keycloak-admin'", specifier = ">=0.28.1" },
     { name = "opentelemetry-distro", marker = "extra == 'otel'", specifier = ">=0.66b2" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.45.2" },
@@ -2324,7 +2324,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "fastapi", specifier = ">=0.165.0" },
-    { name = "hatchet-sdk", specifier = ">=1.46.0,<2" },
+    { name = "hatchet-sdk", specifier = ">=2.0.2,<3" },
     { name = "httptools", specifier = ">=0.6.4" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "jcs", specifier = ">=0.2.1" },
@@ -2365,7 +2365,7 @@ otel = [
 [package.metadata]
 requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1" },
-    { name = "hatchet-sdk", specifier = ">=1.46.0,<2" },
+    { name = "hatchet-sdk", specifier = ">=2.0.2,<3" },
     { name = "pikepdf", specifier = ">=10.18.3" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pydantic", specifier = ">=2.14.3" },
@@ -2401,7 +2401,7 @@ otel = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hatchet-sdk", specifier = ">=1.46.0,<2" },
+    { name = "hatchet-sdk", specifier = ">=2.0.2,<3" },
     { name = "json-repair", specifier = ">=0.64.9" },
     { name = "openai", specifier = ">=3.49.0" },
     { name = "pillow", specifier = ">=13.0.0" },

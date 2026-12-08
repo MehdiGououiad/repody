@@ -5,15 +5,14 @@ from datetime import timedelta
 from typing import Any
 
 from hatchet_sdk import (
-    ConcurrencyExpression,
-    ConcurrencyLimitStrategy,
+    ConcurrencyStrategy,
     Context,
     DesiredWorkerLabel,
     Hatchet,
     RateLimit,
-    RateLimitDuration,
+    WorkerLabel,
 )
-from hatchet_sdk.exceptions import NonRetryableException
+from hatchet_sdk.exceptions import NonRetryableError
 from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone
 
 from repody_common.contracts import (
@@ -47,12 +46,12 @@ _PERMANENT_STORAGE_ERRORS = (
 )
 
 
-def _idp_concurrency(settings: IdpWorkerSettings) -> list[ConcurrencyExpression]:
+def _idp_concurrency(settings: IdpWorkerSettings) -> list[ConcurrencyStrategy]:
     return [
-        ConcurrencyExpression(
+        ConcurrencyStrategy(
             expression=_IDP_GROUP,
             max_runs=settings.runs_in_progress_per_client,
-            limit_strategy=ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
+            strategy="GROUP_ROUND_ROBIN",
             name="repody-idp-per-client",
             is_tenant_scoped=True,
         )
@@ -67,7 +66,7 @@ def _idp_rate_limits(settings: IdpWorkerSettings) -> list[RateLimit] | None:
             dynamic_key=_IDP_GROUP,
             units=1,
             limit=settings.runs_per_minute_per_client,
-            duration=RateLimitDuration.MINUTE,
+            duration="MINUTE",
         )
     ]
 
@@ -76,12 +75,12 @@ async def _run_extraction(input: IdpExtractDocumentInput) -> IdpExtractDocumentO
     try:
         return await extract_source_document(input, storage=get_s3_storage())
     except PermanentExtractionError as exc:
-        raise NonRetryableException(exc.detail) from exc
+        raise NonRetryableError(exc.detail) from exc
     except _PERMANENT_STORAGE_ERRORS as exc:
-        raise NonRetryableException(str(exc)) from exc
+        raise NonRetryableError(str(exc)) from exc
     except ModelRequestError as exc:
         if exc.non_retryable:
-            raise NonRetryableException(exc.detail) from exc
+            raise NonRetryableError(exc.detail) from exc
         raise
 
 
@@ -94,7 +93,7 @@ def build_idp_workflow(
         "schedule_timeout": timedelta(minutes=settings.queue_timeout_minutes),
         "retries": 3,
         "backoff_factor": 3.0,
-        "backoff_max_seconds": 60,
+        "backoff_max": timedelta(seconds=60),
         "desired_worker_labels": _IDP_POOL,
         "concurrency": _idp_concurrency(settings),
         "rate_limits": _idp_rate_limits(settings),
@@ -136,7 +135,7 @@ def main() -> None:
     worker = hatchet_client.worker(
         "repody-idp-worker",
         slots=settings.worker_concurrency,
-        labels={"pool": "idp"},
+        labels=[WorkerLabel(key="pool", value="idp")],
         workflows=workflows,
         lifespan=lifespan,
     )

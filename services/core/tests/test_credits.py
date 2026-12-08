@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Callable
 
 import pytest
-from hatchet_sdk import NonRetryableException
+from hatchet_sdk import NonRetryableError
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -121,7 +121,7 @@ async def test_credit_debit_is_atomic_with_a_native_stage_and_survives_retention
         status="failed",  # A rule can reject the result after the model did its work.
         metered_pages=3,
     )
-    with pytest.raises(NonRetryableException):
+    with pytest.raises(NonRetryableError):
         await record_pipeline_stage_result(
             extraction.model_copy(update={"account_id": "other"}), None
         )
@@ -142,7 +142,7 @@ async def test_credit_debit_is_atomic_with_a_native_stage_and_survives_retention
         PipelineStageRecord.model_validate(old | {"stage_index": 3}), None
     )
     await core_store.set_pipeline_status(pipeline_id, "rejected")
-    with pytest.raises(NonRetryableException):
+    with pytest.raises(NonRetryableError):
         await record_pipeline_stage_result(extraction.model_copy(update={"stage_index": 4}), None)
 
     [usage] = await core_store.list_credit_usage(
@@ -271,7 +271,7 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
             stage_kind="idp_documents",
             metered_pages=1,
         )
-        with pytest.raises(NonRetryableException, match="credit reservation"):
+        with pytest.raises(NonRetryableError, match="credit reservation"):
             await record_pipeline_stage_result(report.model_copy(update={"metered_pages": 3}), None)
         assert await wallet() == (2, 2, 0)
         await record_pipeline_stage_result(report, None)
