@@ -42,7 +42,7 @@ import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { errorMessage } from "@/lib/query/get-query-client";
 import { cn } from "@/lib/utils";
 
-export const CLIENT_ROLES: ClientRole[] = ["viewer", "operator", "admin"];
+export const CLIENT_ROLES: ClientRole[] = ["viewer", "operator", "checker", "admin"];
 
 export function useRefreshAdmin() {
   const queryClient = useQueryClient();

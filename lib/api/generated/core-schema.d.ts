@@ -1275,7 +1275,7 @@ export interface components {
              * @default admin
              * @enum {string}
              */
-            role: "viewer" | "operator" | "admin";
+            role: "viewer" | "operator" | "checker" | "admin";
             /**
              * Credits
              * @default 200
@@ -2895,12 +2895,12 @@ export interface components {
             /** Created At */
             created_at: string | null;
             /** Role */
-            role: ("viewer" | "operator" | "admin") | null;
+            role: ("viewer" | "operator" | "checker" | "admin") | null;
         };
         /** TenantMemberChange */
         TenantMemberChange: {
             /** Role */
-            role?: ("viewer" | "operator" | "admin") | null;
+            role?: ("viewer" | "operator" | "checker" | "admin") | null;
             /** Enabled */
             enabled?: boolean | null;
         };
@@ -2932,7 +2932,7 @@ export interface components {
              * @default operator
              * @enum {string}
              */
-            role: "viewer" | "operator" | "admin";
+            role: "viewer" | "operator" | "checker" | "admin";
         };
         /** TenantMemberPage */
         TenantMemberPage: {

@@ -3935,6 +3935,7 @@
             "enum": [
               "viewer",
               "operator",
+              "checker",
               "admin"
             ],
             "title": "Role",
@@ -8410,6 +8411,7 @@
                 "enum": [
                   "viewer",
                   "operator",
+                  "checker",
                   "admin"
                 ]
               },
@@ -8441,6 +8443,7 @@
                 "enum": [
                   "viewer",
                   "operator",
+                  "checker",
                   "admin"
                 ]
               },
@@ -8509,6 +8512,7 @@
             "enum": [
               "viewer",
               "operator",
+              "checker",
               "admin"
             ],
             "title": "Role",
