@@ -4,22 +4,18 @@ import asyncio
 from functools import cache
 
 import structlog
-from hatchet_sdk import DesiredWorkerLabel, Hatchet
-from hatchet_sdk.exceptions import IdempotencyCollisionError
+from hatchet_sdk import Hatchet, IdempotencyCollisionError, Standalone
+from pydantic import BaseModel
 
 from repody_common.contracts import (
-    FRAUD_INSPECT_FILE_TASK as FRAUD_INSPECT_FILE_TASK,
-)
-from repody_common.contracts import (
+    FRAUD_INSPECT_FILE_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
+    PIPELINE_WORKFLOW,
     FourEyesApprovalEvent,
     FraudInspectFileInput,
     FraudInspectFileOutput,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
-)
-from repody_common.contracts import (
-    PIPELINE_WORKFLOW as PIPELINE_WORKFLOW,
 )
 from repody_core.schemas.pipelines import PipelineTaskInput
 from repody_core.settings import get_settings
@@ -59,11 +55,8 @@ class HatchetEventPublisher:
             name=PIPELINE_WORKFLOW,
             input_validator=PipelineTaskInput,
         )
-        labels = [DesiredWorkerLabel(key="pool", value="core", required=True)]
         try:
-            ref = await stub.aio_run(
-                task_input, wait_for_result=False, desired_worker_labels=labels
-            )
+            ref = await stub.aio_run(task_input, wait_for_result=False)
         except IdempotencyCollisionError as exc:
             return exc.existing_run_external_id
         log.info(
@@ -81,7 +74,7 @@ class HatchetEventPublisher:
 
 
 class HatchetStageInvoker:
-    """Invoke remote IDP and Fraud Shield Hatchet tasks via official type-safe stubs."""
+    """Run the IDP and Fraud Shield tasks through their typed stubs, one child run per file."""
 
     def __init__(self, client: Hatchet) -> None:
         self._extract_stub = client.stubs.task(
@@ -98,81 +91,46 @@ class HatchetStageInvoker:
     async def extract_documents(
         self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
     ) -> list[IdpExtractDocumentOutput]:
-        stub = self._extract_stub
-        outcomes = await stub.aio_run_many(
-            [
-                stub.create_bulk_run_item(
-                    input=document,
-                    child_key=f"{stage_id}:{document.source.artifact_id}" if stage_id else None,
-                    desired_worker_labels=[
-                        DesiredWorkerLabel(key="pool", value="idp", required=True),
-                    ],
-                )
-                for document in documents
-            ],
-            return_exceptions=True,
-        )
-        results: list[IdpExtractDocumentOutput] = []
-        first_error: BaseException | None = None
-        completed_pages = 0
-        failed_artifacts: list[str] = []
-        for document, item in zip(documents, outcomes, strict=True):
-            if isinstance(item, asyncio.CancelledError):
-                raise item
-            if isinstance(item, BaseException):
-                failed_artifacts.append(document.source.artifact_id)
-                if first_error is None:
-                    first_error = item
-            else:
-                completed_pages += item.pages_processed
-                results.append(item)
-        if first_error is not None:
-            log.warning(
-                "idp_extraction_batch_partial_failure",
-                stage_id=stage_id,
-                failed_artifacts=failed_artifacts,
-                succeeded=len(results),
-                completed_pages=completed_pages,
-            )
-            raise first_error
-        return results
+        return await _run_each(self._extract_stub, documents, stage_id=stage_id)
 
     async def inspect_files(
         self, files: list[FraudInspectFileInput], *, stage_id: str | None
     ) -> list[FraudInspectFileOutput]:
-        if not files:
-            return []
-        outcomes = await self._fraud_inspect_stub.aio_run_many(
-            [
-                self._fraud_inspect_stub.create_bulk_run_item(
-                    input=item,
-                    child_key=f"{stage_id}:{item.source.artifact_id}" if stage_id else None,
-                    desired_worker_labels=[
-                        DesiredWorkerLabel(key="pool", value="fraud", required=True),
-                    ],
-                )
-                for item in files
-            ],
-            return_exceptions=True,
-        )
-        results: list[FraudInspectFileOutput] = []
-        first_error: BaseException | None = None
-        failed_artifacts: list[str] = []
-        for item, outcome in zip(files, outcomes, strict=True):
-            if isinstance(outcome, asyncio.CancelledError):
-                raise outcome
-            if isinstance(outcome, BaseException):
-                failed_artifacts.append(item.source.artifact_id)
-                if first_error is None:
-                    first_error = outcome
-            else:
-                results.append(outcome)
-        if first_error is not None:
-            log.warning(
-                "fraud_inspection_batch_partial_failure",
-                stage_id=stage_id,
-                failed_artifacts=failed_artifacts,
-                succeeded=len(results),
+        return await _run_each(self._fraud_inspect_stub, files, stage_id=stage_id)
+
+
+async def _run_each[I: (IdpExtractDocumentInput, FraudInspectFileInput), O: BaseModel](
+    stub: Standalone[I, O], items: list[I], *, stage_id: str | None
+) -> list[O]:
+    """Run one child per file; if any fails, raise its error once the others have finished."""
+    if not items:
+        return []
+    outcomes = await stub.aio_run_many(
+        [
+            stub.create_bulk_run_item(
+                input=item,
+                child_key=f"{stage_id}:{item.source.artifact_id}" if stage_id else None,
             )
-            raise first_error
-        return results
+            for item in items
+        ],
+        return_exceptions=True,
+    )
+    results: list[O] = []
+    failed: list[tuple[str, BaseException]] = []
+    for item, outcome in zip(items, outcomes, strict=True):
+        if isinstance(outcome, asyncio.CancelledError):
+            raise outcome
+        if isinstance(outcome, BaseException):
+            failed.append((item.source.artifact_id, outcome))
+        else:
+            results.append(outcome)
+    if failed:
+        log.warning(
+            "stage_batch_partial_failure",
+            task=stub.name,
+            stage_id=stage_id,
+            failed_artifacts=[artifact_id for artifact_id, _ in failed],
+            succeeded=len(results),
+        )
+        raise failed[0][1]
+    return results

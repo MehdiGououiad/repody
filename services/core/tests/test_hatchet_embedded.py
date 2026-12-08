@@ -15,20 +15,10 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
-from hatchet_sdk import (
-    ClientConfig,
-    ConcurrencyStrategy,
-    DesiredWorkerLabel,
-    Hatchet,
-    WorkerLabel,
-)
+from hatchet_sdk import ClientConfig, Hatchet, WorkerLabel
 from hatchet_sdk.config import EmbeddedHatchetConfig
 
-from repody_core.worker import (
-    anchor_audit_checkpoints,
-    build_pipeline_workflows,
-    prune_access_requests,
-)
+from repody_core.worker import build_workflows
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux" or os.environ.get("REPODY_TEST_HATCHET_EMBEDDED") != "1",
@@ -68,38 +58,13 @@ async def test_core_workflows_register_cleanly_on_embedded_hatchet() -> None:
             )
         )
         client = Hatchet.from_embedded(config)
-        core_pool = [DesiredWorkerLabel(key="pool", value="core", required=True)]
-        workflows = [
-            *build_pipeline_workflows(client),
-            client.task(
-                name="core.prune_access_requests",
-                on_crons=["13 3 * * *"],
-                execution_timeout=timedelta(minutes=2),
-                concurrency=ConcurrencyStrategy(
-                    expression="'core-prune-access-requests'",
-                    max_runs=1,
-                    strategy="CANCEL_NEWEST",
-                ),
-                desired_worker_labels=core_pool,
-            )(prune_access_requests),
-            client.task(
-                name="core.anchor_audit_checkpoints",
-                on_crons=["17 2 * * *"],
-                execution_timeout=timedelta(minutes=2),
-                concurrency=ConcurrencyStrategy(
-                    expression="'core-anchor-audit-checkpoints'",
-                    max_runs=1,
-                    strategy="CANCEL_NEWEST",
-                ),
-                desired_worker_labels=core_pool,
-            )(anchor_audit_checkpoints),
-        ]
+        workflows = build_workflows(client)
         worker = client.worker(
             "repody-core-embedded-test",
             slots=2,
             durable_slots=2,
             labels=[WorkerLabel(key="pool", value="core")],
-            workflows=workflows,
+            workflows=[*workflows],
         )
         # Registers every workflow against the real Hatchet engine, validating CEL expressions,
         # crons, idempotency keys, durable task eviction policies, and worker labels.

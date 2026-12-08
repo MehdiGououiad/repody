@@ -5,9 +5,10 @@ import asyncio
 import hashlib
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
-from hatchet_sdk import NonRetryableError
+from hatchet_sdk import Context, NonRetryableError
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -43,6 +44,8 @@ from repody_core.schemas.pipelines import (
 )
 from repody_core.settings import get_settings
 from repody_core.worker import finalize_idp_stage_task
+
+TASK_CONTEXT = MagicMock(spec=Context)  # the tasks under test never read it
 
 
 async def test_postgres_rls_enforces_tenant_isolation_for_core_role(
@@ -296,7 +299,7 @@ async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
         carry_fields=True,
     )
     with pytest.raises(NonRetryableError, match="does not match"):
-        await finalize_idp_stage_task(payload, None)
+        await finalize_idp_stage_task(payload, TASK_CONTEXT)
 
     good_ref = bad_ref.model_copy(update={"sha256": hashlib.sha256(raw).hexdigest()})
     ok_payload = payload.model_copy(
@@ -306,6 +309,6 @@ async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
             ]
         }
     )
-    summary = await finalize_idp_stage_task(ok_payload, None)
+    summary = await finalize_idp_stage_task(ok_payload, TASK_CONTEXT)
     assert summary.status == "passed"
     assert summary.extracted_data == {"invoice_1": {"total": 42}}

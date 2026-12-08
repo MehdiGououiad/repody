@@ -3,8 +3,10 @@
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 import pytest
+from hatchet_sdk import Context
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +19,8 @@ from repody_core.infra.models import AccessRequest, AccessRequestWindow
 from repody_core.main import create_app
 from repody_core.settings import get_settings
 from repody_core.worker import prune_access_requests
+
+TASK_CONTEXT = MagicMock(spec=Context)  # the tasks under test never read it
 
 
 class Directory:
@@ -306,7 +310,7 @@ async def test_core_accepts_and_decides_access_requests(
     )
     await db_session.execute(update(AccessRequestWindow).values(started_at=old))
     await db_session.commit()
-    await prune_access_requests(None, None)
+    await prune_access_requests(None, TASK_CONTEXT)
     assert await core_store.list_access_requests(status="declined", limit=10, offset=0) == []
     assert len(await core_store.list_access_requests(status="approved", limit=10, offset=0)) == 2
     assert await db_session.scalar(select(func.count()).select_from(AccessRequestWindow)) == 0

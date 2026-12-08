@@ -2,23 +2,25 @@
 
 from collections.abc import AsyncGenerator
 from datetime import timedelta
-from typing import Any
 
 from hatchet_sdk import (
     ConcurrencyStrategy,
     Context,
     DesiredWorkerLabel,
     Hatchet,
+    NonRetryableError,
+    Standalone,
     WorkerLabel,
 )
-from hatchet_sdk.exceptions import NonRetryableError
-from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone
 
-from repody_common.contracts import FraudInspectFileInput, FraudInspectFileOutput
+from repody_common.contracts import (
+    FRAUD_INSPECT_FILE_TASK,
+    FraudInspectFileInput,
+    FraudInspectFileOutput,
+)
 from repody_common.observability import setup_observability
 from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_fraud.app.service import FraudService
-from repody_fraud.infra.queue import FRAUD_INSPECT_FILE_TASK, hatchet
 from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.settings import get_settings
@@ -88,13 +90,12 @@ def main() -> None:
         debug=settings.debug,
         quiet_health_paths=(),
     )
-    client = hatchet()
-    workflows: list[BaseWorkflow[Any]] = [build_inspect_file_workflow(client)]
+    client = Hatchet()
     worker = client.worker(
         "repody-fraud-worker",
         slots=settings.worker_concurrency,
         labels=[WorkerLabel(key="pool", value="fraud")],
-        workflows=workflows,
+        workflows=[build_inspect_file_workflow(client)],
         lifespan=lifespan,
     )
     worker.start()
