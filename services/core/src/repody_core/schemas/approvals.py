@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from repody_common.contracts import FourEyesDecision
 from repody_core.domain.lifecycle import ApprovalState as ApprovalStatus
@@ -55,6 +55,8 @@ class CheckerDecisionRequest(BaseModel):
 class FieldOverrideResponse(BaseModel):
     """Immutable record of a human field edit."""
 
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     case_id: str
     approval_task_id: str
@@ -68,6 +70,8 @@ class FieldOverrideResponse(BaseModel):
 
 class ApprovalTaskResponse(BaseModel):
     """Persisted Four-Eyes approval task state."""
+
+    model_config = ConfigDict(from_attributes=True)
 
     id: str
     case_id: str

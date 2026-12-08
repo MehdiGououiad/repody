@@ -318,6 +318,10 @@ class ApprovalTask(Base):
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 
+    overrides: Mapped[list["FieldOverride"]] = relationship(
+        order_by=lambda: (FieldOverride.created_at, FieldOverride.id)
+    )
+
 
 class FieldOverride(Base):
     """Immutable per-field edit record written during Maker review."""

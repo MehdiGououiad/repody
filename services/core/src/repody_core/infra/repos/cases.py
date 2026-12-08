@@ -21,38 +21,6 @@ from repody_core.schemas.cases import (
 )
 
 
-def artifact_to_schema(artifact: Artifact) -> ArtifactResponse:
-    return ArtifactResponse(
-        id=artifact.id,
-        case_id=artifact.case_id,
-        module=artifact.module,
-        kind=artifact.kind,
-        storage_key=artifact.storage_key,
-        bucket=artifact.bucket,
-        sha256=artifact.sha256,
-        mime_type=artifact.mime_type,
-        byte_size=artifact.byte_size,
-        position=artifact.position,
-        source_artifact_id=artifact.source_artifact_id,
-        page=artifact.page,
-        created_at=artifact.created_at,
-    )
-
-
-def case_to_schema(case: Case) -> CaseResponse:
-    return CaseResponse(
-        id=case.id,
-        account_id=case.account_id,
-        external_ref=case.external_ref,
-        input_payload=case.input_payload,
-        status=case.status,
-        created_by=case.created_by,
-        created_at=case.created_at,
-        updated_at=case.updated_at,
-        artifacts=[artifact_to_schema(a) for a in case.artifacts],
-    )
-
-
 class CasesRepo:
     def __init__(self, session: AsyncSession, audit: AuditRepo) -> None:
         self._session = session
@@ -110,14 +78,14 @@ class CasesRepo:
             await self._session.commit()
         else:
             await self._session.flush()
-        return case_to_schema(case)
+        return CaseResponse.model_validate(case)
 
     async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None:
         stmt = select(Case).options(selectinload(Case.artifacts)).where(Case.id == case_id)
         if account is not None:
             stmt = stmt.where(Case.account_id == account)
         case = await self._session.scalar(stmt)
-        return case_to_schema(case) if case else None
+        return CaseResponse.model_validate(case) if case else None
 
     async def get_artifact(
         self,
@@ -130,7 +98,7 @@ class CasesRepo:
         if account is not None:
             stmt = stmt.join(Case, Case.id == Artifact.case_id).where(Case.account_id == account)
         artifact = await self._session.scalar(stmt)
-        return artifact_to_schema(artifact) if artifact else None
+        return ArtifactResponse.model_validate(artifact) if artifact else None
 
     async def list_cases(
         self,

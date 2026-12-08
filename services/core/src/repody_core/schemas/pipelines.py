@@ -139,6 +139,8 @@ class StartPipelineRequest(BaseModel):
 class StageResultResponse(BaseModel):
     """Persisted output of one completed pipeline stage."""
 
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     stage_index: int
     stage_kind: str
@@ -153,6 +155,8 @@ class StageResultResponse(BaseModel):
 
 class PipelineRunResponse(BaseModel):
     """Persisted pipeline execution state."""
+
+    model_config = ConfigDict(from_attributes=True)
 
     id: str
     case_id: str
