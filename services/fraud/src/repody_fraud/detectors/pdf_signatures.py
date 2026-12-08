@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import re
-from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -194,39 +193,37 @@ def _walk_acroform_field(
         findings.append(finding)
 
 
+def _acroform_shadow_findings(pdf: pikepdf.Pdf) -> list[FraudFinding]:
+    """``/AcroForm`` field values (``/V``) that contradict their appearance (``/AP /N``)."""
+    findings: list[FraudFinding] = []
+    try:
+        acroform = pdf.Root.get("/AcroForm")
+        if not isinstance(acroform, pikepdf.Dictionary):
+            return findings
+        fields = acroform.get("/Fields")
+        if not isinstance(fields, pikepdf.Array):
+            return findings
+        visited: set[tuple[int, int]] = set()
+        for field in fields:
+            _walk_acroform_field(field, findings, visited=visited)
+    except Exception as exc:  # keep the findings made before the bad field
+        log.info("pdf_acroform_unreadable", exc_info=exc)
+    return findings
+
+
 def _check_acroform_ap_shadow_attack(
     data: bytes, *, pdf: pikepdf.Pdf | None = None
 ) -> list[FraudFinding]:
-    """Detect ``/AcroForm`` field value (``/V``) vs normal appearance stream (``/AP /N``) contradictions."""
-    findings: list[FraudFinding] = []
-    if pdf is None:
-        try:
-            opened = pikepdf.open(io.BytesIO(data))
-        except Exception as exc:  # the document checks report an unreadable PDF
-            log.info("pdf_acroform_unreadable", exc_info=exc)
-            return findings
-        cm: Any = opened
-        active_pdf = opened
-    else:
-        cm = nullcontext(pdf)
-        active_pdf = pdf
-
+    """The AcroForm check on the caller's open PDF, or on ``data`` opened here."""
+    if pdf is not None:
+        return _acroform_shadow_findings(pdf)
     try:
-        with cm:
-            acroform = active_pdf.Root.get("/AcroForm")
-            if not isinstance(acroform, pikepdf.Dictionary):
-                return findings
-            fields = acroform.get("/Fields")
-            if not isinstance(fields, pikepdf.Array):
-                return findings
-            visited: set[tuple[int, int]] = set()
-            for field in fields:
-                _walk_acroform_field(field, findings, visited=visited)
-    except Exception as exc:  # keep the findings made before the bad field
+        opened = pikepdf.open(io.BytesIO(data))
+    except (pikepdf.PasswordError, pikepdf.PdfError) as exc:  # the intake reports it
         log.info("pdf_acroform_unreadable", exc_info=exc)
-        return findings
-
-    return findings
+        return []
+    with opened:
+        return _acroform_shadow_findings(opened)
 
 
 def _verification_unavailable(
@@ -322,20 +319,16 @@ def _inspect_ltv_and_timestamps(
         "doc_timestamp_count": 0,
     }
     ts_findings: list[FraudFinding] = []
-    base_vc_kwargs: dict[str, Any] = {
-        "allow_fetching": False,
-        "trust_roots": trust_roots if trust_roots is not None else [],
-    }
-
-    vc = ValidationContext(**base_vc_kwargs)
+    vc_kwargs: dict[str, Any] = {"allow_fetching": False, "trust_roots": trust_roots or []}
+    vc = ValidationContext(**vc_kwargs)
     try:
         dss = DocumentSecurityStore.read_dss(reader)
         ltv_info["has_dss"] = True
-        ltv_info["vri_count"] = len(getattr(dss, "vris", {}) or {})
-        ltv_info["dss_cert_count"] = len(getattr(dss, "certs", {}) or {})
-        ltv_info["dss_crl_count"] = len(getattr(dss, "crls", ()) or ())
-        ltv_info["dss_ocsp_count"] = len(getattr(dss, "ocsps", ()) or ())
-        vc = dss.as_validation_context(validation_context_kwargs=base_vc_kwargs)
+        ltv_info["vri_count"] = len(dss.vri_entries)
+        ltv_info["dss_cert_count"] = len(dss.certs)
+        ltv_info["dss_crl_count"] = len(dss.crls)
+        ltv_info["dss_ocsp_count"] = len(dss.ocsps)
+        vc = dss.as_validation_context(validation_context_kwargs=vc_kwargs)
     except NoDSSFoundError:
         log.debug("pdf_signatures_no_dss")
     except Exception as exc:  # validate without the DSS
