@@ -174,7 +174,7 @@ jobs:
           fi
           echo "core-migrate: done"
 
-          # Preserve the previous live release for rollback, then promote candidate files atomically.
+          # Keep the live release as .prev (restored below if the new one fails), then promote.
           remote "cd ${DIR} && { [ ! -f compose.yaml ] || cp -f compose.yaml compose.yaml.prev; } && { [ ! -f release.env ] || cp -f release.env release.env.prev; } && mv -f compose.yaml.next compose.yaml && mv -f release.env.next release.env"
           remote "mkdir -p ${DIR}/tools && chmod 700 ${DIR}/tools"
           for tool in deploy/keycloak/setup-tester-client.sh deploy/vps/smoke_test.py deploy/vps/backup.sh deploy/vps/recreate_changed_configs.py; do
@@ -184,7 +184,17 @@ jobs:
 
           if ! remote "cd ${DIR} && ${live_compose} up -d --wait --wait-timeout 600 --remove-orphans"; then
             remote "cd ${DIR} && ${live_compose} ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'" || true
-            echo "::error::a service did not turn healthy: read its logs on the server (deploy/vps/README.md#logs)"
+            # Migrations are expand/contract (ADR 015): the previous release runs on the new schema.
+            if remote "test -f ${DIR}/compose.yaml.prev && test -f ${DIR}/release.env.prev"; then
+              if remote "cd ${DIR} && mv -f compose.yaml.prev compose.yaml && mv -f release.env.prev release.env && ${live_compose} up -d --wait --wait-timeout 600 --remove-orphans"; then
+                echo "::error::a service did not turn healthy: ${TARGET} is back on its previous release"
+              else
+                echo "::error::a service did not turn healthy, and the previous release did not start either"
+              fi
+            else
+              echo "::error::a service did not turn healthy (first deploy: no previous release to restore)"
+            fi
+            echo "Read the logs on the server: deploy/vps/README.md#logs"
             exit 1
           fi
           remote "cd ${DIR} && python3 tools/recreate_changed_configs.py"
