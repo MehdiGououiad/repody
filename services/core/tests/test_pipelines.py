@@ -1,6 +1,7 @@
 """Tests for durable pipeline API gating, orchestration, and Hatchet child stubs."""
 
 import hashlib
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
@@ -23,13 +24,15 @@ from repody_common.contracts import (
 )
 from repody_common.document_templates import DocumentDef
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
-from repody_core.app.pipelines import execute_pipeline_stages
-from repody_core.app.ports import CaseArtifactStorage
+from repody_core.app.pipelines import build_idp_stage_record, execute_pipeline_stages
+from repody_core.app.ports import CaseArtifactStorage, StageInvoker
 from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import APPROVAL_DECIDED_EVENT, HatchetStageInvoker
 from repody_core.main import create_app
 from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.pipelines import (
+    FinalizeIdpStageInput,
+    FinalizeIdpStageOutput,
     FourEyesGateStage,
     FraudPostVerifyStage,
     FraudPreCheckStage,
@@ -154,7 +157,9 @@ async def test_retired_idp_stage_remains_readable_in_pipeline_history(core_store
         stages=[stage],
         actor_sub="maker",
         account_id=None,
-        dispatch_input=PipelineTaskInput(case=CaseRef(case_id=case.id)),
+        dispatch_input=PipelineTaskInput(
+            pipeline_run_id="pipe-legacy", case=CaseRef(case_id=case.id)
+        ),
     )
     stored = await core_store.get_pipeline_run("pipe-legacy", account=None)
     assert stored is not None
@@ -222,6 +227,39 @@ class _FakeStageInvoker:
         ]
 
 
+async def _run_stages(
+    task_input: PipelineTaskInput,
+    *,
+    invoker: StageInvoker,
+    wait_for_approval: Callable[[PipelineApprovalRequest], Awaitable[PipelineApprovalState]],
+    storage: CaseArtifactStorage | None = None,
+    records: list[PipelineStageRecord] | None = None,
+) -> dict[str, Any]:
+    """Run the stages with in-process children, as the worker's child tasks would."""
+    saved = records if records is not None else []
+
+    async def record_stage(record: PipelineStageRecord) -> None:
+        saved.append(record)
+
+    async def begin_extraction(_stage_index: int) -> bool:
+        return True
+
+    async def finalize_idp_stage(payload: FinalizeIdpStageInput) -> FinalizeIdpStageOutput:
+        assert storage is not None
+        record, summary = await build_idp_stage_record(payload, storage=storage)
+        saved.append(record)
+        return summary
+
+    return await execute_pipeline_stages(
+        task_input,
+        invoker=invoker,
+        wait_for_approval=wait_for_approval,
+        record_stage=record_stage,
+        begin_extraction=begin_extraction,
+        finalize_idp_stage=finalize_idp_stage,
+    )
+
+
 async def _stored_extraction(
     storage: CaseArtifactStorage, *, requires_review: bool = False
 ) -> IdpExtractDocumentOutput:
@@ -286,9 +324,6 @@ async def test_per_document_extraction_passes_verified_fields_to_review_and_frau
     monkeypatch.setattr(invoker, "extract_documents", extract)
     records: list[PipelineStageRecord] = []
 
-    async def persist(result: PipelineStageRecord) -> None:
-        records.append(result)
-
     approvals: list[str | None] = []
 
     async def approve(request: PipelineApprovalRequest) -> PipelineApprovalState:
@@ -299,7 +334,7 @@ async def test_per_document_extraction_passes_verified_fields_to_review_and_frau
         approvals.append(request.stage_name)
         return PipelineApprovalState(status="approved")
 
-    result = await execute_pipeline_stages(
+    result = await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-1",
             case=CaseRef(case_id="case-1", account_id="account-1", artifacts=[source]),
@@ -313,7 +348,7 @@ async def test_per_document_extraction_passes_verified_fields_to_review_and_frau
         ),
         invoker=invoker,
         wait_for_approval=approve,
-        on_stage_result=persist,
+        records=records,
         storage=core_storage,
     )
 
@@ -336,7 +371,7 @@ async def test_pre_check_routes_critical_fraud_to_four_eyes_never_auto_rejects()
         waits.append(request.approval_id)
         return PipelineApprovalState(status="rejected")
 
-    result = await execute_pipeline_stages(
+    result = await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-1",
             case=CaseRef(case_id="case-1", artifacts=[_SOURCE]),
@@ -365,7 +400,7 @@ async def test_execute_pipeline_chains_stages_and_caches_fraud_inspection(
         waits.append(request.approval_id)
         return PipelineApprovalState(status="approved")
 
-    result = await execute_pipeline_stages(
+    result = await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-2",
             case=CaseRef(case_id="case-2", artifacts=[_SOURCE]),
@@ -393,7 +428,7 @@ async def test_only_approval_can_advance_to_next_stage(status: str) -> None:
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
         return PipelineApprovalState.model_validate({"status": status})
 
-    result = await execute_pipeline_stages(
+    result = await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-3",
             case=CaseRef(case_id="case-3", artifacts=[_SOURCE]),
@@ -588,7 +623,7 @@ async def test_a_pre_check_that_needs_review_opens_a_gate_before_extraction(
         waits.append(request.approval_id)
         return PipelineApprovalState(status="approved")
 
-    result = await execute_pipeline_stages(
+    result = await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-pre",
             case=CaseRef(case_id="case-pre", artifacts=[_SOURCE]),
@@ -616,7 +651,7 @@ async def test_one_review_when_post_verify_reuses_the_pre_check_analysis(
         waits.append(request.approval_id)
         return PipelineApprovalState(status="approved")
 
-    await execute_pipeline_stages(
+    await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-once",
             case=CaseRef(case_id="case-once", artifacts=[_SOURCE]),
@@ -646,7 +681,7 @@ async def test_an_idp_warning_is_reviewed_before_the_run_can_finish(
         waits.append(request.approval_id)
         return PipelineApprovalState(status="approved")
 
-    result = await execute_pipeline_stages(
+    result = await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-warn",
             case=CaseRef(case_id="case-warn", artifacts=[_SOURCE]),
@@ -672,7 +707,7 @@ async def test_an_idp_warning_is_reviewed_once_at_a_later_explicit_gate(
         waits.append(request.approval_id)
         return PipelineApprovalState(status="approved")
 
-    await execute_pipeline_stages(
+    await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-warn2",
             case=CaseRef(case_id="case-warn2", artifacts=[_SOURCE]),
@@ -695,7 +730,7 @@ async def test_a_rejected_idp_warning_ends_the_run_rejected(
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
         return PipelineApprovalState(status="rejected")
 
-    result = await execute_pipeline_stages(
+    result = await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-warn3",
             case=CaseRef(case_id="case-warn3", artifacts=[_SOURCE]),

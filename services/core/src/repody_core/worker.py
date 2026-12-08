@@ -105,13 +105,13 @@ class DeadlineInvoker:
             raise PipelineDeadlineExceededError("The pipeline passed its deadline.")
 
     async def extract_documents(
-        self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
+        self, documents: list[IdpExtractDocumentInput], *, stage_id: str
     ) -> list[IdpExtractDocumentOutput]:
         await self._check()
         return await self._invoker.extract_documents(documents, stage_id=stage_id)
 
     async def inspect_files(
-        self, files: list[FraudInspectFileInput], *, stage_id: str | None
+        self, files: list[FraudInspectFileInput], *, stage_id: str
     ) -> list[FraudInspectFileOutput]:
         await self._check()
         return await self._invoker.inspect_files(files, stage_id=stage_id)
@@ -277,9 +277,8 @@ async def finalize_idp_stage_task(
     """Read the IDP reports, apply the rules, and record the stage (a child of the pipeline)."""
     with _fail_fast_on_permanent_errors():
         record, summary = await build_idp_stage_record(input, storage=get_case_storage())
-        if input.pipeline_id:
-            async with db.system_session() as session:
-                await SqlCoreStore(session).record_stage_result(record)
+        async with db.system_session() as session:
+            await SqlCoreStore(session).record_stage_result(record)
     return summary
 
 
@@ -428,8 +427,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
             strategy="GROUP_ROUND_ROBIN",
         ),
         idempotency=TTLBasedIdempotencyConfig(
-            key_expression="has(input.pipeline_run_id) && input.pipeline_run_id != null "
-            "? input.pipeline_run_id : input.case.case_id",
+            key_expression="input.pipeline_run_id",
             ttl=timedelta(days=7),
         ),
     )
@@ -453,6 +451,8 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         # when Hatchet reassigns the task, and each gate would otherwise get a full SLA.
         deadline = await ctx.aio_now() + run_budget
 
+        pipeline_id = input.pipeline_run_id
+
         async def set_status(
             status: PipelineStatus,
             *,
@@ -460,43 +460,34 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
             latest_approval_id: str | None = None,
         ) -> bool:
             nonlocal status_step
-            if not input.pipeline_run_id:
-                return True
             status_step += 1
             receipt = await record_status.aio_run(
                 PipelineStatusUpdate(
-                    pipeline_id=input.pipeline_run_id,
+                    pipeline_id=pipeline_id,
                     status=status,
                     hatchet_run_id=ctx.workflow_run_id,
                     error=error,
                     latest_approval_id=latest_approval_id,
                 ),
-                child_key=f"status:{input.pipeline_run_id}:{status_step}",
+                child_key=f"status:{pipeline_id}:{status_step}",
             )
             return receipt.accepted
 
-        async def on_stage_result(record: PipelineStageRecord) -> None:
-            if input.pipeline_run_id:
-                await record_stage.aio_run(
-                    record,
-                    child_key=f"stage_result:{input.pipeline_run_id}:{record.stage_index}",
-                )
+        async def save_stage(record: PipelineStageRecord) -> None:
+            await record_stage.aio_run(
+                record, child_key=f"stage_result:{pipeline_id}:{record.stage_index}"
+            )
 
         async def begin_extraction(stage_index: int) -> bool:
-            if not input.pipeline_run_id:
-                return False
             receipt = await begin_credit_stage.aio_run(
-                ExtractionCreditStart(pipeline_id=input.pipeline_run_id, stage_index=stage_index),
-                child_key=f"credit:{input.pipeline_run_id}:{stage_index}",
+                ExtractionCreditStart(pipeline_id=pipeline_id, stage_index=stage_index),
+                child_key=f"credit:{pipeline_id}:{stage_index}",
             )
             return receipt.accepted
 
         async def finalize_idp_stage(payload: FinalizeIdpStageInput) -> FinalizeIdpStageOutput:
             return await finalize_idp.aio_run(
-                payload,
-                child_key=(
-                    f"finalize_idp:{payload.pipeline_id or input.case.case_id}:{payload.stage_index}"
-                ),
+                payload, child_key=f"finalize_idp:{pipeline_id}:{payload.stage_index}"
             )
 
         async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
@@ -525,7 +516,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         if not await set_status("running"):
             return {
                 "case_id": input.case.case_id,
-                "pipeline_run_id": input.pipeline_run_id,
+                "pipeline_run_id": pipeline_id,
                 "status": "already_terminal",
             }
         try:
@@ -533,7 +524,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
                 input,
                 invoker=DeadlineInvoker(invoker, ctx, deadline),
                 wait_for_approval=wait_for_approval,
-                on_stage_result=on_stage_result,
+                record_stage=save_stage,
                 begin_extraction=begin_extraction,
                 finalize_idp_stage=finalize_idp_stage,
             )
@@ -558,8 +549,6 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
 
     @pipeline.on_failure_task(retries=2, execution_timeout=_DB_HELPER_TIMEOUT)
     async def on_pipeline_failure(input: PipelineTaskInput, ctx: Context) -> None:
-        if not input.pipeline_run_id:
-            return
         async with db.system_session() as session:
             try:
                 await SqlCoreStore(session).set_pipeline_status(

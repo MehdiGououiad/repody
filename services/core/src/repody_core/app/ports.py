@@ -390,11 +390,11 @@ class StageInvoker(Protocol):
     """Port for invoking module tasks (IDP, Fraud Shield) from Core's orchestrator."""
 
     async def extract_documents(
-        self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
+        self, documents: list[IdpExtractDocumentInput], *, stage_id: str
     ) -> list[IdpExtractDocumentOutput]: ...
 
     async def inspect_files(
-        self, files: list[FraudInspectFileInput], *, stage_id: str | None
+        self, files: list[FraudInspectFileInput], *, stage_id: str
     ) -> list[FraudInspectFileOutput]: ...
 
 
