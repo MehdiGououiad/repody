@@ -16,7 +16,13 @@ from PIL import Image
 
 from repody_common.contracts import FraudInspectFileInput
 from repody_fraud.app import service as service_module
-from repody_fraud.app.sandbox import SandboxFailure, SandboxLimits, inspect_isolated, run_isolated
+from repody_fraud.app.sandbox import (
+    SandboxFailure,
+    SandboxLimits,
+    inspect_isolated,
+    loads_plain,
+    run_isolated,
+)
 from repody_fraud.app.service import FraudService
 from repody_fraud.settings import get_settings
 
@@ -186,3 +192,36 @@ async def test_a_large_preview_comes_back_from_the_child(
     out = await service.inspect(FraudInspectFileInput(account_id="a1", source=ref))
     assert out.previews[0].mime_type == "image/webp"
     assert out.previews[0].byte_size > 100_000
+
+
+class _Evil:
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        return (os.system, ("echo pwned",))
+
+
+def test_the_parent_accepts_only_plain_data_from_the_child() -> None:
+    import pickle
+
+    plain = {"a": [1, 2.5, True, None, (b"\x00", "x")]}
+    assert loads_plain(pickle.dumps(plain)) == plain
+    with pytest.raises(pickle.UnpicklingError):
+        loads_plain(pickle.dumps(_Evil()))
+
+
+def test_an_inspection_result_is_plain_data() -> None:
+    import pickle
+
+    data = text_pdf(b"BT /F1 12 Tf 72 720 Td (Total 10.00) Tj ET")
+    result = service_module.inspect_file(source(data), data, max_pages=5, trust_store=None)
+    assert loads_plain(pickle.dumps(result)) == result
+
+
+def _env_secrets() -> list[str]:
+    return sorted(name for name in os.environ if "SECRET" in name or "TOKEN" in name)
+
+
+@linux_only
+def test_a_child_holds_no_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FRAUD_S3_SECRET_KEY", "s3-secret")
+    monkeypatch.setenv("HATCHET_CLIENT_TOKEN", "hatchet-token")
+    assert run_isolated(_env_secrets, limits=_TINY) == []

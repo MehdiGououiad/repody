@@ -214,7 +214,9 @@ def inspect_file(
     return {
         "page_count": page_count,
         "findings": [
-            f.model_copy(update={"source_artifact_id": artifact.artifact_id}).model_dump()
+            f.model_copy(update={"source_artifact_id": artifact.artifact_id}).model_dump(
+                mode="json"
+            )
             for f in findings
         ],
         "previews": [item.model_dump() for item in previews],

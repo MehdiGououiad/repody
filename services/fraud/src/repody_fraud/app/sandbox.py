@@ -1,5 +1,10 @@
 """Parse an untrusted file in a child process that a hostile file can only kill itself.
 
+The child gets no secrets: it starts from a fork server launched without them, removes any that
+remain from its environment, and can't read the worker's memory or environment (the worker is
+not dumpable). Its answer is plain data: the parent unpickles it with no class lookup at all, so
+a parser exploit in the child can't run code in the worker.
+
 Each document runs in a fresh child with a virtual address-space ceiling (``RLIMIT_AS``), a true
 resident-memory watchdog (``/proc/{pid}/statm`` polling on Linux), a CPU-time limit, an IPC
 payload cap, and a wall-clock kill. A fresh process per document, rather than a pool:
@@ -18,10 +23,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ctypes
+import io
 import multiprocessing
 import os
 import pickle
+import re
 import sys
+import threading
 import time
 import traceback
 from collections.abc import Callable
@@ -41,6 +50,39 @@ _PRELOAD = ["repody_fraud.app.service"]
 _JOIN_SECONDS = 5.0
 _RSS_POLL_SECONDS = 0.05
 _PAGE_SIZE = int(os.sysconf("SC_PAGE_SIZE")) if sys.platform == "linux" else 4096
+# Environment variables a parser child must not hold (S3 keys, the Hatchet token, passwords).
+_SECRET_ENV = re.compile(r"SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|ACCESS_KEY|PRIVATE", re.I)
+_PR_SET_DUMPABLE = 4
+_forkserver_lock = threading.Lock()
+
+
+class _PlainDataUnpickler(pickle.Unpickler):
+    """Builds only the built-in types pickle encodes without a class lookup (dict, list, tuple,
+    str, bytes, int, float, bool, None). Any class or function reference is refused."""
+
+    def find_class(self, module: str, name: str) -> Any:
+        raise pickle.UnpicklingError(f"the sandbox answer refers to {module}.{name}")
+
+
+def loads_plain(data: bytes) -> Any:
+    """Unpickle data from an untrusted child: plain values only."""
+    return _PlainDataUnpickler(io.BytesIO(data)).load()
+
+
+def _secret_env_names() -> list[str]:
+    return [name for name in os.environ if _SECRET_ENV.search(name)]
+
+
+def _drop_secrets_from_env() -> None:
+    for name in _secret_env_names():
+        os.environ.pop(name, None)
+
+
+def _protect_worker() -> None:
+    """A non-dumpable process's /proc/<pid>/environ and memory are unreadable to its children."""
+    if sys.platform == "linux":
+        with contextlib.suppress(OSError, AttributeError):
+            ctypes.CDLL(None, use_errno=True).prctl(_PR_SET_DUMPABLE, 0, 0, 0, 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +135,7 @@ def _child(conn: Connection, limits: SandboxLimits, target: Callable[[], Any]) -
     # The limits apply after the child has started, so they bound the document, not the imports.
     payload: bytes | None = None
     try:
+        _drop_secrets_from_env()
         _apply_limits(limits)
         value = target()
         encoded = pickle.dumps(("ok", value, None), protocol=pickle.HIGHEST_PROTOCOL)
@@ -122,7 +165,22 @@ def _child(conn: Connection, limits: SandboxLimits, target: Callable[[], Any]) -
 def _context():  # the fork-server context (its type exists only in Linux stubs)
     ctx = multiprocessing.get_context("forkserver")
     ctx.set_forkserver_preload(_PRELOAD)
+    _protect_worker()
     return ctx
+
+
+def _ensure_forkserver() -> None:
+    """Start (or restart) the fork server from an environment without secrets."""
+    from multiprocessing import forkserver
+
+    with _forkserver_lock:
+        saved = {name: os.environ[name] for name in _secret_env_names()}
+        try:
+            for name in saved:
+                del os.environ[name]
+            forkserver.ensure_running()
+        finally:
+            os.environ.update(saved)
 
 
 def _exit_failure(exitcode: int | None) -> SandboxFailure:
@@ -138,9 +196,10 @@ def _run_inline(target: Callable[[], Any], *, limits: SandboxLimits) -> Any:
     _warn_unsandboxed()
     try:
         value = target()
-        if len(pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL)) > limits.ipc_max_bytes:
+        encoded = pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL)
+        if len(encoded) > limits.ipc_max_bytes:
             return SandboxFailure("limit", "ipc")
-        return value
+        return loads_plain(encoded)  # the same contract as the Linux child: plain data only
     except MemoryError:
         return SandboxFailure("limit", "memory")
     except Exception as exc:  # the same outcome as a crashed child
@@ -190,10 +249,15 @@ def _wait_for_child(
             return None, None, False
         if receiver in ready:
             message: tuple[str, Any, str | None] | None = None
-            with contextlib.suppress(EOFError):  # EOF: the child died before answering
-                message = pickle.loads(  # noqa: S301 - internal forkserver pipe
-                    receiver.recv_bytes(maxlength=limits.ipc_max_bytes + 4096)
-                )
+            try:
+                message = loads_plain(receiver.recv_bytes(maxlength=limits.ipc_max_bytes + 4096))
+            except EOFError:  # the child died before answering
+                return None, None, True
+            except Exception as exc:  # not plain data: the child is not to be trusted
+                log.warning("fraud_sandbox_bad_answer", error=type(exc).__name__)
+                return None, SandboxFailure("crash", "invalid answer"), True
+            if not (isinstance(message, tuple) and len(message) == 3):
+                return None, SandboxFailure("crash", "invalid answer"), True
             return message, None, True
         rss = _child_rss_bytes(process.pid)
         if rss is not None and rss > rss_limit_bytes:
@@ -208,12 +272,13 @@ def run_isolated(
 ) -> Any:
     """``target()`` in a limited child process, or a ``SandboxFailure``. Blocks: run in a thread.
 
-    ``target`` and its result must pickle (a module-level function, or a ``functools.partial``
-    of one, returning plain data).
+    ``target`` must pickle (a module-level function, or a ``functools.partial`` of one), and its
+    result must be plain data: dicts, lists, tuples, strings, bytes, numbers, booleans and None.
     """
     if sys.platform != "linux":
         return _run_inline(target, limits=limits)
     ctx = _context()
+    _ensure_forkserver()
     receiver, sender = ctx.Pipe(duplex=False)
     process = ctx.Process(target=_child, args=(sender, limits, target), daemon=True)
     message: tuple[str, Any, str | None] | None = None
