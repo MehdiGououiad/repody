@@ -4,8 +4,9 @@ from typing import Annotated, Literal
 
 from pydantic import StringConstraints
 
-ClientRole = Literal["viewer", "operator", "admin"]
-CLIENT_ROLES: tuple[ClientRole, ...] = ("viewer", "operator", "admin")
+# Least to most privileged. A checker approves what an operator (the maker) submitted: Four-Eyes.
+ClientRole = Literal["viewer", "operator", "checker", "admin"]
+CLIENT_ROLES: tuple[ClientRole, ...] = ("viewer", "operator", "checker", "admin")
 CLIENT_SLUG = r"^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$"
 Email = Annotated[
     str,
