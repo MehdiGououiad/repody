@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
@@ -17,45 +18,8 @@ from repody_core.schemas.approvals import (
     ApprovalStatus,
     ApprovalTaskResponse,
     FieldOverrideInput,
-    FieldOverrideResponse,
 )
 from repody_core.schemas.cases import CaseStatus
-
-
-def approval_to_schema(
-    task: ApprovalTask,
-    overrides: list[FieldOverride],
-) -> ApprovalTaskResponse:
-    return ApprovalTaskResponse(
-        id=task.id,
-        case_id=task.case_id,
-        stage_name=task.stage_name,
-        status=task.status,
-        payload_snapshot=task.payload_snapshot,
-        payload_sha256=task.payload_sha256,
-        maker_sub=task.maker_sub,
-        maker_note=task.maker_note,
-        maker_decided_at=task.maker_decided_at,
-        checker_sub=task.checker_sub,
-        checker_note=task.checker_note,
-        checker_decided_at=task.checker_decided_at,
-        created_at=task.created_at,
-        updated_at=task.updated_at,
-        overrides=[
-            FieldOverrideResponse(
-                id=ov.id,
-                case_id=ov.case_id,
-                approval_task_id=ov.approval_task_id,
-                field_path=ov.field_path,
-                before_value=ov.before_value,
-                after_value=ov.after_value,
-                actor_sub=ov.actor_sub,
-                reason=ov.reason,
-                created_at=ov.created_at,
-            )
-            for ov in overrides
-        ],
-    )
 
 
 class ApprovalsRepo:
@@ -84,6 +48,7 @@ class ApprovalsRepo:
             payload_sha256=payload_sha256,
             created_at=now,
             updated_at=now,
+            overrides=[],
         )
         self._session.add(task)
         await self._audit.append(
@@ -95,20 +60,16 @@ class ApprovalsRepo:
             detail={"case_id": case_id, "payload_sha256": payload_sha256},
         )
         await self._session.commit()
-        return approval_to_schema(task, [])
+        return ApprovalTaskResponse.model_validate(task)
 
     async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None:
-        task = await self._session.get(ApprovalTask, approval_id)
-        if task is None:
-            return None
-        overrides = list(
-            await self._session.scalars(
-                select(FieldOverride)
-                .where(FieldOverride.approval_task_id == approval_id)
-                .order_by(FieldOverride.created_at.asc())
-            )
+        task = await self._session.scalar(
+            select(ApprovalTask)
+            .options(selectinload(ApprovalTask.overrides))
+            .where(ApprovalTask.id == approval_id)
+            .execution_options(populate_existing=True)
         )
-        return approval_to_schema(task, overrides)
+        return ApprovalTaskResponse.model_validate(task) if task else None
 
     async def list_approvals(
         self,
@@ -135,31 +96,14 @@ class ApprovalsRepo:
         if total == 0:
             return ApprovalListResponse(items=[], total=0)
 
-        tasks = list(
-            await self._session.scalars(
-                stmt.order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc())
-                .offset(offset)
-                .limit(limit)
-            )
+        tasks = await self._session.scalars(
+            stmt.options(selectinload(ApprovalTask.overrides))
+            .order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc())
+            .offset(offset)
+            .limit(limit)
         )
-        if not tasks:
-            return ApprovalListResponse(items=[], total=total)
-
-        task_ids = [task.id for task in tasks]
-        override_rows = list(
-            await self._session.scalars(
-                select(FieldOverride)
-                .where(FieldOverride.approval_task_id.in_(task_ids))
-                .order_by(FieldOverride.created_at.asc(), FieldOverride.id.asc())
-            )
-        )
-        overrides_by_task: dict[str, list[FieldOverride]] = {}
-        for ov in override_rows:
-            overrides_by_task.setdefault(ov.approval_task_id, []).append(ov)
-
         return ApprovalListResponse(
-            items=[approval_to_schema(task, overrides_by_task.get(task.id, [])) for task in tasks],
-            total=total,
+            items=[ApprovalTaskResponse.model_validate(task) for task in tasks], total=total
         )
 
     async def apply_maker_review(
@@ -225,7 +169,8 @@ class ApprovalsRepo:
             },
         )
         await self._session.commit()
-        return await self.get_approval(approval_id)  # type: ignore[return-value]
+        await self._session.refresh(task, ["overrides"])
+        return ApprovalTaskResponse.model_validate(task)
 
     async def apply_checker_decision(
         self,
@@ -277,7 +222,8 @@ class ApprovalsRepo:
             if "four_eyes_distinct_actors" in str(exc):
                 raise FourEyesViolationError() from exc
             raise ConflictError("Approval decision conflicted with existing state.") from exc
-        return await self.get_approval(approval_id)  # type: ignore[return-value]
+        await self._session.refresh(task, ["overrides"])
+        return ApprovalTaskResponse.model_validate(task)
 
     async def _lock_approval(self, approval_id: str, expected_updated_at: datetime) -> ApprovalTask:
         task = await self._session.scalar(
@@ -302,16 +248,19 @@ class ApprovalsRepo:
             .order_by(ApprovalTask.checker_decided_at)
             .limit(limit)
         )
+        # A decided task has both actors, its decision as status, and its decision time.
         return [
-            FourEyesApprovalEvent(
-                approval_id=task.id,
-                case_id=task.case_id,
-                payload_sha256=task.payload_sha256,
-                maker_sub=task.maker_sub or "",
-                checker_sub=task.checker_sub or "",
-                decision=task.status,  # type: ignore[arg-type]  # decided statuses only
-                note=task.checker_note,
-                decided_at=task.checker_decided_at or datetime.now(UTC),
+            FourEyesApprovalEvent.model_validate(
+                {
+                    "approval_id": task.id,
+                    "case_id": task.case_id,
+                    "payload_sha256": task.payload_sha256,
+                    "maker_sub": task.maker_sub,
+                    "checker_sub": task.checker_sub,
+                    "decision": task.status,
+                    "note": task.checker_note,
+                    "decided_at": task.checker_decided_at,
+                }
             )
             for task in tasks
         ]

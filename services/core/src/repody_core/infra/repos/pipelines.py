@@ -3,7 +3,6 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import TypeAdapter
 from sqlalchemy import Text, case, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,13 +29,11 @@ from repody_core.schemas.fraud import (
 from repody_core.schemas.pipelines import (
     PipelineKind,
     PipelineRunResponse,
-    PipelineStage,
     PipelineStageRecord,
     PipelineTaskInput,
     StageResultResponse,
 )
 
-_STAGES_ADAPTER: TypeAdapter[list[PipelineStage]] = TypeAdapter(list[PipelineStage])
 _FRAUD_STAGE_KINDS = ("fraud_scan", "fraud_pre_check", "fraud_post_verify")
 _TERMINAL_PIPELINE_STATUSES = frozenset({"done", "rejected", "failed", "cancelled"})
 _TERMINAL_STATE_ERROR = "Pipeline already reached a terminal state."
@@ -45,37 +42,6 @@ _STAGE_KIND_TO_MODE: dict[str, FraudAnalysisMode] = {
     "fraud_pre_check": "pre_check",
     "fraud_post_verify": "post_verify",
 }
-
-
-def stage_result_to_schema(row: PipelineStageResult) -> StageResultResponse:
-    return StageResultResponse(
-        id=row.id,
-        stage_index=row.stage_index,
-        stage_kind=row.stage_kind,
-        status=row.status,
-        analysis_id=row.analysis_id,
-        risk_score=row.risk_score,
-        severity=row.severity,
-        requires_four_eyes=row.requires_four_eyes,
-        output=dict(row.output or {}),
-        created_at=row.created_at,
-    )
-
-
-def pipeline_to_schema(run: PipelineRun) -> PipelineRunResponse:
-    return PipelineRunResponse(
-        id=run.id,
-        case_id=run.case_id,
-        kind=run.kind,
-        stages=_STAGES_ADAPTER.validate_python(run.stages or []),
-        status=run.status,
-        hatchet_run_id=run.hatchet_run_id,
-        error=run.error,
-        latest_approval_id=run.latest_approval_id,
-        stage_results=[stage_result_to_schema(r) for r in run.stage_results],
-        created_at=run.created_at,
-        finished_at=run.finished_at,
-    )
 
 
 def _stage_row_to_fraud_summary(row: PipelineStageResult) -> FraudAnalysisSummary:
@@ -202,7 +168,7 @@ class PipelinesRepo:
         except Exception:
             await self._session.rollback()
             raise
-        return pipeline_to_schema(run)
+        return PipelineRunResponse.model_validate(run)
 
     async def find_pipeline_by_idempotency_key(
         self,
@@ -224,7 +190,7 @@ class PipelinesRepo:
             .limit(1)
         )
         run = await self._session.scalar(stmt)
-        return pipeline_to_schema(run) if run else None
+        return PipelineRunResponse.model_validate(run) if run else None
 
     async def pending_pipeline_dispatches(self, limit: int) -> list[tuple[str, dict[str, Any]]]:
         """Queued runs Hatchet never acknowledged, oldest first, with their raw task input: the
@@ -277,7 +243,7 @@ class PipelinesRepo:
             run.hatchet_run_id = hatchet_run_id
             run.dispatch_input = None
         await self._session.commit()
-        return pipeline_to_schema(run)
+        return PipelineRunResponse.model_validate(run)
 
     async def set_pipeline_status(
         self,
@@ -361,7 +327,7 @@ class PipelinesRepo:
         )
         if existing is not None:
             await self._session.commit()
-            return stage_result_to_schema(existing)
+            return StageResultResponse.model_validate(existing)
         if run.finished_at is not None:
             raise ConflictError(_TERMINAL_STATE_ERROR)
         if record.generated_artifacts:
@@ -418,7 +384,7 @@ class PipelinesRepo:
                 next_pos += 1
 
         await self._session.commit()
-        return stage_result_to_schema(row)
+        return StageResultResponse.model_validate(row)
 
     async def cancel_pipeline_run(
         self,
@@ -442,7 +408,7 @@ class PipelinesRepo:
         if run.finished_at is not None:
             if run.status == "cancelled":
                 await self._session.commit()
-                return pipeline_to_schema(run)
+                return PipelineRunResponse.model_validate(run)
             raise ConflictError(_TERMINAL_STATE_ERROR)
         await self._update_pipeline_status(run, "cancelled")
         await self._audit.append(
@@ -454,7 +420,7 @@ class PipelinesRepo:
             detail={"case_id": run.case_id},
         )
         await self._session.commit()
-        return pipeline_to_schema(run)
+        return PipelineRunResponse.model_validate(run)
 
     async def get_pipeline_run(
         self,
@@ -470,7 +436,7 @@ class PipelinesRepo:
         if account is not None:
             stmt = stmt.join(Case, Case.id == PipelineRun.case_id).where(Case.account_id == account)
         run = await self._session.scalar(stmt)
-        return pipeline_to_schema(run) if run else None
+        return PipelineRunResponse.model_validate(run) if run else None
 
     async def list_case_pipelines(
         self,
@@ -491,7 +457,7 @@ class PipelinesRepo:
         if account is not None:
             stmt = stmt.join(Case, Case.id == PipelineRun.case_id).where(Case.account_id == account)
         runs = list(await self._session.scalars(stmt))
-        return [pipeline_to_schema(run) for run in runs]
+        return [PipelineRunResponse.model_validate(run) for run in runs]
 
     async def count_recent_fraud_scans(self, *, account: str, since: datetime) -> int:
         count = await self._session.scalar(

@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from repody_common.contracts import ArtifactKind, ModuleSource
 from repody_core.schemas.approvals import ApprovalStatus
@@ -51,6 +51,8 @@ class ArtifactCreate(BaseModel):
 class ArtifactResponse(ArtifactCreate):
     """Persisted artifact metadata."""
 
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     case_id: str
     position: int = 0
@@ -81,6 +83,8 @@ class CreateCaseRequest(BaseModel):
 
 class CaseResponse(BaseModel):
     """Case summary and current lifecycle state."""
+
+    model_config = ConfigDict(from_attributes=True)
 
     id: str
     account_id: str | None
