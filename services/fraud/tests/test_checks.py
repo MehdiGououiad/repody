@@ -285,3 +285,42 @@ def test_image_editor_metadata_and_timestamp_paradox_are_caught() -> None:
 def test_eof_inside_a_stream_is_not_a_revision(marker: bytes) -> None:
     data = text_pdf(b"BT /F1 12 Tf 72 720 Td (" + marker.replace(b"\n", b" ") + b") Tj ET")
     assert len(extract_pdf_revision_ends(data)) == 1
+
+
+def _raw_pdf(title: bytes) -> bytes:
+    """A hand-written one-page PDF whose Info /Title is the given raw string bytes."""
+    content = b"BT /F1 12 Tf 72 720 Td (INVOICE TOTAL 120.00) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R"
+        b" /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Title (" + title + b") >>",
+    ]
+    out = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += b"trailer\n<< /Size %d /Root 1 0 R /Info 6 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1,
+        xref,
+    )
+    return bytes(out)
+
+
+def test_stream_keyword_inside_a_string_cannot_hide_an_edited_revision() -> None:
+    # Audit 2026-12-08 (fraud F1): `>>\nstream\n` inside a literal string made the byte scanner
+    # swallow revision 0's %%EOF, so a changed amount passed as auto_pass.
+    edit = b"q 1 1 1 rg 150 712 80 20 re f Q BT /F1 12 Tf 300 720 Td (9999.00) Tj ET"
+    data = append_text(_raw_pdf(b"x >>\nstream\ny"), edit)
+    ends = extract_pdf_revision_ends(data)
+    assert len(ends) == 2
+    codes = {f.code for f in analyze_pdf_revisions(data, ends, max_pages=10)}
+    assert "PDF_REVISION_AMOUNT_ALTERED" in codes

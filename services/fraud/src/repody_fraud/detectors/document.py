@@ -13,6 +13,7 @@ from threading import Lock
 import pikepdf
 import pypdfium2 as pdfium
 from PIL import Image, ImageOps
+from pyhanko.pdf_utils.reader import PdfFileReader
 
 from repody_common.contracts import ArtifactRef
 from repody_fraud.detectors.intake import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, file_type
@@ -23,8 +24,7 @@ _PREVIEW_DPI = 110
 _PREVIEW_PAGE_PIXELS = 4_000_000
 _PREVIEW_TOTAL_PIXELS = 24_000_000
 _WEBP_QUALITY = 80
-_DIRECT_LENGTH_RE = re.compile(rb"/Length\s+(\d+)(?!\s+\d+\s+R\b)")
-_STREAM_PRECEDING_BYTES = frozenset(b" \t\r\n\f\x00>")
+_STARTXREF_EOF_RE = re.compile(rb"startxref\s+(\d+)\s*%%EOF(?:\r\n|\r|\n)?")
 
 
 class PageLimitExceededError(ValueError):
@@ -123,33 +123,6 @@ def _image_preview(data: bytes) -> GeneratedEvidence:
         raise ValueError("The image can't be read.") from exc
 
 
-def _is_inside_pdf_comment(data: bytes, offset: int) -> bool:
-    """Return True if ``offset`` lies on a PDF ``%`` comment line."""
-    line_start = max(data.rfind(b"\n", 0, offset), data.rfind(b"\r", 0, offset)) + 1
-    return b"%" in data[line_start:offset]
-
-
-def _skip_stream(data: bytes, stream_at: int) -> int:
-    after = stream_at + 6
-    eol = 2 if data[after : after + 2] == b"\r\n" else 1 if data[after : after + 1] == b"\n" else 0
-    preceded_ok = stream_at == 0 or data[stream_at - 1] in _STREAM_PRECEDING_BYTES
-    if not preceded_ok or eol == 0 or _is_inside_pdf_comment(data, stream_at):
-        return after
-    # A valid PDF stream immediately follows a stream dictionary (`>>`).
-    preceding = data[max(0, stream_at - 32) : stream_at].rstrip()
-    if not preceding.endswith(b">>"):
-        return after
-    body = after + eol
-    declared = list(_DIRECT_LENGTH_RE.finditer(data[max(0, stream_at - 256) : stream_at]))
-    if declared:
-        end = body + int(declared[-1].group(1))
-        rel = data[end : end + 32].find(b"endstream") if end <= len(data) else -1
-        if rel != -1:
-            return end + rel + 9
-    end_at = data.find(b"endstream", body)
-    return end_at + 9 if end_at != -1 else body
-
-
 def _is_truly_linearized(data: bytes) -> bool:
     """Verify linearization via pikepdf's structural parser rather than raw byte scanning."""
     try:
@@ -159,28 +132,32 @@ def _is_truly_linearized(data: bytes) -> bool:
         return False
 
 
+def _revision_end(data: bytes, startxref: int, search_from: int) -> int | None:
+    """Offset just past the ``startxref <startxref> %%EOF`` that closes one revision."""
+    for match in _STARTXREF_EOF_RE.finditer(data, search_from):
+        if int(match.group(1)) == startxref:
+            return match.end()
+    return None
+
+
 def extract_pdf_revision_ends(data: bytes, *, is_linearized: bool | None = None) -> list[int]:
-    """Offsets just past each ``%%EOF`` that ends a revision, ignoring any inside a stream."""
+    """Offsets just past each ``%%EOF`` that ends a revision, from the parsed xref sections.
+
+    pyHanko follows the ``/Prev`` chain of every incremental save, so bytes that only look like
+    PDF syntax (``stream`` or ``%%EOF`` inside a string) cannot hide or invent a revision.
+    """
     if not data.lstrip().startswith(b"%PDF-"):
         return []
-    ends: list[int] = []
-    pos = 0
-    while pos < len(data):
-        eof_at = data.find(b"%%EOF", pos)
-        if eof_at == -1:
-            break
-        stream_at = data.find(b"stream", pos)
-        if stream_at != -1 and stream_at < eof_at:
-            pos = _skip_stream(data, stream_at)
-            continue
-        end = eof_at + 5
-        if data[end : end + 2] == b"\r\n":
-            end += 2
-        elif data[end : end + 1] in (b"\n", b"\r"):
-            end += 1
-        if (eof_at == 0 or data[eof_at - 1] in (10, 13)) and end > 32:
-            ends.append(end)
-        pos = end
+    try:
+        xrefs = PdfFileReader(io.BytesIO(data), strict=False).xrefs
+        sections = [xrefs.get_xref_container_info(rev) for rev in range(xrefs.total_revisions)]
+    except Exception:
+        return []
+    found = (
+        _revision_end(data, section.declared_startxref, section.end_location)
+        for section in sections
+    )
+    ends = sorted({end for end in found if end is not None})
     # A genuinely linearized ("Fast Web View") file ends its first-page section with its own %%EOF:
     # verify structurally via pikepdf so a spoofed "% /Linearized" comment cannot drop revision 0.
     if len(ends) > 1:
