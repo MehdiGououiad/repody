@@ -164,7 +164,10 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://hatchet:${HATCHET_DB_PASSWORD:?set in .env}@postgres:5432/hatchet?sslmode=disable
+      # Hatchet opens three pools: main, OLAP (defaults to the main size) and pub/sub.
       DATABASE_MAX_CONNS: "30"
+      OLAP_DATABASE_MAX_CONNS: "10"
+      SERVER_MSGQUEUE_PUBSUB_POSTGRES_MAX_CONNS: "5"
       SERVER_MSGQUEUE_KIND: postgres
       SERVER_URL: http://localhost:${HATCHET_DASHBOARD_PORT:-8888}
       SERVER_AUTH_COOKIE_DOMAIN: localhost
