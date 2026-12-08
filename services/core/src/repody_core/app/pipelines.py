@@ -380,117 +380,86 @@ async def execute_pipeline_stages(
     *,
     invoker: StageInvoker,
     wait_for_approval: Callable[[PipelineApprovalRequest], Awaitable[PipelineApprovalState]],
-    on_stage_result: Callable[[PipelineStageRecord], Awaitable[None]] | None = None,
-    begin_extraction: Callable[[int], Awaitable[bool]] | None = None,
-    finalize_idp_stage: Callable[[FinalizeIdpStageInput], Awaitable[FinalizeIdpStageOutput]]
-    | None = None,
-    storage: CaseArtifactStorage | None = None,
+    record_stage: Callable[[PipelineStageRecord], Awaitable[None]],
+    begin_extraction: Callable[[int], Awaitable[bool]],
+    finalize_idp_stage: Callable[[FinalizeIdpStageInput], Awaitable[FinalizeIdpStageOutput]],
 ) -> dict[str, Any]:
-    """Execute ordered cross-module pipeline stages using child tasks and HITL waits."""
+    """Run the stages in order; every step that reads or writes state is a child task."""
     case = task_input.case
+    pipeline_id = task_input.pipeline_run_id
     initial_fields = case.input_payload.get("extracted_data")
     extracted_data: dict[str, Any] = initial_fields if isinstance(initial_fields, dict) else {}
     artifacts = [artifact for artifact in case.artifacts if artifact.kind == "source_document"]
     idp_report_ids: list[str] = []
     inspected_files: dict[str, FraudInspectFileOutput] = {}
-
-    async def persist_stage(record: PipelineStageRecord) -> None:
-        if on_stage_result is not None and task_input.pipeline_run_id is not None:
-            await on_stage_result(record)
+    reviewed_analyses: set[str] = set()
 
     def finish(status: str) -> dict[str, Any]:
-        return {
-            "case_id": case.case_id,
-            "pipeline_run_id": task_input.pipeline_run_id,
-            "status": status,
-        }
+        return {"case_id": case.case_id, "pipeline_run_id": pipeline_id, "status": status}
 
     async def review(
-        position: int, stage: FourEyesGateStage, fraud_analysis_id: str | None = None
+        position: int, stage: FourEyesGateStage, fraud_analysis_id: str | None
     ) -> PipelineApprovalState:
-        approval_id = stage.approval_id
-        initial_payload = None
-        if approval_id is None:
-            if task_input.pipeline_run_id is None:
-                return PipelineApprovalState(status="invalid")
-            approval_id = f"{task_input.pipeline_run_id}:review:{position}"
-            initial_payload = dict(case.input_payload)
-            if extracted_data:
-                initial_payload["extracted_data"] = extracted_data
-            if fraud_analysis_id is not None:
-                initial_payload["fraud_analysis_id"] = fraud_analysis_id
-            if idp_report_ids:
-                initial_payload["idp_report_ids"] = list(idp_report_ids)
+        if stage.approval_id is not None:
+            request = PipelineApprovalRequest(
+                approval_id=stage.approval_id, case_id=case.case_id, stage_name=stage.stage_name
+            )
+            return await wait_for_approval(request)
+        initial_payload = dict(case.input_payload)
+        if extracted_data:
+            initial_payload["extracted_data"] = extracted_data
+        if fraud_analysis_id is not None:
+            initial_payload["fraud_analysis_id"] = fraud_analysis_id
+        if idp_report_ids:
+            initial_payload["idp_report_ids"] = list(idp_report_ids)
         return await wait_for_approval(
             PipelineApprovalRequest(
-                approval_id=approval_id,
+                approval_id=f"{pipeline_id}:review:{position}",
                 case_id=case.case_id,
                 stage_name=stage.stage_name,
                 initial_payload=initial_payload,
             )
         )
 
-    stages = task_input.stages
-    if not stages and task_input.approval_id:
-        decision = await wait_for_approval(
-            PipelineApprovalRequest(approval_id=task_input.approval_id, case_id=case.case_id)
-        )
-        return finish("completed" if decision.status == "approved" else decision.status)
-
-    reviewed_analyses: set[str] = set()
-    for position, stage in enumerate(stages):
-        gate = None
+    for position, stage in enumerate(task_input.stages):
+        gate: FourEyesGateStage | None = None
         fraud_analysis_id = None
-        stage_id = (
-            f"{task_input.pipeline_run_id}:{position}" if task_input.pipeline_run_id else None
-        )
+        stage_id = f"{pipeline_id}:{position}"
         if isinstance(stage, (FraudPreCheckStage, FraudPostVerifyStage, FraudScanStage)):
             record = await _run_fraud_stage(
                 case=case,
                 artifacts=artifacts,
                 stage=stage,
-                pipeline_id=task_input.pipeline_run_id or "",
+                pipeline_id=pipeline_id,
                 stage_index=position,
                 stage_id=stage_id,
                 invoker=invoker,
                 inspected_files=inspected_files,
             )
-            await persist_stage(record)
+            await record_stage(record)
             if record.requires_four_eyes and record.analysis_id not in reviewed_analyses:
                 gate = FourEyesGateStage(stage_name=stage.kind)
                 fraud_analysis_id = record.analysis_id
         elif isinstance(stage, (IdpDocumentsStage, PublishedWorkflowStage)):
-            if task_input.idp_page_limit is not None:
-                if begin_extraction is None:
-                    raise RuntimeError("A page-limited extraction needs a Core credit reservation.")
-                if not await begin_extraction(position):
-                    return finish("cancelled")
-            later_stages = stages[position + 1 :]
-            carry_fields = any(
-                isinstance(step, (FraudPostVerifyStage, FraudScanStage, FourEyesGateStage))
-                for step in later_stages
+            if task_input.idp_page_limit is not None and not await begin_extraction(position):
+                return finish("cancelled")
+            later_stages = task_input.stages[position + 1 :]
+            finalized = await finalize_idp_stage(
+                FinalizeIdpStageInput(
+                    pipeline_id=pipeline_id,
+                    case_id=case.case_id,
+                    account_id=case.account_id,
+                    stage_index=position,
+                    stage=stage,
+                    extraction_results=await _run_idp_extractions(
+                        task_input, stage, artifacts, invoker, stage_id=stage_id
+                    ),
+                    carry_fields=any(
+                        isinstance(s, (FraudPostVerifyStage, FraudScanStage, FourEyesGateStage))
+                        for s in later_stages
+                    ),
+                )
             )
-            extraction_results = await _run_idp_extractions(
-                task_input,
-                stage,
-                artifacts,
-                invoker,
-                stage_id=stage_id,
-            )
-            finalize_input = FinalizeIdpStageInput(
-                pipeline_id=task_input.pipeline_run_id or "",
-                case_id=case.case_id,
-                account_id=case.account_id,
-                stage_index=position,
-                stage=stage,
-                extraction_results=extraction_results,
-                carry_fields=carry_fields,
-            )
-            if finalize_idp_stage is not None:
-                finalized = await finalize_idp_stage(finalize_input)
-            else:
-                record, finalized = await build_idp_stage_record(finalize_input, storage=storage)
-                await persist_stage(record)
             idp_report_ids.extend(finalized.generated_artifact_ids)
             if finalized.status == "failed":
                 return finish("rejected")
@@ -532,7 +501,7 @@ async def _run_fraud_stage(
     stage: FraudPreCheckStage | FraudPostVerifyStage | FraudScanStage,
     pipeline_id: str,
     stage_index: int,
-    stage_id: str | None,
+    stage_id: str,
     invoker: StageInvoker,
     inspected_files: dict[str, FraudInspectFileOutput],
 ) -> PipelineStageRecord:
@@ -635,7 +604,7 @@ async def _run_idp_extractions(
     artifacts: list[ArtifactRef],
     invoker: StageInvoker,
     *,
-    stage_id: str | None,
+    stage_id: str,
 ) -> list[IdpExtractDocumentOutput]:
     case = task_input.case
     by_id = {artifact.artifact_id: artifact for artifact in artifacts}
@@ -658,15 +627,13 @@ async def _read_stage_reports_and_rules(
     payload: FinalizeIdpStageInput,
     reports: list[ArtifactRef],
     *,
-    storage: CaseArtifactStorage | None,
+    storage: CaseArtifactStorage,
     initial_status: str,
     output: dict[str, Any],
 ) -> tuple[str, dict[str, Any], dict[str, IdpDocumentContext]]:
     stage = payload.stage
     if not (stage.rules or payload.carry_fields or initial_status == "warning"):
         return initial_status, {}, {}
-    if storage is None:
-        raise RuntimeError("Storage is required to read extraction reports.")
 
     extracted: dict[str, Any] = {}
     contexts: dict[str, IdpDocumentContext] = {}
@@ -719,7 +686,7 @@ def _validate_idp_reports(
 async def build_idp_stage_record(
     payload: FinalizeIdpStageInput,
     *,
-    storage: CaseArtifactStorage | None,
+    storage: CaseArtifactStorage,
 ) -> tuple[PipelineStageRecord, FinalizeIdpStageOutput]:
     """Read IDP reports from S3, evaluate Core rules, and build the durable stage record."""
     stage = payload.stage

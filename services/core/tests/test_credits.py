@@ -113,7 +113,9 @@ async def test_credit_debit_is_atomic_with_a_native_stage_and_survives_retention
         stages=[],
         actor_sub="maker",
         account_id=account,
-        dispatch_input=PipelineTaskInput(case=CaseRef(case_id=case_id, account_id=account)),
+        dispatch_input=PipelineTaskInput(
+            pipeline_run_id=pipeline_id, case=CaseRef(case_id=case_id, account_id=account)
+        ),
     )
     extraction = PipelineStageRecord(
         pipeline_id=pipeline_id,
@@ -246,7 +248,9 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
             actor_sub="maker",
             account_id=account,
             credit_holds={0: 2},
-            dispatch_input=PipelineTaskInput(case=CaseRef(case_id=case.id, account_id=account)),
+            dispatch_input=PipelineTaskInput(
+                pipeline_run_id=failed_dispatch, case=CaseRef(case_id=case.id, account_id=account)
+            ),
         )
         assert await wallet() == (2, 2, 0)
         assert await core_store.record_dispatch_failure(failed_dispatch, max_attempts=1) == 1

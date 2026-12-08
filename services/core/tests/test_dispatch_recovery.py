@@ -33,7 +33,7 @@ class _Dispatcher:
     async def dispatch_pipeline(self, task_input: PipelineTaskInput) -> str:
         if self.fail:
             raise ConnectionError("Hatchet is unreachable")
-        self.started.append(task_input.pipeline_run_id or "")
+        self.started.append(task_input.pipeline_run_id)
         return f"hatchet-{task_input.pipeline_run_id}"
 
     async def cancel_pipeline(self, hatchet_run_id: str) -> None:

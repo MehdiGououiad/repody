@@ -31,6 +31,7 @@ from repody_core.api.deps import (
     optional_user,
 )
 from repody_core.app.approvals import verify_stored_audit_chain
+from repody_core.app.pipelines import build_idp_stage_record
 from repody_core.app.ports import CoreStore, PipelineDispatcher
 from repody_core.infra import db
 from repody_core.infra.auth import CoreUser
@@ -287,7 +288,7 @@ async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
         source_artifact_id="art-src",
     )
     payload = FinalizeIdpStageInput(
-        pipeline_id="",
+        pipeline_id="pipe-1",
         case_id="case-1",
         stage_index=0,
         stage=IdpDocumentsStage(
@@ -309,6 +310,6 @@ async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
             ]
         }
     )
-    summary = await finalize_idp_stage_task(ok_payload, TASK_CONTEXT)
+    _record, summary = await build_idp_stage_record(ok_payload, storage=core_storage)
     assert summary.status == "passed"
     assert summary.extracted_data == {"invoice_1": {"total": 42}}

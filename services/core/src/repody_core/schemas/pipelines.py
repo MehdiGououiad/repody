@@ -180,10 +180,9 @@ class PipelineRunResponse(BaseModel):
 class PipelineTaskInput(BaseModel):
     """Input payload for the durable ``pipeline-execute`` Hatchet workflow."""
 
-    pipeline_run_id: str | None = None
+    pipeline_run_id: str
     case: CaseRef
     stages: list[PipelineStage] = Field(default_factory=list)
-    approval_id: str | None = None
     idp_page_limit: int | None = Field(default=None, ge=1, le=200)
 
 

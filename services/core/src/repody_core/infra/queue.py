@@ -89,18 +89,18 @@ class HatchetStageInvoker:
         )
 
     async def extract_documents(
-        self, documents: list[IdpExtractDocumentInput], *, stage_id: str | None
+        self, documents: list[IdpExtractDocumentInput], *, stage_id: str
     ) -> list[IdpExtractDocumentOutput]:
         return await _run_each(self._extract_stub, documents, stage_id=stage_id)
 
     async def inspect_files(
-        self, files: list[FraudInspectFileInput], *, stage_id: str | None
+        self, files: list[FraudInspectFileInput], *, stage_id: str
     ) -> list[FraudInspectFileOutput]:
         return await _run_each(self._fraud_inspect_stub, files, stage_id=stage_id)
 
 
 async def _run_each[I: (IdpExtractDocumentInput, FraudInspectFileInput), O: BaseModel](
-    stub: Standalone[I, O], items: list[I], *, stage_id: str | None
+    stub: Standalone[I, O], items: list[I], *, stage_id: str
 ) -> list[O]:
     """Run one child per file; if any fails, raise its error once the others have finished."""
     if not items:
@@ -109,7 +109,7 @@ async def _run_each[I: (IdpExtractDocumentInput, FraudInspectFileInput), O: Base
         [
             stub.create_bulk_run_item(
                 input=item,
-                child_key=f"{stage_id}:{item.source.artifact_id}" if stage_id else None,
+                child_key=f"{stage_id}:{item.source.artifact_id}",
             )
             for item in items
         ],
