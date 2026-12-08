@@ -67,6 +67,8 @@ async def extract_source_document(
         pages_processed=meta.pages_sent,
         requires_review=(
             meta.error is not None
+            # Pages past the page limit were never read: a value there comes back empty.
+            or meta.pages_sent < meta.pages_rendered
             or meta.second_read in ("disagreed", "failed")
             or (bool(payload.template.schema_fields) and meta.fields_extracted == 0)
         ),
