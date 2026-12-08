@@ -49,7 +49,6 @@ deploy/llamacpp/paths.local.env
 deploy/llamacpp/models/
 deploy/llamacpp/logs/
 /.venv/
-backend/.venv/
 *.tgz
 
 # local assistant tooling
