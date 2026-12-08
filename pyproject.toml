@@ -21,7 +21,7 @@ src = [
   "services/fraud/src",
   "services/idp/src",
 ]
-extend-exclude = ["services/core/alembic/versions", "services/fraud/alembic/versions"]
+extend-exclude = ["services/core/alembic/versions"]
 
 [tool.ruff.format]
 line-ending = "lf"

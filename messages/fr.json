@@ -514,10 +514,10 @@
     "title": "Une erreur est survenue",
     "section": "Cette section n'a pas pu se charger. Vous pouvez réessayer ou revenir au tableau de bord.",
     "retry": "Réessayer",
-    "dashboard": "Tableau de bord",
+    "home": "Accueil",
     "notFoundTitle": "Rien ici",
     "notFoundHint": "Le lien est erroné, ou ce qu’il désignait a été supprimé.",
-    "runs": "Exécutions"
+    "cases": "Pipelines & Approbations"
   },
   "shell": {
     "recentWorkflows": "Workflows récents",

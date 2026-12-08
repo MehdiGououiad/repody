@@ -15,10 +15,10 @@ export async function NotFoundScreen() {
       </div>
       <div className="flex gap-2">
         <Button size="sm" render={<Link href="/" />}>
-          {t("dashboard")}
+          {t("home")}
         </Button>
         <Button size="sm" variant="ghost" render={<Link href="/cases" />}>
-          {t("runs")}
+          {t("cases")}
         </Button>
       </div>
     </div>
