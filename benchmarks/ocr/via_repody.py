@@ -36,11 +36,11 @@ async def main() -> None:
     )
     doc = DocumentDef(id="doc", document_type="Document", markdown_extraction=True)
     pages = sorted((HERE / "docs").glob("*__real.png"))
-    await extract(doc, pages[0].read_bytes(), "image/png")  # warm-up
+    await extract(doc, pages[0].read_bytes())  # warm-up
     timings = {}
     for page in pages:
         started = time.perf_counter()
-        _, meta = await extract(doc, page.read_bytes(), "image/png")
+        _, meta = await extract(doc, page.read_bytes())
         timings[page.stem] = round(time.perf_counter() - started, 2)
         (OUT / f"{page.stem}.txt").write_text(meta.markdown_text or "", encoding="utf-8")
         (OUT / "timings.json").write_text(json.dumps(timings, indent=1))
