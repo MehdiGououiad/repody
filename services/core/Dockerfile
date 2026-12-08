@@ -47,19 +47,15 @@ COPY packages/repody-rules/pyproject.toml ./packages/repody-rules/pyproject.toml
 COPY packages/repody-rules/src/ ./packages/repody-rules/src/
 COPY services/core/pyproject.toml ./services/core/pyproject.toml
 COPY services/core/src/ ./services/core/src/
-# Install workspace wheels, keeping only botocore's S3 model (~29 MB saved)
-# and supported Babel locale tables (~30 MB saved).
+# Install workspace wheels, keeping only botocore's S3 model (~29 MB saved). Babel's locale
+# tables all stay: a workflow's locale is free text (pl-PL, cs-CZ, tr-TR...), parsed at runtime.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv build --wheel --out-dir /tmp/wheels packages/repody-common \
     && uv build --wheel --out-dir /tmp/wheels packages/repody-rules \
     && uv build --wheel --out-dir /tmp/wheels services/core \
     && uv pip install --python /opt/venv/bin/python --no-deps --no-build /tmp/wheels/*.whl \
     && rm -rf /tmp/wheels \
-    && find /opt/venv/lib/python3.14/site-packages/botocore/data -mindepth 1 -maxdepth 1 -type d ! -name s3 -exec rm -rf {} + \
-    && find /opt/venv/lib/python3.14/site-packages/babel/locale-data -type f -name '*.dat' \
-      ! -name 'root.dat' ! -name 'en*.dat' ! -name 'fr*.dat' ! -name 'de*.dat' \
-      ! -name 'es*.dat' ! -name 'it*.dat' ! -name 'nl*.dat' ! -name 'pt*.dat' ! -name 'ar*.dat' \
-      -delete
+    && find /opt/venv/lib/python3.14/site-packages/botocore/data -mindepth 1 -maxdepth 1 -type d ! -name s3 -exec rm -rf {} +
 
 FROM runtime-base AS core
 
