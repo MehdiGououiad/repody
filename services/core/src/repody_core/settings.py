@@ -13,13 +13,14 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import NoDecode, SettingsConfigDict
 
 from repody_common.entitlements import ModuleId
 from repody_common.keycloak import Tenancy
+from repody_common.storage import S3Settings
 
 
-class CoreSettings(BaseSettings):
+class CoreSettings(S3Settings):
     """Configuration for the core API and durable Hatchet orchestrator."""
 
     model_config = SettingsConfigDict(
@@ -36,12 +37,6 @@ class CoreSettings(BaseSettings):
     db_pool_size: PositiveInt = 10
     db_max_overflow: NonNegativeInt = 4
     health_timeout_seconds: PositiveFloat = 2.0
-    s3_endpoint_url: str = "http://localhost:8333"
-    s3_region: str = "us-east-1"
-    s3_bucket: str = "audit-documents"
-    s3_source_buckets: str = ""
-    s3_access_key: str = "repody"
-    s3_secret_key: SecretStr = SecretStr("")
 
     # Auth (Keycloak OIDC)
     oidc_enabled: bool = False

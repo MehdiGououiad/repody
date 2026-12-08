@@ -2,11 +2,13 @@
 
 from functools import lru_cache
 
-from pydantic import PositiveInt, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import PositiveInt
+from pydantic_settings import SettingsConfigDict
+
+from repody_common.storage import S3Settings
 
 
-class FraudSettings(BaseSettings):
+class FraudSettings(S3Settings):
     """Configuration for Fraud Shield CPU Hatchet workers (ADR 014)."""
 
     model_config = SettingsConfigDict(
@@ -19,12 +21,7 @@ class FraudSettings(BaseSettings):
     log_json: bool = False
     debug: bool = False
     # Object storage (SeaweedFS / S3)
-    s3_endpoint_url: str = "http://localhost:8333"
-    s3_region: str = "us-east-1"
-    s3_access_key: str = "repody"
-    s3_secret_key: SecretStr = SecretStr("")
     s3_bucket: str = "fraud-artifacts"
-    s3_source_buckets: str = ""
 
     # Hatchet worker
     worker_concurrency: PositiveInt = 4

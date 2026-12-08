@@ -154,8 +154,9 @@ class InMemoryStorage:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
 
-    async def put_bytes(self, key: str, data: bytes, content_type: str) -> None:
+    async def put_bytes(self, key: str, data: bytes, content_type: str) -> str:
         self.objects[key] = data
+        return key
 
     async def get_bytes(
         self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
