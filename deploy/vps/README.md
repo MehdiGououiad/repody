@@ -470,12 +470,22 @@ One Postgres 19 cluster per stack holds `repody_core`, `keycloak`, `hatchet`, an
   docker compose --env-file .env --env-file release.env exec postgres psql -U repody -d repody_core -c "SELECT calls, round(mean_exec_time) AS mean_ms, left(query, 120) FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 15"
   ```
 
-- **A new major version** (for example 18 to 19) keeps its data in its own folder on the
-  `postgres-data` volume (`/var/lib/postgresql/<major>/docker`). The first deploy on it starts an
-  empty cluster: the init script creates the roles and databases, `core-migrate` the schema,
-  Keycloak imports the realm. The previous major's folder stays on the volume, so going back to
-  the previous release finds its data. To keep the data across a major version instead, restore
-  the deploy's `backups/pre-*.sql.gz` dump into the new cluster ([Backups](#backups)).
+- **A new major version** (for example 18 to 19) does not start on the previous major's data:
+  the image keeps each major in its own folder (`/var/lib/postgresql/<major>/docker`) and refuses
+  to start while an older one is on the volume. The deploy then puts the running release's
+  Postgres back and fails. Either move the data with `pg_upgrade` or a dump and restore (the
+  deploy's `backups/pre-*.sql.gz`, [Backups](#backups)), or start empty by removing the old
+  folder, then deploy again:
+
+  ```bash
+  docker compose --env-file .env --env-file release.env stop
+  docker run --rm -v <project>_postgres-data:/data alpine rm -rf /data/18
+  # Hatchet's token lives in its database: an empty one needs a new token.
+  docker run --rm -v <project>_hatchet-token:/token alpine rm -f /token/token
+  ```
+
+  On an empty cluster the init script creates the roles and databases, `core-migrate` the schema,
+  Keycloak imports the realm, and `hatchet-token` writes a new token.
 
 ## Hatchet
 
