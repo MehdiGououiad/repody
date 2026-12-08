@@ -52,8 +52,6 @@ def bind_rls_context(
 
 @event.listens_for(Session, "after_begin")
 def _apply_rls_on_begin(session: Session, _transaction: Any, connection: Any) -> None:
-    if connection.dialect.name != "postgresql":
-        return
     if "rls_is_platform_admin" not in session.info:
         return
     connection.execute(

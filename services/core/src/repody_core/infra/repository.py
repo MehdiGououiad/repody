@@ -92,18 +92,12 @@ class SqlCoreStore:
     @asynccontextmanager
     async def read_only_snapshot(self) -> AsyncGenerator[None]:
         """Run multi-batch reads inside a consistent ``REPEATABLE READ READ ONLY`` snapshot."""
-        if self._session.get_bind().dialect.name == "postgresql":
-            if self._session.in_transaction():
-                await self._session.rollback()
-            await self._session.connection(
-                execution_options={
-                    "isolation_level": "REPEATABLE READ",
-                    "postgresql_readonly": True,
-                }
-            )
-            try:
-                yield
-            finally:
-                await self._session.rollback()
-        else:
+        if self._session.in_transaction():
+            await self._session.rollback()
+        await self._session.connection(
+            execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True}
+        )
+        try:
             yield
+        finally:
+            await self._session.rollback()
