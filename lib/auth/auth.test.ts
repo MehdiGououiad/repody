@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { initials } from "@/lib/auth/account";
 import { isPublicCorePath, isPublicPage, safeCallbackUrl } from "@/lib/auth/public-paths";
+import { withSetCookies } from "@/lib/auth/request-cookies";
 
 describe("initials", () => {
   it("use the name, else the email", () => {
@@ -53,5 +54,18 @@ describe("the callback after signing in", () => {
     ]) {
       expect(safeCallbackUrl(raw)).toBe("/");
     }
+  });
+});
+
+describe("withSetCookies", () => {
+  it("updates, adds and removes request cookies from Set-Cookie values", () => {
+    const headers = new Headers({ cookie: "session=old; account=a1; other=x" });
+    const updated = withSetCookies(headers, [
+      "session=new; Path=/; HttpOnly; Secure",
+      "account=; Path=/; Max-Age=0",
+      "account.0=c0; Path=/",
+    ]);
+    expect(updated.get("cookie")).toBe("session=new; other=x; account.0=c0");
+    expect(headers.get("cookie")).toBe("session=old; account=a1; other=x");
   });
 });

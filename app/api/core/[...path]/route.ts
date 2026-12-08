@@ -9,10 +9,6 @@ export const dynamic = "force-dynamic";
 
 type TokenResult = Awaited<ReturnType<typeof accessToken>>;
 
-// Best-effort single-replica refresh coalescing; multi-replica concurrency is safely absorbed
-// by Keycloak 26's refresh-token reuse grace window while keeping Next.js 100% stateless.
-const inFlightRefresh = new Map<string, Promise<TokenResult>>();
-
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const ALLOWED_FETCH_SITES = new Set(["same-origin", "same-site", "none"]);
 const ALLOWED_REQUEST_HEADERS = new Set([
@@ -68,13 +64,8 @@ function isCrossSiteMutation(request: NextRequest): boolean {
 }
 
 function resolveSessionToken(request: NextRequest): Promise<TokenResult> {
-  const key = getSessionCookie(request);
-  if (!key) return Promise.resolve(null);
-  const existing = inFlightRefresh.get(key);
-  if (existing) return existing;
-  const pending = accessToken(request.headers).finally(() => inFlightRefresh.delete(key));
-  inFlightRefresh.set(key, pending);
-  return pending;
+  // accessToken() shares one refresh between requests that carry the same cookies.
+  return getSessionCookie(request) ? accessToken(request.headers) : Promise.resolve(null);
 }
 
 function buildUpstreamPath(segments: string[]): string | null {
