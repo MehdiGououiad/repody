@@ -12,7 +12,6 @@ from repody_common.contracts import (
     FraudFinding,
     FraudInspectFileInput,
     FraudInspectFileOutput,
-    IdpCappedExtractDocumentInput,
     IdpExtractDocumentInput,
 )
 from repody_common.document_templates import DocumentDef, SchemaField
@@ -44,10 +43,11 @@ def test_document_extraction_bounds_its_hatchet_input() -> None:
     task = IdpExtractDocumentInput(source=source, template=template)
     assert IdpExtractDocumentInput.model_validate_json(task.model_dump_json()) == task
 
+    assert task.page_limit is None
+    capped = IdpExtractDocumentInput(source=source, template=template, page_limit=2)
+    assert IdpExtractDocumentInput.model_validate_json(capped.model_dump_json()) == capped
     with pytest.raises(ValidationError, match="page_limit"):
-        IdpCappedExtractDocumentInput.model_validate_json(task.model_dump_json())
-    capped = IdpCappedExtractDocumentInput(source=source, template=template, page_limit=2)
-    assert IdpCappedExtractDocumentInput.model_validate_json(capped.model_dump_json()) == capped
+        IdpExtractDocumentInput(source=source, template=template, page_limit=0)
 
     large_template = DocumentDef(
         id="invoice",

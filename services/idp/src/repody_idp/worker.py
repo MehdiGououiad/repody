@@ -17,7 +17,6 @@ from hatchet_sdk.exceptions import NonRetryableException
 from hatchet_sdk.runnables.workflow import BaseWorkflow, Standalone
 
 from repody_common.contracts import (
-    IdpCappedExtractDocumentInput,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
@@ -31,7 +30,7 @@ from repody_common.storage import (
 from repody_idp.app.extract_document import extract_source_document
 from repody_idp.extraction import client as inference_client
 from repody_idp.extraction.errors import ModelRequestError, PermanentExtractionError
-from repody_idp.infra.queue import IDP_CAPPED_EXTRACT_TASK, IDP_EXTRACT_DOCUMENT_TASK, hatchet
+from repody_idp.infra.queue import IDP_EXTRACT_DOCUMENT_TASK, hatchet
 from repody_idp.infra.storage import get_s3_storage
 from repody_idp.settings import IdpWorkerSettings, get_settings
 
@@ -86,14 +85,11 @@ async def _run_extraction(input: IdpExtractDocumentInput) -> IdpExtractDocumentO
         raise
 
 
-def build_idp_workflows(
+def build_idp_workflow(
     hatchet_client: Hatchet, settings: IdpWorkerSettings
-) -> tuple[
-    Standalone[IdpExtractDocumentInput, IdpExtractDocumentOutput],
-    Standalone[IdpCappedExtractDocumentInput, IdpExtractDocumentOutput],
-]:
-    """Register ``idp.extract_document.v1`` and credit-capped ``idp.extract_document.v2``."""
-    common_options: dict[str, Any] = {
+) -> Standalone[IdpExtractDocumentInput, IdpExtractDocumentOutput]:
+    """Register ``idp.extract_document.v1`` (one document; ``page_limit`` caps the pages read)."""
+    options: dict[str, Any] = {
         "execution_timeout": timedelta(minutes=settings.run_timeout_minutes),
         "schedule_timeout": timedelta(minutes=settings.queue_timeout_minutes),
         "retries": 3,
@@ -107,24 +103,14 @@ def build_idp_workflows(
     @hatchet_client.task(
         name=IDP_EXTRACT_DOCUMENT_TASK,
         input_validator=IdpExtractDocumentInput,
-        **common_options,
+        **options,
     )
     async def extract_document(
         input: IdpExtractDocumentInput, _ctx: Context
     ) -> IdpExtractDocumentOutput:
         return await _run_extraction(input)
 
-    @hatchet_client.task(
-        name=IDP_CAPPED_EXTRACT_TASK,
-        input_validator=IdpCappedExtractDocumentInput,
-        **common_options,
-    )
-    async def extract_capped_document(
-        input: IdpCappedExtractDocumentInput, _ctx: Context
-    ) -> IdpExtractDocumentOutput:
-        return await _run_extraction(input)
-
-    return extract_document, extract_capped_document
+    return extract_document
 
 
 async def lifespan() -> AsyncGenerator[None]:
@@ -146,7 +132,7 @@ def main() -> None:
         quiet_health_paths=(),
     )
     hatchet_client = hatchet()
-    workflows: list[BaseWorkflow[Any]] = list(build_idp_workflows(hatchet_client, settings))
+    workflows: list[BaseWorkflow[Any]] = [build_idp_workflow(hatchet_client, settings)]
     worker = hatchet_client.worker(
         "repody-idp-worker",
         slots=settings.worker_concurrency,

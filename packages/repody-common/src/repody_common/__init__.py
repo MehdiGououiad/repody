@@ -3,7 +3,6 @@
 from repody_common.contracts import (
     CONTRACT_VERSION,
     FRAUD_INSPECT_FILE_TASK,
-    IDP_CAPPED_EXTRACT_TASK,
     IDP_EXTRACT_DOCUMENT_TASK,
     PIPELINE_WORKFLOW,
     ArtifactKind,
@@ -33,7 +32,6 @@ from repody_common.ports import EntitlementProvider
 __all__ = [
     "CONTRACT_VERSION",
     "FRAUD_INSPECT_FILE_TASK",
-    "IDP_CAPPED_EXTRACT_TASK",
     "IDP_EXTRACT_DOCUMENT_TASK",
     "PIPELINE_WORKFLOW",
     "ArtifactKind",
