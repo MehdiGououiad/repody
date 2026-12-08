@@ -138,7 +138,7 @@ class Vllm:
             "--enable-sleep-mode",
         ]
         print(*cmd)
-        self.proc = subprocess.Popen(cmd, start_new_session=True)
+        self.proc = subprocess.Popen(cmd, start_new_session=True)  # noqa: S603 (a fixed argv)
         wait_ready(self.proc)
         warmup()
         vllm_cache.commit()
@@ -176,7 +176,7 @@ def post(path: str, body: dict | None = None) -> None:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=5 * MINUTES) as response:
+    with urllib.request.urlopen(request, timeout=5 * MINUTES) as response:  # noqa: S310 (localhost)
         response.read()
 
 
