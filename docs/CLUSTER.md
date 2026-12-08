@@ -45,8 +45,9 @@ helm upgrade --install repody deploy/helm/repody -n repody -f values-production.
 ### PostgreSQL isolation (Core Spine only)
 
 Core Spine (`repody-core`) is the sole owner of the application database (`repody_core`), connected
-via `REPODY_CORE_DATABASE_URL` (`repody_core_app`, `NOBYPASSRLS`) and optionally
-`REPODY_CORE_MIGRATOR_DATABASE_URL` (`repody_core_migrator`, DDL owner for migrations). Both
+via `REPODY_CORE_DATABASE_URL` (`repody_core_app`, `NOBYPASSRLS`, data only). The migrations Job
+needs `REPODY_CORE_MIGRATOR_DATABASE_URL` (`repody_core_migrator`, the schema owner): the app role
+cannot change the schema. Both
 `services/idp` and `services/fraud` keep zero database tables or credentials
 ([ADR 015](./adr/015-agents-keep-no-tables.md)).
 
@@ -87,7 +88,7 @@ license:
 
 | Service           | Typical choice                                                                                                           | Chart setting                                                                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| PostgreSQL        | Managed Postgres, or [CloudNativePG](https://cloudnative-pg.io/) ([examples](../deploy/managed/cloudnativepg/))          | `REPODY_CORE_DATABASE_URL` (+ optional `REPODY_CORE_MIGRATOR_DATABASE_URL`) in Secret(s)                                     |
+| PostgreSQL        | Managed Postgres, or [CloudNativePG](https://cloudnative-pg.io/) ([examples](../deploy/managed/cloudnativepg/))          | `REPODY_CORE_DATABASE_URL` and `REPODY_CORE_MIGRATOR_DATABASE_URL` in Secret(s)                                              |
 | Hatchet           | [Hatchet's Helm chart](https://docs.hatchet.run/self-hosting/kubernetes-quickstart) (on your Postgres), or Hatchet Cloud | `HATCHET_CLIENT_TOKEN` in the Secret; `config.HATCHET_CLIENT_HOST_PORT` when the token's address is not reachable in-cluster |
 | S3 object storage | AWS S3, SeaweedFS, Ceph RGW / ODF                                                                                        | `config.IDP_S3_ENDPOINT_URL`, `fraud.s3.*`, keys in the Secret                                                               |
 | OIDC provider     | Keycloak (operator or managed), configured as in [Keycloak in production](#keycloak-in-production)                       | `config.REPODY_OIDC_ISSUER`, `config.REPODY_OIDC_AUDIENCE`, `web.keycloakClientId`                                           |
@@ -155,18 +156,18 @@ kubectl apply -f deploy/client/namespace.example.yaml
 Create `repody-runtime-secrets` (the chart's `existingSecret`) from your secret manager - the
 ExternalSecret example is [`deploy/client/secrets/runtime.externalsecret.example.yaml`](../deploy/client/secrets/runtime.externalsecret.example.yaml).
 
-| Key                                                 | Used by                                                                         |
-| --------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `REPODY_CORE_DATABASE_URL`                          | Core Spine API & worker (`postgresql+asyncpg://...`, `NOBYPASSRLS` app role)    |
-| `REPODY_CORE_MIGRATOR_DATABASE_URL`                 | Optional DDL owner role (`repody_core_migrator`) for the pre-upgrade migrations |
-| `HATCHET_CLIENT_TOKEN`                              | Core API & workers (`core`, `idp`, `fraud`)                                     |
-| `IDP_S3_ACCESS_KEY`, `IDP_S3_SECRET_KEY`            | Core Spine, IDP worker, and Fraud worker                                        |
-| `AUTH_SECRET`                                       | web (Better Auth session encryption, as `BETTER_AUTH_SECRET`)                   |
-| `AUTH_KEYCLOAK_CLIENT_SECRET`                       | web (Keycloak confidential client)                                              |
-| `IDP_INFERENCE_API_KEY`                             | IDP workers, optional bearer token for the inference endpoint                   |
-| `REPODY_LICENSE_TOKEN`, `REPODY_LICENSE_PUBLIC_KEY` | Core Spine and web, optional offline Ed25519 license JWT and public key PEM     |
-| `BUGSINK_DSN`                                       | optional error tracking                                                         |
-| `KEYCLOAK_ADMIN_CLIENT_SECRET`                      | Core Spine API, optional: the admin area's Keycloak account (`repody-admin`)    |
+| Key                                                 | Used by                                                                      |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `REPODY_CORE_DATABASE_URL`                          | Core Spine API & worker (`postgresql+asyncpg://...`, `NOBYPASSRLS` app role) |
+| `REPODY_CORE_MIGRATOR_DATABASE_URL`                 | Schema owner (`repody_core_migrator`) for the pre-upgrade migrations Job     |
+| `HATCHET_CLIENT_TOKEN`                              | Core API & workers (`core`, `idp`, `fraud`)                                  |
+| `IDP_S3_ACCESS_KEY`, `IDP_S3_SECRET_KEY`            | Core Spine, IDP worker, and Fraud worker                                     |
+| `AUTH_SECRET`                                       | web (Better Auth session encryption, as `BETTER_AUTH_SECRET`)                |
+| `AUTH_KEYCLOAK_CLIENT_SECRET`                       | web (Keycloak confidential client)                                           |
+| `IDP_INFERENCE_API_KEY`                             | IDP workers, optional bearer token for the inference endpoint                |
+| `REPODY_LICENSE_TOKEN`, `REPODY_LICENSE_PUBLIC_KEY` | Core Spine and web, optional offline Ed25519 license JWT and public key PEM  |
+| `BUGSINK_DSN`                                       | optional error tracking                                                      |
+| `KEYCLOAK_ADMIN_CLIENT_SECRET`                      | Core Spine API, optional: the admin area's Keycloak account (`repody-admin`) |
 
 The image pull secret comes from [`registry-pull.externalsecret.example.yaml`](../deploy/client/secrets/registry-pull.externalsecret.example.yaml).
 
@@ -209,7 +210,11 @@ Hub + Four-Eyes Cases).
 - **OIDC:** browsers use `REPODY_OIDC_ISSUER` (public URL). If pods cannot reach that URL, set `web.internalIssuer` and `config.REPODY_OIDC_JWKS_URL` to the in-cluster Keycloak Service.
 - **Uploads:** files go to the Core Spine API in the request (multipart, 25 MiB total), which stores them in S3; only Core and stateless workers reach the buckets.
 - **Inference:** `IDP_INFERENCE_BASE_URL` must be reachable from the IDP workers - never `host.docker.internal`.
-- **NetworkPolicy:** off by default (platform teams usually own it). `networkPolicy.enabled: true` gives least-privilege policies: intra-release traffic (`web` -> `core`), DNS, ingress to `web` (and to `core` only when `ingress.apiHost` is set), Postgres `:5432` egress strictly restricted to Core pods (`core`, `core-worker`, `core-migrations`), and non-DB egress to `networkPolicy.egressCidrs`.
+- **NetworkPolicy:** off by default (platform teams usually own it). `networkPolicy.enabled: true` gives least-privilege policies: intra-release traffic (`web` -> `core`), DNS, ingress to `web` (and to `core` only when `ingress.apiHost` is set), Postgres `:5432` egress strictly restricted to Core pods (`core`, `core-worker`, `core-migrations`), and non-DB egress to `networkPolicy.egressCidrs`. In-cluster services in other namespaces are
+  listed by namespace, since an `ipBlock` does not reliably match pod IPs:
+  `networkPolicy.egressNamespaces` (for example `{ namespace: keycloak, ports: [8080] }`: without
+  it, sign-in fails) and `networkPolicy.databaseNamespaces` for an in-cluster Postgres (Core pods
+  only).
 
 ## Images and releases
 
