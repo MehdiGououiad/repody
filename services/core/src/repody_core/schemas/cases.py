@@ -22,7 +22,6 @@ CaseStatus = Literal[
     "failed",
 ]
 
-CaseStatusFilter = CaseStatus | Literal["pending_maker"]
 
 PipelineStatus = Literal[
     "queued",

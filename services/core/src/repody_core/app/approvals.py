@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import structlog
 
-from repody_common.contracts import FourEyesApprovalEvent
+from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
 from repody_core.app.ports import CoreStore, EventPublisher
 from repody_core.domain.errors import (
@@ -25,23 +25,31 @@ from repody_core.domain.lifecycle import assert_approval_transition
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
     ApprovalStatus,
-    ApprovalStatusFilter,
     ApprovalTaskResponse,
     CheckerDecisionRequest,
     CreateApprovalRequest,
     MakerSubmitRequest,
 )
 from repody_core.schemas.audit import AuditChainVerificationResponse, AuditEventResponse
+from repody_core.schemas.cases import CaseResponse, CaseStatus
 
 log = structlog.get_logger(__name__)
 
+_CASE_STATUS_AFTER: dict[FourEyesDecision, CaseStatus] = {
+    "approved": "approved",
+    "rejected": "rejected",
+    "returned_to_maker": "waiting_maker",
+}
 
-def _apply_field_override_in_place(
-    target: dict[str, Any],
-    field_path: str,
-    after_value: Any,
-) -> Any:
-    """Mutate ``target`` in place at ``field_path`` and return a copy of the replaced value."""
+
+def apply_field_override(target: dict[str, Any], field_path: str, after_value: Any) -> Any:
+    """Set ``field_path`` in ``target`` (in place) and return a copy of the value it replaced.
+
+    The path is dot-separated (``invoice.total``, ``line_items.0.amount``): a segment names a key
+    of an object or, when the parent is a list, an index into it. Every parent must already exist,
+    so a correction never rebuilds the extracted data; the last key of an object may be new (a
+    field the extraction missed).
+    """
     parts = field_path.split(".")
     if not field_path or any(not part for part in parts):
         raise InvalidInputError(f"Override path {field_path!r} has an empty segment.")
@@ -74,23 +82,6 @@ def _apply_field_override_in_place(
     raise AssertionError("unreachable: the loop returns on the last segment")
 
 
-def apply_field_override(
-    snapshot: dict[str, Any],
-    field_path: str,
-    after_value: Any,
-) -> tuple[dict[str, Any], Any]:
-    """Return a copy of ``snapshot`` with ``field_path`` set, and the value it replaced.
-
-    The path is dot-separated (``invoice.total``, ``line_items.0.amount``): a segment names a key
-    of an object or, when the parent is a list, an index into it. Every parent must already exist,
-    so a correction never rebuilds the extracted data; the last key of an object may be new (a
-    field the extraction missed).
-    """
-    updated = deepcopy(snapshot)
-    before_value = _apply_field_override_in_place(updated, field_path, after_value)
-    return updated, before_value
-
-
 async def create_approval(
     store: CoreStore,
     *,
@@ -115,6 +106,17 @@ async def create_approval(
     )
 
 
+async def _load(
+    store: CoreStore, approval_id: str, account_id: str | None
+) -> tuple[ApprovalTaskResponse, CaseResponse]:
+    """The approval and its case, if the case is visible to ``account_id``."""
+    task = await store.get_approval(approval_id)
+    case = await store.get_case(task.case_id, account=account_id) if task else None
+    if task is None or case is None:
+        raise NotFoundError(f"Approval {approval_id} was not found.")
+    return task, case
+
+
 async def get_approval(
     store: CoreStore,
     *,
@@ -122,12 +124,7 @@ async def get_approval(
     account_id: str | None,
 ) -> ApprovalTaskResponse:
     """Fetch an approval task scoped to the caller's account."""
-    task = await store.get_approval(approval_id)
-    if task is None:
-        raise NotFoundError(f"Approval {approval_id} was not found.")
-    case = await store.get_case(task.case_id, account=account_id)
-    if case is None:
-        raise NotFoundError(f"Approval {approval_id} was not found.")
+    task, _case = await _load(store, approval_id, account_id)
     return task
 
 
@@ -140,7 +137,7 @@ async def submit_maker_review(
     request: MakerSubmitRequest,
 ) -> ApprovalTaskResponse:
     """Apply optional audited overrides as Maker and advance to ``waiting_checker``."""
-    task = await get_approval(store, approval_id=approval_id, account_id=account_id)
+    task, case = await _load(store, approval_id, account_id)
     try:
         assert_approval_transition(task.status, "waiting_checker")
     except ValueError as exc:
@@ -149,10 +146,9 @@ async def submit_maker_review(
     snapshot = deepcopy(task.payload_snapshot)
     recorded_overrides = []
     for item in request.overrides:
-        before_value = _apply_field_override_in_place(snapshot, item.field_path, item.after_value)
+        before_value = apply_field_override(snapshot, item.field_path, item.after_value)
         recorded_overrides.append((item, before_value))
 
-    case = await store.get_case(task.case_id, account=account_id)
     return await store.apply_maker_review(
         approval_id=task.id,
         expected_updated_at=task.updated_at,
@@ -163,7 +159,7 @@ async def submit_maker_review(
         payload_sha256=canonical_sha256(snapshot),
         overrides=recorded_overrides,
         note=request.note,
-        account_id=case.account_id if case else None,
+        account_id=case.account_id,
     )
 
 
@@ -177,7 +173,7 @@ async def submit_checker_decision(
     request: CheckerDecisionRequest,
 ) -> ApprovalTaskResponse:
     """Record the Checker's independent decision and resume Hatchet if waiting."""
-    task = await get_approval(store, approval_id=approval_id, account_id=account_id)
+    task, case = await _load(store, approval_id, account_id)
     if task.status != "waiting_checker" or task.maker_sub is None:
         raise ConflictError("Approval is not ready for Checker review.")
     if request.expected_updated_at is not None and request.expected_updated_at != task.updated_at:
@@ -190,22 +186,15 @@ async def submit_checker_decision(
     except ValueError as exc:
         raise ConflictError(str(exc)) from exc
 
-    case_status = {
-        "approved": "approved",
-        "rejected": "rejected",
-        "returned_to_maker": "waiting_maker",
-    }[request.decision]
-
-    case = await store.get_case(task.case_id, account=account_id)
     updated = await store.apply_checker_decision(
         approval_id=task.id,
         expected_updated_at=task.updated_at,
         checker_sub=checker_sub,
         decision=request.decision,
         next_status=request.decision,
-        case_status=case_status,  # type: ignore[arg-type]
+        case_status=_CASE_STATUS_AFTER[request.decision],
         note=request.note,
-        account_id=case.account_id if case else None,
+        account_id=case.account_id,
     )
 
     event = FourEyesApprovalEvent(
@@ -226,25 +215,18 @@ async def submit_checker_decision(
     return updated
 
 
-def normalize_approval_status(status: ApprovalStatusFilter | None) -> ApprovalStatus | None:
-    """Normalize UI alias ``pending_maker`` to the canonical ``waiting_maker`` status."""
-    if status == "pending_maker":
-        return "waiting_maker"
-    return status
-
-
 async def list_approvals(
     store: CoreStore,
     *,
     account_id: str | None,
-    status: ApprovalStatusFilter | None = None,
+    status: ApprovalStatus | None = None,
     limit: int = 25,
     offset: int = 0,
 ) -> ApprovalListResponse:
     """List Four-Eyes approval tasks visible to ``account_id`` ordered newest first."""
     return await store.list_approvals(
         account=account_id,
-        status=normalize_approval_status(status),
+        status=status,
         limit=limit,
         offset=offset,
     )

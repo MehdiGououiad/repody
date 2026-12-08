@@ -144,11 +144,6 @@ async def test_credit_debit_is_atomic_with_a_native_stage_and_survives_retention
         extraction.model_copy(update={"stage_kind": "fraud_post_verify", "stage_index": 2}),
         TASK_CONTEXT,
     )
-    # An older durable receipt can replay after upgrade without historical charging.
-    old = extraction.model_dump(exclude={"metered_pages"})
-    await record_pipeline_stage_result(
-        PipelineStageRecord.model_validate(old | {"stage_index": 3}), TASK_CONTEXT
-    )
     await core_store.set_pipeline_status(pipeline_id, "rejected")
     with pytest.raises(NonRetryableError):
         await record_pipeline_stage_result(

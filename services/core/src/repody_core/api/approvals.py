@@ -9,7 +9,7 @@ from repody_core.app import approvals as app_approvals
 from repody_core.domain.identity import CoreUser
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
-    ApprovalStatusFilter,
+    ApprovalStatus,
     ApprovalTaskResponse,
     CheckerDecisionRequest,
     CreateApprovalRequest,
@@ -24,7 +24,7 @@ ApprovalId = Annotated[str, Path(min_length=1, max_length=128)]
 async def list_approvals(
     store: StoreDep,
     user: Annotated[CoreUser, require("approval:read")],
-    status: Annotated[ApprovalStatusFilter | None, Query()] = None,
+    status: Annotated[ApprovalStatus | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApprovalListResponse:

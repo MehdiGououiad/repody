@@ -17,7 +17,6 @@ from repody_core.schemas.cases import (
     CaseListResponse,
     CaseResponse,
     CaseStatus,
-    CaseStatusFilter,
     CreateCaseRequest,
 )
 
@@ -30,13 +29,6 @@ class SourceUpload:
     file_name: str
     data: bytes
     mime_type: str
-
-
-def normalize_case_status(status: CaseStatusFilter | None) -> CaseStatus | None:
-    """Normalize UI alias ``pending_maker`` to the canonical ``waiting_maker`` status."""
-    if status == "pending_maker":
-        return "waiting_maker"
-    return status
 
 
 async def _cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys: list[str]) -> None:
@@ -163,7 +155,7 @@ async def list_cases(
     store: CoreStore,
     *,
     account_id: str | None,
-    status: CaseStatusFilter | None = None,
+    status: CaseStatus | None = None,
     q: str | None = None,
     limit: int = 25,
     offset: int = 0,
@@ -172,7 +164,7 @@ async def list_cases(
     clean_q = q.strip() if q and q.strip() else None
     return await store.list_cases(
         account=account_id,
-        status=normalize_case_status(status),
+        status=status,
         q=clean_q,
         limit=limit,
         offset=offset,

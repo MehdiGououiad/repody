@@ -29,7 +29,6 @@ from repody_core.app.ports import CaseArtifactStorage, StageInvoker
 from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import APPROVAL_DECIDED_EVENT, HatchetStageInvoker
 from repody_core.main import create_app
-from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
     FinalizeIdpStageOutput,
@@ -144,26 +143,6 @@ async def test_pipeline_api_enforces_entitlements_and_audits(
         verify_res = await client.get("/v1/audit-events/verify")
         assert verify_res.status_code == 200
         assert verify_res.json()["valid"] is True
-
-
-async def test_retired_idp_stage_remains_readable_in_pipeline_history(core_store: Any) -> None:
-    case = await core_store.create_case(
-        case_id="case-legacy", actor_sub="maker", request=CreateCaseRequest()
-    )
-    stage = {"kind": "idp", "workflow_id": "wf-existing"}
-    await core_store.create_pipeline_run(
-        pipeline_id="pipe-legacy",
-        case_id=case.id,
-        stages=[stage],
-        actor_sub="maker",
-        account_id=None,
-        dispatch_input=PipelineTaskInput(
-            pipeline_run_id="pipe-legacy", case=CaseRef(case_id=case.id)
-        ),
-    )
-    stored = await core_store.get_pipeline_run("pipe-legacy", account=None)
-    assert stored is not None
-    assert stored.model_dump(mode="json")["stages"] == [stage]
 
 
 _SOURCE = ArtifactRef(

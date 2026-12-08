@@ -20,13 +20,6 @@ from repody_rules import Rule
 PipelineKind = Literal["pipeline", "fraud_scan"]
 
 
-class RetiredIdpStage(BaseModel):
-    """Historical IDP stage stored by older Core versions."""
-
-    kind: Literal["idp"] = "idp"
-    workflow_id: str = Field(min_length=1)
-
-
 class IdpDocumentAssignment(BaseModel):
     """Explicitly assign a source on this case to an extraction template."""
 
@@ -125,9 +118,6 @@ PipelineStage = Annotated[
 ]
 
 
-RecordedPipelineStage = Annotated[RetiredIdpStage | PipelineStage, Field(discriminator="kind")]
-
-
 RequestedPipelineStage = Annotated[
     IdpDocumentsStage
     | IdpWorkflowStageRequest
@@ -167,7 +157,7 @@ class PipelineRunResponse(BaseModel):
     id: str
     case_id: str
     kind: PipelineKind = "pipeline"
-    stages: list[RecordedPipelineStage]
+    stages: list[PipelineStage]
     status: PipelineStatus
     hatchet_run_id: str | None
     error: str | None = None
@@ -236,7 +226,7 @@ class PipelineStageRecord(BaseModel):
     requires_four_eyes: bool = False
     output: dict[str, Any] = Field(default_factory=dict)
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
-    # Older Core workers did not meter their stage receipts.
+    # The pages an IDP stage charges; other stages are not metered.
     metered_pages: int = Field(default=0, ge=0, le=2**31 - 1)
 
 
