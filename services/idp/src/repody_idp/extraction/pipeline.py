@@ -11,7 +11,7 @@ import io
 import json
 import math
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from functools import cache
 from typing import Any, Protocol
 
@@ -132,7 +132,7 @@ class _PageBudget:
                 waiter.set_result(None)
 
     @contextlib.asynccontextmanager
-    async def hold(self, pages: int) -> AsyncIterator[None]:
+    async def hold(self, pages: int) -> AsyncGenerator[None]:
         pages = min(max(pages, 1), self.size)
         if not self._waiting and pages <= self.free:
             self.free -= pages

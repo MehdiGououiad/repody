@@ -1,7 +1,7 @@
 """Manage tenant groups and memberships in Core's identity directory."""
 
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Protocol
@@ -121,7 +121,7 @@ def _member_view(user: KcUser) -> TenantMember:
 
 
 @asynccontextmanager
-async def member_lease(store: CoreStore, user_id: str) -> AsyncIterator[None]:
+async def member_lease(store: CoreStore, user_id: str) -> AsyncGenerator[None]:
     """Serialize Keycloak mutations for one member using a committed short DB lease."""
     lease_token = await store.acquire_tenant_member_lease(user_id)
     try:

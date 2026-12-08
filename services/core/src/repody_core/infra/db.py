@@ -1,7 +1,7 @@
 """Async SQLAlchemy 2.1 engine, sessions, and declarative base for ``repody_core``."""
 
 import typing
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from functools import cache
 from typing import Any
@@ -86,7 +86,7 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
 
 
 @asynccontextmanager
-async def system_session() -> AsyncIterator[AsyncSession]:
+async def system_session() -> AsyncGenerator[AsyncSession]:
     """Yield an async session authorized as Core's internal system/worker identity for RLS."""
     async with get_session_factory()() as session:
         bind_rls_context(session, tenant_id=None, is_platform_admin=True)

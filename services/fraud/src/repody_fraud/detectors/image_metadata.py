@@ -112,10 +112,7 @@ def analyze_image_metadata(data: bytes) -> list[FraudFinding]:
         )
 
     modified = _parse_exif_datetime(exif.get(_EXIF_DATETIME))
-    sub_ifd = exif.get_ifd(_EXIF_SUB_IFD) if hasattr(exif, "get_ifd") else {}
-    original = _parse_exif_datetime(
-        sub_ifd.get(_EXIF_DATETIME_ORIGINAL) if isinstance(sub_ifd, dict) else None
-    )
+    original = _parse_exif_datetime(exif.get_ifd(_EXIF_SUB_IFD).get(_EXIF_DATETIME_ORIGINAL))
     if original is not None and modified is not None and modified + _PARADOX_GRACE < original:
         findings.append(
             FraudFinding(
