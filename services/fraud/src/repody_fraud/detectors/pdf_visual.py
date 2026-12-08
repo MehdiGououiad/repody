@@ -1,4 +1,4 @@
-"""Zero-ML PDFium visual forensics: Z-order opaque whiteout over text and hidden text."""
+"""Zero-ML PDFium visual forensics: whiteout over text (drawn or as an annotation), hidden text."""
 
 from __future__ import annotations
 
@@ -23,6 +23,20 @@ _MICRO_FONT_PT = 1.5
 _WHITE_RGB_THRESHOLD = 250
 _TEXT_RENDER_INVISIBLE = 3
 _TEXT_RENDER_FILL_MODES = frozenset({0, 2, 4, 6})
+# Annotations that draw a shape or text on the page (not links, form fields, notes or highlights):
+# drawn over the page's text, one can hide an amount without touching the content stream.
+_DRAWING_ANNOTS = frozenset(
+    {
+        raw.FPDF_ANNOT_FREETEXT,
+        raw.FPDF_ANNOT_SQUARE,
+        raw.FPDF_ANNOT_CIRCLE,
+        raw.FPDF_ANNOT_POLYGON,
+        raw.FPDF_ANNOT_INK,
+        raw.FPDF_ANNOT_STAMP,
+        raw.FPDF_ANNOT_REDACT,
+    }
+)
+_ANNOT_NOT_SHOWN = raw.FPDF_ANNOT_FLAG_HIDDEN | raw.FPDF_ANNOT_FLAG_NOVIEW
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,10 +131,50 @@ def _is_opaque_filled_path(
     return not (page_area > 0 and (area / page_area) > _MAX_OVERLAY_PAGE_FRACTION)
 
 
+def _annotations_over_text(
+    page: pdfium.PdfPage, page_number: int, texts: list[_TextRecord]
+) -> list[dict[str, Any]]:
+    """Drawing annotations whose rectangle covers text of the page."""
+    width, height = page.get_size()
+    hits: list[dict[str, Any]] = []
+    for index in range(int(raw.FPDFPage_GetAnnotCount(page))):
+        annot = raw.FPDFPage_GetAnnot(page, index)
+        if not annot:
+            continue
+        try:
+            subtype = int(raw.FPDFAnnot_GetSubtype(annot))
+            if subtype not in _DRAWING_ANNOTS or raw.FPDFAnnot_GetFlags(annot) & _ANNOT_NOT_SHOWN:
+                continue
+            rect = raw.FS_RECTF()
+            if not raw.FPDFAnnot_GetRect(annot, ctypes.byref(rect)):
+                continue
+            bounds = (
+                min(rect.left, rect.right),
+                min(rect.bottom, rect.top),
+                max(rect.left, rect.right),
+                max(rect.bottom, rect.top),
+            )
+            for rec in texts:
+                if rec.render_mode != _TEXT_RENDER_INVISIBLE and _overlaps_meaningfully(
+                    rec.bounds, bounds
+                ):
+                    hits.append(
+                        {
+                            "page": page_number,
+                            "covered_text": rec.text[:80],
+                            "bbox": list(_norm_bbox(rec.bounds, width, height)),
+                        }
+                    )
+                    break
+        finally:
+            raw.FPDFPage_CloseAnnot(annot)
+    return hits
+
+
 def _inspect_page_objects(
     page: pdfium.PdfPage, page_number: int
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
-    """Return covered-text hits, hidden-text hits, and whether every object on the page was read."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Covered-text, hidden-text and annotation-over-text hits, and whether every object was read."""
     width, height = page.get_size()
     page_area = max(1.0, width * height)
     seen_texts: list[_TextRecord] = []
@@ -214,7 +268,8 @@ def _inspect_page_objects(
                     "bbox": list(_norm_bbox(rec.bounds, width, height)),
                 }
             )
-    return covered_hits, hidden_hits, complete
+    annotation_hits = _annotations_over_text(page, page_number, seen_texts)
+    return covered_hits, hidden_hits, annotation_hits, complete
 
 
 def _not_fully_inspected(detail: str, pages: list[int]) -> FraudFinding:
@@ -240,14 +295,16 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
         return []
     covered_all: list[dict[str, Any]] = []
     hidden_all: list[dict[str, Any]] = []
+    annotated_all: list[dict[str, Any]] = []
     capped_pages: list[int] = []
     try:
         with PDFIUM_LOCK, closing(pdfium.PdfDocument(data)) as doc:
             for index in range(min(len(doc), max_pages)):
                 with closing(doc[index]) as page:
-                    covered, hidden, complete = _inspect_page_objects(page, index + 1)
+                    covered, hidden, annotated, complete = _inspect_page_objects(page, index + 1)
                     covered_all.extend(covered)
                     hidden_all.extend(hidden)
+                    annotated_all.extend(annotated)
                     if not complete:
                         capped_pages.append(index + 1)
     except (pdfium.PdfiumError, ValueError, RuntimeError) as exc:
@@ -284,6 +341,31 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
                     "kind": "covered_text",
                     "covered_count": len(covered_all),
                     "examples": covered_all[:10],
+                },
+            )
+        )
+    if annotated_all:
+        first = annotated_all[0]
+        findings.append(
+            FraudFinding(
+                detector="pdf_visual",
+                tier=1,
+                code="PDF_ANNOTATION_OVER_TEXT",
+                severity="medium",
+                signal_class="corroborating",
+                signal_family="pdf_visual",
+                confidence=0.8,
+                title="Annotation drawn over text",
+                detail=(
+                    f"Page {first['page']}: an annotation (box, stamp, drawing or added text) "
+                    f"is drawn over {first['covered_text']!r} ({len(annotated_all)} element(s))."
+                ),
+                page=first["page"],
+                bbox=tuple(first["bbox"]),
+                evidence_data={
+                    "kind": "annotation_over_text",
+                    "covered_count": len(annotated_all),
+                    "examples": annotated_all[:10],
                 },
             )
         )

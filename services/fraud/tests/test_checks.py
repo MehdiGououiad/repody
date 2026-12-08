@@ -239,6 +239,36 @@ def test_vector_whiteout_over_text_is_caught_on_single_revision_pdf() -> None:
     assert "PDF_TEXT_COVERED" in REVIEW_CODES
 
 
+def _with_annotation(subtype: str, rect: list[int]) -> bytes:
+    pdf = pikepdf.open(io.BytesIO(text_pdf(b"BT /F1 12 Tf 72 720 Td (INVOICE TOTAL 120.00) Tj ET")))
+    appearance = pdf.make_stream(b"1 1 1 rg 0 0 80 20 re f")
+    appearance.Type = pikepdf.Name.XObject
+    appearance.Subtype = pikepdf.Name.Form
+    appearance.BBox = [0, 0, 80, 20]
+    annot = pikepdf.Dictionary(
+        Type=pikepdf.Name.Annot,
+        Subtype=pikepdf.Name(subtype),
+        Rect=rect,
+        IC=[1, 1, 1],
+        AP=pikepdf.Dictionary(N=appearance),
+    )
+    pdf.pages[0].Annots = pdf.make_indirect(pikepdf.Array([pdf.make_indirect(annot)]))
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
+
+
+def test_a_white_box_annotation_over_the_amount_goes_to_review() -> None:
+    findings = analyze_pdf_visual(_with_annotation("/Square", [150, 712, 230, 732]), max_pages=10)
+    assert [f.code for f in findings] == ["PDF_ANNOTATION_OVER_TEXT"]
+    assert "PDF_ANNOTATION_OVER_TEXT" in REVIEW_CODES
+    # A highlight is meant to sit on text, and a box away from the text covers nothing.
+    assert (
+        analyze_pdf_visual(_with_annotation("/Highlight", [150, 712, 230, 732]), max_pages=10) == []
+    )
+    assert analyze_pdf_visual(_with_annotation("/Square", [150, 400, 230, 420]), max_pages=10) == []
+
+
 def test_background_box_drawn_before_text_is_not_flagged() -> None:
     content = (
         b"q 0.95 0.95 0.95 rg 66 694 245 26 re f Q\n"
