@@ -58,15 +58,16 @@ docker buildx bake -f docker-bake.hcl platform --load      # core, idp, fraud, w
 docker buildx bake -f docker-bake.hcl fraud-only --load    # core, fraud, web, keycloak
 docker buildx bake -f docker-bake.hcl idp-only --load      # core, idp, web, keycloak
 
-# 2. Pick the local module set (Core and the web run in all three modes):
+# 2. Pick the local module set (Core and the web run in all three modes). Compose needs the
+#    generated passwords from `bun run platform setup`: pass `--env-file .env.platform.local`.
 DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=fraud \
-  docker compose -f deploy/compose.modules.yaml up -d
+  docker compose --env-file .env.platform.local -f deploy/compose.modules.yaml up -d
 
 DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=idp \
-  docker compose -f deploy/compose.modules.yaml up -d
+  docker compose --env-file .env.platform.local -f deploy/compose.modules.yaml up -d
 
 DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=idp,fraud \
-  docker compose -f deploy/compose.modules.yaml up -d
+  docker compose --env-file .env.platform.local -f deploy/compose.modules.yaml up -d
 ```
 
 Compose uses `COMPOSE_PROFILES` to start containers and tell Core which product modules are
@@ -75,36 +76,24 @@ installed. Core intersects that selection with the signed license. An explicit
 profiles through command-line flags. Keep the two selections aligned. When changing an already
 running project, stop the module containers you are disabling. [Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
 
-With built images and NuExtract3 reachable from Docker, run the three isolated mode checks:
-
-```bash
-uv run --locked python e2e/helpers/compose_mode_check.py
-```
-
-The test creates a temporary dual-module license and an isolated Compose project per mode.
-It exercises both standalone modules and IDP-first orchestration through the actual web and
-service containers, then removes the fixture projects and volumes.
-
 Standalone Fraud scans are orchestrated by Core Spine and executed on the CPU Fraud worker pool
 (`pool=fraud`) via Hatchet ([ADR 014](./adr/014-core-orchestrates-agents.md)). Submit documents or
 structured fields to `POST /api/core/v1/fraud/scans` and expect `202 Accepted` with a scan/pipeline
 ID. Keep the same `Idempotency-Key` when retrying a submission with the same inputs. Poll
 `GET /api/core/v1/fraud/scans/{id}` until the scan is terminal (`done`, `failed`, or `cancelled`).
 Completed scans return an `analysis_id` for `GET /api/core/v1/fraud/analyses/{id}`. Use
-`POST /api/core/v1/pipelines/{id}/cancel` to cancel a queued or running scan. Run the end-to-end
-mode checks with `uv run --locked python e2e/helpers/compose_mode_check.py --mode fraud`. They cover
-acceptance with the worker stopped, idempotent replay, cancellation, recovery, and evidence download.
+`POST /api/core/v1/pipelines/{id}/cancel` to cancel a queued or running scan.
 
 The optional `oidc` profile adds a bundled Keycloak. For Kubernetes/OpenShift modular installs, see [CLUSTER.md](./CLUSTER.md#modular-deployment-profiles).
 
 ## Sign in
 
-| What       | Where                                                         |
-| ---------- | ------------------------------------------------------------- |
-| Web app    | http://localhost:3000, `operator@repody.local` / `repody-dev` |
-| API health | http://localhost:8000/v1/healthz/live                         |
-| Keycloak   | http://localhost:8080 (`admin` / `admin`)                     |
-| Hatchet    | http://localhost:8888 (`admin@example.com` / `Admin123!!`)    |
+| What       | Where                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------ |
+| Web app    | http://localhost:3000, `operator@repody.local` / `repody-dev`                                    |
+| API health | http://localhost:8000/v1/healthz/live                                                            |
+| Keycloak   | http://localhost:8080 (`admin` / `KEYCLOAK_BOOTSTRAP_PASSWORD` in `.env.platform.local`)         |
+| Hatchet    | http://localhost:8888 (`admin@repody.local` / `HATCHET_ADMIN_PASSWORD` in `.env.platform.local`) |
 
 Use **`localhost`, not `127.0.0.1`**, in the browser: the sign-in cookies are tied to the host
 name.
@@ -119,8 +108,9 @@ cluster.
 bun run platform dev
 ```
 
-Compose runs the data services and workers. Core API (uvicorn) and the web app (`next dev`)
-run on the host and reload when you edit them. Ctrl+C stops those two;
+Compose runs the data services and workers; Core API runs in its container with `uvicorn --reload`
+on the mounted source, and the web app (`next dev`) runs on the host. Both reload when you edit
+them. Ctrl+C stops the web app;
 `bun run platform stop` stops everything. Tests, layout and conventions:
 [DEVELOPMENT.md](./DEVELOPMENT.md).
 
