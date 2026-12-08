@@ -12,7 +12,7 @@ function handleUnauthorized(): void {
   if (typeof window === "undefined") return;
   if (signingOut || window.location.pathname.startsWith("/login")) return;
   signingOut = true;
-  void signOutToLogin(window.location.pathname + window.location.search);
+  signOutToLogin(window.location.pathname + window.location.search);
 }
 
 const errorMiddleware: Middleware = {

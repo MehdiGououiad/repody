@@ -37,6 +37,9 @@ export const auth = betterAuth({
     cookieCache: { enabled: true, strategy: "jwe", maxAge: SESSION_SECONDS, refreshCache: true },
   },
   account: { storeStateStrategy: "cookie", storeAccountCookie: true },
+  // The server reads tokens through `auth.api`; over HTTP these would give any same-origin script
+  // the Keycloak access and refresh tokens.
+  disabledPaths: ["/get-access-token", "/refresh-token"],
   // Sign-in errors come back to the login page as `?error=<code>`.
   onAPIError: { errorURL: "/login" },
   plugins: [

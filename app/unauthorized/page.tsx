@@ -19,7 +19,7 @@ export default function UnauthorizedPage() {
           <Button variant="primary" render={<Link href="/" />}>
             {t("backToDashboard")}
           </Button>
-          <Button variant="ghost" render={<Link href="/logout" prefetch={false} />}>
+          <Button variant="ghost" render={<Link href="/logout?sso=1" prefetch={false} />}>
             {t("switchAccount")}
           </Button>
         </div>

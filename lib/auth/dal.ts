@@ -18,9 +18,11 @@ export const verifySession = cache(async (): Promise<string | null> => {
   if (!oidcEnabled) return null;
   const reqHeaders = await headers();
   const token = await accessToken(reqHeaders);
-  if (!token) redirect("/login");
+  const nextPath = safeCallbackUrl(reqHeaders.get("x-repody-path"));
+  // No usable token (e.g. Keycloak's idle timeout ended its session) while the session cookie may
+  // still be valid: /login would send the user straight back here. /logout clears it first.
+  if (!token) redirect(`/logout?callbackUrl=${encodeURIComponent(nextPath)}`);
   if (token.setCookies.length > 0) {
-    const nextPath = safeCallbackUrl(reqHeaders.get("x-repody-path"));
     redirect(`/api/auth/refresh?next=${encodeURIComponent(nextPath)}`);
   }
   return token.token;
