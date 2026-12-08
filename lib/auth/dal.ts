@@ -10,8 +10,8 @@ import { accessToken, oidcEnabled } from "@/lib/auth/server";
  * The Data Access Layer's session check (Next.js authentication guide): every server-side read
  * of the API calls it, so access is checked next to the data, not only by the proxy. Returns the
  * session's Keycloak token (null when sign-in is off); without a session, goes to the login page.
- * When Better Auth had to refresh an expired token during an RSC render, redirects through
- * `/api/auth/refresh` so the browser persists the rotated `Set-Cookie` headers.
+ * The proxy refreshes an expiring token before the page renders. If it expired in between (a
+ * few seconds), redirects through `/api/auth/refresh` so the browser keeps the rotated cookies.
  * Memoized for one render pass.
  */
 export const verifySession = cache(async (): Promise<string | null> => {

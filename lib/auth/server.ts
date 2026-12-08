@@ -69,15 +69,29 @@ export async function session(headers: Headers) {
   return auth.api.getSession({ headers }).catch(() => null);
 }
 
+type AccessToken = { token: string; setCookies: string[] } | null;
+
+// Keycloak rotates the refresh token and accepts each one only a few times
+// (`refreshTokenMaxReuse`): requests that arrive together with the same cookies share one refresh.
+const inFlight = new Map<string, Promise<AccessToken>>();
+
 /**
  * A valid Keycloak access token for the request's session, refreshed if it was about to expire,
  * with the cookies that carry the refreshed tokens (`setCookies`, empty when nothing changed).
- * Null without a usable session.
+ * Null without a usable session. Pages get theirs refreshed by the proxy, which can save cookies.
  */
-export async function accessToken(
-  headers: Headers,
-): Promise<{ token: string; setCookies: string[] } | null> {
-  if (!oidcEnabled) return null;
+export function accessToken(headers: Headers): Promise<AccessToken> {
+  if (!oidcEnabled) return Promise.resolve(null);
+  const key = headers.get("cookie");
+  if (!key) return Promise.resolve(null);
+  const existing = inFlight.get(key);
+  if (existing) return existing;
+  const pending = readAccessToken(headers).finally(() => inFlight.delete(key));
+  inFlight.set(key, pending);
+  return pending;
+}
+
+async function readAccessToken(headers: Headers): Promise<AccessToken> {
   try {
     const { headers: responseHeaders, response } = await auth.api.getAccessToken({
       body: { useAccountCookie: true }, // the Keycloak tokens in the encrypted account cookie
