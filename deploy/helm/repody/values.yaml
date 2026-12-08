@@ -197,3 +197,10 @@ networkPolicy:
   dnsNamespaces: [kube-system, openshift-dns]
   egressCidrs: []
   egressPorts: [443, 5432, 7070, 8080, 8081, 8333, 9000]
+  # In-cluster services the release calls, by namespace (pod IPs do not match egressCidrs
+  # reliably). Without Keycloak here, sign-in fails; without Hatchet, no run starts.
+  egressNamespaces: []
+  #  - { namespace: keycloak, ports: [8080] }
+  #  - { namespace: hatchet, ports: [7070, 8080] }
+  # Namespace of an in-cluster Postgres (CloudNativePG): only Core pods may reach its :5432.
+  databaseNamespaces: []

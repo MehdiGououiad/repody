@@ -1,6 +1,5 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- $fullname := include "repody.fullname" . }}
-{{- $nonDbPorts := without .Values.networkPolicy.egressPorts 5432 }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -49,8 +48,24 @@ spec:
         - ipBlock:
             cidr: {{ . | quote }}
       ports:
-        {{- range $nonDbPorts }}
-        - { protocol: TCP, port: {{ . }} }
+        {{- range $.Values.networkPolicy.egressPorts }}
+        {{- if ne (int .) 5432 }}
+        - { protocol: TCP, port: {{ int . }} }
+        {{- end }}
+        {{- end }}
+    {{- end }}
+    # In-cluster services in other namespaces (Keycloak sign-in, Hatchet, S3, the model): an
+    # ipBlock does not reliably match pod IPs, so they are selected by namespace.
+    {{- range .Values.networkPolicy.egressNamespaces }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+      ports:
+        {{- range .ports }}
+        {{- if ne (int .) 5432 }}
+        - { protocol: TCP, port: {{ int . }} }
+        {{- end }}
         {{- end }}
     {{- end }}
 ---
@@ -91,7 +106,10 @@ spec:
       ports:
         - { protocol: TCP, port: 8000 }
 {{- end }}
-{{- if and (has 5432 .Values.networkPolicy.egressPorts) .Values.networkPolicy.egressCidrs }}
+{{- $dbPort := false }}
+{{- range .Values.networkPolicy.egressPorts }}{{- if eq (int .) 5432 }}{{- $dbPort = true }}{{- end }}{{- end }}
+{{- $dbCidrs := and $dbPort .Values.networkPolicy.egressCidrs }}
+{{- if or $dbCidrs .Values.networkPolicy.databaseNamespaces }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -109,10 +127,20 @@ spec:
         values: [core, core-worker, core-migrations]
   policyTypes: [Egress]
   egress:
+    {{- if $dbCidrs }}
     {{- range .Values.networkPolicy.egressCidrs }}
     - to:
         - ipBlock:
             cidr: {{ . | quote }}
+      ports:
+        - { protocol: TCP, port: 5432 }
+    {{- end }}
+    {{- end }}
+    {{- range .Values.networkPolicy.databaseNamespaces }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
       ports:
         - { protocol: TCP, port: 5432 }
     {{- end }}

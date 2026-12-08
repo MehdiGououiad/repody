@@ -84,6 +84,48 @@ function helmKubeconform(helmArgs, { mustInclude = [], mustExclude = [] } = {}) 
   return checked;
 }
 
+/**
+ * With NetworkPolicy on, only Core pods may reach Postgres (:5432), and in-cluster services are
+ * reachable by namespace (an ipBlock does not reliably match pod IPs).
+ */
+function networkPolicyKeepsPostgresToCore() {
+  const rendered = run("helm", [
+    "template",
+    "repody",
+    CHART,
+    "--set",
+    "networkPolicy.enabled=true",
+    "--set",
+    "networkPolicy.egressCidrs={10.0.0.0/8}",
+    "--set",
+    "networkPolicy.egressNamespaces[0].namespace=keycloak",
+    "--set",
+    "networkPolicy.egressNamespaces[0].ports={8080,5432}",
+    "--set",
+    "networkPolicy.databaseNamespaces={repody-data}",
+  ]);
+  if (rendered.status !== 0) return rendered;
+  const policies = rendered.stdout
+    .split(/^---$/m)
+    .filter((doc) => /^kind: NetworkPolicy$/m.test(doc));
+  const named = (name) => policies.find((doc) => new RegExp(`^  name: ${name}$`, "m").test(doc));
+  const shared = named("repody");
+  const db = named("repody-core-db-egress");
+  const problems = [];
+  if (!shared) problems.push("the shared NetworkPolicy is missing");
+  else {
+    if (/port: 5432\b/.test(shared)) problems.push("the shared policy lets every pod reach :5432");
+    if (!/kubernetes\.io\/metadata\.name: "keycloak"/.test(shared))
+      problems.push("egressNamespaces did not render");
+  }
+  if (!db) problems.push("the Core-only database policy is missing");
+  else if (!/kubernetes\.io\/metadata\.name: "repody-data"/.test(db))
+    problems.push("databaseNamespaces did not render");
+  return problems.length
+    ? { status: 1, stderr: problems.join("\n") }
+    : kubeconform(rendered.stdout);
+}
+
 /** Validate that Helm refuses an invalid or disallowed configuration. */
 function helmRefuses(args, expectedError, failureLabel) {
   const result = run("helm", ["template", "repody", CHART, ...args]);
@@ -216,6 +258,10 @@ const steps = [
           "repody-backend",
         ],
       }),
+  ],
+  [
+    "NetworkPolicy: Postgres only from Core, in-cluster services by namespace",
+    networkPolicyKeepsPostgresToCore,
   ],
   [
     "helm template | kubeconform (production example)",
