@@ -1,6 +1,6 @@
 """SQLAlchemy 2.1 composed repository facade implementing ``CoreStore``."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from sqlalchemy import text
@@ -90,10 +90,9 @@ class SqlCoreStore:
         await self._session.execute(text("SELECT 1"))
 
     @asynccontextmanager
-    async def read_only_snapshot(self) -> AsyncIterator[None]:
+    async def read_only_snapshot(self) -> AsyncGenerator[None]:
         """Run multi-batch reads inside a consistent ``REPEATABLE READ READ ONLY`` snapshot."""
-        bind = self._session.get_bind()
-        if bind is not None and bind.dialect.name == "postgresql":
+        if self._session.get_bind().dialect.name == "postgresql":
             if self._session.in_transaction():
                 await self._session.rollback()
             await self._session.connection(

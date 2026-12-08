@@ -37,6 +37,13 @@ include = ["src", "tests"]
 strict = ["src"]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
+reportDeprecated = "error"
+reportUnnecessaryIsInstance = "error"
+reportUnnecessaryComparison = "error"
+reportUnnecessaryContains = "error"
+reportMatchNotExhaustive = "error"
+reportUnnecessaryCast = "error"
+reportSelfClsParameterName = "error"
 venvPath = "../.."
 venv = ".venv"
 

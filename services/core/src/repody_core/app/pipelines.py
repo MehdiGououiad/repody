@@ -499,7 +499,7 @@ async def execute_pipeline_stages(
             later_gate = any(isinstance(s, FourEyesGateStage) for s in later_stages)
             if finalized.requires_four_eyes and not later_gate:
                 gate = FourEyesGateStage(stage_name="idp_review")
-        elif isinstance(stage, FourEyesGateStage):
+        else:
             gate = stage
 
         if gate is not None:

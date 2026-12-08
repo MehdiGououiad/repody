@@ -30,6 +30,13 @@ packages = ["src/repody_common"]
 include = ["src", "tests"]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
+reportDeprecated = "error"
+reportUnnecessaryIsInstance = "error"
+reportUnnecessaryComparison = "error"
+reportUnnecessaryContains = "error"
+reportMatchNotExhaustive = "error"
+reportUnnecessaryCast = "error"
+reportSelfClsParameterName = "error"
 venvPath = "../.."
 venv = ".venv"
 

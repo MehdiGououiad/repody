@@ -66,7 +66,8 @@ def _shaped(value: Any, field: SchemaField) -> Any:
             return [_row(row, field.children) for row in value]
         case "object" if isinstance(value, dict):
             return _row(value, field.children)
-    return value
+        case _:
+            return value
 
 
 def _row(row: Any, children: list[SchemaField]) -> Any:
@@ -102,7 +103,8 @@ def _comparable(value: Any) -> Any:
             return [_comparable(item) for item in value]
         case dict():
             return {key: _comparable(item) for key, item in value.items()}
-    return value
+        case _:
+            return value
 
 
 def disagreements(first: list[FieldValue], second: list[FieldValue]) -> dict[str, Any]:

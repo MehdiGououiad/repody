@@ -24,8 +24,7 @@ class AuditRepo:
 
     async def _lock_audit_chain(self, chain_key: str) -> None:
         """Serialize hash-chain appends per account (or platform) so concurrent writers never fork."""
-        bind = self._session.get_bind()
-        if bind is not None and bind.dialect.name == "postgresql":
+        if self._session.get_bind().dialect.name == "postgresql":
             await self._session.execute(
                 text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
                 {"key": f"repody_core_audit_chain:{chain_key}"},
