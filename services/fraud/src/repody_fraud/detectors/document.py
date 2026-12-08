@@ -12,12 +12,15 @@ from threading import Lock
 
 import pikepdf
 import pypdfium2 as pdfium
+import structlog
 from PIL import Image, ImageOps
 from pyhanko.pdf_utils.reader import PdfFileReader
 
 from repody_common.contracts import ArtifactRef
 from repody_fraud.detectors.intake import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, file_type
 from repody_fraud.schemas.analyses import GeneratedEvidence
+
+log = structlog.get_logger(__name__)
 
 PDFIUM_LOCK = Lock()  # PDFium is not thread-safe.
 _PREVIEW_DPI = 110
@@ -151,7 +154,8 @@ def extract_pdf_revision_ends(data: bytes, *, is_linearized: bool | None = None)
     try:
         xrefs = PdfFileReader(io.BytesIO(data), strict=False).xrefs
         sections = [xrefs.get_xref_container_info(rev) for rev in range(xrefs.total_revisions)]
-    except Exception:
+    except Exception as exc:  # a broken xref chain means no revisions to report
+        log.info("pdf_revisions_unreadable", exc_info=exc)
         return []
     found = (
         _revision_end(data, section.declared_startxref, section.end_location)

@@ -1,4 +1,4 @@
-import { environmentManager, MutationCache, QueryClient } from "@tanstack/react-query";
+import { environmentManager, MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { ApiError, apiErrorMessage } from "@/lib/api/api-error";
 import { reportClientError } from "@/lib/report-error";
 
@@ -6,6 +6,14 @@ import { reportClientError } from "@/lib/report-error";
 function makeQueryClient(): QueryClient {
   return new QueryClient({
     // Report unexpected client / 5xx server failures to Bugsink, ignoring expected 4xx user errors.
+    // The caches' onError runs once per failure, after the retries (TanStack's global callbacks).
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        if (environmentManager.isServer() || (error instanceof ApiError && error.status < 500))
+          return;
+        reportClientError(error, { query: query.queryKey });
+      },
+    }),
     mutationCache: new MutationCache({
       onError: (error, _variables, _context, mutation) => {
         if (error instanceof ApiError && error.status < 500) return;

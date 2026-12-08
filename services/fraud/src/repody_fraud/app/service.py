@@ -56,6 +56,8 @@ from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.schemas.policy import POLICY_VERSION, resolve_document_type
 from repody_fraud.settings import get_settings
 
+log = structlog.get_logger(__name__)
+
 
 def preview_storage_prefix(account_id: str | None, file_sha256: str) -> str:
     """Tenant-scoped, content-addressed S3 prefix so repeated inspections are idempotent."""
@@ -85,10 +87,8 @@ def _run_detector_safely(
     """Isolate one detector so an unexpected parser crash never erases earlier findings."""
     try:
         return fn()
-    except Exception as exc:
-        structlog.get_logger(__name__).warning(
-            "fraud_detector_failed", detector=name, error=type(exc).__name__, exc_info=True
-        )
+    except Exception as exc:  # one detector's crash must not erase the others
+        log.warning("fraud_detector_failed", detector=name, exc_info=exc)
         return [
             _coverage_finding(
                 doc,

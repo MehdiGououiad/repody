@@ -43,8 +43,8 @@ async def _cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys:
     for key in keys:
         try:
             await storage.delete(key)
-        except Exception:
-            log.warning("case_upload_cleanup_failed", case_id=case_id, key=key)
+        except Exception:  # cleanup is best effort; the upload error is what matters
+            log.warning("case_upload_cleanup_failed", case_id=case_id, key=key, exc_info=True)
 
 
 async def _store_source_uploads(

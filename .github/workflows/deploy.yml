@@ -164,7 +164,13 @@ jobs:
             && cd ${DIR} && ${next_compose} pull --quiet; status=\$?; docker logout ghcr.io > /dev/null; exit \$status"
 
           # Ensure Postgres is healthy and run Core migrations BEFORE promoting compose.yaml/release.env.
-          remote "cd ${DIR} && ${next_compose} up -d --wait --wait-timeout 300 postgres"
+          if ! remote "cd ${DIR} && ${next_compose} up -d --wait --wait-timeout 300 postgres"; then
+            remote "docker logs --tail 40 ${PROJECT}-postgres-1 2>&1" || true
+            # Put the running release's Postgres back (a new major refuses the old major's data).
+            remote "cd ${DIR} && rm -f compose.yaml.next release.env.next && { [ ! -f compose.yaml ] || ${live_compose} up -d --wait --wait-timeout 300 postgres; }" || true
+            echo "::error::Postgres did not turn healthy: ${TARGET} still runs its previous release (deploy/vps/README.md#postgres)"
+            exit 1
+          fi
           mig_name="${PROJECT}-core-migrate-predeploy"
           if ! remote "cd ${DIR} && { docker rm -f ${mig_name} > /dev/null 2>&1 || true; } && ${next_compose} run -T --no-deps --name ${mig_name} core-migrate > /dev/null 2>&1"; then
             if [[ "$TARGET" == staging ]]; then remote "docker logs --tail 80 ${mig_name} 2>&1" || true; fi

@@ -81,7 +81,8 @@ def _extract_stream_text_literals(stream: pikepdf.Stream) -> str:
         if len(decoded) > _MAX_AP_STREAM_BYTES:
             return ""
         instructions = pikepdf.parse_content_stream(stream)
-    except Exception:
+    except Exception as exc:  # an unreadable appearance has no text
+        log.info("pdf_appearance_unreadable", exc_info=exc)
         return ""
     parts: list[str] = []
     for operands, operator in instructions:
@@ -201,7 +202,8 @@ def _check_acroform_ap_shadow_attack(
     if pdf is None:
         try:
             opened = pikepdf.open(io.BytesIO(data))
-        except Exception:
+        except Exception as exc:  # the document checks report an unreadable PDF
+            log.info("pdf_acroform_unreadable", exc_info=exc)
             return findings
         cm: Any = opened
         active_pdf = opened
@@ -220,7 +222,8 @@ def _check_acroform_ap_shadow_attack(
             visited: set[tuple[int, int]] = set()
             for field in fields:
                 _walk_acroform_field(field, findings, visited=visited)
-    except Exception:
+    except Exception as exc:  # keep the findings made before the bad field
+        log.info("pdf_acroform_unreadable", exc_info=exc)
         return findings
 
     return findings
@@ -229,6 +232,8 @@ def _check_acroform_ap_shadow_attack(
 def _verification_unavailable(
     code: str, description: str, error: Exception | None = None, **evidence: Any
 ) -> FraudFinding:
+    if error is not None:
+        log.info("pdf_signature_check_incomplete", code=code, exc_info=error)
     return FraudFinding(
         detector="pdf_signatures",
         code=code,
@@ -256,7 +261,7 @@ def _validate_single_timestamp(
 ) -> FraudFinding | None:
     try:
         ts_status = validate_pdf_timestamp(ts_sig, validation_context=vc)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - logged and reported as an incomplete check
         return _verification_unavailable(
             "PDF_SIG_TIMESTAMP_UNVERIFIED",
             "The verifier could not complete the document timestamp check.",
@@ -333,8 +338,8 @@ def _inspect_ltv_and_timestamps(
         vc = dss.as_validation_context(validation_context_kwargs=base_vc_kwargs)
     except NoDSSFoundError:
         log.debug("pdf_signatures_no_dss")
-    except Exception as exc:
-        log.debug("pdf_signatures_dss_read_failed", error=repr(exc))
+    except Exception as exc:  # validate without the DSS
+        log.info("pdf_signatures_dss_unreadable", exc_info=exc)
 
     ts_sigs = reader.embedded_timestamp_signatures
     ltv_info["doc_timestamp_count"] = len(ts_sigs)
@@ -361,7 +366,7 @@ def _validate_single_signature(
             signer_validation_context=vc,
             diff_policy=DEFAULT_DIFF_POLICY,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - logged and reported as an incomplete check
         return _verification_unavailable(
             "PDF_SIG_UNVERIFIED",
             "The verifier could not complete the digital signature check.",
@@ -508,7 +513,7 @@ def analyze_pdf_signatures(
         if reader.encrypted and reader.decrypt("").status == AuthStatus.FAILED:
             raise PdfReadError("The document requires a password.")
         embedded = reader.embedded_signatures
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - logged and reported as an incomplete check
         return [
             _verification_unavailable(
                 "PDF_SIG_UNREADABLE", "The verifier could not parse PDF signature structures.", exc

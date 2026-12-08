@@ -2,7 +2,7 @@ import "server-only";
 
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
-import { genericOAuth } from "better-auth/plugins/generic-oauth";
+import { genericOAuth, keycloak as keycloakProvider } from "better-auth/plugins/generic-oauth";
 import type { Account } from "@/lib/auth/account";
 import { isOidcEnabled, keycloakIssuer } from "@/lib/auth/oidc-config";
 
@@ -47,14 +47,12 @@ export const auth = betterAuth({
       ? [
           genericOAuth({
             config: [
-              {
-                providerId: KEYCLOAK,
-                discoveryUrl: `${keycloak.issuer}/.well-known/openid-configuration`,
+              keycloakProvider({
+                issuer: keycloak.issuer,
                 clientId: keycloak.clientId,
                 clientSecret: keycloak.clientSecret,
-                scopes: ["openid", "email", "profile"],
                 pkce: true,
-              },
+              }),
             ],
           }),
         ]
@@ -66,7 +64,10 @@ export const auth = betterAuth({
 /** The signed-in user's session, or null (also when sign-in is off). */
 export async function session(headers: Headers) {
   if (!oidcEnabled) return null;
-  return auth.api.getSession({ headers }).catch(() => null);
+  return auth.api.getSession({ headers }).catch((error: unknown) => {
+    logAuthFailure("auth_session_unreadable", error);
+    return null;
+  });
 }
 
 type AccessToken = { token: string; setCookies: string[] } | null;
@@ -100,9 +101,16 @@ async function readAccessToken(headers: Headers): Promise<AccessToken> {
     });
     if (!response.accessToken) return null;
     return { token: response.accessToken, setCookies: responseHeaders.getSetCookie() };
-  } catch {
+  } catch (error) {
+    // An expired or reused refresh token ends the session; the user signs in again.
+    logAuthFailure("auth_token_refresh_failed", error);
     return null;
   }
+}
+
+function logAuthFailure(event: string, error: unknown): void {
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  console.warn(JSON.stringify({ event, error: detail }));
 }
 
 /** Who is signed in, as the app shell shows them (their roles come from `GET /v1/me`). */

@@ -91,7 +91,9 @@ class KeycloakAdmin:
         try:
             return response.json()
         except ValueError as exc:
-            log.error("keycloak_admin_invalid_json", context=context, status=response.status_code)
+            log.exception(
+                "keycloak_admin_invalid_json", context=context, status=response.status_code
+            )
             raise KeycloakError(502, "Keycloak returned an unreadable response.") from exc
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
@@ -113,7 +115,7 @@ class KeycloakAdmin:
                     **kwargs,
                 )
         except httpx.HTTPError as exc:
-            log.error("keycloak_admin_unreachable", path=path, error=repr(exc))
+            log.exception("keycloak_admin_unreachable", path=path)
             raise KeycloakError(502, "Keycloak did not answer; try again shortly.") from exc
         if response.status_code == 409:
             raise KeycloakError(409, "It already exists in Keycloak.")

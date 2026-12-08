@@ -196,7 +196,7 @@ async def test_a_large_preview_comes_back_from_the_child(
 
 class _Evil:
     def __reduce__(self) -> tuple[object, tuple[str]]:
-        return (os.system, ("echo pwned",))
+        return (print, ("pwned",))
 
 
 def test_the_parent_accepts_only_plain_data_from_the_child() -> None:

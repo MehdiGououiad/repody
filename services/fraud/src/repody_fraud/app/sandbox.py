@@ -145,7 +145,7 @@ def _child(conn: Connection, limits: SandboxLimits, target: Callable[[], Any]) -
             payload = encoded
     except MemoryError:
         payload = pickle.dumps(("limit", "memory", None), protocol=pickle.HIGHEST_PROTOCOL)
-    except BaseException as exc:  # anything the parsers raise is reported back
+    except BaseException as exc:  # noqa: BLE001 - anything the parsers raise is reported back
         payload = pickle.dumps(
             ("crash", type(exc).__name__, traceback.format_exc(limit=12)),
             protocol=pickle.HIGHEST_PROTOCOL,
@@ -253,8 +253,8 @@ def _wait_for_child(
                 message = loads_plain(receiver.recv_bytes(maxlength=limits.ipc_max_bytes + 4096))
             except EOFError:  # the child died before answering
                 return None, None, True
-            except Exception as exc:  # not plain data: the child is not to be trusted
-                log.warning("fraud_sandbox_bad_answer", error=type(exc).__name__)
+            except Exception as exc:  # not plain data: the child is not trusted
+                log.warning("fraud_sandbox_bad_answer", exc_info=exc)
                 return None, SandboxFailure("crash", "invalid answer"), True
             if not (isinstance(message, tuple) and len(message) == 3):
                 return None, SandboxFailure("crash", "invalid answer"), True
