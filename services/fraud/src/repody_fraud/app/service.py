@@ -66,7 +66,6 @@ def preview_storage_prefix(account_id: str | None, file_sha256: str) -> str:
 def _coverage_finding(doc: Document, detail: str) -> FraudFinding:
     return FraudFinding(
         detector="scan_coverage",
-        tier=1,
         code=INCOMPLETE_COVERAGE,
         severity="low",
         signal_class="contextual",
@@ -327,18 +326,16 @@ class FraudService:
             )
         )
         doc_type = resolve_document_type(payload.document_type)
-        score, severity, requires_review, breakdown = score_findings(
-            findings, document_type=doc_type
-        )
+        score, severity, review_codes = score_findings(findings)
         return FraudInspectFileOutput(
             source_artifact_id=ref.artifact_id,
             file_sha256=ref.sha256.lower(),
-            policy_version=breakdown.policy_version,
+            policy_version=POLICY_VERSION,
             document_type=doc_type,
             page_count=page_count,
             incomplete_page_coverage=any(f.code in NOT_INSPECTED for f in findings),
-            requires_review=requires_review,
-            review_codes=breakdown.review_codes,
+            requires_review=bool(review_codes),
+            review_codes=review_codes,
             risk_score=score,
             severity=severity,
             findings=findings,

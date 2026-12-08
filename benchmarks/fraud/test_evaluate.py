@@ -185,7 +185,7 @@ def test_summarize_preserves_unscored_coverage_and_missing_denominators() -> Non
             document_type="invoice",
             locale="en-GB",
             variant="whiteout",
-            decision="short_circuit_reject",
+            decision="four_eyes_review",
             risk_score=80,
         ),
         evaluate_mod.Observation(
@@ -201,10 +201,9 @@ def test_summarize_preserves_unscored_coverage_and_missing_denominators() -> Non
     summary = evaluate_mod.summarize(rows)
     assert summary["scored"] == {"count": 3, "total": 4, "rate": 0.75}
     assert summary["genuine_reviewed"] == {"count": 1, "total": 2, "rate": 0.5}
-    assert summary["genuine_rejected"] == {"count": 0, "total": 2, "rate": 0.0}
     assert summary["fraud_missed"] == {"count": 0, "total": 1, "rate": 0.0}
     assert summary["escalation_precision"] == {"count": 1, "total": 2, "rate": 0.5}
-    assert summary["four_eyes_workload"] == {"count": 1, "total": 3, "rate": pytest.approx(1 / 3)}
+    assert summary["four_eyes_workload"] == {"count": 2, "total": 3, "rate": pytest.approx(2 / 3)}
 
     only_unscored = evaluate_mod.summarize([rows[-1]])
     assert only_unscored["scored"] == {"count": 0, "total": 1, "rate": 0.0}

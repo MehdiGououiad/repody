@@ -277,7 +277,6 @@ def _not_fully_inspected(detail: str, pages: list[int]) -> FraudFinding:
     # document to review instead of letting padding or a parse error pass it unchecked.
     return FraudFinding(
         detector="pdf_visual",
-        tier=1,
         code="INCOMPLETE_PAGE_COVERAGE",
         severity="low",
         signal_class="contextual",
@@ -324,7 +323,6 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
         findings.append(
             FraudFinding(
                 detector="pdf_visual",
-                tier=1,
                 code="PDF_TEXT_COVERED",
                 severity="high",
                 signal_class="hard",
@@ -349,7 +347,6 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
         findings.append(
             FraudFinding(
                 detector="pdf_visual",
-                tier=1,
                 code="PDF_ANNOTATION_OVER_TEXT",
                 severity="medium",
                 signal_class="corroborating",
@@ -374,7 +371,6 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
         findings.append(
             FraudFinding(
                 detector="pdf_visual",
-                tier=1,
                 code="PDF_HIDDEN_TEXT",
                 severity="medium",
                 signal_class="corroborating",

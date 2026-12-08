@@ -21,10 +21,6 @@ ModuleSource = Literal["core", "idp", "fraud"]
 ArtifactKind = Literal[
     "source_document",
     "page_preview",
-    "pdf_revision_diff",
-    "forensic_heatmap",
-    "browser_screenshot",
-    "playwright_trace",
     "json_report",
 ]
 FraudSeverity = Literal["clean", "low", "medium", "high", "critical"]
@@ -66,7 +62,6 @@ class FraudFinding(BaseModel):
     """Explainable evidence finding produced by Fraud Shield."""
 
     detector: str
-    tier: Literal[1, 2, 3]
     code: str
     severity: FraudSeverity
     title: str
@@ -74,7 +69,6 @@ class FraudFinding(BaseModel):
     page: int | None = Field(default=None, ge=1)
     bbox: tuple[float, float, float, float] | None = None
     source_artifact_id: str | None = None
-    evidence_artifact_id: str | None = None
     signal_class: SignalClass = "corroborating"
     signal_family: str = "general"
     confidence: float = Field(default=0.8, ge=0.0, le=1.0)

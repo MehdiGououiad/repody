@@ -16,9 +16,9 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, Field
 
-Decision = Literal["auto_pass", "four_eyes_review", "short_circuit_reject"]
+Decision = Literal["auto_pass", "four_eyes_review"]
 Partition = Literal["smoke", "calibration", "holdout"]
-OUTCOMES = ("auto_pass", "four_eyes_review", "short_circuit_reject", "unscored")
+OUTCOMES = ("auto_pass", "four_eyes_review", "unscored")
 
 
 class ScanJob(BaseModel):
@@ -144,8 +144,7 @@ def summarize(rows: list[Observation]) -> dict[str, Any]:
     genuine_scored = sum(genuine[decision] for decision in OUTCOMES[:-1])
     fraud_scored = sum(fraud[decision] for decision in OUTCOMES[:-1])
     reviews = genuine["four_eyes_review"] + fraud["four_eyes_review"]
-    fraud_escalated = fraud["four_eyes_review"] + fraud["short_circuit_reject"]
-    escalated = reviews + genuine["short_circuit_reject"] + fraud["short_circuit_reject"]
+    fraud_escalated = fraud["four_eyes_review"]
 
     def rate(count: int, total: int) -> dict[str, float | int | None]:
         return {"count": count, "total": total, "rate": count / total if total else None}
@@ -154,9 +153,8 @@ def summarize(rows: list[Observation]) -> dict[str, Any]:
         "decisions": table,
         "scored": rate(genuine_scored + fraud_scored, len(rows)),
         "genuine_reviewed": rate(genuine["four_eyes_review"], genuine_scored),
-        "genuine_rejected": rate(genuine["short_circuit_reject"], genuine_scored),
         "fraud_missed": rate(fraud["auto_pass"], fraud_scored),
-        "escalation_precision": rate(fraud_escalated, escalated),
+        "escalation_precision": rate(fraud_escalated, reviews),
         "four_eyes_workload": rate(reviews, genuine_scored + fraud_scored),
     }
 

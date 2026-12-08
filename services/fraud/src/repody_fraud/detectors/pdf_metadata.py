@@ -164,7 +164,6 @@ def _history_events(history: Any) -> list[dict[str, str]]:
 def _finding(code: str, title: str, detail: str, evidence: dict[str, Any]) -> FraudFinding:
     return FraudFinding(
         detector="pdf_metadata",
-        tier=1,
         code=code,
         severity="low",
         signal_class="contextual",

@@ -16,14 +16,8 @@ down_revision: str | None = "0003_drop_usage_entries"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_OLD_ARTIFACT_KINDS = (
-    "'source_document', 'pdf_revision_diff', 'forensic_heatmap', "
-    "'browser_screenshot', 'playwright_trace', 'json_report'"
-)
-_NEW_ARTIFACT_KINDS = (
-    "'source_document', 'page_preview', 'pdf_revision_diff', 'forensic_heatmap', "
-    "'browser_screenshot', 'playwright_trace', 'json_report'"
-)
+_OLD_ARTIFACT_KINDS = "'source_document', 'json_report'"
+_NEW_ARTIFACT_KINDS = "'source_document', 'page_preview', 'json_report'"
 _OLD_PIPELINE_STATUSES = "'queued', 'running', 'waiting_approval', 'done', 'rejected', 'failed'"
 _NEW_PIPELINE_STATUSES = (
     "'queued', 'running', 'waiting_approval', 'done', 'rejected', 'failed', 'cancelled'"
@@ -98,12 +92,6 @@ def upgrade() -> None:
         sa.Column("severity", sa.String(16), nullable=True),
         sa.Column(
             "requires_four_eyes",
-            sa.Boolean(),
-            nullable=False,
-            server_default=sa.text("false"),
-        ),
-        sa.Column(
-            "short_circuit_recommended",
             sa.Boolean(),
             nullable=False,
             server_default=sa.text("false"),

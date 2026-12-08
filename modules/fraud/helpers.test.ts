@@ -1,14 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
   artifactImageUrl,
-  artifactPageNumber,
   findingMatchesPage,
   formatSourceLabel,
   FRAUD_SEVERITIES,
-  groupArtifactsByKind,
-  groupFindingsByTier,
-  locateFindingEvidence,
+  matchEvidencePage,
   normalizeBboxToPercent,
+  previewPages,
   severityBadgeClass,
   severityToGlyph,
   severityToMeterTone,
@@ -20,11 +18,10 @@ import {
 import type { ArtifactRef, FraudFinding } from "./types";
 
 describe("fraud helpers", () => {
-  test("sortFindingsBySeverity and groupFindingsByTier order findings cleanly", () => {
+  test("sortFindingsBySeverity puts the worst finding first", () => {
     const sample: FraudFinding[] = [
       {
         detector: "pdf_structure",
-        tier: 1,
         code: "LOW_1",
         severity: "low",
         title: "Low",
@@ -35,7 +32,6 @@ describe("fraud helpers", () => {
       },
       {
         detector: "pdf_revision_diff",
-        tier: 1,
         code: "CRIT_1",
         severity: "critical",
         title: "Crit",
@@ -46,7 +42,6 @@ describe("fraud helpers", () => {
       },
       {
         detector: "visual_classical",
-        tier: 3,
         code: "HIGH_3",
         severity: "high",
         title: "High",
@@ -59,11 +54,6 @@ describe("fraud helpers", () => {
 
     const sorted = sortFindingsBySeverity(sample);
     expect(sorted.map((f) => f.code)).toEqual(["CRIT_1", "HIGH_3", "LOW_1"]);
-
-    const grouped = groupFindingsByTier(sample);
-    expect(grouped[1].map((f) => f.code)).toEqual(["CRIT_1", "LOW_1"]);
-    expect(grouped[2]).toEqual([]);
-    expect(grouped[3].map((f) => f.code)).toEqual(["HIGH_3"]);
   });
 
   test("normalizeBboxToPercent clamps normalized bounds and builds artifact URL", () => {
@@ -97,31 +87,29 @@ describe("fraud helpers", () => {
     expect(totalSeverityCount({ clean: 4, low: 2, medium: 1, high: 3, critical: 1 })).toBe(11);
   });
 
-  test("groupArtifactsByKind separates sources, heatmaps, and revision diffs with page numbers", () => {
-    const mk = (id: string, kind: ArtifactRef["kind"], key: string): ArtifactRef => ({
+  test("previewPages keeps page previews and image sources, with their page numbers", () => {
+    const mk = (id: string, kind: ArtifactRef["kind"], page?: number): ArtifactRef => ({
       artifact_id: id,
       module: "fraud",
       kind,
-      storage_key: key,
+      storage_key: `fraud/frd-1/${id}.webp`,
       sha256: "abc",
-      mime_type: "image/png",
+      mime_type: "image/webp",
       byte_size: 1024,
+      page,
     });
 
-    const grouped = groupArtifactsByKind([
-      mk("s1", "source_document", "fraud/frd-1/page_1.png"),
-      mk("h1", "forensic_heatmap", "fraud/frd-1/heatmap_page_1.png"),
-      mk("h2", "forensic_heatmap", "fraud/frd-1/heatmap_page_3.png"),
-      mk("d1", "pdf_revision_diff", "fraud/frd-1/revision_diff.png"),
+    const pages = previewPages([
+      mk("p1", "page_preview", 1),
+      mk("p3", "page_preview", 3),
+      mk("r1", "json_report"),
+      mk("s1", "source_document"),
     ]);
-
-    expect(grouped.sources.map((i) => [i.artifact.artifact_id, i.page])).toEqual([["s1", 1]]);
-    expect(grouped.heatmaps.map((i) => [i.artifact.artifact_id, i.page])).toEqual([
-      ["h1", 1],
-      ["h2", 3],
+    expect(pages.map((i) => [i.artifact.artifact_id, i.page])).toEqual([
+      ["p1", 1],
+      ["p3", 3],
+      ["s1", 3],
     ]);
-    expect(grouped.diffs.map((i) => [i.artifact.artifact_id, i.page])).toEqual([["d1", 1]]);
-    expect(artifactPageNumber(mk("x", "forensic_heatmap", "no_num.png"), 4)).toBe(5);
   });
 
   test("validateExtractedJson and label formatters handle valid and invalid inputs", () => {
@@ -136,7 +124,7 @@ describe("fraud helpers", () => {
     expect(formatSourceLabel([], "Fallback")).toBe("Fallback");
   });
 
-  test("locateFindingEvidence and findingMatchesPage disambiguate multi-document pages by source_artifact_id", () => {
+  test("matchEvidencePage and findingMatchesPage disambiguate multi-document pages by source_artifact_id", () => {
     const mk = (
       id: string,
       kind: ArtifactRef["kind"],
@@ -153,35 +141,26 @@ describe("fraud helpers", () => {
       page,
       source_artifact_id: sourceId,
     });
-    const pages = groupArtifactsByKind([
+    const pages = previewPages([
       mk("p1", "page_preview", 1, "src-a"),
       mk("p2", "page_preview", 1, "src-b"),
-      mk("h1", "forensic_heatmap", 1, "src-a"),
-      mk("h2", "forensic_heatmap", 1, "src-b"),
     ]);
     const findingB: FraudFinding = {
-      detector: "visual_classical",
-      tier: 3,
-      code: "ELA_ANOMALY",
+      detector: "pdf_visual",
+      code: "PDF_TEXT_COVERED",
       severity: "high",
-      title: "Localized anomaly",
+      title: "Opaque shape covers earlier text",
       detail: "Detail",
       page: 1,
       source_artifact_id: "src-b",
       bbox: [0.1, 0.1, 0.4, 0.4],
-      signal_class: "corroborating",
-      signal_family: "ela",
-      confidence: 0.85,
+      signal_class: "hard",
+      signal_family: "pdf_visual",
+      confidence: 0.92,
     };
 
-    expect(
-      locateFindingEvidence(
-        findingB,
-        { heatmap: pages.heatmaps, diff: pages.diffs, original: pages.sources },
-        false,
-      ),
-    ).toEqual({ tab: "heatmap", index: 1 });
-    expect(findingMatchesPage(findingB, pages.heatmaps[0] ?? null, false)).toBe(false);
-    expect(findingMatchesPage(findingB, pages.heatmaps[1] ?? null, false)).toBe(true);
+    expect(matchEvidencePage(pages, findingB.page, findingB.source_artifact_id, false)).toBe(1);
+    expect(findingMatchesPage(findingB, pages[0] ?? null, false)).toBe(false);
+    expect(findingMatchesPage(findingB, pages[1] ?? null, false)).toBe(true);
   });
 });

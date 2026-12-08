@@ -122,7 +122,6 @@ def _check_single_acroform_field(
     fname = str(field_obj.get("/T", "")).strip() or inherited_name or "unnamed_field"
     return FraudFinding(
         detector="pdf_signatures",
-        tier=1,
         code="PDF_SIG_SHADOW_ATTACK",
         severity="high",
         signal_class="corroborating",
@@ -232,7 +231,6 @@ def _verification_unavailable(
 ) -> FraudFinding:
     return FraudFinding(
         detector="pdf_signatures",
-        tier=1,
         code=code,
         severity="low",
         signal_class="contextual",
@@ -287,7 +285,6 @@ def _validate_single_timestamp(
         return None
     return FraudFinding(
         detector="pdf_signatures",
-        tier=1,
         code="PDF_SIG_TIMESTAMP_INVALID",
         severity="critical",
         signal_class="hard",
@@ -377,7 +374,6 @@ def _validate_single_signature(
     if not intact or not valid:
         return FraudFinding(
             detector="pdf_signatures",
-            tier=1,
             code="PDF_SIG_INVALID",
             severity="critical",
             signal_class="hard",
@@ -408,7 +404,6 @@ def _validate_single_signature(
     if coverage < SignatureCoverageLevel.ENTIRE_REVISION:
         return FraudFinding(
             detector="pdf_signatures",
-            tier=1,
             code="PDF_SIG_SHADOW_ATTACK",
             severity="critical",
             signal_class="hard",
@@ -432,7 +427,6 @@ def _validate_single_signature(
     if mod_level == ModificationLevel.OTHER or docmdp_ok is False:
         return FraudFinding(
             detector="pdf_signatures",
-            tier=1,
             code="PDF_SIG_MODIFIED_AFTER_SIGNING",
             severity="critical",
             signal_class="hard",
@@ -458,7 +452,6 @@ def _validate_single_signature(
             # self-made certificate re-signing an edited file) needs a person.
             return FraudFinding(
                 detector="pdf_signatures",
-                tier=1,
                 code="PDF_SIG_SIGNER_NOT_TRUSTED",
                 severity="medium",
                 signal_class="corroborating",
@@ -478,7 +471,6 @@ def _validate_single_signature(
             )
         return FraudFinding(
             detector="pdf_signatures",
-            tier=1,
             code="PDF_SIG_UNTRUSTED_CA",
             severity="low",
             signal_class="contextual",

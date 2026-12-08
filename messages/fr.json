@@ -749,10 +749,6 @@
     "scanFailed": "L'analyse forensique a échoué.",
     "viewerEmpty": "Importez une image ou un PDF avec preuves visuelles pour inspecter les calques et diffs de révisions.",
     "viewerToolbarLabel": "Contrôles de la visionneuse forensique",
-    "tabHeatmap": "Carte thermique",
-    "tabRevisionDiff": "Diff de révision",
-    "tabOriginal": "Original",
-    "overlayOpacity": "Opacité",
     "hideBoxes": "Masquer les zones",
     "showBoxes": "Afficher les zones",
     "toggleBoxes": "Afficher ou masquer les zones détectées",
@@ -764,16 +760,12 @@
     "artifactPage": "Page {page}",
     "artifactPosition": "{current} / {total}",
     "documentAlt": "Page du document inspecté",
-    "heatmapAlt": "Calque de falsification forensique",
-    "diffAlt": "Comparaison visuelle des révisions PDF",
     "resizePanels": "Redimensionner la visionneuse forensique et le panneau des anomalies",
     "riskScore": "Score de risque forensique",
-    "shortCircuitRecommended": "Court-circuit recommandé",
     "fourEyesRequired": "Revue Quatre-Yeux requise",
     "escalateToCases": "Escalader vers Pipelines & Approbations",
     "viewLinkedCase": "Ouvrir le dossier lié",
     "noFindings": "Aucun indicateur de falsification ou d'anomalie détecté.",
-    "hasEvidence": "Preuve visuelle",
     "hasBbox": "Zone localisée",
     "findingsCount": "{count, plural, =0 {Aucune anomalie} one {1 anomalie} other {# anomalies}}",
     "unnamedDocument": "Contrôle JSON structuré",
@@ -788,11 +780,6 @@
       "medium": "Moyen",
       "high": "Élevé",
       "critical": "Critique"
-    },
-    "tier": {
-      "1": "Niveau 1 · Structure, Signatures & Provenance",
-      "2": "Niveau 2 · Cohérence mathématique & Identité",
-      "3": "Niveau 3 · Forensique visuelle par pixels"
     },
     "filters": {
       "severity": "Filtrer par sévérité",
@@ -822,7 +809,6 @@
       "offlineHint": "Le service forensique est injoignable. Vérifiez qu'il est démarré ou réessayez dans un instant.",
       "retry": "Réessayer",
       "fourEyesFlagged": "{count} Quatre-Yeux",
-      "shortCircuit": "Court-circuit",
       "fourEyesBadge": "Quatre-Yeux"
     }
   },

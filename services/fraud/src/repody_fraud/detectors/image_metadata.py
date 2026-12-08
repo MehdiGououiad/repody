@@ -96,7 +96,6 @@ def analyze_image_metadata(data: bytes) -> list[FraudFinding]:
         findings.append(
             FraudFinding(
                 detector="image_metadata",
-                tier=1,
                 code="IMAGE_EDITOR_METADATA",
                 severity="low",
                 signal_class="contextual",
@@ -121,7 +120,6 @@ def analyze_image_metadata(data: bytes) -> list[FraudFinding]:
         findings.append(
             FraudFinding(
                 detector="image_metadata",
-                tier=1,
                 code="IMAGE_TIMESTAMP_PARADOX",
                 severity="medium",
                 signal_class="corroborating",

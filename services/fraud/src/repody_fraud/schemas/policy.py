@@ -1,13 +1,10 @@
-"""Document types and the recorded decision of a scan."""
+"""Document types and the version of the review rule."""
 
 import re
 import unicodedata
 from typing import Literal, get_args
 
-from pydantic import BaseModel, Field
-
 DocumentType = Literal["invoice", "bank_statement", "payslip", "identity_doc", "generic"]
-DecisionBand = Literal["auto_pass", "four_eyes_review", "short_circuit_reject"]
 
 # Bumped whenever the checks or the review rule change, so a decision can be traced to them.
 POLICY_VERSION = "2026.12-lean-v1"
@@ -26,16 +23,6 @@ _ALIASES: dict[str, DocumentType] = {
     "passport": "identity_doc",
     "passeport": "identity_doc",
 }
-
-
-class ScoreBreakdown(BaseModel):
-    """Why a scan was or wasn't sent to review, kept with the analysis for traceability."""
-
-    policy_version: str = POLICY_VERSION
-    document_type: DocumentType = "generic"
-    decision_band: DecisionBand = "auto_pass"
-    review_codes: list[str] = Field(default_factory=list)
-    final_score: int = Field(default=0, ge=0, le=100)
 
 
 def resolve_document_type(raw: str | None) -> DocumentType:

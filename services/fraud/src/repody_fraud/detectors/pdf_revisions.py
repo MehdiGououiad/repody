@@ -210,7 +210,6 @@ def _text_change_finding(
     amounts = any(c["amount_or_id"] for c in changes)
     return FraudFinding(
         detector="pdf_revisions",
-        tier=1,
         code="PDF_REVISION_AMOUNT_ALTERED" if amounts else "PDF_REVISION_TEXT_ALTERED",
         severity="high",
         signal_class="corroborating",
@@ -240,7 +239,6 @@ def _text_change_finding(
 def _unreadable_revision_finding(unreadable_revs: list[int], total: int) -> FraudFinding:
     return FraudFinding(
         detector="pdf_revisions",
-        tier=1,
         code="PDF_REVISION_UNREADABLE",
         severity="medium",
         signal_class="contextual",
@@ -262,7 +260,6 @@ def _unreadable_revision_finding(unreadable_revs: list[int], total: int) -> Frau
 def _updates_finding(total: int) -> FraudFinding:
     return FraudFinding(
         detector="pdf_revisions",
-        tier=1,
         code="PDF_INCREMENTAL_UPDATES",
         severity="low",
         signal_class="contextual",

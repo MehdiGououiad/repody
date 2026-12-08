@@ -531,7 +531,7 @@ def build_pipeline_workflows(
         error_msg: str | None = None
         if result["status"] == "completed":
             status = "done"
-        elif result["status"] in ("short_circuited", "rejected"):
+        elif result["status"] == "rejected":
             status = "rejected"
         else:
             status = "failed"

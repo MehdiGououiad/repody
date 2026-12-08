@@ -133,7 +133,6 @@ def test_fraud_inspect_file_contract_round_trip() -> None:
 def test_fraud_finding_defaults_and_rich_fields() -> None:
     legacy_finding = FraudFinding(
         detector="pdf_structure",
-        tier=1,
         code="PDF_SUSPICIOUS_PRODUCER",
         severity="medium",
         title="Suspicious producer",
@@ -147,7 +146,6 @@ def test_fraud_finding_defaults_and_rich_fields() -> None:
 
     rich_finding = FraudFinding(
         detector="pdf_visual",
-        tier=1,
         code="PDF_TEXT_COVERED",
         severity="high",
         title="Opaque shape covers earlier text",

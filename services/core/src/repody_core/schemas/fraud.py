@@ -36,7 +36,6 @@ class FraudAnalysisSummary(BaseModel):
     risk_score: int = Field(ge=0, le=100)
     severity: FraudSeverity
     findings_count: int = Field(default=0, ge=0)
-    short_circuit_recommended: bool = False
     requires_four_eyes: bool = False
     artifact_count: int = Field(default=0, ge=0)
     document_type: str = "generic"
@@ -64,7 +63,6 @@ class FraudAnalysisDetail(BaseModel):
     mode: FraudAnalysisMode
     risk_score: int = Field(ge=0, le=100)
     severity: FraudSeverity
-    short_circuit_recommended: bool = False
     requires_four_eyes: bool = False
     findings: list[FraudFinding] = Field(default_factory=list)
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)

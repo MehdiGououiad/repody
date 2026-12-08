@@ -298,7 +298,6 @@ export function NewPipelineDrawer({
       if (hasFraud && enableFraudPre) {
         stages.push({
           kind: "fraud_pre_check",
-          short_circuit_on_critical: true,
           document_type: "generic",
         });
       }
