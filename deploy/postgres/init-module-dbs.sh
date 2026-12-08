@@ -1,6 +1,6 @@
 #!/bin/sh
 # Provisions isolated logical databases and least-privilege roles on first initialization of an
-# empty Postgres 18 data volume:
+# empty Postgres 19 data volume:
 #   - repody_core_migrator (DDL owner of repody_core, runs Alembic migrations)
 #   - repody_core_app      (DML-only runtime role with NOBYPASSRLS for FORCE ROW LEVEL SECURITY)
 #   - hatchet              (Hatchet Lite durable workflow engine)
