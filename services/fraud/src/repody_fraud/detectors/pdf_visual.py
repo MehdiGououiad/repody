@@ -119,8 +119,8 @@ def _is_opaque_filled_path(
 
 def _inspect_page_objects(
     page: pdfium.PdfPage, page_number: int
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return covered-text hits and hidden-text hits for a single page."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Return covered-text hits, hidden-text hits, and whether every object on the page was read."""
     width, height = page.get_size()
     page_area = max(1.0, width * height)
     seen_texts: list[_TextRecord] = []
@@ -128,10 +128,12 @@ def _inspect_page_objects(
     covered_hits: list[dict[str, Any]] = []
     covered_indices: set[int] = set()
     has_full_page_image = False
+    complete = True
 
     with closing(page.get_textpage()) as textpage:
         for count, obj in enumerate(page.get_objects(max_depth=4)):
             if count >= _MAX_OBJECTS_PER_PAGE:
+                complete = False
                 break
             try:
                 bounds = obj.get_bounds()
@@ -212,7 +214,24 @@ def _inspect_page_objects(
                     "bbox": list(_norm_bbox(rec.bounds, width, height)),
                 }
             )
-    return covered_hits, hidden_hits
+    return covered_hits, hidden_hits, complete
+
+
+def _not_fully_inspected(detail: str, pages: list[int]) -> FraudFinding:
+    # Same code as scoring.INCOMPLETE_COVERAGE (detectors don't import the app layer): sends the
+    # document to review instead of letting padding or a parse error pass it unchecked.
+    return FraudFinding(
+        detector="pdf_visual",
+        tier=1,
+        code="INCOMPLETE_PAGE_COVERAGE",
+        severity="low",
+        signal_class="contextual",
+        signal_family="scan_coverage",
+        title="Not fully inspected",
+        detail=detail,
+        page=pages[0] if pages else None,
+        evidence_data={"pages": pages[:20]},
+    )
 
 
 def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
@@ -221,17 +240,28 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
         return []
     covered_all: list[dict[str, Any]] = []
     hidden_all: list[dict[str, Any]] = []
+    capped_pages: list[int] = []
     try:
         with PDFIUM_LOCK, closing(pdfium.PdfDocument(data)) as doc:
             for index in range(min(len(doc), max_pages)):
                 with closing(doc[index]) as page:
-                    covered, hidden = _inspect_page_objects(page, index + 1)
+                    covered, hidden, complete = _inspect_page_objects(page, index + 1)
                     covered_all.extend(covered)
                     hidden_all.extend(hidden)
-    except (pdfium.PdfiumError, ValueError, RuntimeError):
-        return []
+                    if not complete:
+                        capped_pages.append(index + 1)
+    except (pdfium.PdfiumError, ValueError, RuntimeError) as exc:
+        return [_not_fully_inspected(f"The visual check could not read the PDF: {exc}", [])]
 
     findings: list[FraudFinding] = []
+    if capped_pages:
+        findings.append(
+            _not_fully_inspected(
+                f"Page {capped_pages[0]} has more than {_MAX_OBJECTS_PER_PAGE:,} drawing objects; "
+                "the visual check stopped there.",
+                capped_pages,
+            )
+        )
     if covered_all:
         first = covered_all[0]
         findings.append(

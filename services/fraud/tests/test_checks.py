@@ -324,3 +324,17 @@ def test_stream_keyword_inside_a_string_cannot_hide_an_edited_revision() -> None
     assert len(ends) == 2
     codes = {f.code for f in analyze_pdf_revisions(data, ends, max_pages=10)}
     assert "PDF_REVISION_AMOUNT_ALTERED" in codes
+
+
+def test_padding_a_page_past_the_object_cap_sends_it_to_review() -> None:
+    # Audit 2026-12-08 (fraud F3): 5,000 tiny paths before a whiteout used to stop the visual
+    # check silently, and the document auto-passed.
+    pad = b"".join(b"0 0 0 RG 1 1 m 1 1 l S " for _ in range(5000))
+    data = text_pdf(
+        b"BT /F1 12 Tf 72 720 Td (INVOICE TOTAL 120.00) Tj ET "
+        + pad
+        + b" q 1 1 1 rg 150 712 80 20 re f Q"
+    )
+    codes = [f.code for f in analyze_pdf_visual(data, max_pages=10)]
+    assert "INCOMPLETE_PAGE_COVERAGE" in codes
+    assert "INCOMPLETE_PAGE_COVERAGE" in NOT_INSPECTED
