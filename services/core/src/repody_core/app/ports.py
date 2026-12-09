@@ -28,7 +28,6 @@ from repody_core.schemas.cases import (
     CaseResponse,
     CaseStatus,
     CreateCaseRequest,
-    FileReuse,
     PipelineStatus,
 )
 from repody_core.schemas.credits import AccountUsage, CreditGrant, CreditGrantRequest
@@ -147,10 +146,6 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
     ) -> CaseResponse: ...
 
     async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None: ...
-
-    async def find_reused_source_files(
-        self, case_id: str, *, account_id: str | None, max_cases: int = 10
-    ) -> list[FileReuse]: ...
 
     async def get_artifact(
         self,

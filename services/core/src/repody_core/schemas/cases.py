@@ -97,14 +97,6 @@ class CaseResponse(BaseModel):
     artifacts: list[ArtifactResponse] = Field(default_factory=list)
 
 
-class FileReuse(BaseModel):
-    """A case's source file that other cases of the same account also hold (same SHA-256)."""
-
-    artifact_id: str
-    filename: str
-    other_case_ids: list[str]
-
-
 class CaseSummaryOut(BaseModel):
     """Lightweight case list row including latest Four-Eyes approval state."""
 
