@@ -163,6 +163,8 @@ def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout:
     for _ in range(RATE_LIMIT_WAITS):
         if response.status_code != 429:
             break
+        # Said aloud: these waits count in the sample's seconds, which are then not scan time.
+        print(f"{sample.id}: hourly scan limit reached; waiting a minute", file=sys.stderr)
         time.sleep(60)
         response = submit()
     accepted = checked(response, 202)
