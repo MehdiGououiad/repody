@@ -8,6 +8,7 @@ import pytest
 from hatchet_sdk import DesiredWorkerLabel, WorkerLabel
 from hatchet_sdk.exceptions import NonRetryableError
 from PIL import Image
+from structlog.testing import capture_logs
 
 from repody_common.contracts import (
     IDP_DOCUMENT_REFUSED_ERROR,
@@ -167,27 +168,32 @@ async def test_worker_maps_permanent_errors_to_non_retryable_and_keeps_5xx_retry
     storage = InMemoryReportStorage()
     monkeypatch.setattr(worker, "get_s3_storage", lambda: storage)
 
-    # Missing S3 object -> NonRetryableError
-    with pytest.raises(NonRetryableError):
+    # Missing S3 object -> NonRetryableError; the client's file, so nothing reported to Bugsink
+    with capture_logs() as logs, pytest.raises(NonRetryableError):
         await worker._run_extraction(payload)
+    assert not [e for e in logs if e["log_level"] == "error"]
 
-    # PermanentExtractionError -> NonRetryableError
+    # PermanentExtractionError -> NonRetryableError, reported (Hatchet logs it at info only)
     monkeypatch.setattr(
         worker,
         "extract_source_document",
         AsyncMock(side_effect=PermanentExtractionError("locked pdf")),
     )
-    with pytest.raises(NonRetryableError, match="locked pdf"):
+    with capture_logs() as logs, pytest.raises(NonRetryableError, match="locked pdf"):
         await worker._run_extraction(payload)
+    assert [e["event"] for e in logs if e["log_level"] == "error"] == [
+        "extraction_failed_permanently"
+    ]
 
-    # 4xx ModelRequestError -> NonRetryableError
+    # 4xx ModelRequestError -> NonRetryableError, reported
     monkeypatch.setattr(
         worker,
         "extract_source_document",
         AsyncMock(side_effect=ModelRequestError("bad request", pages_sent=0, non_retryable=True)),
     )
-    with pytest.raises(NonRetryableError, match="bad request"):
+    with capture_logs() as logs, pytest.raises(NonRetryableError, match="bad request"):
         await worker._run_extraction(payload)
+    assert [e["event"] for e in logs if e["log_level"] == "error"] == ["model_request_refused"]
 
     # 5xx/timeout ModelRequestError -> retryable (propagates ModelRequestError)
     monkeypatch.setattr(
