@@ -3,8 +3,6 @@ import type { Instrumentation } from "next";
 // Every route, and the proxy, runs on Node.js (Next 16): no edge configuration to load.
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { EventEmitter } = await import("node:events");
-    EventEmitter.defaultMaxListeners = 20;
     await import("./bugsink.server.config");
   }
 }
