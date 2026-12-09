@@ -97,7 +97,8 @@ function initialRowsForContext(
     rows.push({ id: "prefill-audit", key: "auditId", value: auditId });
   }
   if (rows.length === 0) {
-    rows.push({ id: "default-total", key: "invoice.total", value: "1000.00" });
+    // Blank: the placeholders show an example; a pre-filled value would go into real cases.
+    rows.push({ id: "first-field", key: "", value: "" });
   }
   return rows;
 }
