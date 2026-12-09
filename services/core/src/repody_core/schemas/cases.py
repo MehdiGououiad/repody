@@ -20,6 +20,7 @@ CaseStatus = Literal[
     "approved",
     "rejected",
     "failed",
+    "completed",  # its pipeline finished with no review to decide
 ]
 
 

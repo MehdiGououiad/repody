@@ -1568,7 +1568,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "open" | "in_progress" | "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "failed";
+            status: "open" | "in_progress" | "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "failed" | "completed";
             /** Created By */
             created_by: string;
             /**
@@ -1599,7 +1599,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "open" | "in_progress" | "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "failed";
+            status: "open" | "in_progress" | "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "failed" | "completed";
             /** Created By */
             created_by: string;
             /**
@@ -3357,7 +3357,7 @@ export interface operations {
     list_cases_v1_cases_get: {
         parameters: {
             query?: {
-                status?: ("open" | "in_progress" | "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "failed") | null;
+                status?: ("open" | "in_progress" | "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "failed" | "completed") | null;
                 q?: string | null;
                 limit?: number;
                 offset?: number;

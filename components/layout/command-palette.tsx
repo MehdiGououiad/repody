@@ -63,7 +63,7 @@ function severityGlyph(severity: FraudSeverity) {
 }
 
 function caseGlyph(status: CoreCaseListItem["status"]) {
-  if (status === "approved") return "passed" as const;
+  if (status === "approved" || status === "completed") return "passed" as const;
   if (status === "rejected" || status === "failed") return "failed" as const;
   if (status === "waiting_maker" || status === "waiting_checker") return "warning" as const;
   if (status === "in_progress") return "running" as const;

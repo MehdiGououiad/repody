@@ -232,7 +232,8 @@
                     "waiting_checker",
                     "approved",
                     "rejected",
-                    "failed"
+                    "failed",
+                    "completed"
                   ],
                   "type": "string"
                 },
@@ -4763,7 +4764,8 @@
               "waiting_checker",
               "approved",
               "rejected",
-              "failed"
+              "failed",
+              "completed"
             ],
             "title": "Status"
           },
@@ -4840,7 +4842,8 @@
               "waiting_checker",
               "approved",
               "rejected",
-              "failed"
+              "failed",
+              "completed"
             ],
             "title": "Status"
           },

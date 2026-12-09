@@ -44,6 +44,7 @@
     "caseStatus": {
       "open": "Open",
       "in_progress": "In progress",
+      "completed": "Completed",
       "waiting_maker": "Pending Maker",
       "waiting_checker": "Waiting Checker",
       "approved": "Approved",
@@ -975,6 +976,7 @@
     "statusLabels": {
       "open": "Open",
       "in_progress": "In progress",
+      "completed": "Completed",
       "waiting_maker": "Waiting Maker",
       "waiting_checker": "Waiting Checker",
       "returned_to_maker": "Returned to Maker",
