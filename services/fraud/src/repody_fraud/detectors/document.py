@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import ctypes
 import io
 import math
 import re
 from contextlib import closing
 from dataclasses import dataclass, field
 from threading import Lock
+from typing import Any
 
 import pikepdf
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 import structlog
 from PIL import Image, ImageOps
 from pyhanko.pdf_utils.reader import PdfFileReader
@@ -27,6 +30,36 @@ _PREVIEW_PAGE_PIXELS = 4_000_000
 _PREVIEW_TOTAL_PIXELS = 24_000_000
 _WEBP_QUALITY = 80
 _STARTXREF_EOF_RE = re.compile(rb"startxref\s+(\d+)\s*%%EOF(?:\r\n|\r|\n)?")
+
+
+BBox = tuple[float, float, float, float]
+
+
+def _fraction(value: float, limit: float) -> float:
+    return round(min(1.0, max(0.0, value / limit)), 4) if limit > 0 else 0.0
+
+
+def norm_bbox(bounds: BBox, width: float, height: float) -> BBox:
+    """PDF bounds (left, bottom, right, top) as fractions of the page, from its top-left corner."""
+    left, bottom, right, top = bounds
+    return (
+        _fraction(left, width),
+        _fraction(height - top, height),
+        _fraction(right, width),
+        _fraction(height - bottom, height),
+    )
+
+
+def text_object_text(obj: Any, textpage: pdfium.PdfTextPage) -> str:
+    """The text a PDFium text object draws (``FPDFTextObj_GetText``: UTF-16LE ending in NUL)."""
+    nbytes = int(pdfium_c.FPDFTextObj_GetText(obj, textpage, None, 0))
+    if nbytes <= 2:
+        return ""
+    buf = ctypes.create_string_buffer(nbytes)
+    pdfium_c.FPDFTextObj_GetText(
+        obj, textpage, ctypes.cast(buf, ctypes.POINTER(ctypes.c_ushort)), nbytes
+    )
+    return buf.raw[: nbytes - 2].decode("utf-16-le", errors="replace").strip()
 
 
 class PageLimitExceededError(ValueError):

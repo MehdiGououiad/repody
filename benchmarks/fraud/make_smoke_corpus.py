@@ -1,10 +1,10 @@
 # ruff: noqa: T201 - a command-line generator reports the manifest path
 """Generate repeatable, fictional file-forensic specimens for the Fraud benchmark smoke partition.
 
-Covers 11 real file-forensic scenarios (4 genuine + 7 tampered/anomalous) matching Fraud Shield's
+Covers 12 real file-forensic scenarios (4 genuine + 8 tampered/anomalous) matching Fraud Shield's
 actual zero-ML detectors: PDF revisions (including >8 dummy revisions), PDF signatures (valid,
-modified-after-signing, AcroForm shadow attack), PDFium vector whiteout, hidden text, linearized
-PDFs, and Pillow image metadata/EXIF timestamp paradoxes.
+modified-after-signing, AcroForm shadow attack), PDFium vector whiteout, hidden text, a font
+embedded twice on a page, linearized PDFs, and Pillow image metadata/EXIF timestamp paradoxes.
 """
 
 import argparse
@@ -58,6 +58,31 @@ def _make_pdf_bytes(
         out = io.BytesIO()
         pdf.save(out, deterministic_id=True, linearize=linearize, compress_streams=False)
         return out.getvalue()
+
+
+def _font_subsets_pdf(lines: list[str], added: str) -> bytes:
+    """``lines`` in one subset of Helvetica, and ``added`` in a second subset, as an editor adds."""
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(595, 842))
+
+    def font(tag: str) -> pikepdf.Object:
+        return pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name(f"/{tag}+Helvetica"),
+            )
+        )
+
+    page.Resources = pikepdf.Dictionary(
+        Font=pikepdf.Dictionary(F1=font("ABCDEF"), F2=font("GHIJKL"))
+    )
+    drawn = [f"BT /F1 12 Tf 72 {760 - 20 * i} Td ({line}) Tj ET" for i, line in enumerate(lines)]
+    drawn.append(f"BT /F2 12 Tf 300 {760 - 20 * (len(lines) - 1)} Td ({added}) Tj ET")
+    page.Contents = pdf.make_stream(" ".join(drawn).encode())
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
 
 
 def _append_pdf_text(data: bytes, text_cmd: bytes) -> bytes:
@@ -378,6 +403,19 @@ def generate(root: Path) -> Path:
         variant="image_exif_paradox",
         label="fraud",
         expected_codes=["IMAGE_EDITOR_METADATA", "IMAGE_TIMESTAMP_PARADOX"],
+    )
+
+    # 12. Fraud: an amount drawn with a second subset of the page's font (context only)
+    (root / "inv-font-subsets.pdf").write_bytes(_font_subsets_pdf(invoice_lines[:-1], "9999.00"))
+    record(
+        "inv-font-subsets",
+        "inv-font-subsets.pdf",
+        group="inv-font-subsets",
+        document_type="invoice",
+        locale="en-GB",
+        variant="font_subsets",
+        label="fraud",
+        expected_codes=["PDF_FONT_SUBSETS_MIXED"],
     )
 
     # Remove temporary fixture signing material from corpus dir.

@@ -3,7 +3,8 @@
 Each file first passes intake (its type by its first bytes, encryption, JavaScript or attached
 files, page and pixel limits), then deterministic file checks run:
 - PDFs: signatures (pyHanko + AcroForm), edit history (PDFium), visual whiteout/hidden text
-  (PDFium), and metadata (DocInfo, bounded XMP, trailer ID).
+  (PDFium), fonts embedded twice on a page (PDFium), and metadata (DocInfo, bounded XMP,
+  trailer ID).
 - Images: Pillow EXIF/PNG/XMP metadata checks plus a coverage notice so a human reviews pixel
   authenticity.
 
@@ -44,6 +45,7 @@ from repody_fraud.detectors.intake import (
     file_finding,
     file_type,
 )
+from repody_fraud.detectors.pdf_fonts import analyze_pdf_fonts
 from repody_fraud.detectors.pdf_metadata import analyze_pdf_metadata
 from repody_fraud.detectors.pdf_revisions import analyze_pdf_revisions
 from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
@@ -127,6 +129,9 @@ def _inspect_document(
         ),
         *_run_detector_safely(
             "pdf_visual", doc, lambda: analyze_pdf_visual(doc.raw_bytes, max_pages=max_pages)
+        ),
+        *_run_detector_safely(
+            "pdf_fonts", doc, lambda: analyze_pdf_fonts(doc.raw_bytes, max_pages=max_pages)
         ),
         *_run_detector_safely(
             "pdf_metadata", doc, lambda: analyze_pdf_metadata(doc.raw_bytes, pdf=pdf)

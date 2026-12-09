@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pikepdf
 import pytest
-from conftest import append_text, sign, signing_cert, tampered_pdf, text_pdf
+from conftest import append_text, sign, signing_cert, subset_pdf, tampered_pdf, text_pdf
 from PIL import Image, PngImagePlugin
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 
@@ -15,6 +15,7 @@ from repody_fraud.app.scoring import NOT_INSPECTED, REVIEW_CODES, score_findings
 from repody_fraud.detectors import pdf_signatures
 from repody_fraud.detectors.document import extract_pdf_revision_ends
 from repody_fraud.detectors.image_metadata import analyze_image_metadata
+from repody_fraud.detectors.pdf_fonts import PDF_FONT_SUBSETS_MIXED, analyze_pdf_fonts
 from repody_fraud.detectors.pdf_metadata import analyze_pdf_metadata
 from repody_fraud.detectors.pdf_revisions import analyze_pdf_revisions
 from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
@@ -27,6 +28,7 @@ def _all_checks(data: bytes) -> list[str]:
         *analyze_pdf_signatures(data),
         *analyze_pdf_revisions(data, ends, max_pages=10),
         *analyze_pdf_visual(data, max_pages=10),
+        *analyze_pdf_fonts(data, max_pages=10),
         *analyze_pdf_metadata(data),
     ]
     return [f.code for f in findings]
@@ -291,6 +293,24 @@ def test_hidden_text_invisible_white_and_microfont_are_caught() -> None:
 
     micro = text_pdf(b"BT /F1 0.8 Tf 0 0 0 rg 72 700 Td (TINY 1234) Tj ET")
     assert any(f.code == "PDF_HIDDEN_TEXT" for f in analyze_pdf_visual(micro, max_pages=10))
+
+
+# Fonts: text drawn with a second subset of a font the page already embeds.
+
+
+def test_text_drawn_with_a_second_subset_of_a_font_is_context() -> None:
+    findings = analyze_pdf_fonts(subset_pdf("GHIJKL"), max_pages=10)
+    assert [f.code for f in findings] == [PDF_FONT_SUBSETS_MIXED]
+    finding = findings[0]
+    assert (finding.page, finding.severity) == (1, "low")
+    assert "9999.00" in finding.detail
+    assert finding.evidence_data is not None
+    assert finding.evidence_data["fonts"][0]["subsets"] == {"ABCDEF": 2, "GHIJKL": 1}
+    assert PDF_FONT_SUBSETS_MIXED not in REVIEW_CODES  # a person decides; it never routes alone
+
+
+def test_one_subset_per_font_is_not_a_finding() -> None:
+    assert analyze_pdf_fonts(subset_pdf("ABCDEF"), max_pages=10) == []
 
 
 # Zero-ML Pillow image metadata forensics.

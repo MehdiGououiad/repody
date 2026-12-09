@@ -88,7 +88,7 @@ def test_smoke_corpus_is_deterministic_passes_validation_and_hits_expected_codes
     corpus.validate_partitions(first_dir)
     labels = {sample.label for sample in corpus.samples}
     assert labels == {"genuine", "fraud"}
-    assert len(corpus.samples) == 11
+    assert len(corpus.samples) == 12
 
     # Verify per-code recall directly against repody_fraud's real file-forensic detectors.
     for sample in corpus.samples:

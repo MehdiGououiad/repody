@@ -21,13 +21,15 @@ For an isolated Compose project with a different web port, pass
 `REPODY_FRAUD_BENCHMARK_TOKEN` environment variable supplies a tester token when targeting an
 authenticated Core API directly.
 
-The fictional smoke corpus contains 11 repeatable file-forensic specimens (4 genuine and 7
+The fictional smoke corpus contains 12 repeatable file-forensic specimens (4 genuine and 8
 tampered/anomalous): clean digital, linearized, and signed PDFs; a clean JPEG scan; single-revision
 vector whiteout (`PDF_TEXT_COVERED`); incremental amount edits including edits hidden behind 10
 dummy saves (`PDF_REVISION_AMOUNT_ALTERED`); post-signing modifications
 (`PDF_SIG_MODIFIED_AFTER_SIGNING`); AcroForm value-vs-appearance shadow attacks
 (`PDF_SIG_SHADOW_ATTACK`); hidden text (`PDF_HIDDEN_TEXT`); and EXIF editor/timestamp paradoxes
-(`IMAGE_EDITOR_METADATA`, `IMAGE_TIMESTAMP_PARADOX`).
+(`IMAGE_EDITOR_METADATA`, `IMAGE_TIMESTAMP_PARADOX`); and an amount drawn with a second subset of the
+page's font (`PDF_FONT_SUBSETS_MIXED`, context only: it does not route the file to review, so the
+decision benchmark counts it as fraud passed without review).
 
 Use these specimens to verify per-code recall and report paths. Fraud Shield never auto-rejects a
 document; flagged files and images go to Four-Eyes review. Use the held-out corpus below to

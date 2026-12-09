@@ -15,7 +15,7 @@ from typing import Any
 import pypdfium2 as pdfium
 
 from repody_common.contracts import FraudFinding
-from repody_fraud.detectors.document import PDFIUM_LOCK
+from repody_fraud.detectors.document import PDFIUM_LOCK, BBox, norm_bbox
 
 # Amounts, IBAN-like identifiers and numbers of three or more digits.
 _AMOUNT_OR_ID_RE = re.compile(
@@ -28,11 +28,6 @@ _MAX_CHARS_PER_PAGE = 50_000
 
 # Token text and its (start_char, end_char) index range inside the page's textpage.
 WordSpan = tuple[str, int, int]
-BBox = tuple[float, float, float, float]
-
-
-def _clamp(value: float, limit: float) -> float:
-    return round(min(1.0, max(0.0, value / limit)), 4) if limit > 0 else 0.0
 
 
 def _extract_page_word_spans(page: pdfium.PdfPage) -> list[WordSpan]:
@@ -110,11 +105,8 @@ def _lookup_bboxes(
                                 if c_top > top:
                                     top = c_top
                             if left <= right and bottom <= top:
-                                resolved[(page_idx, start, end)] = (
-                                    _clamp(left, width),
-                                    _clamp(height - top, height),
-                                    _clamp(right, width),
-                                    _clamp(height - bottom, height),
+                                resolved[(page_idx, start, end)] = norm_bbox(
+                                    (left, bottom, right, top), width, height
                                 )
                             else:
                                 resolved[(page_idx, start, end)] = (0.0, 0.0, 0.0, 0.0)

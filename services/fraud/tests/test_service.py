@@ -1,6 +1,6 @@
 """Fraud single-file use cases: nothing is rejected automatically; edits and images go to review."""
 
-from conftest import InMemoryStorage, png_bytes, source, tampered_pdf, text_pdf
+from conftest import InMemoryStorage, png_bytes, source, subset_pdf, tampered_pdf, text_pdf
 
 from repody_common.contracts import FraudInspectFileInput
 from repody_fraud.app.service import FraudService
@@ -33,6 +33,15 @@ async def test_a_genuine_pdf_passes_with_its_webp_preview(
     assert out.page_count == 1
     assert [a.kind for a in out.previews] == ["page_preview"]
     assert out.previews[0].mime_type == "image/webp"
+
+
+async def test_a_font_embedded_twice_is_shown_without_routing_to_review(
+    service: FraudService, storage: InMemoryStorage
+) -> None:
+    out = await service.inspect(_input(storage, subset_pdf("GHIJKL")))
+    assert [f.code for f in out.findings] == ["PDF_FONT_SUBSETS_MIXED"]
+    assert out.requires_review is False
+    assert out.review_codes == []
 
 
 async def test_an_edited_pdf_goes_to_review(

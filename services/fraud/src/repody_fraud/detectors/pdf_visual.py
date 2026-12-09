@@ -11,7 +11,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as raw
 
 from repody_common.contracts import FraudFinding
-from repody_fraud.detectors.document import PDFIUM_LOCK
+from repody_fraud.detectors.document import PDFIUM_LOCK, norm_bbox, text_object_text
 
 _MAX_OBJECTS_PER_PAGE = 5_000
 _MIN_OPAQUE_ALPHA = 230
@@ -48,22 +48,6 @@ class _TextRecord:
     fill_rgba: tuple[int, int, int, int] | None
 
 
-def _clamp(value: float, limit: float) -> float:
-    return round(min(1.0, max(0.0, value / limit)), 4) if limit > 0 else 0.0
-
-
-def _norm_bbox(
-    bounds: tuple[float, float, float, float], width: float, height: float
-) -> tuple[float, float, float, float]:
-    left, bottom, right, top = bounds
-    return (
-        _clamp(left, width),
-        _clamp(height - top, height),
-        _clamp(right, width),
-        _clamp(height - bottom, height),
-    )
-
-
 def _read_fill_rgba(obj: Any) -> tuple[int, int, int, int] | None:
     r, g, b, a = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
     ok = raw.FPDFPageObj_GetFillColor(
@@ -72,17 +56,6 @@ def _read_fill_rgba(obj: Any) -> tuple[int, int, int, int] | None:
     if not ok:
         return None
     return (int(r.value), int(g.value), int(b.value), int(a.value))
-
-
-def _read_text(obj: Any, textpage: pdfium.PdfTextPage) -> str:
-    nbytes = int(raw.FPDFTextObj_GetText(obj, textpage, None, 0))
-    if nbytes <= 2:
-        return ""
-    buf = ctypes.create_string_buffer(nbytes)
-    raw.FPDFTextObj_GetText(
-        obj, textpage, ctypes.cast(buf, ctypes.POINTER(ctypes.c_ushort)), nbytes
-    )
-    return buf.raw[: nbytes - 2].decode("utf-16-le", errors="replace").strip()
 
 
 def _has_alnum(text: str, *, minimum: int = 2) -> bool:
@@ -162,7 +135,7 @@ def _annotations_over_text(
                         {
                             "page": page_number,
                             "covered_text": rec.text[:80],
-                            "bbox": list(_norm_bbox(rec.bounds, width, height)),
+                            "bbox": list(norm_bbox(rec.bounds, width, height)),
                         }
                     )
                     break
@@ -202,7 +175,7 @@ def _inspect_page_objects(
                 continue
 
             if obj_type == raw.FPDF_PAGEOBJ_TEXT:
-                text = _read_text(obj, textpage)
+                text = text_object_text(obj, textpage)
                 if not _has_alnum(text):
                     continue
                 font_size = ctypes.c_float()
@@ -237,7 +210,7 @@ def _inspect_page_objects(
                                 {
                                     "page": page_number,
                                     "covered_text": rec.text[:80],
-                                    "bbox": list(_norm_bbox(rec.bounds, width, height)),
+                                    "bbox": list(norm_bbox(rec.bounds, width, height)),
                                 }
                             )
 
@@ -265,7 +238,7 @@ def _inspect_page_objects(
                     "reason": reason,
                     "text": rec.text[:80],
                     "font_size": round(rec.font_size, 2),
-                    "bbox": list(_norm_bbox(rec.bounds, width, height)),
+                    "bbox": list(norm_bbox(rec.bounds, width, height)),
                 }
             )
     annotation_hits = _annotations_over_text(page, page_number, seen_texts)
