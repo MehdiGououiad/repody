@@ -142,7 +142,7 @@ class Artifact(Base):
     kind: Mapped[ArtifactKind] = mapped_column(default="source_document")
     storage_key: Mapped[str]
     bucket: Mapped[str | None]
-    sha256: Mapped[str]
+    sha256: Mapped[str] = mapped_column(index=True)  # the same file in another case
     mime_type: Mapped[str]
     byte_size: Mapped[int] = mapped_column(BigInteger, default=0)
     position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from repody_common.contracts import FraudSeverity
+from repody_common.contracts import FraudFinding, FraudSeverity
 from repody_common.ports import EntitlementProvider
 from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_core.app import cases as app_cases
@@ -15,7 +15,7 @@ from repody_core.domain.errors import (
     ForbiddenError,
     NotFoundError,
 )
-from repody_core.schemas.cases import CreateCaseRequest
+from repody_core.schemas.cases import CreateCaseRequest, FileReuse
 from repody_core.schemas.fraud import (
     FraudAnalysisDetail,
     FraudAnalysisListResponse,
@@ -186,16 +186,48 @@ async def list_fraud_analyses(
     )
 
 
+FILE_REUSED_IN_OTHER_CASE = "FILE_REUSED_IN_OTHER_CASE"
+
+
+def _file_reuse_finding(reuse: FileReuse) -> FraudFinding:
+    count = len(reuse.other_case_ids)
+    return FraudFinding(
+        detector="core_file_reuse",
+        code=FILE_REUSED_IN_OTHER_CASE,
+        severity="medium",
+        signal_class="corroborating",
+        signal_family="file_reuse",
+        confidence=1.0,
+        title="Same file in another case",
+        detail=(
+            f"{reuse.filename} was also submitted in {count} other case"
+            f"{'' if count == 1 else 's'} of this account: {', '.join(reuse.other_case_ids)}."
+        ),
+        source_artifact_id=reuse.artifact_id,
+        evidence_data={"kind": "file_reuse", "other_case_ids": reuse.other_case_ids},
+    )
+
+
 async def get_fraud_analysis(
     store: CoreStore,
     *,
     analysis_id: str,
     account_id: str | None,
 ) -> FraudAnalysisDetail:
+    """The stored analysis, plus a finding for each file other cases of its account also hold.
+
+    Reuse is read when the analysis is, so a file submitted again later shows on both cases.
+    Fraud keeps no state (ADR 015), so this cross-case check is Core's.
+    """
     detail = await store.get_fraud_analysis(analysis_id, account=account_id)
     if detail is None:
         raise NotFoundError(f"Analysis {analysis_id} was not found.")
-    return detail
+    reused = await store.find_reused_source_files(detail.case_id, account_id=detail.account_id)
+    if not reused:
+        return detail
+    return detail.model_copy(
+        update={"findings": [*detail.findings, *(_file_reuse_finding(r) for r in reused)]}
+    )
 
 
 async def get_fraud_artifact_bytes(

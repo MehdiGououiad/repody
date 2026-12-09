@@ -3,9 +3,9 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from repody_common.ids import new_id
 from repody_core.infra.models import ApprovalTask, Artifact, Case
@@ -18,6 +18,7 @@ from repody_core.schemas.cases import (
     CaseStatus,
     CaseSummaryOut,
     CreateCaseRequest,
+    FileReuse,
 )
 
 
@@ -86,6 +87,45 @@ class CasesRepo:
             stmt = stmt.where(Case.account_id == account)
         case = await self._session.scalar(stmt)
         return CaseResponse.model_validate(case) if case else None
+
+    async def find_reused_source_files(
+        self, case_id: str, *, account_id: str | None, max_cases: int = 10
+    ) -> list[FileReuse]:
+        """This case's source files that other cases of ``account_id`` hold too, newest first."""
+        other_file = aliased(Artifact)
+        other_case = aliased(Case)
+        rows = await self._session.execute(
+            select(Artifact.id, Artifact.storage_key, other_file.case_id)
+            .join(
+                other_file,
+                and_(
+                    other_file.sha256 == Artifact.sha256,
+                    other_file.case_id != Artifact.case_id,
+                    other_file.kind == "source_document",
+                ),
+            )
+            .join(other_case, other_case.id == other_file.case_id)
+            .where(
+                Artifact.case_id == case_id,
+                Artifact.kind == "source_document",
+                # The analysed case's account, whoever reads it: never a match across tenants.
+                other_case.account_id.is_not_distinct_from(account_id),
+            )
+            .order_by(Artifact.position, other_case.created_at.desc(), other_case.id)
+        )
+        reused: dict[str, FileReuse] = {}
+        for artifact_id, storage_key, other_case_id in rows:
+            item = reused.setdefault(
+                artifact_id,
+                FileReuse(
+                    artifact_id=artifact_id,
+                    filename=storage_key.rsplit("/", 1)[-1],
+                    other_case_ids=[],
+                ),
+            )
+            if other_case_id not in item.other_case_ids and len(item.other_case_ids) < max_cases:
+                item.other_case_ids.append(other_case_id)
+        return list(reused.values())
 
     async def get_artifact(
         self,
