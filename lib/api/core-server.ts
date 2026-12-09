@@ -1,23 +1,14 @@
 import "server-only";
 
 import { redirect, unstable_rethrow } from "next/navigation";
-import createClient from "openapi-fetch";
 import { cache } from "react";
 import { ApiError } from "@/lib/api/api-error";
-import { coreOrigin } from "@/lib/api/backend-origin";
-import type { paths } from "@/lib/api/generated/core-schema";
+import { getCreditUsage } from "@/lib/api/generated/core/credits/credits";
+import { getActor } from "@/lib/api/generated/core/platform/platform";
 import { verifySession } from "@/lib/auth/dal";
 import type { Access, AccessCredits, Actor, Permission } from "@/lib/types";
 
 const LOW_BALANCE_THRESHOLD = 20;
-
-function createCoreServerClient(token: string | null) {
-  return createClient<paths>({
-    baseUrl: coreOrigin(),
-    cache: "no-store",
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  });
-}
 
 /**
  * Request options for a generated Core call from a Server Component: the session's token and a
@@ -47,38 +38,10 @@ export async function readOrNull<T>(request: Promise<T>): Promise<T | null> {
   }
 }
 
-/**
- * Server-side Core API reader for App Router Server Components:
- * - Returns `null` on `404` or `403`.
- * - Redirects to `/logout` when the session token is rejected (`401`).
- * - Throws `ApiError` on `5xx` or unexpected failures so route `error.tsx` renders cleanly.
- */
-export async function fetchCoreServer<T>(
-  path: string,
-  options?: { token?: string | null; timeoutMs?: number },
-): Promise<T | null> {
-  const token = options?.token !== undefined ? options.token : await verifySession();
-  const response = await fetch(`${coreOrigin()}${path}`, {
-    cache: "no-store",
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    signal: AbortSignal.timeout(options?.timeoutMs ?? 5_000),
-  });
-  if (response.status === 401) {
-    redirect("/logout");
-  }
-  if (response.status === 404 || response.status === 403) {
-    return null;
-  }
-  if (!response.ok) {
-    throw new ApiError(`Core request failed (${response.status})`, response.status);
-  }
-  return (await response.json()) as T;
-}
-
 /** Authenticated Core actor capabilities (`GET /v1/platform/me`), memoized per render pass. */
 export const fetchCoreActor = cache(async (): Promise<Actor | null> => {
   try {
-    return await fetchCoreServer<Actor>("/v1/platform/me");
+    return await readOrNull(getActor(await coreServerRequest()));
   } catch (error) {
     unstable_rethrow(error);
     return null;
@@ -90,26 +53,18 @@ export const fetchCoreCredits = cache(async (): Promise<AccessCredits | null> =>
   const actor = await fetchCoreActor();
   if (!actor || actor.can_manage_clients) return null;
   try {
-    const token = await verifySession();
-    const client = createCoreServerClient(token);
-    const { data, response } = await client.GET("/v1/credits/usage", {
-      params: { query: { limit: 1, offset: 0 } },
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (response.status === 401) redirect("/logout");
-    if (!response.ok || !data?.accounts.length) return null;
-    const account = data.accounts[0];
-    if (!account || !account.account_id) return null;
-    const balance = account.balance ?? 0;
-    const held = account.held ?? 0;
-    const available = account.available ?? 0;
+    const usage = await readOrNull(
+      getCreditUsage({ limit: 1, offset: 0 }, await coreServerRequest()),
+    );
+    const account = usage?.accounts[0];
+    if (!account?.account_id) return null;
     return {
       accountId: account.account_id,
-      balance,
-      held,
-      available,
-      pagesCharged: account.pages_charged ?? 0,
-      low: available <= LOW_BALANCE_THRESHOLD,
+      balance: account.balance,
+      held: account.held,
+      available: account.available,
+      pagesCharged: account.pages_charged,
+      low: account.available <= LOW_BALANCE_THRESHOLD,
     };
   } catch (error) {
     unstable_rethrow(error);
@@ -134,8 +89,8 @@ export const fetchCoreAccess = cache(async (): Promise<Access> => {
 });
 
 export async function requireCoreAdmin(): Promise<void> {
-  // Call fetchCoreServer directly so 5xx Core outages bubble to error.tsx instead of /unauthorized.
-  const actor = await fetchCoreServer<Actor>("/v1/platform/me");
+  // Not fetchCoreActor: a Core outage (5xx) must reach error.tsx, not /unauthorized.
+  const actor = await readOrNull(getActor(await coreServerRequest()));
   if (!actor?.can_manage_clients) {
     redirect("/unauthorized");
   }

@@ -1,4 +1,4 @@
-import { coreOrigin } from "@/lib/api/backend-origin";
+import { getAvailableModules } from "@/lib/api/generated/core/platform/platform";
 import type { EntitlementState, ModuleId } from "./entitlements";
 import { parseEnvModules } from "./manifests";
 
@@ -14,16 +14,10 @@ export function isModuleInstalled(module: ModuleId): boolean {
   return config === undefined || parseEnvModules(config).includes(module);
 }
 
-async function readAvailability(origin: string): Promise<Availability | null> {
+async function readAvailability(): Promise<Availability | null> {
   try {
-    const response = await fetch(`${origin}/v1/platform/modules`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(2_500),
-    });
-    if (response.ok) {
-      const state = (await response.json()) as Availability;
-      return { ...state, modules: state.modules.filter(isModuleInstalled) };
-    }
+    const state = await getAvailableModules({ signal: AbortSignal.timeout(2_500) });
+    return { ...state, modules: state.modules.filter(isModuleInstalled) };
   } catch {
     // Core is authoritative for module licenses.
   }
@@ -31,10 +25,9 @@ async function readAvailability(origin: string): Promise<Availability | null> {
 }
 
 export function moduleAvailability(): Promise<Availability> {
-  const origin = coreOrigin();
   const now = Date.now();
   if (snapshot && snapshot.expiresAt > now) return Promise.resolve(snapshot.value);
-  refreshing ??= readAvailability(origin).then((fresh) => {
+  refreshing ??= readAvailability().then((fresh) => {
     const fetchedAt = Date.now();
     if (fresh) {
       snapshot = { value: fresh, expiresAt: fetchedAt + refreshInterval, fetchedAt };
