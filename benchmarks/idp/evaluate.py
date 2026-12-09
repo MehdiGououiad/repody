@@ -349,7 +349,11 @@ def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _caught(samples: list[dict[str, Any]], arithmetic_error: bool) -> dict[str, Any]:
     group = [
-        s for s in samples if bool(s.get("arithmetic_error")) == arithmetic_error and "rules" in s
+        s
+        for s in samples
+        if bool(s.get("arithmetic_error")) == arithmetic_error
+        and "rules" in s
+        and not s.get("total_adjusted")  # discount or shipping: total = subtotal + tax fails
     ]
     n = sum(1 for s in group if "failed" in s["rules"].values())
     return {"count": n, "of": len(group), "rate": round(n / len(group), 4) if group else None}
@@ -393,6 +397,7 @@ def main() -> int:
         def task(sample: dict[str, Any]) -> dict[str, Any]:
             base = {k: sample[k] for k in ("id", "set", "workflow", "locale", "variant")}
             base["arithmetic_error"] = sample.get("arithmetic_error", False)
+            base["total_adjusted"] = sample.get("total_adjusted", False)
             try:
                 result = run_one(
                     api,

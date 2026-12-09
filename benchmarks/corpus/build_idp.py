@@ -74,10 +74,14 @@ def arabic_latin() -> list[dict[str, Any]]:
         "degradation_tier",
         "numeral_body",
         "canonical",
+        "boxes",
     ]
     samples = []
     for row in pq.read_table(folder / "test.parquet", columns=columns).to_pylist():
         doc = json.loads(row["canonical"])
+        drawn = {
+            json.loads(line).get("field") for line in row["boxes"].splitlines() if line.strip()
+        }
         data = row["image"]["bytes"]
         seller, buyer, totals = (
             doc.get("seller") or {},
@@ -99,14 +103,22 @@ def arabic_latin() -> list[dict[str, Any]]:
             "total": _vr(totals.get("grand_total")),
             "line_items": [
                 {
-                    "description": _vr(line.get("description")),
-                    "quantity": _vr(line.get("quantity")),
-                    "unit_price": _vr(line.get("unit_price")),
-                    "line_total": _vr(line.get("line_total")),
+                    key: _vr(line.get(key))
+                    for key in ("description", "quantity", "unit_price", "line_total")
+                    if f"line_items[{i}].{key}" in drawn
                 }
-                for line in doc.get("line_items") or []
+                for i, line in enumerate(doc.get("line_items") or [])
+                if f"line_items[{i}].description" in drawn
             ],
         }
+        # The canonical record lists fields some templates never print (a receipt has no
+        # due date or IBAN): score only what the page shows. Currency has no box; it is
+        # printed as a symbol or code next to the amounts.
+        shown = {"due_date": "dates.due", "seller_iban": "seller.iban", "buyer_name": "buyer.name",
+                 "seller_tax_id": "seller.tax_id", "issue_date": "dates.issue"}  # fmt: skip
+        for key, box in shown.items():
+            if box not in drawn:
+                expected.pop(key, None)
         samples.append(
             {
                 "id": f"ali-{row['sample_id']}",
@@ -116,6 +128,8 @@ def arabic_latin() -> list[dict[str, Any]]:
                 "locale": row["primary_lang"],
                 "variant": f"{row['degradation_tier']}/{row['numeral_body'].lower()}",
                 "expected": {k: v for k, v in expected.items() if v},
+                # total = subtotal + tax does not hold with a discount or shipping line
+                "total_adjusted": bool({"totals.discount_total", "totals.shipping"} & drawn),
             }
         )
     return samples
