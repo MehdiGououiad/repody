@@ -17,7 +17,7 @@ root_package = "repody_rules"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Rules are a pure package: no I/O, database, web framework or queue (ADR 015)"
+name = "Rules are a pure package: no I/O, database, web framework or queue (ADR 005)"
 type = "forbidden"
 source_modules = ["repody_rules"]
 forbidden_modules = [

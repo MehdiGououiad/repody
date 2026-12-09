@@ -44,7 +44,7 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "IDP is a stateless worker: no HTTP API, no database (ADR 014, ADR 015)"
+name = "IDP is a stateless worker: no HTTP API, no database (ADR 002)"
 type = "forbidden"
 source_modules = ["repody_idp"]
 forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "asyncpg", "alembic", "psycopg"]
