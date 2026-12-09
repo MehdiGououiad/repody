@@ -13,6 +13,7 @@
 | Understand Fraud Shield and its validation roadmap             | [FRAUD.md](./FRAUD.md)                                                                                                  |
 | Document extraction / VLM / OCR                                | [EXTRACTION.md](./EXTRACTION.md)                                                                                        |
 | Test the platform end to end (corpus, IDP, Fraud, abuse, load) | [TEST-PLAN.md](./TEST-PLAN.md)                                                                                          |
+| Test the platform as its users live it (personas, UI, UX)      | [TEST-PLAN-UX.md](./TEST-PLAN-UX.md)                                                                                    |
 | Run, workflow and builder states (state machines)              | [LIFECYCLES.md](./LIFECYCLES.md)                                                                                        |
 | Backend, tests, scripts                                        | [DEVELOPMENT.md](./DEVELOPMENT.md)                                                                                      |
 | Code quality review gate                                       | [CODE-QUALITY.md](./CODE-QUALITY.md)                                                                                    |
