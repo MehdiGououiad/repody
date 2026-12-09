@@ -16,7 +16,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # Upgrade Debian security packages, install jemalloc (returns PDF/image render memory to the OS),
 # and remove base-image pip (vendored setuptools/msgpack).
-ARG APT_SECURITY_EPOCH=2026-12-06
+ARG APT_SECURITY_EPOCH=2026-12-09
 RUN : "${APT_SECURITY_EPOCH}" \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
