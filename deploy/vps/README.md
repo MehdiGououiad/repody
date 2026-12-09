@@ -588,6 +588,8 @@ email alerts unless Bugsink gets an SMTP server (`EMAIL_HOST`, …): open its pa
    ```
    Put the printed DSN in `.env` as `BUGSINK_DSN`, with `https://<ERRORS_HOST>` replaced by
    `http://bugsink:8000` (`http://<key>@bugsink:8000/1`), and run `up -d --wait` again.
+   From then on, each deploy's `bugsink-project` recreates that project from `BUGSINK_DSN` if
+   Bugsink's database lost it, and the smoke test fails if Bugsink refuses a report.
 5. Sign in at `https://<ERRORS_HOST>` as `REPODY_ADMIN_EMAIL` with `BUGSINK_ADMIN_PASSWORD`.
 
 ## Operating it
