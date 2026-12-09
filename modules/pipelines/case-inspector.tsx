@@ -31,13 +31,15 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { cn, formatBytes } from "@/lib/utils";
+import { createApproval, getApproval } from "@/lib/api/generated/core/approvals/approvals";
 import {
-  createApproval,
-  fetchApproval,
-  fetchCaseAuditEvents,
-  fetchCasePipeline,
+  getListAuditEventsQueryKey,
+  getListAuditEventsQueryOptions,
   verifyAuditChain,
-} from "./api";
+} from "@/lib/api/generated/core/audit/audit";
+import { getListCasesQueryKey } from "@/lib/api/generated/core/cases/cases";
+import { getGetPlatformSummaryQueryKey } from "@/lib/api/generated/core/platform/platform";
+import { fetchCasePipeline } from "./api";
 import { FourEyesDrawer } from "./four-eyes-drawer";
 import {
   caseStatusToGlyph,
@@ -69,8 +71,7 @@ function AuditTrailTab({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const auditQuery = useQuery({
-    queryKey: ["core", "audit-events", caseId],
-    queryFn: ({ signal }) => fetchCaseAuditEvents(caseId, 200, signal),
+    ...getListAuditEventsQueryOptions({ case_id: caseId, limit: 200 }),
     retry: 1,
   });
 
@@ -203,7 +204,7 @@ export function CaseInspector({
   } | null>(null);
 
   const pipelineQuery = useQuery({
-    queryKey: ["core", "case-pipeline", initialCase.id, pipelineId],
+    queryKey: ["case-pipeline", initialCase.id, pipelineId],
     queryFn: pipelineId
       ? ({ signal }) => fetchCasePipeline(pipelineId, initialCase.id, signal)
       : skipToken,
@@ -243,10 +244,10 @@ export function CaseInspector({
 
   function handleApprovalUpdated(next: ApprovalTask) {
     setLocalApproval(next);
-    void queryClient.invalidateQueries({ queryKey: ["core", "audit-events", initialCase.id] });
-    void queryClient.invalidateQueries({ queryKey: ["core", "case-pipeline", initialCase.id] });
-    void queryClient.invalidateQueries({ queryKey: ["core", "cases"] });
-    void queryClient.invalidateQueries({ queryKey: ["core", "platform-summary"] });
+    void queryClient.invalidateQueries({ queryKey: getListAuditEventsQueryKey() });
+    void queryClient.invalidateQueries({ queryKey: ["case-pipeline", initialCase.id] });
+    void queryClient.invalidateQueries({ queryKey: getListCasesQueryKey() });
+    void queryClient.invalidateQueries({ queryKey: getGetPlatformSummaryQueryKey() });
   }
 
   async function handleOpenCheckpoint() {
@@ -257,7 +258,7 @@ export function CaseInspector({
         stage_name: "four_eyes_gate",
         payload_snapshot: initialCase.input_payload,
       });
-      const fetched = await fetchApproval(created.id);
+      const fetched = await getApproval(created.id);
       handleApprovalUpdated(fetched);
       toast.success(t("checkpointOpened"));
     } catch (err) {
