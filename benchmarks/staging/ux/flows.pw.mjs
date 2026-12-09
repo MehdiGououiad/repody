@@ -1,48 +1,9 @@
 // Persona journeys of the UI test plan (docs/TEST-PLAN-UX.md). Each step records what the app did, so
 // a run reads as "ideal vs today"; soft expectations mark the ideal without stopping the journey.
-import fs from "node:fs";
 import { expect, test } from "@playwright/test";
+import { notebook, RUN, shot, signIn, toastText } from "./helpers.mjs";
 
-const HOST = process.env.APP_HOST;
-const AUTH = process.env.AUTH_HOST;
-const RUN = `ux-${Date.now()}`;
-const notes = [];
-fs.mkdirSync("/out/flows", { recursive: true });
-
-function note(id, step, observed, ok) {
-  notes.push({ id, step, observed, ok });
-  fs.writeFileSync("/out/flows/notes.json", JSON.stringify(notes, null, 1));
-}
-
-function credentials(name) {
-  if (name === "tester") return { email: `tester@${HOST}`, password: process.env.UI_PW };
-  return { email: `ux-${name}@${HOST}`, password: fs.readFileSync(`/ux/${name}`, "utf8").trim() };
-}
-
-async function signIn(page, name, next = "/hub") {
-  const { email, password } = credentials(name);
-  await page.goto(`/login?callbackUrl=${encodeURIComponent(next)}`);
-  await page.getByRole("button", { name: /^(Continue|Continuer)/ }).click();
-  await page.waitForURL((u) => u.host === AUTH);
-  await page.locator("#username").fill(email);
-  await page.locator("#password").fill(password);
-  await page.locator("#kc-login").click();
-  await page.waitForURL((u) => u.host === HOST, { timeout: 60_000 });
-}
-
-async function toastText(page) {
-  const toast = page
-    .locator("[role=status], [role=alert], [data-sonner-toast], [data-toast]")
-    .last();
-  return toast
-    .isVisible()
-    .then((v) => (v ? toast.innerText() : null))
-    .catch(() => null);
-}
-
-async function shot(page, name) {
-  await page.screenshot({ path: `/out/flows/${name}.png`, fullPage: true });
-}
+const note = notebook("notes");
 
 test.describe.configure({ mode: "serial" });
 let caseUrl = null;
