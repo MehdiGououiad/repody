@@ -19,7 +19,7 @@ main() {
   local host=deploy@repody-vps staging=/home/deploy/repody-staging remote=/home/deploy/repody-testrun
   local here kind corpus harness options name digest run
   here=$(cd "$(dirname "$0")" && pwd)
-  kind=${1:?usage: run.sh fraud|idp|hostile <corpus folder with manifest.json> [harness options]}
+  kind=${1:?usage: run.sh fraud|idp|hostile|abuse <corpus folder with manifest.json> [harness options]}
   corpus=${2:?corpus folder}
   shift 2
 
@@ -27,6 +27,7 @@ main() {
     fraud) harness=$here/../fraud/evaluate.py; options="--api-base http://core-api:8000/v1/fraud/" ;;
     idp) harness=$here/../idp/evaluate.py; options="--api-base http://core-api:8000/v1" ;;
     hostile) harness=$here/hostile.py; options="--api-base http://core-api:8000/v1" ;;
+    abuse) harness=$here/abuse.py; options="--api-base http://core-api:8000/v1" ;;
     *) echo "unknown harness: $kind" >&2; exit 2 ;;
   esac
 
@@ -46,13 +47,13 @@ main() {
   if [[ $kind == idp ]]; then options+=" --workflows /work/runs/$run/workflows"; fi
   tailscale ssh "$host" "cd $staging \
     && export REPODY_OIDC_CLIENT_SECRET=\$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-) \
+    && export REPODY_TESTER_B_SECRET=\$(cat $remote/.tester-b-secret 2>/dev/null || true) \
     && image=\$(docker inspect -f '{{.Config.Image}}' repody-staging-core-api-1) \
     && docker run --rm --network repody-staging_default -v $remote:/work:ro \
-         -e REPODY_OIDC_CLIENT_SECRET \
+         -e REPODY_OIDC_CLIENT_SECRET -e REPODY_TESTER_B_SECRET \
          -e REPODY_OIDC_TOKEN_URL=http://keycloak:8080/realms/repody/protocol/openid-connect/token \
          \"\$image\" python /work/runs/$run/harness.py /work/corpus/$name/manifest.json \
          $options --build \"\$image\" $*"
 }
 
-main "$@"
-exit
+main "$@"; exit  # one line: bash has read it whole before main runs, so edits cannot break it

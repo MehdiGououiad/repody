@@ -81,8 +81,13 @@ def fr_amount(value: Decimal, symbol: str = " €") -> str:
 
 
 def ltr(text: object) -> str:
-    """Isolate a number or code in mixed Arabic/French text, or the bidi algorithm reorders its groups."""
-    return f'<bdi dir="ltr">{text}</bdi>'
+    """Force a number or code left to right in mixed Arabic/French text.
+
+    An isolate (<bdi dir=ltr>) is not enough: Arabic-Indic digits are bidi class AN, and the
+    space between two groups resolves to right-to-left, so 13 277.11 printed its groups
+    swapped (277.11 13). An override puts every character in order.
+    """
+    return f'<bdo dir="ltr">{text}</bdo>'
 
 
 def ma_amount(value: Decimal, eastern: bool) -> str:
@@ -301,7 +306,7 @@ def statement(rng: random.Random, index: int, moroccan: bool) -> Doc:
         credits += amount if is_credit else 0
         debits += 0 if is_credit else amount
         shown = ma_amount(amount, eastern) if moroccan else fr_amount(amount, "")
-        stamp = day.strftime("%d/%m/%Y").translate(EASTERN) if eastern else fr_date(day)
+        stamp = ltr(day.strftime("%d/%m/%Y").translate(EASTERN)) if eastern else fr_date(day)
         rows.append(
             f"<tr><td>{stamp}</td><td>{e(label)}</td><td class=n>{'' if is_credit else shown}</td><td class=n>{shown if is_credit else ''}</td></tr>"
         )

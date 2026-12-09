@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 from decimal import Decimal
 
 import pytest
@@ -112,3 +113,12 @@ def test_page_shows_the_expected_amounts(kind: str) -> None:
                 ma_amount(value, True),
             }
             assert any(s in text for s in shown), (doc.id, field, value)
+
+
+@pytest.mark.parametrize("kind", [k for k in KINDS if k.startswith("ma-")])
+def test_eastern_numbers_are_forced_left_to_right(kind: str) -> None:
+    """Arabic-Indic number groups sit inside <bdo dir=ltr> (see generate.ltr)."""
+    for doc in docs(kind):
+        text = page(doc)
+        outside = re.sub(r"<bdo dir=\"ltr\">[^<]*</bdo>", "", text)
+        assert not re.search(r"[\u0660-\u0669][\s\u066b\u066c/]+[\u0660-\u0669]", outside), doc.id
