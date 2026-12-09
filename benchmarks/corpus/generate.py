@@ -225,7 +225,7 @@ def fr_invoice(rng: random.Random, index: int) -> Doc:
     expected = {
         "invoice_number": [number], "issue_date": [issued.isoformat()], "due_date": [due.isoformat()],
         "seller_name": [seller["name"]], "seller_tax_id": [seller["vat"]], "seller_iban": [seller["iban"]],
-        "buyer_name": [buyer["name"]], "currency": ["EUR"], "subtotal": [str(subtotal)],
+        "buyer_name": [buyer["name"]], "currency": ["EUR", "€"], "subtotal": [str(subtotal)],
         "tax_amount": [str(tax)], "total": [str(total)],
         "line_items": [{"description": [x["description"]], "quantity": [str(x["quantity"])],
                         "unit_price": [str(x["unit_price"])], "line_total": [str(x["line_total"])]} for x in lines],
@@ -347,6 +347,7 @@ def ma_invoice(rng: random.Random, index: int) -> Doc:
                  "Rif Distribution SA": "شركة الريف للتوزيع"}[seller]  # fmt: skip
     buyer = f"{rng.choice(MA_NAMES)[1]} Travaux SARL"
     ice = "".join(rng.choices(string.digits, k=15))
+    tax_if = str(rng.randint(10**7, 10**8 - 1))
     issued = date(2025, 1, 1) + timedelta(days=rng.randint(0, 600))
     number = f"F{issued.year}/{rng.randint(1, 9999):04d}"
     lines, rows = [], []
@@ -371,7 +372,7 @@ def ma_invoice(rng: random.Random, index: int) -> Doc:
     total = subtotal + tax
     num = lambda v: ma_amount(v, eastern)  # noqa: E731
     body = f"""
-<table><tr><td><h1>FACTURE</h1><b>{e(seller)}</b><br>ICE : {ice}<br>IF : {rng.randint(10**7, 10**8 - 1)} — RC : {rng.randint(10000, 999999)} — Patente : {rng.randint(10**7, 10**8 - 1)}</td>
+<table><tr><td><h1>FACTURE</h1><b>{e(seller)}</b><br>ICE : {ice}<br>IF : {tax_if} — RC : {rng.randint(10000, 999999)} — Patente : {rng.randint(10**7, 10**8 - 1)}</td>
 <td class=ar><h1>فاتورة</h1><b>{seller_ar}</b><br>التعريف الموحد للمقاولة : {ltr(ice)}</td></tr></table>
 <div class=box style="margin:3mm 0">N° / رقم الفاتورة : {ltr(number)}<br>Date / التاريخ : {ltr(fr_date(issued))}<br>Client / الزبون : <b>{e(buyer)}</b></div>
 <table class="lines ruled"><thead><tr><th>Désignation / الوصف</th><th class=n>Qté / الكمية</th><th class=n>P.U. / ثمن الوحدة</th><th class=n>Montant / المبلغ</th></tr></thead>
@@ -382,7 +383,7 @@ def ma_invoice(rng: random.Random, index: int) -> Doc:
 <tr><td><b>Total TTC / المبلغ الإجمالي</b></td><td class=right><b>{num(total)} DH</b></td></tr></table>"""
     expected = {
         "invoice_number": [number], "issue_date": [issued.isoformat()], "seller_name": [seller, seller_ar],
-        "seller_tax_id": [ice], "buyer_name": [buyer], "currency": ["MAD", "DH"],
+        "seller_tax_id": [ice, tax_if], "buyer_name": [buyer], "currency": ["MAD", "DH"],
         "subtotal": [str(subtotal)], "tax_amount": [str(tax)], "total": [str(total)],
         "line_items": [{"description": [x["description"], x["description"].split(" / ")[0]], "quantity": [str(x["quantity"])],
                         "unit_price": [str(x["unit_price"])], "line_total": [str(x["line_total"])]} for x in lines],

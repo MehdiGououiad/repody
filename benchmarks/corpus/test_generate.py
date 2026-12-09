@@ -6,7 +6,7 @@ import random
 from decimal import Decimal
 
 import pytest
-from generate import KINDS, fr_amount, fr_iban, ma_rib_iban, page, siren
+from generate import KINDS, fr_amount, fr_iban, ma_amount, ma_rib_iban, page, siren
 
 SEEDS = range(5)
 
@@ -94,3 +94,21 @@ def test_page_shows_every_identifier(kind: str) -> None:
         ):
             if field in doc.expected:
                 assert any(v in text for v in doc.expected[field]), (doc.id, field)
+
+
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_page_shows_the_expected_amounts(kind: str) -> None:
+    """The totals the model must read are printed with the values stored as ground truth."""
+    for doc in docs(kind):
+        text = page(doc)
+        for field in ("total", "tax_amount", "net_pay", "gross_pay", "closing_balance"):
+            if field not in doc.expected:
+                continue
+            value = first(doc.expected[field])
+            shown = {
+                fr_amount(value),
+                fr_amount(value, ""),
+                ma_amount(value, False),
+                ma_amount(value, True),
+            }
+            assert any(s in text for s in shown), (doc.id, field, value)

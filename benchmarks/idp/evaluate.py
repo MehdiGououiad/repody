@@ -258,7 +258,7 @@ def run_one(
     finally:
         if state.get("status") not in TERMINAL - {"waiting_approval"}:
             # A run waiting on a reviewer (or still going after the timeout) keeps one of the
-            # account's pipeline slots; Hatchet's workflow concurrency counts it even when evicted.
+            # account's pipeline slots: it counts as running against the account's concurrency.
             api.post(f"/pipelines/{pipeline['id']}/cancel")
 
 
@@ -277,10 +277,17 @@ def _collect(
         return result
     result["stage_status"] = idp.get("status")
     output = idp.get("output") or {}
-    result["rules"] = [
-        {"id": r.get("rule_id") or r.get("id"), "status": r.get("status")}
-        for r in output.get("rule_results") or output.get("rules") or []
-    ]
+    result["rule_counts"] = output.get("rule_counts") or {}
+    rule_report = (output.get("rule_report") or {}).get("artifact_id")
+    if rule_report:
+        # Never lose a scored extraction to this extra read.
+        try:
+            rules = _ok(api.get(f"/cases/{case_id}/artifacts/{rule_report}"), 200)
+            result["rules"] = {
+                r.get("rule_id") or r.get("ruleId"): r.get("status") for r in rules["results"]
+            }
+        except Exception as exc:  # noqa: BLE001 - recorded on the sample
+            result["rules_error"] = repr(exc)[:300]
     docs = output.get("documents") or []
     report_id = ((docs[0].get("report") or {}).get("artifact_id")) if docs else None
     if not report_id:
@@ -332,9 +339,20 @@ def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
             if r["outcome"] in ("wrong", "missing") and not r["flagged"]
         ),
         "right_values_flagged": share(lambda r: r["outcome"] == "correct" and r["flagged"]),
+        # documents whose printed figures do not add up, and whether a rule caught them
+        "arithmetic_errors_caught": _caught(samples, True),
+        "rule_false_alarms": _caught(samples, False),
         "seconds_p50": _percentile([s["seconds"] for s in samples if "seconds" in s], 0.5),
         "seconds_p95": _percentile([s["seconds"] for s in samples if "seconds" in s], 0.95),
     }
+
+
+def _caught(samples: list[dict[str, Any]], arithmetic_error: bool) -> dict[str, Any]:
+    group = [
+        s for s in samples if bool(s.get("arithmetic_error")) == arithmetic_error and "rules" in s
+    ]
+    n = sum(1 for s in group if "failed" in s["rules"].values())
+    return {"count": n, "of": len(group), "rate": round(n / len(group), 4) if group else None}
 
 
 def _percentile(values: list[float], q: float) -> float | None:

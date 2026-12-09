@@ -2,6 +2,7 @@
 """Evaluate Fraud Shield decisions through Core's Fraud scan API (ADR 014)."""
 
 import argparse
+import contextlib
 import hashlib
 import json
 import mimetypes
@@ -135,12 +136,16 @@ def checked(response: httpx.Response, expected: int) -> Any:
     return response.json()
 
 
+RATE_LIMIT_WAITS = 65
+
+
 def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout: float) -> Report:
     path = sample_path(root, sample)
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    with path.open("rb") as document:
-        accepted = checked(
-            client.post(
+
+    def submit() -> httpx.Response:
+        with path.open("rb") as document:
+            return client.post(
                 "scans",
                 headers={"Idempotency-Key": f"{run_id}-{sample.id}"},
                 data={
@@ -150,9 +155,17 @@ def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout:
                     "case_id": f"eval-{run_id}-{sample.group}",
                 },
                 files={"files": ("specimen" + path.suffix, document, mime)},
-            ),
-            202,
-        )
+            )
+
+    response = submit()
+    # The account's hourly scan limit: wait for the window to move (the API sends no
+    # Retry-After), up to RATE_LIMIT_WAITS minutes.
+    for _ in range(RATE_LIMIT_WAITS):
+        if response.status_code != 429:
+            break
+        time.sleep(60)
+        response = submit()
+    accepted = checked(response, 202)
 
     job = ScanJob.model_validate(accepted)
     job_url = f"scans/{job.id}"
@@ -167,10 +180,11 @@ def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout:
         raise ScanError(f"Scan ended with status {job.status}.")
     report = Report.model_validate(checked(client.get(f"analyses/{job.analysis_id}"), 200))
     if job.status == "waiting_approval":
-        # A run waiting on a reviewer keeps one of the account's pipeline slots (Hatchet's
-        # workflow concurrency counts it even when evicted); close it, as a reviewer would.
-        cancel_url = client.base_url.join(f"../pipelines/{job.id}/cancel")
-        checked(client.post(cancel_url), 200)
+        # A run waiting on a reviewer counts as running against the account's pipeline
+        # concurrency, so four of them stop the account; close it, as a reviewer would.
+        # Housekeeping only: the verdict is already read.
+        with contextlib.suppress(httpx.HTTPError):
+            client.post(client.base_url.join(f"../pipelines/{job.id}/cancel"))
     return report
 
 
