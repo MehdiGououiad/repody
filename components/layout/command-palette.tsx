@@ -39,13 +39,13 @@ import {
   useHasModule,
   useShowModuleSwitcher,
 } from "@/modules/core/entitlement-context";
+import { verifyAuditChain } from "@/lib/api/generated/core/audit/audit";
 import {
   type CoreCaseListItem,
-  type FraudSeverity,
   useRecentCases,
   useRecentFraudAnalyses,
-  verifyCoreAuditChain,
 } from "@/modules/core/platform-queries";
+import type { FraudSeverity } from "@/modules/fraud/types";
 
 const palette = createDialogController();
 
@@ -110,7 +110,7 @@ export function CommandPalette() {
 
   async function runVerifyAuditChain() {
     try {
-      const result = await verifyCoreAuditChain();
+      const result = await verifyAuditChain();
       if (result.valid) {
         toast.success(tWorkspaces("hubLive.chainValid", { count: result.checked_count }));
       } else {

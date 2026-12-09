@@ -17,14 +17,14 @@ import { listWorkflows } from "@/lib/api/generated/core/workflows/workflows";
 import type { CoreWorkflowSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useEntitlements, useHasCore, useHasModule } from "./entitlement-context";
-import {
-  type CoreAuditChainVerification,
-  type FraudAnalysesResponse,
-  fetchFraudAnalyses,
-  fetchPlatformSummary,
-  type PlatformSummary,
-  verifyCoreAuditChain,
-} from "./platform-queries";
+import { verifyAuditChain } from "@/lib/api/generated/core/audit/audit";
+import { listFraudAnalyses } from "@/lib/api/generated/core/fraud/fraud";
+import type {
+  AuditChainVerificationResponse as CoreAuditChainVerification,
+  FraudAnalysisListResponse as FraudAnalysesResponse,
+  PlatformSummaryResponse as PlatformSummary,
+} from "@/lib/api/generated/core/model";
+import { getPlatformSummary } from "@/lib/api/generated/core/platform/platform";
 
 const HUB_REFRESH_MS = 15_000;
 
@@ -58,11 +58,11 @@ async function fetchHubSnapshot(
   }
   if (opts.fraud) {
     slots.push("fraud");
-    tasks.push(fetchFraudAnalyses(1, signal));
+    tasks.push(listFraudAnalyses({ limit: 1 }, { signal }));
   }
   if (opts.core) {
     slots.push("core");
-    tasks.push(fetchPlatformSummary(signal));
+    tasks.push(getPlatformSummary({ signal }));
   }
   const results = await Promise.allSettled(tasks);
   if (results.length > 0 && results.every((r) => r.status === "rejected")) {
@@ -161,7 +161,7 @@ export function HubLauncher() {
   async function handleVerifyChain() {
     setVerifying(true);
     try {
-      const result = await verifyCoreAuditChain();
+      const result = await verifyAuditChain();
       setChainResult(result);
       if (result.valid) {
         toast.success(t("hubLive.chainValid", { count: result.checked_count }));
