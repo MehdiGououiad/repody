@@ -6,11 +6,11 @@ from http import HTTPStatus
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.routing import APIRoute
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from repody_common.keycloak_admin import KeycloakAdmin, KeycloakError
