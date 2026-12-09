@@ -1,26 +1,48 @@
-/** Domain types: aliases of the Core API schema generated from `lib/api/core-openapi.json`. */
+/** Domain types: aliases of the Core API model generated from `lib/api/core-openapi.json`. */
 import type { components } from "@/lib/api/generated/core-schema";
+import type {
+  AccessRequestView,
+  ActorResponse,
+  Aggregate as CoreAggregate,
+  Arithmetic as CoreArithmetic,
+  AuditEventResponse,
+  Catalog as CoreCatalog,
+  ConditionOutput,
+  DocumentDefOutput,
+  FieldRef as CoreFieldRef,
+  LiteralValue as CoreLiteralValue,
+  RuleOutput,
+  SchemaFieldOutput,
+  TemplateTypeInfo,
+  TenantMember,
+  TenantMemberCredential,
+  WorkflowDefinitionInput,
+  WorkflowResponse,
+  WorkflowRuleCheck,
+  WorkflowSummary,
+} from "@/lib/api/generated/core/model";
 
+/** The openapi-typescript schema: still used by the admin and platform reads until they move. */
 export type CoreSchema = components["schemas"];
 
 // Workflows, documents and rules
-export type CoreWorkflow = CoreSchema["WorkflowResponse"];
-export type CoreWorkflowSummary = CoreSchema["WorkflowSummary"];
-export type CoreWorkflowDefinition = CoreSchema["WorkflowDefinition-Input"];
-export type DocumentDef = CoreSchema["DocumentDef-Output"];
-export type SchemaField = CoreSchema["SchemaField-Output"];
-export type RuleScope = NonNullable<CoreSchema["Rule-Output"]["scope"]>;
-export type RuleSeverity = NonNullable<CoreSchema["Rule-Output"]["severity"]>;
-export type ComparisonOp = NonNullable<CoreSchema["Condition-Output"]["operator"]>;
-export type FieldRef = Required<CoreSchema["FieldRef"]>;
-export type LiteralValue = Required<CoreSchema["LiteralValue"]>;
+export type CoreWorkflow = WorkflowResponse;
+export type CoreWorkflowSummary = WorkflowSummary;
+export type CoreWorkflowDefinition = WorkflowDefinitionInput;
+export type DocumentDef = DocumentDefOutput;
+export type SchemaField = SchemaFieldOutput;
+export type RuleScope = NonNullable<RuleOutput["scope"]>;
+export type RuleSeverity = NonNullable<RuleOutput["severity"]>;
+export type ComparisonOp = NonNullable<ConditionOutput["operator"]>;
+export type FieldRef = Required<CoreFieldRef>;
+export type LiteralValue = Required<CoreLiteralValue>;
 export type Arithmetic = {
   kind: "arithmetic";
-  op: NonNullable<CoreSchema["Arithmetic"]["op"]>;
+  op: NonNullable<CoreArithmetic["op"]>;
   left: FieldRef;
   right: FieldRef;
 };
-export type Aggregate = Required<CoreSchema["Aggregate"]>;
+export type Aggregate = Required<CoreAggregate>;
 /** The left side of a builder condition: a field, arithmetic on two fields, or a table aggregate. */
 export type ConditionExpression = FieldRef | Arithmetic | Aggregate;
 export type ConditionOperand = FieldRef | LiteralValue;
@@ -50,12 +72,12 @@ export type Workflow = {
   locale?: string | null;
   timezone?: string | null;
 };
-export type RuleCheck = CoreSchema["WorkflowRuleCheck"];
-export type Catalog = CoreSchema["Catalog"];
-export type TemplateTypeGroup = CoreSchema["TemplateTypeInfo"]["group"];
+export type RuleCheck = WorkflowRuleCheck;
+export type Catalog = CoreCatalog;
+export type TemplateTypeGroup = TemplateTypeInfo["group"];
 
 // Platform access and credits (derived from Core `/v1/platform/me` and `/v1/credits/usage`)
-export type Actor = CoreSchema["ActorResponse"];
+export type Actor = ActorResponse;
 export type Permission = "workflow:read" | "workflow:write" | "clients:manage";
 export type AccessCredits = {
   accountId: string | null;
@@ -72,8 +94,8 @@ export type Access = {
 };
 
 // Admin area (platform admins)
-export type ClientUser = CoreSchema["TenantMember"];
+export type ClientUser = TenantMember;
 export type ClientRole = NonNullable<ClientUser["role"]>;
-export type TemporaryPassword = CoreSchema["TenantMemberCredential"];
-export type AccessRequest = CoreSchema["AccessRequestView"];
-export type AdminEvent = CoreSchema["AuditEventResponse"];
+export type TemporaryPassword = TenantMemberCredential;
+export type AccessRequest = AccessRequestView;
+export type AdminEvent = AuditEventResponse;

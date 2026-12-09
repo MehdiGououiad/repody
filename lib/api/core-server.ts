@@ -7,14 +7,7 @@ import { ApiError } from "@/lib/api/api-error";
 import { coreOrigin } from "@/lib/api/backend-origin";
 import type { paths } from "@/lib/api/generated/core-schema";
 import { verifySession } from "@/lib/auth/dal";
-import type {
-  Access,
-  AccessCredits,
-  Actor,
-  CoreWorkflow,
-  CoreWorkflowSummary,
-  Permission,
-} from "@/lib/types";
+import type { Access, AccessCredits, Actor, Permission } from "@/lib/types";
 
 const LOW_BALANCE_THRESHOLD = 20;
 
@@ -146,12 +139,4 @@ export async function requireCoreAdmin(): Promise<void> {
   if (!actor?.can_manage_clients) {
     redirect("/unauthorized");
   }
-}
-
-export async function listCoreWorkflows(): Promise<CoreWorkflowSummary[]> {
-  return (await fetchCoreServer<CoreWorkflowSummary[]>("/v1/workflows")) ?? [];
-}
-
-export async function readCoreWorkflow(id: string): Promise<CoreWorkflow | null> {
-  return fetchCoreServer<CoreWorkflow>(`/v1/workflows/${encodeURIComponent(id)}`);
 }

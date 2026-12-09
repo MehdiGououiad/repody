@@ -13,7 +13,7 @@ import { CardHeader, card } from "@/components/shared/card";
 import { Figure } from "@/components/shared/figure";
 import { Button } from "@/components/ui/button";
 import { StatusGlyph } from "@/components/ui/status-glyph";
-import { listWorkflows } from "@/lib/api/core-workflows";
+import { listWorkflows } from "@/lib/api/generated/core/workflows/workflows";
 import type { CoreWorkflowSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useEntitlements, useHasCore, useHasModule } from "./entitlement-context";
@@ -54,7 +54,7 @@ async function fetchHubSnapshot(
   const slots: Array<"workflows" | "fraud" | "core"> = [];
   if (opts.idp) {
     slots.push("workflows");
-    tasks.push(listWorkflows(signal));
+    tasks.push(listWorkflows(undefined, { signal }));
   }
   if (opts.fraud) {
     slots.push("fraud");
