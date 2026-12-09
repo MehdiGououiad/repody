@@ -298,6 +298,8 @@ class Replay:
                 "detail": started.text[:300],
             }
         pipeline = started.json()["id"]
+        if self.args.no_follow:
+            return {"case": case["id"], "pipeline": pipeline, "status": "submitted"}
         state, seen = follow(
             api, self.rec, sample["id"], f"/pipelines/{pipeline}", self.args.timeout
         )
@@ -506,6 +508,11 @@ def main() -> int:
     parser.add_argument("--speed", type=float, default=1.0, help="Replay faster than real time")
     parser.add_argument("--workers", type=int, default=64)
     parser.add_argument("--timeout", type=float, default=2700, help="Seconds to follow one upload")
+    parser.add_argument(
+        "--no-follow",
+        action="store_true",
+        help="Submit only (open-loop load): read the outcome from the database afterwards",
+    )
     parser.add_argument(
         "--review-pause", type=float, nargs=2, default=(20.0, 90.0), metavar=("MIN", "MAX")
     )
