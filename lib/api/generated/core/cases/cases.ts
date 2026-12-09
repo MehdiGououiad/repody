@@ -33,6 +33,7 @@ import type {
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
+import type { ErrorType } from '../../../core-fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -115,7 +116,7 @@ export const getListCasesQueryKey = (params?: ListCasesParams,) => {
     }
 
 
-export const getListCasesQueryOptions = <TData = Awaited<ReturnType<typeof listCases>>, TError = HTTPValidationError>(params?: ListCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getListCasesQueryOptions = <TData = Awaited<ReturnType<typeof listCases>>, TError = ErrorType<HTTPValidationError>>(params?: ListCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -134,14 +135,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListCasesQueryResult = NonNullable<Awaited<ReturnType<typeof listCases>>>
-export type ListCasesQueryError = HTTPValidationError
+export type ListCasesQueryError = ErrorType<HTTPValidationError>
 
 
 /**
  * List cases scoped to the caller's account ordered newest first.
  * @summary List Cases
  */
-export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TError = HTTPValidationError>(
+export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TError = ErrorType<HTTPValidationError>>(
  params: undefined |  ListCasesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCases>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listCases>>,
@@ -155,7 +156,7 @@ export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TErr
  * List cases scoped to the caller's account ordered newest first.
  * @summary List Cases
  */
-export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TError = HTTPValidationError>(
+export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TError = ErrorType<HTTPValidationError>>(
  params?: ListCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCases>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listCases>>,
@@ -169,7 +170,7 @@ export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TErr
  * List cases scoped to the caller's account ordered newest first.
  * @summary List Cases
  */
-export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TError = HTTPValidationError>(
+export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TError = ErrorType<HTTPValidationError>>(
  params?: ListCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -177,7 +178,7 @@ export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TErr
  * List cases scoped to the caller's account ordered newest first.
  * @summary List Cases
  */
-export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TError = HTTPValidationError>(
+export function useListCases<TData = Awaited<ReturnType<typeof listCases>>, TError = ErrorType<HTTPValidationError>>(
  params?: ListCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -223,7 +224,7 @@ export const createCase = async (createCaseRequest: CreateCaseRequest, options?:
 
 export const getCreateCaseMutationKey = () => ['createCase'] as const;
 
-export const getCreateCaseMutationOptions = <TError = HTTPValidationError,
+export const getCreateCaseMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCase>>, TError,CreateCaseMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createCase>>, TError,CreateCaseMutationVariables, TContext> => {
 
@@ -252,14 +253,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateCaseMutationResult = NonNullable<Awaited<ReturnType<typeof createCase>>>
     export type CreateCaseMutationBody = CreateCaseRequest
-    export type CreateCaseMutationError = HTTPValidationError
+    export type CreateCaseMutationError = ErrorType<HTTPValidationError>
     export type CreateCaseMutationVariables = {data: CreateCaseRequest}
 
     /**
  * Create a domain-agnostic case (supports zero-document payloads).
  * @summary Create Case
  */
-export const useCreateCase = <TError = HTTPValidationError,
+export const useCreateCase = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCase>>, TError,CreateCaseMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createCase>>,
@@ -303,7 +304,7 @@ export const getGetCaseQueryKey = (caseId: string,) => {
     }
 
 
-export const getGetCaseQueryOptions = <TData = Awaited<ReturnType<typeof getCase>>, TError = HTTPValidationError>(caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCase>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetCaseQueryOptions = <TData = Awaited<ReturnType<typeof getCase>>, TError = ErrorType<HTTPValidationError>>(caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCase>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -322,14 +323,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetCaseQueryResult = NonNullable<Awaited<ReturnType<typeof getCase>>>
-export type GetCaseQueryError = HTTPValidationError
+export type GetCaseQueryError = ErrorType<HTTPValidationError>
 
 
 /**
  * Retrieve a case scoped to the caller's account.
  * @summary Get Case
  */
-export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError = HTTPValidationError>(
+export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCase>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCase>>,
@@ -343,7 +344,7 @@ export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError =
  * Retrieve a case scoped to the caller's account.
  * @summary Get Case
  */
-export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError = HTTPValidationError>(
+export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCase>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCase>>,
@@ -357,7 +358,7 @@ export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError =
  * Retrieve a case scoped to the caller's account.
  * @summary Get Case
  */
-export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError = HTTPValidationError>(
+export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCase>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -365,7 +366,7 @@ export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError =
  * Retrieve a case scoped to the caller's account.
  * @summary Get Case
  */
-export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError = HTTPValidationError>(
+export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCase>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -419,7 +420,7 @@ export const getDownloadCaseArtifactQueryKey = (caseId: string,
     }
 
 
-export const getDownloadCaseArtifactQueryOptions = <TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = HTTPValidationError>(caseId: string,
+export const getDownloadCaseArtifactQueryOptions = <TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(caseId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
@@ -439,14 +440,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type DownloadCaseArtifactQueryResult = NonNullable<Awaited<ReturnType<typeof downloadCaseArtifact>>>
-export type DownloadCaseArtifactQueryError = HTTPValidationError
+export type DownloadCaseArtifactQueryError = ErrorType<HTTPValidationError>
 
 
 /**
  * Download a source or module-generated artifact attached to a case.
  * @summary Download Case Artifact
  */
-export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = HTTPValidationError>(
+export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string,
     artifactId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -461,7 +462,7 @@ export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downlo
  * Download a source or module-generated artifact attached to a case.
  * @summary Download Case Artifact
  */
-export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = HTTPValidationError>(
+export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -476,7 +477,7 @@ export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downlo
  * Download a source or module-generated artifact attached to a case.
  * @summary Download Case Artifact
  */
-export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = HTTPValidationError>(
+export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
@@ -485,7 +486,7 @@ export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downlo
  * Download a source or module-generated artifact attached to a case.
  * @summary Download Case Artifact
  */
-export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = HTTPValidationError>(
+export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
@@ -535,7 +536,7 @@ bodyUploadCase.files.forEach(value => formData.append(`files`, value));
 
 export const getUploadCaseMutationKey = () => ['uploadCase'] as const;
 
-export const getUploadCaseMutationOptions = <TError = void,
+export const getUploadCaseMutationOptions = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadCase>>, TError,UploadCaseMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof uploadCase>>, TError,UploadCaseMutationVariables, TContext> => {
 
@@ -564,14 +565,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UploadCaseMutationResult = NonNullable<Awaited<ReturnType<typeof uploadCase>>>
     export type UploadCaseMutationBody = BodyUploadCase
-    export type UploadCaseMutationError = void
+    export type UploadCaseMutationError = ErrorType<void>
     export type UploadCaseMutationVariables = {data: BodyUploadCase}
 
     /**
  * Create a case and store its source documents in the configured bucket.
  * @summary Upload Case
  */
-export const useUploadCase = <TError = void,
+export const useUploadCase = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadCase>>, TError,UploadCaseMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof uploadCase>>,

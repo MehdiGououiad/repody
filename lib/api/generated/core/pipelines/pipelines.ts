@@ -31,6 +31,7 @@ import type {
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
+import type { ErrorType } from '../../../core-fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -116,7 +117,7 @@ export const getListCasePipelinesQueryKey = (caseId: string,
     }
 
 
-export const getListCasePipelinesQueryOptions = <TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = HTTPValidationError>(caseId: string,
+export const getListCasePipelinesQueryOptions = <TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = ErrorType<HTTPValidationError>>(caseId: string,
     params?: ListCasePipelinesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCasePipelines>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
@@ -136,14 +137,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListCasePipelinesQueryResult = NonNullable<Awaited<ReturnType<typeof listCasePipelines>>>
-export type ListCasePipelinesQueryError = HTTPValidationError
+export type ListCasePipelinesQueryError = ErrorType<HTTPValidationError>
 
 
 /**
  * List pipeline runs attached to a case ordered newest first.
  * @summary List Case Pipelines
  */
-export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = HTTPValidationError>(
+export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string,
     params: undefined |  ListCasePipelinesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCasePipelines>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -158,7 +159,7 @@ export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCaseP
  * List pipeline runs attached to a case ordered newest first.
  * @summary List Case Pipelines
  */
-export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = HTTPValidationError>(
+export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string,
     params?: ListCasePipelinesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCasePipelines>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -173,7 +174,7 @@ export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCaseP
  * List pipeline runs attached to a case ordered newest first.
  * @summary List Case Pipelines
  */
-export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = HTTPValidationError>(
+export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string,
     params?: ListCasePipelinesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCasePipelines>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
@@ -182,7 +183,7 @@ export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCaseP
  * List pipeline runs attached to a case ordered newest first.
  * @summary List Case Pipelines
  */
-export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = HTTPValidationError>(
+export function useListCasePipelines<TData = Awaited<ReturnType<typeof listCasePipelines>>, TError = ErrorType<HTTPValidationError>>(
  caseId: string,
     params?: ListCasePipelinesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCasePipelines>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
@@ -230,7 +231,7 @@ export const startPipeline = async (caseId: string,
 
 export const getStartPipelineMutationKey = () => ['startPipeline'] as const;
 
-export const getStartPipelineMutationOptions = <TError = void | HTTPValidationError,
+export const getStartPipelineMutationOptions = <TError = ErrorType<void | HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startPipeline>>, TError,StartPipelineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof startPipeline>>, TError,StartPipelineMutationVariables, TContext> => {
 
@@ -259,14 +260,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type StartPipelineMutationResult = NonNullable<Awaited<ReturnType<typeof startPipeline>>>
     export type StartPipelineMutationBody = StartPipelineRequest
-    export type StartPipelineMutationError = void | HTTPValidationError
+    export type StartPipelineMutationError = ErrorType<void | HTTPValidationError>
     export type StartPipelineMutationVariables = {caseId: string;data: StartPipelineRequest}
 
     /**
  * Start a durable cross-module pipeline for an existing case.
  * @summary Start Pipeline
  */
-export const useStartPipeline = <TError = void | HTTPValidationError,
+export const useStartPipeline = <TError = ErrorType<void | HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startPipeline>>, TError,StartPipelineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof startPipeline>>,
@@ -310,7 +311,7 @@ export const getGetPipelineQueryKey = (pipelineId: string,) => {
     }
 
 
-export const getGetPipelineQueryOptions = <TData = Awaited<ReturnType<typeof getPipeline>>, TError = HTTPValidationError>(pipelineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeline>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetPipelineQueryOptions = <TData = Awaited<ReturnType<typeof getPipeline>>, TError = ErrorType<HTTPValidationError>>(pipelineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeline>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -329,14 +330,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetPipelineQueryResult = NonNullable<Awaited<ReturnType<typeof getPipeline>>>
-export type GetPipelineQueryError = HTTPValidationError
+export type GetPipelineQueryError = ErrorType<HTTPValidationError>
 
 
 /**
  * Retrieve a pipeline run scoped to the caller's account.
  * @summary Get Pipeline
  */
-export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, TError = HTTPValidationError>(
+export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, TError = ErrorType<HTTPValidationError>>(
  pipelineId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeline>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getPipeline>>,
@@ -350,7 +351,7 @@ export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, 
  * Retrieve a pipeline run scoped to the caller's account.
  * @summary Get Pipeline
  */
-export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, TError = HTTPValidationError>(
+export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, TError = ErrorType<HTTPValidationError>>(
  pipelineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeline>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getPipeline>>,
@@ -364,7 +365,7 @@ export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, 
  * Retrieve a pipeline run scoped to the caller's account.
  * @summary Get Pipeline
  */
-export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, TError = HTTPValidationError>(
+export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, TError = ErrorType<HTTPValidationError>>(
  pipelineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeline>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -372,7 +373,7 @@ export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, 
  * Retrieve a pipeline run scoped to the caller's account.
  * @summary Get Pipeline
  */
-export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, TError = HTTPValidationError>(
+export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, TError = ErrorType<HTTPValidationError>>(
  pipelineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeline>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -418,7 +419,7 @@ export const cancelPipeline = async (pipelineId: string, options?: Parameters<ty
 
 export const getCancelPipelineMutationKey = () => ['cancelPipeline'] as const;
 
-export const getCancelPipelineMutationOptions = <TError = HTTPValidationError,
+export const getCancelPipelineMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelPipeline>>, TError,CancelPipelineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof cancelPipeline>>, TError,CancelPipelineMutationVariables, TContext> => {
 
@@ -447,14 +448,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CancelPipelineMutationResult = NonNullable<Awaited<ReturnType<typeof cancelPipeline>>>
 
-    export type CancelPipelineMutationError = HTTPValidationError
+    export type CancelPipelineMutationError = ErrorType<HTTPValidationError>
     export type CancelPipelineMutationVariables = {pipelineId: string}
 
     /**
  * Cancel a non-terminal pipeline run and signal Hatchet.
  * @summary Cancel Pipeline
  */
-export const useCancelPipeline = <TError = HTTPValidationError,
+export const useCancelPipeline = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelPipeline>>, TError,CancelPipelineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof cancelPipeline>>,

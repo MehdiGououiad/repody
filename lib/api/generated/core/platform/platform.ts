@@ -30,6 +30,7 @@ import type {
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
+import type { ErrorType } from '../../../core-fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -85,7 +86,7 @@ export const getGetCatalogQueryKey = () => {
     }
 
 
-export const getGetCatalogQueryOptions = <TData = Awaited<ReturnType<typeof getCatalog>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalog>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetCatalogQueryOptions = <TData = Awaited<ReturnType<typeof getCatalog>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalog>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -104,14 +105,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetCatalogQueryResult = NonNullable<Awaited<ReturnType<typeof getCatalog>>>
-export type GetCatalogQueryError = unknown
+export type GetCatalogQueryError = ErrorType<unknown>
 
 
 /**
  * Return the NuExtract field type taxonomy and rule operators for workflow authoring.
  * @summary Get Catalog
  */
-export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TError = unknown>(
+export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TError = ErrorType<unknown>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalog>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCatalog>>,
@@ -125,7 +126,7 @@ export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TE
  * Return the NuExtract field type taxonomy and rule operators for workflow authoring.
  * @summary Get Catalog
  */
-export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TError = unknown>(
+export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalog>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCatalog>>,
@@ -139,7 +140,7 @@ export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TE
  * Return the NuExtract field type taxonomy and rule operators for workflow authoring.
  * @summary Get Catalog
  */
-export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TError = unknown>(
+export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalog>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -147,7 +148,7 @@ export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TE
  * Return the NuExtract field type taxonomy and rule operators for workflow authoring.
  * @summary Get Catalog
  */
-export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TError = unknown>(
+export function useGetCatalog<TData = Awaited<ReturnType<typeof getCatalog>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalog>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -198,7 +199,7 @@ export const getLiveQueryKey = () => {
     }
 
 
-export const getLiveQueryOptions = <TData = Awaited<ReturnType<typeof live>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof live>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getLiveQueryOptions = <TData = Awaited<ReturnType<typeof live>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof live>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -217,14 +218,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type LiveQueryResult = NonNullable<Awaited<ReturnType<typeof live>>>
-export type LiveQueryError = unknown
+export type LiveQueryError = ErrorType<unknown>
 
 
 /**
  * Process liveness probe (no database check).
  * @summary Live
  */
-export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = unknown>(
+export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = ErrorType<unknown>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof live>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof live>>,
@@ -238,7 +239,7 @@ export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = unkno
  * Process liveness probe (no database check).
  * @summary Live
  */
-export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = unknown>(
+export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof live>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof live>>,
@@ -252,7 +253,7 @@ export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = unkno
  * Process liveness probe (no database check).
  * @summary Live
  */
-export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = unknown>(
+export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof live>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -260,7 +261,7 @@ export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = unkno
  * Process liveness probe (no database check).
  * @summary Live
  */
-export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = unknown>(
+export function useLive<TData = Awaited<ReturnType<typeof live>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof live>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -311,7 +312,7 @@ export const getReadyQueryKey = () => {
     }
 
 
-export const getReadyQueryOptions = <TData = Awaited<ReturnType<typeof ready>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof ready>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getReadyQueryOptions = <TData = Awaited<ReturnType<typeof ready>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof ready>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -330,14 +331,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ReadyQueryResult = NonNullable<Awaited<ReturnType<typeof ready>>>
-export type ReadyQueryError = unknown
+export type ReadyQueryError = ErrorType<unknown>
 
 
 /**
  * Readiness probe verifying Postgres reachability.
  * @summary Ready
  */
-export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = unknown>(
+export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = ErrorType<unknown>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof ready>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof ready>>,
@@ -351,7 +352,7 @@ export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = unk
  * Readiness probe verifying Postgres reachability.
  * @summary Ready
  */
-export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = unknown>(
+export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof ready>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof ready>>,
@@ -365,7 +366,7 @@ export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = unk
  * Readiness probe verifying Postgres reachability.
  * @summary Ready
  */
-export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = unknown>(
+export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof ready>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -373,7 +374,7 @@ export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = unk
  * Readiness probe verifying Postgres reachability.
  * @summary Ready
  */
-export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = unknown>(
+export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof ready>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -424,7 +425,7 @@ export const getGetAvailableModulesQueryKey = () => {
     }
 
 
-export const getGetAvailableModulesQueryOptions = <TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAvailableModules>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetAvailableModulesQueryOptions = <TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAvailableModules>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -443,14 +444,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetAvailableModulesQueryResult = NonNullable<Awaited<ReturnType<typeof getAvailableModules>>>
-export type GetAvailableModulesQueryError = unknown
+export type GetAvailableModulesQueryError = ErrorType<unknown>
 
 
 /**
  * Return the operational module IDs for internal routing and navigation.
  * @summary Get Available Modules
  */
-export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = unknown>(
+export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = ErrorType<unknown>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAvailableModules>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAvailableModules>>,
@@ -464,7 +465,7 @@ export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvai
  * Return the operational module IDs for internal routing and navigation.
  * @summary Get Available Modules
  */
-export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = unknown>(
+export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAvailableModules>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAvailableModules>>,
@@ -478,7 +479,7 @@ export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvai
  * Return the operational module IDs for internal routing and navigation.
  * @summary Get Available Modules
  */
-export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = unknown>(
+export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAvailableModules>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -486,7 +487,7 @@ export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvai
  * Return the operational module IDs for internal routing and navigation.
  * @summary Get Available Modules
  */
-export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = unknown>(
+export function useGetAvailableModules<TData = Awaited<ReturnType<typeof getAvailableModules>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAvailableModules>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -537,7 +538,7 @@ export const getGetEntitlementsQueryKey = () => {
     }
 
 
-export const getGetEntitlementsQueryOptions = <TData = Awaited<ReturnType<typeof getEntitlements>>, TError = HTTPValidationError>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEntitlements>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetEntitlementsQueryOptions = <TData = Awaited<ReturnType<typeof getEntitlements>>, TError = ErrorType<HTTPValidationError>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEntitlements>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -556,14 +557,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetEntitlementsQueryResult = NonNullable<Awaited<ReturnType<typeof getEntitlements>>>
-export type GetEntitlementsQueryError = HTTPValidationError
+export type GetEntitlementsQueryError = ErrorType<HTTPValidationError>
 
 
 /**
  * Return the verified offline Ed25519 license state and active modules.
  * @summary Get Entitlements
  */
-export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlements>>, TError = HTTPValidationError>(
+export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlements>>, TError = ErrorType<HTTPValidationError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEntitlements>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getEntitlements>>,
@@ -577,7 +578,7 @@ export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlem
  * Return the verified offline Ed25519 license state and active modules.
  * @summary Get Entitlements
  */
-export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlements>>, TError = HTTPValidationError>(
+export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlements>>, TError = ErrorType<HTTPValidationError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEntitlements>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getEntitlements>>,
@@ -591,7 +592,7 @@ export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlem
  * Return the verified offline Ed25519 license state and active modules.
  * @summary Get Entitlements
  */
-export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlements>>, TError = HTTPValidationError>(
+export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlements>>, TError = ErrorType<HTTPValidationError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEntitlements>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -599,7 +600,7 @@ export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlem
  * Return the verified offline Ed25519 license state and active modules.
  * @summary Get Entitlements
  */
-export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlements>>, TError = HTTPValidationError>(
+export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlements>>, TError = ErrorType<HTTPValidationError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEntitlements>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -650,7 +651,7 @@ export const getGetActorQueryKey = () => {
     }
 
 
-export const getGetActorQueryOptions = <TData = Awaited<ReturnType<typeof getActor>>, TError = HTTPValidationError>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getActor>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetActorQueryOptions = <TData = Awaited<ReturnType<typeof getActor>>, TError = ErrorType<HTTPValidationError>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getActor>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -669,14 +670,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetActorQueryResult = NonNullable<Awaited<ReturnType<typeof getActor>>>
-export type GetActorQueryError = HTTPValidationError
+export type GetActorQueryError = ErrorType<HTTPValidationError>
 
 
 /**
  * Return the caller's subject and platform capabilities.
  * @summary Get Actor
  */
-export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = HTTPValidationError>(
+export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = ErrorType<HTTPValidationError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getActor>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getActor>>,
@@ -690,7 +691,7 @@ export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError
  * Return the caller's subject and platform capabilities.
  * @summary Get Actor
  */
-export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = HTTPValidationError>(
+export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = ErrorType<HTTPValidationError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getActor>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getActor>>,
@@ -704,7 +705,7 @@ export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError
  * Return the caller's subject and platform capabilities.
  * @summary Get Actor
  */
-export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = HTTPValidationError>(
+export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = ErrorType<HTTPValidationError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getActor>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -712,7 +713,7 @@ export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError
  * Return the caller's subject and platform capabilities.
  * @summary Get Actor
  */
-export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = HTTPValidationError>(
+export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = ErrorType<HTTPValidationError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getActor>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -763,7 +764,7 @@ export const getGetPlatformSummaryQueryKey = () => {
     }
 
 
-export const getGetPlatformSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = HTTPValidationError>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformSummary>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetPlatformSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = ErrorType<HTTPValidationError>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformSummary>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -782,14 +783,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetPlatformSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getPlatformSummary>>>
-export type GetPlatformSummaryQueryError = HTTPValidationError
+export type GetPlatformSummaryQueryError = ErrorType<HTTPValidationError>
 
 
 /**
  * Return operational case/approval/audit counts and verified license status.
  * @summary Get Platform Summary
  */
-export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = HTTPValidationError>(
+export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = ErrorType<HTTPValidationError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformSummary>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getPlatformSummary>>,
@@ -803,7 +804,7 @@ export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatf
  * Return operational case/approval/audit counts and verified license status.
  * @summary Get Platform Summary
  */
-export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = HTTPValidationError>(
+export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = ErrorType<HTTPValidationError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformSummary>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getPlatformSummary>>,
@@ -817,7 +818,7 @@ export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatf
  * Return operational case/approval/audit counts and verified license status.
  * @summary Get Platform Summary
  */
-export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = HTTPValidationError>(
+export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = ErrorType<HTTPValidationError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformSummary>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -825,7 +826,7 @@ export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatf
  * Return operational case/approval/audit counts and verified license status.
  * @summary Get Platform Summary
  */
-export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = HTTPValidationError>(
+export function useGetPlatformSummary<TData = Awaited<ReturnType<typeof getPlatformSummary>>, TError = ErrorType<HTTPValidationError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformSummary>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {

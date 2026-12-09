@@ -36,3 +36,6 @@ const browserHooks: Partial<Record<number, () => void>> = {};
 export function onCoreStatus(status: 401 | 402, hook: () => void): void {
   browserHooks[status] = hook;
 }
+
+/** The error every generated call throws (Orval reads this export for the hooks' error type). */
+export type ErrorType<_Body> = ApiError;

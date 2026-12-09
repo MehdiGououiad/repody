@@ -34,6 +34,7 @@ import type {
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
+import type { ErrorType } from '../../../core-fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -104,7 +105,7 @@ export const submit = async (accessRequestInput: AccessRequestInput, options?: P
 
 export const getSubmitMutationKey = () => ['submit'] as const;
 
-export const getSubmitMutationOptions = <TError = void | HTTPValidationError,
+export const getSubmitMutationOptions = <TError = ErrorType<void | HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submit>>, TError,SubmitMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof submit>>, TError,SubmitMutationVariables, TContext> => {
 
@@ -133,14 +134,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SubmitMutationResult = NonNullable<Awaited<ReturnType<typeof submit>>>
     export type SubmitMutationBody = AccessRequestInput
-    export type SubmitMutationError = void | HTTPValidationError
+    export type SubmitMutationError = ErrorType<void | HTTPValidationError>
     export type SubmitMutationVariables = {data: AccessRequestInput}
 
     /**
  * Accept the public contact form when access intake is enabled.
  * @summary Submit
  */
-export const useSubmit = <TError = void | HTTPValidationError,
+export const useSubmit = <TError = ErrorType<void | HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submit>>, TError,SubmitMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof submit>>,
@@ -191,7 +192,7 @@ export const getListRequestsQueryKey = (params?: ListRequestsParams,) => {
     }
 
 
-export const getListRequestsQueryOptions = <TData = Awaited<ReturnType<typeof listRequests>>, TError = HTTPValidationError>(params?: ListRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRequests>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getListRequestsQueryOptions = <TData = Awaited<ReturnType<typeof listRequests>>, TError = ErrorType<HTTPValidationError>>(params?: ListRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRequests>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -210,14 +211,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListRequestsQueryResult = NonNullable<Awaited<ReturnType<typeof listRequests>>>
-export type ListRequestsQueryError = HTTPValidationError
+export type ListRequestsQueryError = ErrorType<HTTPValidationError>
 
 
 /**
  * Read access requests for platform administrators.
  * @summary List Requests
  */
-export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>, TError = HTTPValidationError>(
+export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>, TError = ErrorType<HTTPValidationError>>(
  params: undefined |  ListRequestsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRequests>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listRequests>>,
@@ -231,7 +232,7 @@ export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>
  * Read access requests for platform administrators.
  * @summary List Requests
  */
-export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>, TError = HTTPValidationError>(
+export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>, TError = ErrorType<HTTPValidationError>>(
  params?: ListRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRequests>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listRequests>>,
@@ -245,7 +246,7 @@ export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>
  * Read access requests for platform administrators.
  * @summary List Requests
  */
-export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>, TError = HTTPValidationError>(
+export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>, TError = ErrorType<HTTPValidationError>>(
  params?: ListRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRequests>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -253,7 +254,7 @@ export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>
  * Read access requests for platform administrators.
  * @summary List Requests
  */
-export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>, TError = HTTPValidationError>(
+export function useListRequests<TData = Awaited<ReturnType<typeof listRequests>>, TError = ErrorType<HTTPValidationError>>(
  params?: ListRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRequests>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -300,7 +301,7 @@ export const approve = async (requestId: string,
 
 export const getApproveMutationKey = () => ['approve'] as const;
 
-export const getApproveMutationOptions = <TError = HTTPValidationError,
+export const getApproveMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approve>>, TError,ApproveMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof approve>>, TError,ApproveMutationVariables, TContext> => {
 
@@ -329,14 +330,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ApproveMutationResult = NonNullable<Awaited<ReturnType<typeof approve>>>
     export type ApproveMutationBody = ApproveAccessRequest
-    export type ApproveMutationError = HTTPValidationError
+    export type ApproveMutationError = ErrorType<HTTPValidationError>
     export type ApproveMutationVariables = {requestId: string;data: ApproveAccessRequest}
 
     /**
  * Approve the request and record the starting grant in Core.
  * @summary Approve
  */
-export const useApprove = <TError = HTTPValidationError,
+export const useApprove = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approve>>, TError,ApproveMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof approve>>,
@@ -376,7 +377,7 @@ export const decline = async (requestId: string,
 
 export const getDeclineMutationKey = () => ['decline'] as const;
 
-export const getDeclineMutationOptions = <TError = HTTPValidationError,
+export const getDeclineMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decline>>, TError,DeclineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof decline>>, TError,DeclineMutationVariables, TContext> => {
 
@@ -405,14 +406,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DeclineMutationResult = NonNullable<Awaited<ReturnType<typeof decline>>>
     export type DeclineMutationBody = DeclineAccessRequest
-    export type DeclineMutationError = HTTPValidationError
+    export type DeclineMutationError = ErrorType<HTTPValidationError>
     export type DeclineMutationVariables = {requestId: string;data: DeclineAccessRequest}
 
     /**
  * Decline a request without provisioning a member.
  * @summary Decline
  */
-export const useDecline = <TError = HTTPValidationError,
+export const useDecline = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decline>>, TError,DeclineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof decline>>,

@@ -40,6 +40,7 @@ import type {
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
+import type { ErrorType } from '../../../core-fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -121,7 +122,7 @@ export const getListWorkflowsQueryKey = (params?: ListWorkflowsParams,) => {
     }
 
 
-export const getListWorkflowsQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflows>>, TError = HTTPValidationError>(params?: ListWorkflowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getListWorkflowsQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<HTTPValidationError>>(params?: ListWorkflowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -140,11 +141,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListWorkflowsQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflows>>>
-export type ListWorkflowsQueryError = HTTPValidationError
+export type ListWorkflowsQueryError = ErrorType<HTTPValidationError>
 
 
 /** @summary List Workflows */
-export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = HTTPValidationError>(
+export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<HTTPValidationError>>(
  params: undefined |  ListWorkflowsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listWorkflows>>,
@@ -155,7 +156,7 @@ export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary List Workflows */
-export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = HTTPValidationError>(
+export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<HTTPValidationError>>(
  params?: ListWorkflowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listWorkflows>>,
@@ -166,12 +167,12 @@ export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary List Workflows */
-export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = HTTPValidationError>(
+export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<HTTPValidationError>>(
  params?: ListWorkflowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary List Workflows */
-export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = HTTPValidationError>(
+export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<HTTPValidationError>>(
  params?: ListWorkflowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -216,7 +217,7 @@ export const createWorkflow = async (workflowDraft: WorkflowDraft, options?: Par
 
 export const getCreateWorkflowMutationKey = () => ['createWorkflow'] as const;
 
-export const getCreateWorkflowMutationOptions = <TError = HTTPValidationError,
+export const getCreateWorkflowMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorkflow>>, TError,CreateWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createWorkflow>>, TError,CreateWorkflowMutationVariables, TContext> => {
 
@@ -245,11 +246,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeof createWorkflow>>>
     export type CreateWorkflowMutationBody = WorkflowDraft
-    export type CreateWorkflowMutationError = HTTPValidationError
+    export type CreateWorkflowMutationError = ErrorType<HTTPValidationError>
     export type CreateWorkflowMutationVariables = {data: WorkflowDraft}
 
     /** @summary Create Workflow */
-export const useCreateWorkflow = <TError = HTTPValidationError,
+export const useCreateWorkflow = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorkflow>>, TError,CreateWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createWorkflow>>,
@@ -287,7 +288,7 @@ export const checkRules = async (workflowDefinitionInput: WorkflowDefinitionInpu
 
 export const getCheckRulesMutationKey = () => ['checkRules'] as const;
 
-export const getCheckRulesMutationOptions = <TError = HTTPValidationError,
+export const getCheckRulesMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkRules>>, TError,CheckRulesMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof checkRules>>, TError,CheckRulesMutationVariables, TContext> => {
 
@@ -316,11 +317,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CheckRulesMutationResult = NonNullable<Awaited<ReturnType<typeof checkRules>>>
     export type CheckRulesMutationBody = WorkflowDefinitionInput
-    export type CheckRulesMutationError = HTTPValidationError
+    export type CheckRulesMutationError = ErrorType<HTTPValidationError>
     export type CheckRulesMutationVariables = {data: WorkflowDefinitionInput}
 
     /** @summary Check Rules */
-export const useCheckRules = <TError = HTTPValidationError,
+export const useCheckRules = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkRules>>, TError,CheckRulesMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof checkRules>>,
@@ -363,7 +364,7 @@ export const getGetWorkflowQueryKey = (workflowId: string,) => {
     }
 
 
-export const getGetWorkflowQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflow>>, TError = HTTPValidationError>(workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflow>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetWorkflowQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflow>>, TError = ErrorType<HTTPValidationError>>(workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflow>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -382,11 +383,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetWorkflowQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflow>>>
-export type GetWorkflowQueryError = HTTPValidationError
+export type GetWorkflowQueryError = ErrorType<HTTPValidationError>
 
 
 /** @summary Get Workflow */
-export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, TError = HTTPValidationError>(
+export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, TError = ErrorType<HTTPValidationError>>(
  workflowId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflow>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getWorkflow>>,
@@ -397,7 +398,7 @@ export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, 
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get Workflow */
-export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, TError = HTTPValidationError>(
+export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, TError = ErrorType<HTTPValidationError>>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflow>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getWorkflow>>,
@@ -408,12 +409,12 @@ export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, 
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get Workflow */
-export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, TError = HTTPValidationError>(
+export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, TError = ErrorType<HTTPValidationError>>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflow>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get Workflow */
-export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, TError = HTTPValidationError>(
+export function useGetWorkflow<TData = Awaited<ReturnType<typeof getWorkflow>>, TError = ErrorType<HTTPValidationError>>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflow>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -458,7 +459,7 @@ export const archiveWorkflow = async (workflowId: string, options?: Parameters<t
 
 export const getArchiveWorkflowMutationKey = () => ['archiveWorkflow'] as const;
 
-export const getArchiveWorkflowMutationOptions = <TError = HTTPValidationError,
+export const getArchiveWorkflowMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveWorkflow>>, TError,ArchiveWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof archiveWorkflow>>, TError,ArchiveWorkflowMutationVariables, TContext> => {
 
@@ -487,11 +488,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ArchiveWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeof archiveWorkflow>>>
 
-    export type ArchiveWorkflowMutationError = HTTPValidationError
+    export type ArchiveWorkflowMutationError = ErrorType<HTTPValidationError>
     export type ArchiveWorkflowMutationVariables = {workflowId: string}
 
     /** @summary Archive Workflow */
-export const useArchiveWorkflow = <TError = HTTPValidationError,
+export const useArchiveWorkflow = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveWorkflow>>, TError,ArchiveWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof archiveWorkflow>>,
@@ -530,7 +531,7 @@ export const updateWorkflow = async (workflowId: string,
 
 export const getUpdateWorkflowMutationKey = () => ['updateWorkflow'] as const;
 
-export const getUpdateWorkflowMutationOptions = <TError = HTTPValidationError,
+export const getUpdateWorkflowMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateWorkflow>>, TError,UpdateWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateWorkflow>>, TError,UpdateWorkflowMutationVariables, TContext> => {
 
@@ -559,11 +560,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeof updateWorkflow>>>
     export type UpdateWorkflowMutationBody = UpdateWorkflowDraft
-    export type UpdateWorkflowMutationError = HTTPValidationError
+    export type UpdateWorkflowMutationError = ErrorType<HTTPValidationError>
     export type UpdateWorkflowMutationVariables = {workflowId: string;data: UpdateWorkflowDraft}
 
     /** @summary Update Workflow */
-export const useUpdateWorkflow = <TError = HTTPValidationError,
+export const useUpdateWorkflow = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateWorkflow>>, TError,UpdateWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof updateWorkflow>>,
@@ -602,7 +603,7 @@ export const duplicateWorkflow = async (workflowId: string,
 
 export const getDuplicateWorkflowMutationKey = () => ['duplicateWorkflow'] as const;
 
-export const getDuplicateWorkflowMutationOptions = <TError = HTTPValidationError,
+export const getDuplicateWorkflowMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof duplicateWorkflow>>, TError,DuplicateWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof duplicateWorkflow>>, TError,DuplicateWorkflowMutationVariables, TContext> => {
 
@@ -631,11 +632,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DuplicateWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeof duplicateWorkflow>>>
     export type DuplicateWorkflowMutationBody = DuplicateWorkflowRequest
-    export type DuplicateWorkflowMutationError = HTTPValidationError
+    export type DuplicateWorkflowMutationError = ErrorType<HTTPValidationError>
     export type DuplicateWorkflowMutationVariables = {workflowId: string;data: DuplicateWorkflowRequest}
 
     /** @summary Duplicate Workflow */
-export const useDuplicateWorkflow = <TError = HTTPValidationError,
+export const useDuplicateWorkflow = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof duplicateWorkflow>>, TError,DuplicateWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof duplicateWorkflow>>,
@@ -674,7 +675,7 @@ export const publishWorkflow = async (workflowId: string,
 
 export const getPublishWorkflowMutationKey = () => ['publishWorkflow'] as const;
 
-export const getPublishWorkflowMutationOptions = <TError = HTTPValidationError,
+export const getPublishWorkflowMutationOptions = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishWorkflow>>, TError,PublishWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof publishWorkflow>>, TError,PublishWorkflowMutationVariables, TContext> => {
 
@@ -703,11 +704,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type PublishWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeof publishWorkflow>>>
     export type PublishWorkflowMutationBody = PublishWorkflowRequest
-    export type PublishWorkflowMutationError = HTTPValidationError
+    export type PublishWorkflowMutationError = ErrorType<HTTPValidationError>
     export type PublishWorkflowMutationVariables = {workflowId: string;data: PublishWorkflowRequest}
 
     /** @summary Publish Workflow */
-export const usePublishWorkflow = <TError = HTTPValidationError,
+export const usePublishWorkflow = <TError = ErrorType<HTTPValidationError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishWorkflow>>, TError,PublishWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof publishWorkflow>>,
@@ -756,7 +757,7 @@ if(bodyStartWorkflowRun.external_ref !== undefined && bodyStartWorkflowRun.exter
 
 export const getStartWorkflowRunMutationKey = () => ['startWorkflowRun'] as const;
 
-export const getStartWorkflowRunMutationOptions = <TError = void,
+export const getStartWorkflowRunMutationOptions = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startWorkflowRun>>, TError,StartWorkflowRunMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof startWorkflowRun>>, TError,StartWorkflowRunMutationVariables, TContext> => {
 
@@ -785,14 +786,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type StartWorkflowRunMutationResult = NonNullable<Awaited<ReturnType<typeof startWorkflowRun>>>
     export type StartWorkflowRunMutationBody = BodyStartWorkflowRun
-    export type StartWorkflowRunMutationError = void
+    export type StartWorkflowRunMutationError = ErrorType<void>
     export type StartWorkflowRunMutationVariables = {workflowId: string;data: BodyStartWorkflowRun}
 
     /**
  * Upload documents and run an immutable workflow version in a new case.
  * @summary Start Workflow Run
  */
-export const useStartWorkflowRun = <TError = void,
+export const useStartWorkflowRun = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startWorkflowRun>>, TError,StartWorkflowRunMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof startWorkflowRun>>,
@@ -838,7 +839,7 @@ export const getGetWorkflowVersionQueryKey = (workflowId: string,
     }
 
 
-export const getGetWorkflowVersionQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = HTTPValidationError>(workflowId: string,
+export const getGetWorkflowVersionQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = ErrorType<HTTPValidationError>>(workflowId: string,
     version: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersion>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
@@ -858,11 +859,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetWorkflowVersionQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowVersion>>>
-export type GetWorkflowVersionQueryError = HTTPValidationError
+export type GetWorkflowVersionQueryError = ErrorType<HTTPValidationError>
 
 
 /** @summary Get Workflow Version */
-export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = HTTPValidationError>(
+export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = ErrorType<HTTPValidationError>>(
  workflowId: string,
     version: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersion>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -874,7 +875,7 @@ export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkf
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get Workflow Version */
-export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = HTTPValidationError>(
+export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = ErrorType<HTTPValidationError>>(
  workflowId: string,
     version: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersion>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -886,13 +887,13 @@ export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkf
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get Workflow Version */
-export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = HTTPValidationError>(
+export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = ErrorType<HTTPValidationError>>(
  workflowId: string,
     version: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersion>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get Workflow Version */
-export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = HTTPValidationError>(
+export function useGetWorkflowVersion<TData = Awaited<ReturnType<typeof getWorkflowVersion>>, TError = ErrorType<HTTPValidationError>>(
  workflowId: string,
     version: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersion>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
