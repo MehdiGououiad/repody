@@ -28,6 +28,9 @@ Chosen option: 3.
   (`NOBYPASSRLS`, no superuser, no create) runs the API and workers.
 - Tenancy fails closed: with `REPODY_CORE_TENANCY=shared`, a user who is not an admin and belongs
   to no single `client-*` group gets no permissions.
+- A worker task for one pipeline run binds the run's account (`db.account_session`), so it
+  cannot touch another account's rows; only platform-wide jobs (dispatch recovery, pruning,
+  audit anchoring) use the system session.
 - No database lock is held across an S3 or Keycloak call; locks are taken in one documented order
   (row locks, then credit admission, then the audit chain).
 
@@ -40,5 +43,6 @@ Chosen option: 3.
 ### Confirmation
 
 On a migrated Postgres, `test_postgres_rls_enforces_tenant_isolation_for_core_role` and
-`test_sql_unit_of_work_binds_rls_and_rolls_back_on_error` check the policies under the application
-role ([A4](../ARCHITECTURE-PRINCIPLES.md), [A8](../ARCHITECTURE-PRINCIPLES.md)).
+`test_sql_unit_of_work_binds_rls_and_rolls_back_on_error` check the policies, and
+`tests/test_worker_tenancy.py` checks that a run's tasks cannot reach another account, under
+the application role ([A4](../ARCHITECTURE-PRINCIPLES.md), [A8](../ARCHITECTURE-PRINCIPLES.md)).

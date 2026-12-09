@@ -90,7 +90,7 @@ async def test_a_late_dispatch_is_cancelled_and_cannot_start(core_store: SqlCore
     assert dispatcher.cancelled == ["hatchet-late"]
     assert await core_store.record_dispatch_failure(run.id, max_attempts=1) == 0
     receipt = await worker.record_pipeline_status(
-        PipelineStatusUpdate(pipeline_id=run.id, status="running"), TASK_CONTEXT
+        PipelineStatusUpdate(pipeline_id=run.id, account_id=None, status="running"), TASK_CONTEXT
     )
     assert not receipt.accepted
 
@@ -109,7 +109,10 @@ async def test_worker_claims_pipeline_before_dispatch_acknowledgement(
 ) -> None:
     await _queued(core_store, "pipe-claim")
     update = PipelineStatusUpdate(
-        pipeline_id="pipe-claim", status="running", hatchet_run_id="hatchet-owner"
+        pipeline_id="pipe-claim",
+        account_id=None,
+        status="running",
+        hatchet_run_id="hatchet-owner",
     )
     assert (await worker.record_pipeline_status(update, TASK_CONTEXT)).accepted
     duplicate = update.model_copy(update={"hatchet_run_id": "hatchet-duplicate"})
@@ -129,6 +132,7 @@ async def test_concurrent_stage_writes_return_one_immutable_receipt(
             record = PipelineStageRecord(
                 pipeline_id="pipe-receipt",
                 case_id="case-pipe-receipt",
+                account_id=None,
                 stage_index=0,
                 stage_kind="idp_documents",
                 output={"pages_processed": value},
