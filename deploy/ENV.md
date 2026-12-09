@@ -100,20 +100,19 @@ Stateless Hatchet worker (`pool=fraud`: zero database credentials, zero HTTP API
 
 ## Web app (Next.js 16)
 
-| Variable                                                                     | Purpose                                                                                            |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `BETTER_AUTH_URL`                                                            | Public app URL for OIDC callbacks (derived from `ingress.host` in Helm when unset)                 |
-| `BETTER_AUTH_SECRET`                                                         | Encrypts stateless JWE session cookies (secret, ≥ 32 chars)                                        |
-| `AUTH_KEYCLOAK_ID` / `AUTH_KEYCLOAK_SECRET`                                  | Keycloak confidential client (`repody-web`) (secret)                                               |
-| `AUTH_KEYCLOAK_ISSUER`                                                       | Public Keycloak realm URL as reached by browsers                                                   |
-| `AUTH_KEYCLOAK_INTERNAL_ISSUER`                                              | Internal Keycloak realm URL as reached by the web container (`http://keycloak:8080/realms/repody`) |
-| `REPODY_OIDC_ENABLED`                                                        | `false` disables sign-in for local dev only                                                        |
-| `INTERNAL_CORE_API_URL` (or `CORE_API_URL`)                                  | Core Spine base URL for `/api/core/v1/*` BFF (`http://core-api:8000` in Compose)                   |
-| `REPODY_ENABLED_MODULES`                                                     | Comma-separated installed product modules (`idp`, `fraud`, or `idp,fraud`)                         |
-| `BUGSINK_DSN` / `BUGSINK_ENVIRONMENT`                                        | Server-side Bugsink DSN (secret) and runtime environment tag (forwarded to browser client)         |
-| `NEXT_PUBLIC_BUGSINK_DSN`                                                    | Optional browser Bugsink DSN (build argument in `Dockerfile.web`)                                  |
-| `REPODY_BRAND_NAME`, `_LOGO_URL`, `_ACCENT`, `_BASE`, `_CONTRAST`, `_RADIUS` | White-label brand name, logo and OKLCH theme (`lib/theme/brand.ts`)                                |
-| `REPODY_CONTACT_URL` / `REPODY_CONTACT_WHATSAPP`                             | Where a client requests additional credits (`https://repody.com/fr/contact/` by default)           |
+| Variable                                                                     | Purpose                                                                                                                  |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `BETTER_AUTH_URL`                                                            | Public app URL for OIDC callbacks (derived from `ingress.host` in Helm when unset)                                       |
+| `BETTER_AUTH_SECRET`                                                         | Encrypts stateless JWE session cookies (secret, ≥ 32 chars)                                                              |
+| `AUTH_KEYCLOAK_ID` / `AUTH_KEYCLOAK_SECRET`                                  | Keycloak confidential client (`repody-web`) (secret)                                                                     |
+| `AUTH_KEYCLOAK_ISSUER`                                                       | Public Keycloak realm URL as reached by browsers                                                                         |
+| `AUTH_KEYCLOAK_INTERNAL_ISSUER`                                              | Internal Keycloak realm URL as reached by the web container (`http://keycloak:8080/realms/repody`)                       |
+| `REPODY_OIDC_ENABLED`                                                        | `false` disables sign-in for local dev only                                                                              |
+| `INTERNAL_CORE_API_URL` (or `CORE_API_URL`)                                  | Core Spine base URL for `/api/core/v1/*` BFF (`http://core-api:8000` in Compose)                                         |
+| `REPODY_ENABLED_MODULES`                                                     | Comma-separated installed product modules (`idp`, `fraud`, or `idp,fraud`)                                               |
+| `BUGSINK_DSN` / `BUGSINK_ENVIRONMENT`                                        | Bugsink DSN and environment tag, read at run time; the browser gets them in a `<meta>` and reports through `/api/errors` |
+| `REPODY_BRAND_NAME`, `_LOGO_URL`, `_ACCENT`, `_BASE`, `_CONTRAST`, `_RADIUS` | White-label brand name, logo and OKLCH theme (`lib/theme/brand.ts`)                                                      |
+| `REPODY_CONTACT_URL` / `REPODY_CONTACT_WHATSAPP`                             | Where a client requests additional credits (`https://repody.com/fr/contact/` by default)                                 |
 
 ## Hatchet & Observability
 

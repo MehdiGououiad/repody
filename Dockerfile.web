@@ -17,9 +17,6 @@ FROM node:26.14.0-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-# NEXT_PUBLIC_* values are inlined into the client bundle at build time.
-ARG NEXT_PUBLIC_BUGSINK_DSN=
-ENV NEXT_PUBLIC_BUGSINK_DSN=${NEXT_PUBLIC_BUGSINK_DSN}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
