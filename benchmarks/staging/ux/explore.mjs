@@ -17,7 +17,9 @@ function password(name) {
   return name === "tester" ? process.env.UI_PW : fs.readFileSync(`/ux/${name}`, "utf8").trim();
 }
 function email(name) {
-  return name === "tester" ? `tester@${process.env.APP_HOST}` : `ux-${name}@${process.env.APP_HOST}`;
+  return name === "tester"
+    ? `tester@${process.env.APP_HOST}`
+    : `ux-${name}@${process.env.APP_HOST}`;
 }
 
 async function signIn(page, name) {
@@ -140,7 +142,9 @@ for (const name of personas) {
       const slug = `${name}-${lang}-${path.replace(/[^a-z0-9]+/gi, "_").slice(0, 50)}`;
       const started = Date.now();
       consoleErrors.length = 0;
-      const response = await page.goto(`${APP}${path}`, { waitUntil: "networkidle", timeout: 60000 }).catch((e) => e);
+      const response = await page
+        .goto(`${APP}${path}`, { waitUntil: "networkidle", timeout: 60000 })
+        .catch((e) => e);
       const row = {
         persona: name,
         lang,
@@ -149,24 +153,38 @@ for (const name of personas) {
         status: response?.status?.() ?? String(response).split("\n")[0],
         ms: Date.now() - started,
         title: await page.title(),
-        h1: await page.locator("h1").allTextContents().catch(() => []),
+        h1: await page
+          .locator("h1")
+          .allTextContents()
+          .catch(() => []),
       };
       row.timing = await measure(page).catch(() => null);
       row.axe = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze()
         .then((r) =>
-          r.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, help: v.help, target: v.nodes[0]?.target })),
+          r.violations.map((v) => ({
+            id: v.id,
+            impact: v.impact,
+            nodes: v.nodes.length,
+            help: v.help,
+            target: v.nodes[0]?.target,
+          })),
         )
         .catch((e) => String(e).split("\n")[0]);
       if (lang === "fr") row.english = await visibleEnglish(page);
       row.consoleErrors = [...consoleErrors];
-      row.aria = await page.locator("main").ariaSnapshot().catch(() => page.locator("body").ariaSnapshot());
+      row.aria = await page
+        .locator("main")
+        .ariaSnapshot()
+        .catch(() => page.locator("body").ariaSnapshot());
       fs.writeFileSync(`${OUT}/${slug}.aria.yml`, row.aria);
       delete row.aria;
       await page.screenshot({ path: `${OUT}/${slug}.png`, fullPage: true });
       report.push(row);
-      console.log(`${name} ${lang} ${path} -> ${row.finalPath} ${row.ms}ms axe=${Array.isArray(row.axe) ? row.axe.length : row.axe}`);
+      console.log(
+        `${name} ${lang} ${path} -> ${row.finalPath} ${row.ms}ms axe=${Array.isArray(row.axe) ? row.axe.length : row.axe}`,
+      );
     }
     await context.close();
   }
