@@ -22,7 +22,7 @@ main() {
   local host=deploy@repody-vps staging=/home/deploy/repody-staging remote=/home/deploy/repody-testrun
   local here kind corpus harness options name digest run
   here=$(cd "$(dirname "$0")" && pwd)
-  kind=${1:?usage: run.sh fraud|idp|hostile|abuse|cleanup|replay|races <corpus folder with manifest.json> [harness options]}
+  kind=${1:?usage: run.sh fraud|idp|hostile|abuse|cleanup|replay|races|slots <corpus folder with manifest.json> [harness options]}
   corpus=${2:?corpus folder}
   shift 2
 
@@ -34,6 +34,7 @@ main() {
     cleanup) harness=$here/cleanup.py; options="--api-base http://core-api:8000/v1" ;;
     replay) harness=$here/replay.py; options="--api-base http://core-api:8000/v1" ;;
     races) harness=$here/races.py; options="--api-base http://core-api:8000/v1" ;;
+    slots) harness=$here/slots.py; options="--api-base http://core-api:8000/v1" ;;
     *) echo "unknown harness: $kind" >&2; exit 2 ;;
   esac
 
