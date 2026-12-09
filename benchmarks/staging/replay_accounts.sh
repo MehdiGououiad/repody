@@ -6,18 +6,22 @@
 # Run benchmarks/staging/second_tester.sh first: it makes repody-tester-b in client-repody-test-b.
 #
 #   benchmarks/staging/replay_accounts.sh
+#   benchmarks/staging/replay_accounts.sh repody-tester-d:client-repody-test-d:operator \
+#     repody-reviewer-b2:client-repody-test-b:checker     # extra identities for races.py
 #
 # Staging only. Each secret is generated on the server into /home/deploy/repody-testrun/.secrets/<client>
 # (mode 600), never into staging's .env, never on a command line, never printed. Safe to run again.
 set -euo pipefail
 
 main() {
-  local entry client group role
-  for entry in \
-    repody-tester-c:client-repody-test-c:operator \
-    repody-reviewer-a:client-repody-test:checker \
-    repody-reviewer-b:client-repody-test-b:checker \
-    repody-reviewer-c:client-repody-test-c:checker; do
+  local entry client group role entries=("$@")
+  [[ ${#entries[@]} -gt 0 ]] || entries=(
+    repody-tester-c:client-repody-test-c:operator
+    repody-reviewer-a:client-repody-test:checker
+    repody-reviewer-b:client-repody-test-b:checker
+    repody-reviewer-c:client-repody-test-c:checker
+  )
+  for entry in "${entries[@]}"; do
     IFS=: read -r client group role <<<"$entry"
     tailscale ssh deploy@repody-vps "set -eu
       umask 077
