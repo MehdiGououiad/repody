@@ -4,8 +4,8 @@ Fraud decides whether a person should look: the codes in ``REVIEW_CODES`` (a bro
 change after signing, text that changed between saved versions, opaque whiteout or an annotation over text, image
 timestamp paradoxes) and a document it could not fully inspect (``NOT_INSPECTED``: another file
 type, encrypted, over a size limit, unreadable, unverified signature, unreadable revision) send it
-to review. Everything else, JavaScript, attached files, and editor metadata included, is context
-shown to the reviewer.
+to review. Everything else, JavaScript, attached files, editor metadata and a font embedded twice
+on a page included, is context shown to the reviewer.
 """
 
 from __future__ import annotations

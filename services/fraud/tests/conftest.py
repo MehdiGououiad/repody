@@ -175,3 +175,30 @@ def storage() -> InMemoryStorage:
 @pytest.fixture
 def service(storage: InMemoryStorage) -> FraudService:
     return FraudService(storage=storage)
+
+
+def subset_pdf(added_tag: str) -> bytes:
+    """An invoice drawn with ``ABCDEF+Helvetica`` whose total is drawn with ``added_tag``."""
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(595, 842))
+
+    def font(tag: str) -> pikepdf.Object:
+        return pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type1,
+                BaseFont=pikepdf.Name(f"/{tag}+Helvetica"),
+            )
+        )
+
+    page.Resources = pikepdf.Dictionary(
+        Font=pikepdf.Dictionary(F1=font("ABCDEF"), F2=font(added_tag))
+    )
+    page.Contents = pdf.make_stream(
+        b"BT /F1 12 Tf 72 720 Td (INVOICE 42) Tj ET "
+        b"BT /F1 12 Tf 72 700 Td (Total due) Tj ET "
+        b"BT /F2 12 Tf 200 700 Td (9999.00) Tj ET"
+    )
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
