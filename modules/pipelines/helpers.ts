@@ -44,7 +44,13 @@ export type CrossModuleLink = {
   href: string;
 };
 
-export type PipelineGlyphStatus = "waiting" | "running" | "passed" | "warning" | "failed";
+export type PipelineGlyphStatus =
+  | "waiting"
+  | "running"
+  | "passed"
+  | "warning"
+  | "failed"
+  | "skipped";
 
 export function evaluateFourEyesGuard(
   approval: Pick<ApprovalTask, "status" | "maker_sub">,
@@ -118,6 +124,8 @@ export function caseStatusToGlyph(
       return "warning";
     case "in_progress":
       return "running";
+    case "cancelled":
+      return "skipped";
     default:
       return "waiting";
   }

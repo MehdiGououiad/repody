@@ -209,3 +209,39 @@ async def test_upload_rejects_tiff_and_cleans_s3_on_db_error(
         )
     assert len(storage.deleted_keys) == 1
     assert storage.objects == {}
+
+
+async def test_cancelling_a_run_closes_its_open_review(
+    core_store: Any,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Any,
+) -> None:
+    """A cancelled run's review can't be signed later, and its case is open again (F-022)."""
+    app = _build_client_app(core_store, core_gateway, entitlement_factory(("fraud",)), core_storage)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        case_res = await client.post(
+            "/v1/cases/with-files",
+            data={"case": "{}"},
+            files=[("files", ("source.pdf", b"%PDF-1.7\n%%EOF\n", "application/pdf"))],
+        )
+        case_id = case_res.json()["id"]
+        pipe_id = (await client.post("/v1/fraud/scans", data={"case_id": case_id})).json()["id"]
+        task = await client.post("/v1/approvals", json={"case_id": case_id, "stage_name": "gate"})
+        assert task.status_code == 201
+        task_id = task.json()["id"]
+        await core_store.set_pipeline_status(
+            pipe_id, "waiting_approval", latest_approval_id=task_id
+        )
+        assert (await client.get(f"/v1/cases/{case_id}")).json()["status"] == "waiting_maker"
+
+        assert (await client.post(f"/v1/pipelines/{pipe_id}/cancel")).status_code == 200
+
+        review = (await client.get(f"/v1/approvals/{task_id}")).json()
+        assert review["status"] == "cancelled"
+        assert (await client.get(f"/v1/cases/{case_id}")).json()["status"] == "open"
+        made = await client.post(f"/v1/approvals/{task_id}/make", json={"note": "too late"})
+        assert made.status_code == 409
+        waiting = await client.get("/v1/approvals", params={"status": "waiting_maker"})
+        assert task_id not in [t["id"] for t in waiting.json()["items"]]

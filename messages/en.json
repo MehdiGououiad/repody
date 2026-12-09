@@ -980,7 +980,8 @@
       "returned_to_maker": "Returned to Maker",
       "approved": "Approved",
       "rejected": "Rejected",
-      "failed": "Failed"
+      "failed": "Failed",
+      "cancelled": "Cancelled"
     },
     "pipelineReviewPending": "The pipeline will open an approval when a stage needs review."
   }

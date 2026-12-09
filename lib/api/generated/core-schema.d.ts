@@ -1234,7 +1234,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker";
+            status: "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker" | "cancelled";
             /** Payload Snapshot */
             payload_snapshot: {
                 [key: string]: unknown;
@@ -1620,7 +1620,7 @@ export interface components {
             /** Approval Id */
             approval_id?: string | null;
             /** Approval Status */
-            approval_status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker") | null;
+            approval_status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker" | "cancelled") | null;
         };
         /**
          * Catalog
@@ -4702,7 +4702,7 @@ export interface operations {
     list_approvals_v1_approvals_get: {
         parameters: {
             query?: {
-                status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker") | null;
+                status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker" | "cancelled") | null;
                 limit?: number;
                 offset?: number;
             };
