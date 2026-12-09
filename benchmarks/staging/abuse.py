@@ -228,7 +228,7 @@ def main() -> int:
         with contextlib.suppress(httpx.HTTPError):
             b.post(f"/pipelines/{body['pipeline_id']}/cancel")
 
-    # --- an operator on admin routes ---------------------------------------------------------
+    # --- a client admin on platform admin routes ------------------------------------------
     for method, path, body in (
         ("GET", "/admin/tenants", None),
         ("GET", "/admin/events", None),
@@ -237,7 +237,7 @@ def main() -> int:
         ("PUT", "/admin/tenants/client-repody-test-b", {"name": "x"}),
     ):
         r.expect(
-            f"operator calls {method} {path}",
+            f"client admin calls {method} {path}",
             b.request(method, path, json=body),
             {401, 403, 404, 422},
         )
@@ -250,6 +250,8 @@ def main() -> int:
             anon.get("/cases", headers={"Authorization": f"Bearer {forged}"}),
             {401},
         )
+
+    four_eyes_and_idempotency(r, a, b, pdf)
 
     # --- hostile inputs, 4xx not 5xx ----------------------------------------------------------
     nested: Any = "x"
@@ -376,6 +378,107 @@ def main() -> int:
         )
     )
     return 0
+
+
+def four_eyes_and_idempotency(r: Report, a: httpx.Client, b: httpx.Client, pdf: bytes) -> None:
+    """Maker and Checker rules, account_id in a body, and a reused Idempotency-Key."""
+    other = a.post("/cases", json={"account_id": "client-repody-test-b", "external_ref": "x"})
+    r.fact(
+        "A names B's account in a new case body",
+        other.status_code in {403, 422}
+        or (other.status_code == 201 and other.json().get("account_id") != "client-repody-test-b"),
+        {"status": other.status_code, "account_id": other.json().get("account_id")},
+    )
+
+    def approval(client: httpx.Client) -> str | None:
+        case = client.post("/cases", json={"external_ref": f"four-eyes-{time.time()}"}).json()
+        task = client.post(
+            "/approvals",
+            json={"case_id": case["id"], "stage_name": "abuse", "payload_snapshot": {"total": "1"}},
+        )
+        return task.json()["id"] if task.status_code == 201 else None
+
+    def make(client: httpx.Client, tid: str, path: str, value: Any) -> httpx.Response:
+        body = {"overrides": [{"field_path": path, "after_value": value, "reason": "abuse"}]}
+        return client.post(f"/approvals/{tid}/make", json=body)
+
+    tid = approval(a)
+    r.fact("A opens an approval on its own case", tid is not None, tid)
+    if tid is None:
+        return
+    r.expect("B reads A's approval", b.get(f"/approvals/{tid}"), DENIED)
+    r.expect("B makes A's approval", b.post(f"/approvals/{tid}/make", json={}), DENIED)
+    r.expect(
+        "B checks A's approval",
+        b.post(f"/approvals/{tid}/check", json={"decision": "approved"}),
+        DENIED,
+    )
+    r.expect(
+        "operator A has no checker permission",
+        a.post(f"/approvals/{tid}/check", json={}),
+        {403, 422},
+    )
+
+    # B is operator and admin in its own account: it holds approval:make and approval:check.
+    btid = approval(b)
+    r.fact("B (admin) opens an approval", btid is not None, btid)
+    if btid is not None:
+        r.expect(
+            "checker before any maker",
+            b.post(f"/approvals/{btid}/check", json={"decision": "approved"}),
+            {409},
+        )
+        r.expect("maker review", make(b, btid, "total", "2"), {200})
+        own = b.post(f"/approvals/{btid}/check", json={"decision": "approved"})
+        r.fact(
+            "the maker approves their own review (four eyes)",
+            own.status_code == 403 and "four-eyes" in own.text.lower(),
+            {"status": own.status_code, "body": own.text[:160]},
+        )
+        after = b.get(f"/approvals/{btid}").json()
+        r.fact(
+            "the approval still waits for another person",
+            after.get("status") == "waiting_checker" and after.get("checker_sub") is None,
+            {"status": after.get("status"), "checker": after.get("checker_sub")},
+        )
+    deep: Any = 1
+    for _ in range(3000):
+        deep = [deep]
+    for name, path, value in (
+        ("a dunder key", "__class__", 1),
+        ("a list index on a text value", "total.0", 1),
+        ("a path below a missing parent", "missing.total", 1),
+        ("a 3000-deep value", "total", deep),
+    ):
+        one = approval(a)
+        if one is not None:
+            r.expect(f"maker override with {name}", make(a, one, path, value), {200, 422})
+
+    # The same Idempotency-Key with a different request must not silently return the first job.
+    key = f"idem-{int(time.time())}"
+    first = b.post(
+        "/fraud/scans",
+        headers={"Idempotency-Key": key},
+        data={"document_type": "invoice", "locale": "fr"},
+        files={"files": ("one.pdf", pdf, "application/pdf")},
+    )
+    second = b.post(
+        "/fraud/scans",
+        headers={"Idempotency-Key": key},
+        data={"document_type": "payslip", "locale": "ar"},
+        files={"files": ("two.pdf", pdf + b"%changed", "application/pdf")},
+    )
+    same = first.status_code == 202 and second.status_code == 202
+    same = same and first.json().get("id") == second.json().get("id")
+    r.fact(
+        "a reused Idempotency-Key with another body is refused",
+        second.status_code in {409, 422},
+        {"first": first.status_code, "second": second.status_code, "same_job": same},
+    )
+    for job in (first, second):
+        if job.status_code == 202 and job.json().get("pipeline_id"):
+            with contextlib.suppress(httpx.HTTPError):
+                b.post(f"/pipelines/{job.json()['pipeline_id']}/cancel")
 
 
 def deep_calc(depth: int) -> dict[str, Any]:

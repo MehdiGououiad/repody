@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A second staging service account in another client company, for the cross-account tests
-# (docs/TEST-PLAN.md, section 5): repody-tester-b, operator in client-repody-test-b.
+# (docs/TEST-PLAN.md, section 5): repody-tester-b, operator and admin in client-repody-test-b.
 #
 #   benchmarks/staging/second_tester.sh
 #
@@ -35,9 +35,11 @@ main() {
 JSON
         id=\$(\$kc get clients -r repody -q clientId=repody-tester-b --fields id --format csv --noquotes)
       fi
-      role=\$(\$kc get roles/operator -r repody --fields id,name --format csv --noquotes)
-      echo \"[{\\\"id\\\":\\\"\${role%%,*}\\\",\\\"name\\\":\\\"operator\\\"}]\" | \$kc create \"clients/\$id/scope-mappings/realm\" -r repody -f -
-      \$kc add-roles -r repody --uusername service-account-repody-tester-b --rolename operator
+      for name in operator admin; do  # admin holds approval:make and approval:check (Four-Eyes test)
+        role=\$(\$kc get roles/\$name -r repody --fields id,name --format csv --noquotes)
+        echo \"[{\\\"id\\\":\\\"\${role%%,*}\\\",\\\"name\\\":\\\"\$name\\\"}]\" | \$kc create \"clients/\$id/scope-mappings/realm\" -r repody -f -
+        \$kc add-roles -r repody --uusername service-account-repody-tester-b --rolename \$name
+      done
       gid=\$(\$kc get groups -r repody -q search=client-repody-test-b --fields id,name --format csv --noquotes | grep \",client-repody-test-b\$\" | cut -d, -f1 || true)
       if [ -z \"\$gid\" ]; then
         \$kc create groups -r repody -s name=client-repody-test-b >/dev/null
@@ -45,7 +47,7 @@ JSON
       fi
       uid=\$(\$kc get users -r repody -q username=service-account-repody-tester-b --fields id --format csv --noquotes)
       \$kc update \"users/\$uid/groups/\$gid\" -r repody -n
-      echo \"repody-tester-b: operator in client-repody-test-b.\"
+      echo \"repody-tester-b: operator and admin in client-repody-test-b.\"
     ' < \$secret_file"
 }
 
