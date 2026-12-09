@@ -13,6 +13,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { ResizableGroup, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { Tooltip } from "@/components/ui/tooltip";
+import { getListFraudAnalysesQueryKey } from "@/lib/api/generated/core/fraud/fraud";
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { cn } from "@/lib/utils";
@@ -139,10 +140,10 @@ export function FraudWorkbench({ analysis }: { analysis: FraudAnalysis }) {
       <NewScanDrawer
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
-        onSuccess={(created) => {
+        onSuccess={(analysisId) => {
           setDrawerOpen(false);
-          void queryClient.invalidateQueries({ queryKey: ["fraud", "analyses"] });
-          router.push(`/fraud/${encodeURIComponent(created.id)}`);
+          void queryClient.invalidateQueries({ queryKey: getListFraudAnalysesQueryKey() });
+          router.push(`/fraud/${encodeURIComponent(analysisId)}`);
         }}
       />
     </Page>

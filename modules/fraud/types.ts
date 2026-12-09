@@ -1,16 +1,9 @@
-import type { CoreSchema } from "@/lib/types";
+import type { FraudAnalysisDetail, FraudAnalysisSummary } from "@/lib/api/generated/core/model";
 
-export type FraudSeverity = CoreSchema["FraudAnalysisSummary"]["severity"];
-export type ArtifactRef = CoreSchema["ArtifactRef"];
-export type FraudFinding = CoreSchema["FraudFinding"];
-export type FraudAnalysis = CoreSchema["FraudAnalysisDetail"];
-export type FraudAnalysisSummary = CoreSchema["FraudAnalysisSummary"];
-export type FraudAnalysisListResponse = CoreSchema["FraudAnalysisListResponse"];
-
-export type FraudListParams = {
-  severity?: FraudSeverity | null;
-  requiresFourEyes?: boolean | null;
-  q?: string | null;
-  limit?: number;
-  offset?: number;
-};
+export type {
+  ArtifactRef,
+  FraudAnalysisSummary,
+  FraudFinding,
+} from "@/lib/api/generated/core/model";
+export type FraudAnalysis = FraudAnalysisDetail;
+export type FraudSeverity = FraudAnalysisSummary["severity"];

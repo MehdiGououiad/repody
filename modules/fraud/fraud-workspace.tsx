@@ -19,9 +19,12 @@ import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmen
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { ToggleButton } from "@/components/ui/toolbar";
+import {
+  getListFraudAnalysesQueryKey,
+  getListFraudAnalysesQueryOptions,
+} from "@/lib/api/generated/core/fraud/fraud";
 import { rowEnter } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { listAnalyses } from "./api";
 import {
   formatSourceLabel,
   FRAUD_SEVERITIES,
@@ -138,28 +141,13 @@ export function FraudWorkspace() {
 
   const offset = (page - 1) * PAGE_SIZE;
   const query = useQuery({
-    queryKey: [
-      "fraud",
-      "analyses",
-      {
-        severity,
-        requiresFourEyes: fourEyesOnly || null,
-        q: committedQuery,
-        limit: PAGE_SIZE,
-        offset,
-      },
-    ],
-    queryFn: ({ signal }) =>
-      listAnalyses(
-        {
-          severity,
-          requiresFourEyes: fourEyesOnly ? true : null,
-          q: committedQuery,
-          limit: PAGE_SIZE,
-          offset,
-        },
-        signal,
-      ),
+    ...getListFraudAnalysesQueryOptions({
+      severity: severity ?? undefined,
+      requires_four_eyes: fourEyesOnly || undefined,
+      q: committedQuery || undefined,
+      limit: PAGE_SIZE,
+      offset,
+    }),
     placeholderData: keepPreviousData,
     refetchInterval: (q) => (page === 1 && q.state.status !== "error" ? LIVE_REFRESH_MS : false),
   });
@@ -388,10 +376,10 @@ export function FraudWorkspace() {
         onOpenChange={setDrawerOpen}
         initialExtractedJson={prefillJson}
         caseId={linkedCaseId}
-        onSuccess={(created) => {
+        onSuccess={(analysisId) => {
           setDrawerOpen(false);
-          void queryClient.invalidateQueries({ queryKey: ["fraud", "analyses"] });
-          router.push(`/fraud/${encodeURIComponent(created.id)}`);
+          void queryClient.invalidateQueries({ queryKey: getListFraudAnalysesQueryKey() });
+          router.push(`/fraud/${encodeURIComponent(analysisId)}`);
         }}
       />
     </Page>

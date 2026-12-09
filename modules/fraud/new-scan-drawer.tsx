@@ -4,7 +4,7 @@ import { formatFileSize } from "@ui-sdk/react/file-input";
 import { toast } from "@ui-sdk/react/toast";
 import { ChevronRight, FileText, FileUp, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -26,9 +26,8 @@ import {
 } from "@/components/ui/file-input";
 import { Textarea } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { analyzeDocument } from "./api";
 import { validateExtractedJson } from "./helpers";
-import type { FraudAnalysis } from "./types";
+import { useFraudScan } from "./use-fraud-scan";
 
 const ACCEPTED_TYPES = [
   "application/pdf",
@@ -45,7 +44,7 @@ const ACCEPTED_TYPES = [
 type NewScanDrawerProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSuccess: (analysis: FraudAnalysis) => void;
+  onSuccess: (analysisId: string) => void;
   initialExtractedJson?: string | null;
   caseId?: string | null;
 };
@@ -62,11 +61,17 @@ export function NewScanDrawer({
   const [fileError, setFileError] = useState<string | null>(null);
   const [extractedJson, setExtractedJson] = useState(initialExtractedJson ?? "");
   const [jsonOpen, setJsonOpen] = useState(Boolean(initialExtractedJson?.trim()));
-  const [running, setRunning] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const scanRequest = useRef<AbortController | null>(null);
+  const scan = useFraudScan();
+  const running = scan.running;
 
-  useEffect(() => () => scanRequest.current?.abort(), []);
+  const finish = useEffectEvent((analysisId: string) => {
+    toast.success(t("scanComplete"));
+    resetForm();
+    onSuccess(analysisId);
+  });
+  useEffect(() => {
+    if (scan.analysisId) finish(scan.analysisId);
+  }, [scan.analysisId]);
 
   const jsonValidation = validateExtractedJson(extractedJson);
   const hasInput = files.length > 0 || Boolean(extractedJson.trim());
@@ -77,42 +82,22 @@ export function NewScanDrawer({
     setFileError(null);
     setExtractedJson("");
     setJsonOpen(false);
-    setSubmitError(null);
+    scan.reset();
   }
 
-  async function handleSubmit(event: React.FormEvent) {
+  function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!canSubmit || scanRequest.current) return;
-    const request = new AbortController();
-    scanRequest.current = request;
-    setSubmitError(null);
-    setRunning(true);
-    try {
-      const result = await analyzeDocument(files, {
-        extractedDataJson: extractedJson,
-        caseId: caseId ?? undefined,
-        signal: request.signal,
-      });
-      request.signal.throwIfAborted();
-      toast.success(t("scanComplete", { score: result.risk_score }));
-      resetForm();
-      onSuccess(result);
-    } catch (err) {
-      if (!request.signal.aborted) {
-        setSubmitError(err instanceof Error ? err.message : t("scanFailed"));
-      }
-    } finally {
-      scanRequest.current = null;
-      setRunning(false);
-    }
+    if (!canSubmit) return;
+    scan.start({
+      files,
+      extracted_data: extractedJson.trim() || undefined,
+      case_id: caseId?.trim() || undefined,
+    });
   }
 
   function handleOpenChange(next: boolean) {
-    if (!next) {
-      scanRequest.current?.abort();
-      scanRequest.current = null;
-      setRunning(false);
-    }
+    // Closing stops following the scan; the scan itself carries on and lands in the queue.
+    if (!next) scan.reset();
     onOpenChange(next);
   }
 
@@ -210,12 +195,12 @@ export function NewScanDrawer({
               </CollapsibleContent>
             </Collapsible>
 
-            {submitError ? (
+            {scan.error ? (
               <div
                 role="alert"
                 className="rounded-lg border border-fail/35 bg-fail-wash px-3.5 py-2.5 text-[13px] text-fail-ink"
               >
-                {submitError}
+                {scan.error.message || t("scanFailed")}
               </div>
             ) : null}
           </form>

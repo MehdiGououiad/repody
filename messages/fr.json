@@ -746,7 +746,7 @@
     "cancel": "Annuler",
     "runScan": "Lancer l'analyse",
     "scanning": "Analyse en cours…",
-    "scanComplete": "Analyse forensique terminée — score de risque {score}/100.",
+    "scanComplete": "Analyse forensique terminée.",
     "scanFailed": "L'analyse forensique a échoué.",
     "viewerEmpty": "Importez une image ou un PDF avec preuves visuelles pour inspecter les calques et diffs de révisions.",
     "viewerToolbarLabel": "Contrôles de la visionneuse forensique",

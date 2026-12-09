@@ -27,6 +27,34 @@ function createCoreServerClient(token: string | null) {
 }
 
 /**
+ * Request options for a generated Core call from a Server Component: the session's token and a
+ * 5 s timeout, e.g. `getFraudAnalysis(id, await coreServerRequest())`.
+ */
+export async function coreServerRequest(timeoutMs = 5_000): Promise<RequestInit> {
+  const token = await verifySession();
+  return {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    signal: AbortSignal.timeout(timeoutMs),
+  };
+}
+
+/**
+ * A Server Component's read: `null` on 403 or 404 (the page shows not-found), `/logout` on 401,
+ * and any other failure thrown on to the route's `error.tsx`.
+ */
+export async function readOrNull<T>(request: Promise<T>): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.status === 401) redirect("/logout");
+      if (error.status === 403 || error.status === 404) return null;
+    }
+    throw error;
+  }
+}
+
+/**
  * Server-side Core API reader for App Router Server Components:
  * - Returns `null` on `404` or `403`.
  * - Redirects to `/logout` when the session token is rejected (`401`).

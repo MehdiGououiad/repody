@@ -746,7 +746,7 @@
     "cancel": "Cancel",
     "runScan": "Run forensic scan",
     "scanning": "Scanning…",
-    "scanComplete": "Forensic scan completed — risk score {score}/100.",
+    "scanComplete": "Forensic scan completed.",
     "scanFailed": "Forensic scan failed.",
     "viewerEmpty": "Upload an image or PDF with visual evidence to inspect overlays and revision diffs.",
     "viewerToolbarLabel": "Forensic viewer controls",

@@ -1,0 +1,67 @@
+import { afterEach, expect, it, mock } from "bun:test";
+import { MutationObserver, QueryClient, type QueryState } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api/api-error";
+import type { FraudScanJobResponse } from "@/lib/api/generated/core/model";
+import { fraudScanMutationOptions, fraudScanPollInterval } from "./use-fraud-scan";
+
+const realFetch = globalThis.fetch;
+const scansPath = "/v1/fraud/scans";
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+function submitWith(fetchMock: ReturnType<typeof mock>) {
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  const observer = new MutationObserver(new QueryClient(), fraudScanMutationOptions);
+  return observer.mutate({
+    body: { files: [new File(["a document"], "sample.pdf")] },
+    idempotencyKey: "key-1",
+  });
+}
+
+it("sends an interrupted upload once more with the same Idempotency-Key", async () => {
+  const fetchMock = mock(async (_url: string, _init?: RequestInit) => new Response())
+    .mockRejectedValueOnce(new TypeError("Connection was interrupted"))
+    .mockResolvedValueOnce(Response.json({ id: "scan-1", status: "queued" }, { status: 202 }));
+
+  const job = await submitWith(fetchMock);
+
+  expect(job.id).toBe("scan-1");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  for (const [url] of fetchMock.mock.calls) expect(url).toEndWith(scansPath);
+  for (const [, init] of fetchMock.mock.calls) {
+    expect(new Headers(init?.headers).get("Idempotency-Key")).toBe("key-1");
+  }
+});
+
+it("does not resend an upload Core refused", async () => {
+  const fetchMock = mock(async () => Response.json({ detail: "No credits" }, { status: 402 }));
+
+  await expect(submitWith(fetchMock)).rejects.toBeInstanceOf(ApiError);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+function state(
+  status: FraudScanJobResponse["status"],
+  dataUpdateCount: number,
+  dataUpdatedAt: number,
+): QueryState<FraudScanJobResponse, unknown> {
+  const data = { id: "scan-1", status } as FraudScanJobResponse;
+  return { data, dataUpdateCount, dataUpdatedAt, errorUpdatedAt: 0 } as QueryState<
+    FraudScanJobResponse,
+    unknown
+  >;
+}
+
+it("polls a running job with a backoff up to 5 s", () => {
+  expect([0, 1, 2, 3, 6].map((n) => fraudScanPollInterval(state("running", n, 1_000), 0))).toEqual([
+    1_000, 2_000, 4_000, 5_000, 5_000,
+  ]);
+});
+
+it("stops polling when the job ends or after 5 minutes", () => {
+  expect(fraudScanPollInterval(state("done", 2, 1_000), 0)).toBe(false);
+  expect(fraudScanPollInterval(state("failed", 2, 1_000), 0)).toBe(false);
+  expect(fraudScanPollInterval(state("queued", 40, 300_000), 0)).toBe(false);
+});
