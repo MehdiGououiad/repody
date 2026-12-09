@@ -15,5 +15,6 @@
   "project": ["**/*.{ts,tsx,mjs,css}"],
   "ignore": ["site/**"],
   "ignoreExportsUsedInFile": true,
-  "ignoreBinaries": ["helm", "tasklist", "trivy", "uv"]
+  "ignoreBinaries": ["helm", "tasklist", "trivy", "uv"],
+  "ignoreDependencies": ["@axe-core/playwright"]
 }

@@ -3,7 +3,7 @@
 // and a screenshot. Runs in the Playwright container on the VPS (benchmarks/staging/ux.sh explore).
 import fs from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium } from "playwright";
+import { chromium } from "@playwright/test";
 
 const APP = `https://${process.env.APP_HOST}`;
 const AUTH = process.env.AUTH_HOST;

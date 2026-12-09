@@ -38,7 +38,7 @@ main() {
          -e PERSONAS=${PERSONAS:-} -e LANGS=${LANGS:-} \
          -v $remote/ux/src:/work -v $remote/ux/node_modules:/work/node_modules -v $remote/ux/out:/out \
          -v $remote/.ux:/ux:ro -w /work mcr.microsoft.com/playwright:v1.65.1-noble \
-         sh -c '[ -d node_modules/@axe-core/playwright ] || npm i -s --no-save playwright@1.65.1 @playwright/test@1.65.1 @axe-core/playwright@4.11.0 >/dev/null 2>&1; $cmd'"
+         sh -c '[ -d node_modules/@axe-core/playwright ] || npm i -s --no-save @playwright/test@1.65.1 @axe-core/playwright@4.11.0 >/dev/null 2>&1; $cmd'"
 }
 
 main "$@"; exit
