@@ -6,12 +6,11 @@ import io
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import defusedxml.ElementTree as DefusedET
-from defusedxml import DefusedXmlException
 from PIL import Image
 
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.pdf_metadata import EDITOR_PRODUCERS
+from repody_fraud.detectors.xmp import parse_xmp
 
 _IMAGE_EDITORS: tuple[str, ...] = (
     *EDITOR_PRODUCERS,
@@ -50,9 +49,8 @@ def _extract_xmp_software(info: dict[Any, Any]) -> list[str]:
     payload = raw_xmp.encode("utf-8", errors="ignore") if isinstance(raw_xmp, str) else raw_xmp
     if not isinstance(payload, (bytes, bytearray)) or len(payload) > _MAX_IMAGE_XMP_BYTES:
         return []
-    try:
-        root = DefusedET.fromstring(bytes(payload), forbid_dtd=True)
-    except (DefusedET.ParseError, DefusedXmlException, ValueError):
+    root = parse_xmp(bytes(payload))
+    if root is None:
         return []
     values: list[str] = []
     for elem in root.iter():

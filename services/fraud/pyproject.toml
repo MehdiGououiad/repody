@@ -12,7 +12,6 @@ dependencies = [
   "pyhanko>=0.38.2",
   "pikepdf>=10.18.3",
   "pypdfium2>=5.15.2",
-  "defusedxml>=0.7.1",
   "pillow>=13.0.0",
 ]
 

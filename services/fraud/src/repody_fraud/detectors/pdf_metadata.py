@@ -14,12 +14,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-import defusedxml.ElementTree as DefusedET
 import pikepdf
-from defusedxml import DefusedXmlException
 
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.metadata_dates import parse_iso_datetime, parse_pdf_datetime
+from repody_fraud.detectors.xmp import parse_xmp
 
 # Editors and online re-savers: a document from an issuer is rarely saved with them.
 EDITOR_PRODUCERS: tuple[str, ...] = (
@@ -123,12 +122,11 @@ def _local(tag: str) -> str:
 
 
 def _xmp_values(xmp: bytes | None) -> tuple[dict[str, str], list[dict[str, str]]]:
-    """The XMP producer, tool and dates, and the ``xmpMM:History`` events (defusedxml)."""
+    """The XMP producer, tool and dates, and the ``xmpMM:History`` events (``parse_xmp``)."""
     if not xmp:
         return {}, []
-    try:
-        root = DefusedET.fromstring(xmp, forbid_dtd=True)
-    except (DefusedET.ParseError, DefusedXmlException, ValueError):
+    root = parse_xmp(xmp)
+    if root is None:
         return {}, []
     wanted = {"Producer", "CreatorTool", "CreateDate", "ModifyDate"}
     values: dict[str, str] = {}
