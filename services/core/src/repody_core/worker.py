@@ -77,7 +77,12 @@ class PipelineDeadlineExceededError(RuntimeError):
 
 def _is_permanent_error(exc: Exception) -> bool:
     """A deterministic failure (bad input, 4xx domain error, passed deadline): retrying can't help."""
-    if isinstance(exc, (ValueError, PipelineDeadlineExceededError)):  # pydantic's too
+    return isinstance(exc, ValueError) or _is_expected_failure(exc)  # pydantic's ValueError too
+
+
+def _is_expected_failure(exc: Exception) -> bool:
+    """A failure the client caused or the rules foresee: not a fault to report to Bugsink."""
+    if isinstance(exc, PipelineDeadlineExceededError):
         return True
     return isinstance(exc, CoreError) and 400 <= exc.status_code < 500
 
@@ -536,9 +541,15 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
                 finalize_idp_stage=finalize_idp_stage,
             )
         except Exception as exc:
-            log.warning("pipeline_failed", pipeline_id=pipeline_id, exc_info=exc)
+            # Errors reach Bugsink only at error level. An expected outcome (refused documents, a
+            # 4xx domain error, a passed deadline) stays a warning. Hatchet reports a retryable
+            # failure itself after its last retry, but logs a non-retryable one at info only, so
+            # an unexpected permanent failure is reported here.
+            permanent = _is_permanent_error(exc)
+            report = log.error if permanent and not _is_expected_failure(exc) else log.warning
+            report("pipeline_failed", pipeline_id=pipeline_id, exc_info=exc)
             await set_status("failed", error=client_error(exc))
-            if _is_permanent_error(exc):
+            if permanent:
                 raise NonRetryableError(str(exc)) from exc
             raise
         if result["status"] == "cancelled":

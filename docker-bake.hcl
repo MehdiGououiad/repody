@@ -47,10 +47,6 @@ variable "REPODY_IMAGE_PLATFORMS" {
   default = ""
 }
 
-variable "NEXT_PUBLIC_BUGSINK_DSN" {
-  default = ""
-}
-
 function "image" {
   params = [name, tag]
   result = REPODY_IMAGE_REGISTRY != "" ? "${REPODY_IMAGE_REGISTRY}/${name}:${tag}" : "${name}:${tag}"
@@ -115,9 +111,6 @@ target "web" {
   inherits   = ["_common"]
   context    = "."
   dockerfile = "Dockerfile.web"
-  args = {
-    NEXT_PUBLIC_BUGSINK_DSN = NEXT_PUBLIC_BUGSINK_DSN
-  }
   tags = [image("repody-web", REPODY_WEB_IMAGE_TAG)]
 }
 
