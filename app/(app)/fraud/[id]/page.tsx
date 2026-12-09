@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { fetchCoreServer } from "@/lib/api/core-server";
+import { coreServerRequest, readOrNull } from "@/lib/api/core-server";
+import { getFraudAnalysis } from "@/lib/api/generated/core/fraud/fraud";
 import { hasModule } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 import { FraudWorkbench } from "@/modules/fraud/fraud-workbench";
 import { shortAnalysisId } from "@/modules/fraud/helpers";
-import type { FraudAnalysis } from "@/modules/fraud/types";
 
 export const dynamic = "force-dynamic";
 
@@ -24,9 +24,7 @@ export default async function FraudAnalysisDetailPage({
     notFound();
   }
   const { id } = await params;
-  const analysis = await fetchCoreServer<FraudAnalysis>(
-    `/v1/fraud/analyses/${encodeURIComponent(id)}`,
-  );
+  const analysis = await readOrNull(getFraudAnalysis(id, await coreServerRequest()));
   if (!analysis) {
     notFound();
   }
