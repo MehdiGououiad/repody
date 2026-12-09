@@ -1,6 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { initials } from "@/lib/auth/account";
-import { isPublicCorePath, isPublicPage, safeCallbackUrl } from "@/lib/auth/public-paths";
+import { appUrl, isPublicCorePath, isPublicPage, safeCallbackUrl } from "@/lib/auth/public-paths";
 import { withSetCookies } from "@/lib/auth/request-cookies";
 
 describe("initials", () => {
@@ -67,5 +67,26 @@ describe("withSetCookies", () => {
     ]);
     expect(updated.get("cookie")).toBe("session=new; other=x; account.0=c0");
     expect(headers.get("cookie")).toBe("session=old; account=a1; other=x");
+  });
+});
+
+describe("redirects go to the site the browser reaches", () => {
+  const saved = process.env.BETTER_AUTH_URL;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.BETTER_AUTH_URL;
+    else process.env.BETTER_AUTH_URL = saved;
+  });
+
+  it("uses BETTER_AUTH_URL, not the server's own address", () => {
+    process.env.BETTER_AUTH_URL = "https://app.example.com";
+    const url = appUrl("/login?callbackUrl=%2Fcases", "https://0.0.0.0:3000/logout");
+    expect(url.toString()).toBe("https://app.example.com/login?callbackUrl=%2Fcases");
+  });
+
+  it("falls back to the request's origin without it", () => {
+    delete process.env.BETTER_AUTH_URL;
+    expect(appUrl("/login", "http://localhost:3000/logout").toString()).toBe(
+      "http://localhost:3000/login",
+    );
   });
 });

@@ -2,14 +2,14 @@ import { getSessionCookie } from "better-auth/cookies";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { isOidcEnabled } from "@/lib/auth/oidc-config";
-import { isPublicPage } from "@/lib/auth/public-paths";
+import { appUrl, isPublicPage } from "@/lib/auth/public-paths";
 import { withSetCookies } from "@/lib/auth/request-cookies";
 import { accessToken } from "@/lib/auth/server";
 
 const oidcEnabled = isOidcEnabled();
 
 function redirectToLogin(request: NextRequest): NextResponse {
-  const login = new URL("/login", request.url);
+  const login = appUrl("/login", request.url);
   const callback = `${request.nextUrl.pathname}${request.nextUrl.search}`;
   login.searchParams.set("callbackUrl", callback);
   return NextResponse.redirect(login);
@@ -36,7 +36,7 @@ export default async function proxy(request: NextRequest): Promise<NextResponse>
   }
   const token = await accessToken(request.headers);
   if (!token) {
-    const logout = new URL("/logout", request.url);
+    const logout = appUrl("/logout", request.url);
     logout.searchParams.set("callbackUrl", `${path}${request.nextUrl.search}`);
     return NextResponse.redirect(logout);
   }

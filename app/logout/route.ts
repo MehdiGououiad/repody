@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { safeCallbackUrl } from "@/lib/auth/public-paths";
+import { appUrl, safeCallbackUrl } from "@/lib/auth/public-paths";
 import { auth, oidcEnabled } from "@/lib/auth/server";
 
 const ALLOWED_FETCH_SITES = new Set(["same-origin", "none"]);
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
   if (fetchSite && !ALLOWED_FETCH_SITES.has(fetchSite)) {
     return NextResponse.json({ detail: "Cross-site logout refused." }, { status: 403 });
   }
-  const login = new URL("/login", request.url);
+  const login = appUrl("/login", request.url);
   const callbackUrl = request.nextUrl.searchParams.get("callbackUrl");
   if (callbackUrl) login.searchParams.set("callbackUrl", safeCallbackUrl(callbackUrl));
   if (!oidcEnabled) return NextResponse.redirect(login);
@@ -37,12 +37,12 @@ export async function GET(request: NextRequest) {
       .getAccessToken({ body: { useAccountCookie: true }, headers: request.headers })
       .then((tokens) => tokens.idToken)
       .catch(() => undefined);
-    const appOrigin = process.env.BETTER_AUTH_URL
-      ? new URL(process.env.BETTER_AUTH_URL).origin
-      : request.nextUrl.origin;
     destination = new URL(endSession);
     destination.searchParams.set("client_id", process.env.AUTH_KEYCLOAK_ID?.trim() ?? "");
-    destination.searchParams.set("post_logout_redirect_uri", `${appOrigin}/login`);
+    destination.searchParams.set(
+      "post_logout_redirect_uri",
+      appUrl("/login", request.url).toString(),
+    );
     if (idToken) destination.searchParams.set("id_token_hint", idToken);
   }
 
