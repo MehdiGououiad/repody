@@ -1,4 +1,4 @@
-"""Drop the unused usage_entries table: nothing ever wrote to it (ADR 014)."""
+"""Drop the unused usage_entries table: nothing ever wrote to it (ADR 002)."""
 
 import sqlalchemy as sa
 

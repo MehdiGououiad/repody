@@ -1,4 +1,4 @@
-"""Core-owned Fraud Shield scan submission and report routes (ADR 014)."""
+"""Core-owned Fraud Shield scan submission and report routes (ADR 002)."""
 
 import json
 from typing import Annotated, Any

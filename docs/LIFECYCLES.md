@@ -1,8 +1,7 @@
 # Lifecycles
 
 Every status in Repody is a small state machine with one owner. This page lists them, their
-transitions, and the code allowed to change each one. Decision: [ADR 010](./adr/010-explicit-lifecycles.md)
-(updated for Core-only v2.0 by [ADR 016](./adr/016-golden-architecture-principles.md)).
+transitions, and the code allowed to change each one. Decision: [ADR 006](./adr/006-explicit-lifecycles.md).
 
 **Rule of thumb:** a status changes only through the code named under "Owner". Core Spine owns
 every persisted state, enforces transitions with Postgres CHECK constraints and conditional

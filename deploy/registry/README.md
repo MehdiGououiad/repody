@@ -29,7 +29,7 @@ The packages are private. Pull them after `docker login ghcr.io` with a token th
 The five release images hold Core Spine (`repody-core`), stateless IDP worker (`repody-idp`),
 stateless Fraud worker (`repody-fraud`), the web shell (`repody-web`), and Keycloak
 (`repody-keycloak`). The model is not in them: inference is an external endpoint by design
-([ADR 005](../../docs/adr/005-kubernetes-only-external-inference.md)), such as the Modal app
+([ADR 010](../../docs/adr/010-external-extraction-model.md)), such as the Modal app
 ([deploy/modal/README.md](../modal/README.md)).
 
 ## GHCR

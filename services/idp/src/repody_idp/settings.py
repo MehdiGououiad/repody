@@ -10,7 +10,7 @@ from repody_common.storage import S3Settings
 
 
 class IdpWorkerSettings(S3Settings):
-    """Configuration for stateless IDP extraction workers (ADR 014, ADR 015)."""
+    """Configuration for stateless IDP extraction workers (ADR 002)."""
 
     model_config = SettingsConfigDict(
         env_prefix="IDP_",

@@ -63,7 +63,7 @@ is made an error on purpose.
 - **Layer enforcement across all Python services and packages.** `bun run architecture:check` runs
   `import-linter` on `packages/repody-rules`, `services/core`, `services/fraud`, and `services/idp`
   (enforcing Clean Architecture in Core and stateless worker isolation per
-  [ADR 014](./adr/014-core-orchestrates-agents.md) and [ADR 016](./adr/016-golden-architecture-principles.md)),
+  [ADR 002](./adr/002-core-owns-api-and-data.md) and [principles A1–A2](./ARCHITECTURE-PRINCIPLES.md)),
   while `.oxlintrc.json` enforces frontend module isolation across `modules/core`, `modules/fraud`,
   and `modules/pipelines`.
 

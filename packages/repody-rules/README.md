@@ -3,7 +3,7 @@
 Repody's rules engine: typed, deterministic checks on the fields extracted from a run's
 documents. It is pure: no I/O, no database, no web framework, no queue (import-linter enforces it).
 Core uses this package in per-document pipeline stages. See the [extraction guide](../../docs/EXTRACTION.md)
-and [ADR 015](../../docs/adr/015-agents-keep-no-tables.md).
+and [ADR 005](../../docs/adr/005-workflows-and-typed-rules.md).
 
 ```python
 from repody_rules import Definition, Document, evaluate, validate_definition

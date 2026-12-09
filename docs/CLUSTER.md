@@ -12,7 +12,7 @@ enabled product modules (IDP Agent, Core Spine, Fraud Shield), the web shell, Ha
 pre-upgrade migrations Jobs, and an Ingress. Everything stateful is an external service the chart
 points at.
 
-Laptop Compose: [LOCAL.md](./LOCAL.md). Commands: [COMMANDS.md](./COMMANDS.md). Env keys: [deploy/ENV.md](../deploy/ENV.md). Architecture: [ADR 013](./adr/013-modular-three-agent-platform.md).
+Laptop Compose: [LOCAL.md](./LOCAL.md). Commands: [COMMANDS.md](./COMMANDS.md). Env keys: [deploy/ENV.md](../deploy/ENV.md). Architecture: [ADR 002](./adr/002-core-owns-api-and-data.md), module licences: [ADR 013](./adr/013-licences-and-module-entitlements.md).
 
 ## Modular deployment profiles
 
@@ -49,7 +49,7 @@ via `REPODY_CORE_DATABASE_URL` (`repody_core_app`, `NOBYPASSRLS`, data only). Th
 needs `REPODY_CORE_MIGRATOR_DATABASE_URL` (`repody_core_migrator`, the schema owner): the app role
 cannot change the schema. Both
 `services/idp` and `services/fraud` keep zero database tables or credentials
-([ADR 015](./adr/015-agents-keep-no-tables.md)).
+([ADR 002](./adr/002-core-owns-api-and-data.md)).
 
 To bind Core Spine to a dedicated Secret (for example a CloudNativePG `Cluster` secret):
 
@@ -204,7 +204,7 @@ Hub + Four-Eyes Cases).
 
 - **Web to Core Spine:** the web pod receives `REPODY_ENABLED_MODULES` and
   `INTERNAL_CORE_API_URL=http://<release>-core:8000` (single HTTP control plane; `idp-worker` and
-  `fraud-worker` expose no HTTP APIs per [ADR 014](./adr/014-core-orchestrates-agents.md)). Next.js
+  `fraud-worker` expose no HTTP APIs per [ADR 002](./adr/002-core-owns-api-and-data.md)). Next.js
   proxies browser requests internally via `/api/core/v1/*`, so the same image works on Compose and
   Kubernetes.
 - **OIDC:** browsers use `REPODY_OIDC_ISSUER` (public URL). If pods cannot reach that URL, set `web.internalIssuer` and `config.REPODY_OIDC_JWKS_URL` to the in-cluster Keycloak Service.

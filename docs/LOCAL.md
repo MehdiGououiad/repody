@@ -77,7 +77,7 @@ profiles through command-line flags. Keep the two selections aligned. When chang
 running project, stop the module containers you are disabling. [Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
 
 Standalone Fraud scans are orchestrated by Core Spine and executed on the CPU Fraud worker pool
-(`pool=fraud`) via Hatchet ([ADR 014](./adr/014-core-orchestrates-agents.md)). Submit documents or
+(`pool=fraud`) via Hatchet ([ADR 002](./adr/002-core-owns-api-and-data.md)). Submit documents or
 structured fields to `POST /api/core/v1/fraud/scans` and expect `202 Accepted` with a scan/pipeline
 ID. Keep the same `Idempotency-Key` when retrying a submission with the same inputs. Poll
 `GET /api/core/v1/fraud/scans/{id}` until the scan is terminal (`done`, `failed`, or `cancelled`).

@@ -27,9 +27,8 @@ flowchart LR
 
 Core Spine (`services/core`) is the **only** HTTP API and **only** application database owner.
 `services/idp` and `services/fraud` are 100% stateless Hatchet workers with zero database access
-([ADR 014](./docs/adr/014-core-orchestrates-agents.md),
-[ADR 015](./docs/adr/015-agents-keep-no-tables.md),
-[ADR 016](./docs/adr/016-golden-architecture-principles.md)). Architecture map:
+([ADR 002](./docs/adr/002-core-owns-api-and-data.md); all decisions in
+[docs/adr](./docs/adr/README.md)). Architecture map:
 [CONTEXT.md](./CONTEXT.md).
 
 ## Run it on a laptop
@@ -53,16 +52,16 @@ admin). Stop with `bun run platform stop`.
 
 ## Documentation
 
-| Need                                       | Read                                                        |
-| ------------------------------------------ | ----------------------------------------------------------- |
-| Every guide, by goal                       | [docs/README.md](./docs/README.md)                          |
-| Architecture, services, packages & layers  | [CONTEXT.md](./CONTEXT.md)                                  |
-| Engineering standards (A1–A13)             | [ADR 016](./docs/adr/016-golden-architecture-principles.md) |
-| Every command                              | [docs/COMMANDS.md](./docs/COMMANDS.md)                      |
-| The hosted VPS stack (staging & releasing) | [deploy/vps/README.md](./deploy/vps/README.md)              |
-| Kubernetes / Helm deployment               | [docs/CLUSTER.md](./docs/CLUSTER.md)                        |
-| Environment variables                      | [deploy/ENV.md](./deploy/ENV.md)                            |
-| Security & reporting                       | [SECURITY.md](./SECURITY.md)                                |
+| Need                                       | Read                                                            |
+| ------------------------------------------ | --------------------------------------------------------------- |
+| Every guide, by goal                       | [docs/README.md](./docs/README.md)                              |
+| Architecture, services, packages & layers  | [CONTEXT.md](./CONTEXT.md)                                      |
+| Engineering principles (A1–A17)            | [ARCHITECTURE-PRINCIPLES.md](./docs/ARCHITECTURE-PRINCIPLES.md) |
+| Every command                              | [docs/COMMANDS.md](./docs/COMMANDS.md)                          |
+| The hosted VPS stack (staging & releasing) | [deploy/vps/README.md](./deploy/vps/README.md)                  |
+| Kubernetes / Helm deployment               | [docs/CLUSTER.md](./docs/CLUSTER.md)                            |
+| Environment variables                      | [deploy/ENV.md](./deploy/ENV.md)                                |
+| Security & reporting                       | [SECURITY.md](./SECURITY.md)                                    |
 
 ## Stack
 

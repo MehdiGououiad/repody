@@ -2,9 +2,9 @@
 
 ## What runs today
 
-Fraud Shield is a stateless Hatchet worker pool (`pool=fraud`, no HTTP API, zero DB credentials) orchestrated by Core ([ADR 014](./adr/014-core-orchestrates-agents.md)). Core exposes the Fraud routes (`/v1/fraud/scans`, `/v1/fraud/analyses`) and schedules per-file inspection via one Hatchet task (`fraud.inspect_file.v1`) across standalone scans, pre-checks before IDP, and post-verifications after IDP (reusing the pre-check's analysis when the pipeline already ran one).
+Fraud Shield is a stateless Hatchet worker pool (`pool=fraud`, no HTTP API, zero DB credentials) orchestrated by Core ([ADR 002](./adr/002-core-owns-api-and-data.md)). Core exposes the Fraud routes (`/v1/fraud/scans`, `/v1/fraud/analyses`) and schedules per-file inspection via one Hatchet task (`fraud.inspect_file.v1`) across standalone scans, pre-checks before IDP, and post-verifications after IDP (reusing the pre-check's analysis when the pipeline already ran one).
 
-Fraud keeps no state ([ADR 015](./adr/015-agents-keep-no-tables.md)): Core stores every result. A scan's analysis id comes from the files it read and the check version, so scanning the same files again (a retry, or the post-verify after a pre-check) gives the same id and Core reviews it once.
+Fraud keeps no state ([ADR 002](./adr/002-core-owns-api-and-data.md)): Core stores every result. A scan's analysis id comes from the files it read and the check version, so scanning the same files again (a retry, or the post-verify after a pre-check) gives the same id and Core reviews it once.
 
 Fraud answers one question: **is this file genuine and unmodified?** Each file first passes intake, then the PDF or image detectors below run in isolation. It never rejects a document. It decides only whether a person should look, and Core routes those cases to Four-Eyes review.
 

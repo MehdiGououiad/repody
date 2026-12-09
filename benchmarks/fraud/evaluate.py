@@ -1,5 +1,5 @@
 # ruff: noqa: T201 - a command-line benchmark writes its report to stdout
-"""Evaluate Fraud Shield decisions through Core's Fraud scan API (ADR 014)."""
+"""Evaluate Fraud Shield decisions through Core's Fraud scan API (ADR 002)."""
 
 import argparse
 import contextlib
