@@ -2,7 +2,17 @@
 // test plan (docs/TEST-PLAN-UX.md). Each step notes what the app did and takes a screenshot; a
 // step that fails is noted with the place it stopped. Run with the stub model on (stub.sh on).
 import { expect, test } from "@playwright/test";
-import { HOST, keycloakLogin, notebook, path, RUN, shot, signIn, toastText } from "./helpers.mjs";
+import {
+  AUTH,
+  HOST,
+  keycloakLogin,
+  notebook,
+  path,
+  RUN,
+  shot,
+  signIn,
+  toastText,
+} from "./helpers.mjs";
 
 const note = notebook("notes-builder-session");
 const WORKFLOW = `UX builder ${RUN}`;
@@ -86,10 +96,15 @@ test("UX-501–506 builder: name, fields, rules, test on a sample, publish, use"
 
   // An unfinished rule would block the test: remove it if the editor offers that, else note it.
   await step(page, "UX-503", "remove the unfinished rule", async () => {
-    const remove = page.getByRole("button", { name: /Remove|Delete/ }).last();
-    const offered = await remove.isVisible().catch(() => false);
-    if (offered) await remove.click();
-    return { removeOffered: offered };
+    // "Remove rule" sits in the rule's "Rule actions" menu, behind a confirmation.
+    await page.getByRole("button", { name: "Rule actions" }).last().click();
+    await page.getByRole("menuitem", { name: "Remove rule" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+    await page.waitForTimeout(800);
+    return {
+      removedThrough: "Rule actions menu, then a confirmation",
+      rulesLeft: await page.getByRole("button", { name: "Rule actions" }).count(),
+    };
   });
 
   let testCase = null;
@@ -99,12 +114,28 @@ test("UX-501–506 builder: name, fields, rules, test on a sample, publish, use"
       .first()
       .click();
     await shot(page, "504-test-step");
+    const run = page.getByRole("button", { name: "Run draft test" });
+    // 2026-12-09: the sample dropped on the Fields step is not carried here; the test asks again.
+    const sampleAskedAgain = await run.isDisabled();
+    const publishBeforeTest = await page
+      .getByRole("button", { name: "Publish version" })
+      .isEnabled();
+    if (sampleAskedAgain) {
+      const chooser = page.waitForEvent("filechooser");
+      await page
+        .getByRole("button", { name: /Drop a file or click to choose/ })
+        .first()
+        .click();
+      await (await chooser).setFiles("bulletin.png");
+    }
     const started = Date.now();
-    await page.getByRole("button", { name: "Run draft test" }).click();
+    await run.click({ timeout: 30_000 });
     const open = page.getByRole("link", { name: "Open test case" });
     await expect(open).toBeVisible({ timeout: 60_000 });
     testCase = await open.getAttribute("href");
     return {
+      sampleAskedAgain,
+      publishBeforeTest,
       startedInSeconds: Math.round((Date.now() - started) / 1000),
       costShownBeforeRunning: /credit|page|cost/i.test(await page.locator("main").innerText()),
       testCase,
@@ -167,15 +198,34 @@ async function expireMidForm(page, variant, endSession) {
   const reference = `${RUN}-${variant}`;
   await drawer.getByRole("textbox", { name: "External reference" }).fill(reference);
   await endSession(page.context());
-  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  // The app may notice the ended session and leave the form before the user submits it.
+  const submitted = await drawer
+    .getByRole("button", { name: "Launch pipeline" })
+    .click({ timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
   await page.waitForTimeout(3000);
   const afterSubmit = {
+    submitted,
     url: path(page),
     toast: await toastText(page),
-    onSignIn: !new URL(page.url()).host.startsWith(HOST),
+    onAppSignIn: path(page).startsWith("/login"),
+    onKeycloak: !new URL(page.url()).host.startsWith(HOST),
   };
   await shot(page, `A40-${variant}-after-submit`);
-  if (afterSubmit.onSignIn) await keycloakLogin(page, "tester");
+  let passwordAsked = afterSubmit.onKeycloak;
+  if (afterSubmit.onAppSignIn) {
+    await page.getByRole("button", { name: /^(Continue|Continuer)/ }).click();
+    // With Keycloak's session alive, Continue signs straight back in; otherwise Keycloak asks.
+    await page.waitForURL((u) => u.host === AUTH || !u.pathname.startsWith("/login"), {
+      timeout: 30_000,
+    });
+    passwordAsked = new URL(page.url()).host === AUTH;
+  }
+  if (passwordAsked) await keycloakLogin(page, "tester");
+  await page.waitForURL((u) => u.host === HOST && !u.pathname.startsWith("/login"), {
+    timeout: 60_000,
+  });
   await page.waitForTimeout(2000);
   const back = {
     url: path(page),
@@ -190,7 +240,7 @@ async function expireMidForm(page, variant, endSession) {
       .catch(() => false),
   };
   await shot(page, `A40-${variant}-back`);
-  return { afterSubmit, back };
+  return { afterSubmit, passwordAsked, back };
 }
 
 test("UX-A40 the app session ends mid-form, Keycloak's is still alive", async ({ page }) => {
