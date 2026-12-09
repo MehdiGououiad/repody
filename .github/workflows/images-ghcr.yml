@@ -86,8 +86,15 @@ jobs:
 
       - name: Sign digests and write Helm image values
         shell: bash
+        # Only the digests go into the environment: the full bake metadata repeats the commit message
+        # for every image, and a long message made it exceed the kernel's limit for one variable
+        # ("Argument list too long"), which failed this step.
         env:
-          METADATA: ${{ steps.bake.outputs.metadata }}
+          DIGEST_CORE: ${{ fromJSON(steps.bake.outputs.metadata).core['containerimage.digest'] }}
+          DIGEST_IDP: ${{ fromJSON(steps.bake.outputs.metadata).idp['containerimage.digest'] }}
+          DIGEST_FRAUD: ${{ fromJSON(steps.bake.outputs.metadata).fraud['containerimage.digest'] }}
+          DIGEST_WEB: ${{ fromJSON(steps.bake.outputs.metadata).web['containerimage.digest'] }}
+          DIGEST_KEYCLOAK: ${{ fromJSON(steps.bake.outputs.metadata).keycloak['containerimage.digest'] }}
           REGISTRY: ${{ steps.images.outputs.registry }}
           TAG: ${{ steps.images.outputs.tag }}
         run: |
@@ -95,7 +102,9 @@ jobs:
           {
             echo "images:"
             for target in core idp fraud web keycloak; do
-              digest=$(jq -r --arg t "$target" '.[$t]["containerimage.digest"]' <<<"$METADATA")
+              variable="DIGEST_${target^^}"
+              digest=${!variable}
+              [[ $digest == sha256:* ]] || { echo "no digest for $target" >&2; exit 1; }
               cosign sign --yes "${REGISTRY}/repody-${target}@${digest}"
               printf '  %s:\n    repository: %s/repody-%s\n    tag: "%s"\n    digest: %s\n' \
                 "$target" "$REGISTRY" "$target" "$TAG" "$digest"
