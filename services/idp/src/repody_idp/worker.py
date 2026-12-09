@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator
 from datetime import timedelta
 
+import structlog
 from hatchet_sdk import (
     ConcurrencyStrategy,
     Context,
@@ -35,6 +36,8 @@ from repody_idp.extraction.errors import (
 )
 from repody_idp.infra.storage import get_s3_storage
 from repody_idp.settings import IdpWorkerSettings, get_settings
+
+log = structlog.get_logger(__name__)
 
 _IDP_POOL = [DesiredWorkerLabel(key="pool", value="idp", required=True)]
 _IDP_GROUP = (
@@ -87,11 +90,16 @@ async def _run_extraction(input: IdpExtractDocumentInput) -> IdpExtractDocumentO
     except UnreadableDocumentError as exc:
         raise DocumentRefusedError(exc.detail) from exc
     except PermanentExtractionError as exc:
+        # Not the client's file (that is UnreadableDocumentError): ours to fix, so it goes to
+        # Bugsink. Hatchet logs a non-retryable failure at info only.
+        log.exception("extraction_failed_permanently", detail=exc.detail)
         raise NonRetryableError(exc.detail) from exc
     except _PERMANENT_STORAGE_ERRORS as exc:
         raise DocumentRefusedError(str(exc)) from exc
     except ModelRequestError as exc:
         if exc.non_retryable:
+            # The model refused the request itself (a 4xx): a configuration or contract fault.
+            log.exception("model_request_refused", detail=exc.detail)
             raise NonRetryableError(exc.detail) from exc
         raise
 
