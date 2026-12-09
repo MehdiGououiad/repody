@@ -4,7 +4,7 @@
 import { mkdir, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium } from "playwright";
+import { chromium } from "@playwright/test";
 
 const dir = resolve(process.argv[2] ?? "benchmarks/corpus/.data/generated");
 await mkdir(join(dir, "pdf"), { recursive: true });
