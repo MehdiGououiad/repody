@@ -1,9 +1,12 @@
 """Alembic environment for ``repody_core``."""
 
 import asyncio
+import logging
 from logging.config import fileConfig
 
 from alembic import context
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
@@ -17,6 +20,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
+log = logging.getLogger("alembic.env")
 
 
 def get_url() -> str:
@@ -36,8 +40,31 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _newer_revisions(connection: Connection) -> list[str]:
+    """Revisions in the database that this release doesn't know: a newer release migrated it."""
+    known = {script.revision for script in ScriptDirectory.from_config(config).walk_revisions()}
+    try:
+        current = MigrationContext.configure(connection).get_current_heads()
+    finally:
+        connection.rollback()  # end the read's implicit transaction: migrations begin their own
+    return [revision for revision in current if revision not in known]
+
+
 def do_run_migrations(connection: Connection) -> None:
-    """Apply migrations against an active connection."""
+    """Apply migrations against an active connection.
+
+    A rollback runs an older release's migrator on a database a newer release already migrated.
+    Migrations are expand/contract (a release only removes what the release before it stopped
+    using), so the older release runs on the newer schema: leave the schema as it is.
+    """
+    if newer := _newer_revisions(connection):
+        log.warning(
+            "The database is at %s, newer than this release (head %s): a rollback. "
+            "Leaving the schema as it is.",
+            ", ".join(newer),
+            ScriptDirectory.from_config(config).get_current_head(),
+        )
+        return
     context.configure(connection=connection, target_metadata=target_metadata)
     with context.begin_transaction():
         context.run_migrations()

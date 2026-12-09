@@ -207,8 +207,13 @@ cloudflared start. If a service does not turn healthy, the deploy restores the `
 starts the previous release again (migrations are expand/contract, so it runs on the new schema),
 and fails. The run also fails if `https://app.example.com` doesn't answer.
 
-**Rolling back** is the same thing: run Deploy from the previous version's tag. The migrations are
-forward-only, so check the release notes before going back across a schema change.
+**Rolling back** is the same thing: run Deploy from the previous version's tag. Migrations are
+forward-only and expand/contract: a release only removes what the release before it had stopped
+using, so the previous release runs on the newer schema. Its `core-migrate` sees a revision it
+doesn't know, logs "The database is at …, newer than this release: a rollback", and leaves the
+schema as it is. Releases before this behaviour (2.1.0 and older) stop the deploy instead
+("Can't locate revision"): nothing is recreated, and the stack keeps running its release. Going
+back more than one release can cross a contract migration: check the release notes first.
 
 ## 6. First sign-in
 
