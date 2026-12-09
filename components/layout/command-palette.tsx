@@ -31,7 +31,7 @@ import { useCan } from "@/components/auth/access-context";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { popupItem, popupLabel } from "@/components/ui/popup";
 import { StatusGlyph } from "@/components/ui/status-glyph";
-import { listWorkflows, WORKFLOWS_QUERY_KEY } from "@/lib/api/core-workflows";
+import { getListWorkflowsQueryOptions } from "@/lib/api/generated/core/workflows/workflows";
 import { ALL_NAV_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import {
@@ -99,8 +99,7 @@ export function CommandPalette() {
 
   const workflows =
     useQuery({
-      queryKey: WORKFLOWS_QUERY_KEY,
-      queryFn: ({ signal }) => listWorkflows(signal),
+      ...getListWorkflowsQueryOptions(),
       enabled: open && hasIdp && canReadWorkflows,
       retry: false,
     }).data ?? [];

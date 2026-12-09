@@ -8,11 +8,11 @@ import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useCan } from "@/components/auth/access-context";
 import type { BuilderStep } from "@/components/workflow/builder/step-nav";
+import { saveCoreWorkflow } from "@/lib/api/core-workflows";
 import {
-  publishCoreWorkflow,
-  saveCoreWorkflow,
-  WORKFLOWS_QUERY_KEY,
-} from "@/lib/api/core-workflows";
+  getListWorkflowsQueryKey,
+  publishWorkflow,
+} from "@/lib/api/generated/core/workflows/workflows";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
 import { errorMessage } from "@/lib/query/get-query-client";
 import { isComplete } from "@/lib/rules/conditions";
@@ -99,7 +99,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
 
   const publishMutation = useMutation({
     mutationFn: ({ id, expectedRevision }: { id: string; expectedRevision: number }) =>
-      publishCoreWorkflow(id, expectedRevision),
+      publishWorkflow(id, { expected_revision: expectedRevision }),
   });
 
   const sync: BuilderSync = publishMutation.isPending
@@ -160,7 +160,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     }
     setSaved({ ...snapshot, rules });
     setSaveError(null);
-    void queryClient.invalidateQueries({ queryKey: WORKFLOWS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: getListWorkflowsQueryKey() });
     return { id: stored.id, revision: stored.revision };
   };
 
@@ -188,7 +188,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
       });
       setPublishedVersion(result.version);
       setStep(2);
-      void queryClient.invalidateQueries({ queryKey: WORKFLOWS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: getListWorkflowsQueryKey() });
       toast.success(t("toasts.deployed"), { description: t("toasts.deployedDetail") });
     } catch (error) {
       toast.error(errorMessage(error, tCommon("saveFailed")));

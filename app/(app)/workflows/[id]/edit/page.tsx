@@ -3,7 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Section } from "@/components/layout/page";
 import { BuilderShellLoader } from "@/components/workflow/builder-shell-loader";
-import { fetchCoreActor, readCoreWorkflow } from "@/lib/api/core-server";
+import { coreServerRequest, fetchCoreActor, readOrNull } from "@/lib/api/core-server";
+import { getWorkflow } from "@/lib/api/generated/core/workflows/workflows";
 import { workflowForEditor } from "@/lib/workflow/core-editor";
 import { newWorkflow } from "@/lib/workflow/new-items";
 import { hasModule } from "@/modules/core/entitlements";
@@ -29,7 +30,7 @@ export default async function WorkflowBuilderPage({ params }: { params: Promise<
   if (!actor?.can_edit_workflows) {
     redirect("/unauthorized");
   }
-  const draft = await readCoreWorkflow(id);
+  const draft = await readOrNull(getWorkflow(id, await coreServerRequest()));
   if (!draft) notFound();
   const workflow = workflowForEditor(draft, newWorkflow());
   if (!workflow) {

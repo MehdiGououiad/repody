@@ -6,7 +6,8 @@ import { Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { CoreWorkflowsCatalog } from "@/components/workflow/core-workflows-catalog";
-import { fetchCoreActor, listCoreWorkflows } from "@/lib/api/core-server";
+import { coreServerRequest, fetchCoreActor, readOrNull } from "@/lib/api/core-server";
+import { listWorkflows } from "@/lib/api/generated/core/workflows/workflows";
 import { hasModule } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 
@@ -25,7 +26,9 @@ export default async function WorkflowsPage() {
     getTranslations("nav"),
     getTranslations("pageHints"),
     fetchCoreActor(),
-    listCoreWorkflows(),
+    coreServerRequest().then(
+      async (request) => (await readOrNull(listWorkflows(undefined, request))) ?? [],
+    ),
   ]);
 
   return (

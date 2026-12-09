@@ -17,11 +17,11 @@ import { confirmAction } from "@/components/ui/overlays";
 import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import {
-  archiveCoreWorkflow,
-  duplicateCoreWorkflow,
-  listWorkflows,
-  WORKFLOWS_QUERY_KEY,
-} from "@/lib/api/core-workflows";
+  archiveWorkflow,
+  duplicateWorkflow,
+  getListWorkflowsQueryKey,
+  getListWorkflowsQueryOptions,
+} from "@/lib/api/generated/core/workflows/workflows";
 import { errorMessage } from "@/lib/query/get-query-client";
 import type { CoreWorkflowSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -46,16 +46,15 @@ export function CoreWorkflowsCatalog({
   const [filter, setFilter] = useState<StatusFilter>("all");
 
   const workflowsQuery = useQuery({
-    queryKey: WORKFLOWS_QUERY_KEY,
-    queryFn: ({ signal }) => listWorkflows(signal),
+    ...getListWorkflowsQueryOptions(),
     initialData: initialWorkflows,
   });
 
   const duplicate = useMutation({
     mutationFn: (workflow: CoreWorkflowSummary) =>
-      duplicateCoreWorkflow(workflow.id, tCore("copyName", { name: workflow.name })),
+      duplicateWorkflow(workflow.id, { name: tCore("copyName", { name: workflow.name }) }),
     onSuccess: (copy) => {
-      void queryClient.invalidateQueries({ queryKey: WORKFLOWS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: getListWorkflowsQueryKey() });
       toast.success(tCore("duplicated", { name: copy.name }));
       router.push(`/workflows/${encodeURIComponent(copy.id)}/edit`);
     },
@@ -63,9 +62,9 @@ export function CoreWorkflowsCatalog({
   });
 
   const archive = useMutation({
-    mutationFn: (workflow: CoreWorkflowSummary) => archiveCoreWorkflow(workflow.id),
+    mutationFn: (workflow: CoreWorkflowSummary) => archiveWorkflow(workflow.id),
     onSuccess: (_data, workflow) => {
-      void queryClient.invalidateQueries({ queryKey: WORKFLOWS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: getListWorkflowsQueryKey() });
       toast.success(tCore("archived", { name: workflow.name }));
     },
     onError: (err) => toast.error(errorMessage(err, tCommon("saveFailed"))),

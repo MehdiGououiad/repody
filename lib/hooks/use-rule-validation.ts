@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { dequal } from "dequal";
 import { useMemo } from "react";
 import { useDebounce } from "use-debounce";
-import { coreClient, unwrapCore } from "@/lib/api/core-client";
+import { checkRules } from "@/lib/api/generated/core/workflows/workflows";
 import type { DocumentDef, RuleCheck, WorkflowRule } from "@/lib/types";
 
 const DEBOUNCE_MS = 400;
@@ -23,9 +23,8 @@ export function useRuleValidation(
     { equalityFn: dequal },
   );
   const { data } = useQuery({
-    queryKey: ["core", "workflows", "check-rules", body] as const,
-    queryFn: async ({ signal }) =>
-      unwrapCore(await coreClient.POST("/v1/workflows/check-rules", { body, signal })),
+    queryKey: ["/v1/workflows/check-rules", body] as const,
+    queryFn: ({ signal }) => checkRules(body, { signal }),
     enabled: body.rules.length > 0,
     placeholderData: keepPreviousData,
     staleTime: Number.POSITIVE_INFINITY,

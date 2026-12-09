@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { Tooltip } from "@/components/ui/tooltip";
-import { listWorkflows, WORKFLOWS_QUERY_KEY } from "@/lib/api/core-workflows";
+import { getListWorkflowsQueryOptions } from "@/lib/api/generated/core/workflows/workflows";
 import { isNavActive, navItemsForWorkspace } from "@/lib/navigation";
 import { useBrand } from "@/lib/theme/brand-context";
 import { cn } from "@/lib/utils";
@@ -104,8 +104,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           : null;
 
   const workflowsQuery = useQuery({
-    queryKey: WORKFLOWS_QUERY_KEY,
-    queryFn: ({ signal }) => listWorkflows(signal),
+    ...getListWorkflowsQueryOptions(),
     refetchInterval: LIVE_MS,
     retry: false,
     enabled: hasIdp && activeWorkspace === "idp" && canReadWorkflows,

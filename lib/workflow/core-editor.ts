@@ -1,7 +1,13 @@
 import type {
+  Aggregate as CoreAggregate,
+  Arithmetic as CoreArithmetic,
+  FieldRef as CoreFieldRef,
+  LiteralValue as CoreLiteralValue,
+  RuleOutput,
+} from "@/lib/api/generated/core/model";
+import type {
   Aggregate,
   Arithmetic,
-  CoreSchema,
   CoreWorkflow,
   FieldRef,
   LiteralValue,
@@ -10,15 +16,15 @@ import type {
   WorkflowRule,
 } from "@/lib/types";
 
-function toFieldRef(raw: CoreSchema["FieldRef"]): FieldRef {
+function toFieldRef(raw: CoreFieldRef): FieldRef {
   return { kind: "field", field: raw.field ?? "" };
 }
 
-function toLiteral(raw: CoreSchema["LiteralValue"]): LiteralValue {
+function toLiteral(raw: CoreLiteralValue): LiteralValue {
   return { kind: "literal", value: raw.value ?? "" };
 }
 
-function toAggregate(raw: CoreSchema["Aggregate"]): Aggregate {
+function toAggregate(raw: CoreAggregate): Aggregate {
   return {
     kind: "aggregate",
     fn: raw.fn ?? "sum_rows",
@@ -29,7 +35,7 @@ function toAggregate(raw: CoreSchema["Aggregate"]): Aggregate {
   };
 }
 
-function toArithmetic(raw: CoreSchema["Arithmetic"]): Arithmetic | null {
+function toArithmetic(raw: CoreArithmetic): Arithmetic | null {
   if (!raw.left || !raw.right) return null;
   return {
     kind: "arithmetic",
@@ -39,7 +45,7 @@ function toArithmetic(raw: CoreSchema["Arithmetic"]): Arithmetic | null {
   };
 }
 
-function editableRule(rule: CoreSchema["Rule-Output"]): WorkflowRule | null {
+function editableRule(rule: RuleOutput): WorkflowRule | null {
   if (rule.each != null || rule.tolerance != null || rule.version != null) return null;
   const conditions: RuleCondition[] = [];
   for (const condition of rule.conditions ?? []) {
