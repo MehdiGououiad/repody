@@ -415,17 +415,13 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         retries=2,
     )(finalize_idp_stage_task)
 
+    # No per-account concurrency on the pipeline itself: a run waiting on a review still holds a
+    # workflow concurrency slot, evicted or not (seen on staging: 4 runs waiting on a Checker held
+    # every slot of their account, and its new pipelines stayed queued). Fairness between accounts
+    # sits on the work: the IDP and Fraud tasks each have a per-account round-robin limit.
     pipeline = client.workflow(
         name=PIPELINE_WORKFLOW,
         input_validator=PipelineTaskInput,
-        concurrency=ConcurrencyStrategy(
-            expression=(
-                "has(input.case.account_id) && input.case.account_id != null "
-                "? input.case.account_id : '__default__'"
-            ),
-            max_runs=settings.max_concurrent_pipelines_per_account,
-            strategy="GROUP_ROUND_ROBIN",
-        ),
         idempotency=TTLBasedIdempotencyConfig(
             key_expression="input.pipeline_run_id",
             ttl=timedelta(days=7),
@@ -438,10 +434,12 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
     @pipeline.durable_task(
         name="execute",
         execution_timeout=run_budget,
-        # A run waiting 15 minutes (on a Checker, often for days) gives up its slot; capacity
-        # eviction stays off so a run waiting on a short child (a GPU cold start) keeps its slot
+        # A run waiting 15 minutes (on a Checker, often for days) gives up its durable slot, and a
+        # waiting run gives it up at once when the worker needs it for a new run, so one account's
+        # queued work cannot hold every slot. Eviction only parks the waiting parent: its child
+        # tasks keep running, and it replays from its durable log when woken
         # (https://docs.hatchet.run/v1/task-eviction).
-        eviction_policy=EvictionPolicy(ttl=timedelta(minutes=15), allow_capacity_eviction=False),
+        eviction_policy=EvictionPolicy(ttl=timedelta(minutes=15), allow_capacity_eviction=True),
         schedule_timeout=timedelta(hours=1),
         desired_worker_labels=_CORE_POOL,
     )
