@@ -41,8 +41,6 @@ Each file is inspected by a single stateless Hatchet task (`fraud.inspect_file.v
 
 Business checks on the extracted data (totals, VAT, dates, the same name or IBAN across documents) are evaluated by `packages/repody-rules` in Core Spine, not Fraud.
 
-Core adds one finding of its own when it serves an analysis: `FILE_REUSED_IN_OTHER_CASE` (`medium`, context) when a source file has the same SHA-256 as a source file in another case of the same account. It lists those cases (up to 10, newest first) and never looks across accounts. It is computed on read ([`app/fraud.py`](../services/core/src/repody_core/app/fraud.py)), so it doesn't change the review decision Fraud made.
-
 [Fraud service](../services/fraud/src/repody_fraud/app/service.py) · [Review rule](../services/fraud/src/repody_fraud/app/scoring.py) · [pyHanko signature status](https://docs.pyhanko.eu/en/latest/lib-guide/validation/status.html)
 
 ## How to read a result
