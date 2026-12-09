@@ -10,12 +10,12 @@ import type { PlatformSummaryResponseLicenseStatus } from './platformSummaryResp
  * Operational summary counts and verified offline license status.
  */
 export interface PlatformSummaryResponse {
-  total_cases?: number;
-  pending_maker?: number;
-  waiting_checker?: number;
-  approved?: number;
-  rejected?: number;
-  returned_to_maker?: number;
-  audit_events_total?: number;
+  total_cases: number;
+  pending_maker: number;
+  waiting_checker: number;
+  approved: number;
+  rejected: number;
+  returned_to_maker: number;
+  audit_events_total: number;
   license_status: PlatformSummaryResponseLicenseStatus;
 }

@@ -3,9 +3,9 @@
 from datetime import datetime
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
-from repody_common.models import Name
+from repody_common.models import ApiModel, Name
 from repody_common.tenant_identity import ClientRole, Email
 
 MemberAuditAction = Literal[
@@ -16,16 +16,16 @@ MemberAuditAction = Literal[
 ]
 
 
-class Tenant(BaseModel):
+class Tenant(ApiModel):
     account_id: str
 
 
-class TenantPage(BaseModel):
+class TenantPage(ApiModel):
     tenants: list[Tenant]
     next_offset: int | None
 
 
-class TenantMember(BaseModel):
+class TenantMember(ApiModel):
     id: str
     email: str
     first_name: str
@@ -35,12 +35,12 @@ class TenantMember(BaseModel):
     role: ClientRole | None
 
 
-class TenantMemberPage(BaseModel):
+class TenantMemberPage(ApiModel):
     members: list[TenantMember]
     next_offset: int | None
 
 
-class TenantMemberInvite(BaseModel):
+class TenantMemberInvite(ApiModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     email: Email
@@ -49,7 +49,7 @@ class TenantMemberInvite(BaseModel):
     role: ClientRole = "operator"
 
 
-class TenantMemberChange(BaseModel):
+class TenantMemberChange(ApiModel):
     model_config = ConfigDict(extra="forbid")
 
     role: ClientRole | None = None
@@ -62,7 +62,7 @@ class TenantMemberChange(BaseModel):
         return self
 
 
-class TenantMemberCredential(BaseModel):
+class TenantMemberCredential(ApiModel):
     user: TenantMember
     temporary_password: str = Field(
         repr=False, description="Temporary credential returned only by this operation."

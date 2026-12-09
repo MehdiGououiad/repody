@@ -4,14 +4,15 @@ import json
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from repody_common.contracts import FourEyesDecision
+from repody_common.models import ApiModel
 from repody_core.domain.lifecycle import ApprovalState as ApprovalStatus
 from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES
 
 
-class FieldOverrideInput(BaseModel):
+class FieldOverrideInput(ApiModel):
     """Human field correction proposed during Maker review."""
 
     field_path: str = Field(min_length=1, max_length=256)
@@ -19,7 +20,7 @@ class FieldOverrideInput(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 
 
-class CreateApprovalRequest(BaseModel):
+class CreateApprovalRequest(ApiModel):
     """Open a Four-Eyes approval checkpoint for a case."""
 
     case_id: str = Field(min_length=1, max_length=128)
@@ -37,14 +38,14 @@ class CreateApprovalRequest(BaseModel):
         return value
 
 
-class MakerSubmitRequest(BaseModel):
+class MakerSubmitRequest(ApiModel):
     """Maker review submission (with optional audited field overrides)."""
 
     overrides: list[FieldOverrideInput] = Field(default_factory=list, max_length=100)
     note: str = Field(default="", max_length=4000)
 
 
-class CheckerDecisionRequest(BaseModel):
+class CheckerDecisionRequest(ApiModel):
     """Independent Checker decision (must be a distinct actor from Maker)."""
 
     decision: FourEyesDecision
@@ -52,7 +53,7 @@ class CheckerDecisionRequest(BaseModel):
     expected_updated_at: datetime | None = None
 
 
-class FieldOverrideResponse(BaseModel):
+class FieldOverrideResponse(ApiModel):
     """Immutable record of a human field edit."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -68,7 +69,7 @@ class FieldOverrideResponse(BaseModel):
     created_at: datetime
 
 
-class ApprovalTaskResponse(BaseModel):
+class ApprovalTaskResponse(ApiModel):
     """Persisted Four-Eyes approval task state."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -90,7 +91,7 @@ class ApprovalTaskResponse(BaseModel):
     overrides: list[FieldOverrideResponse] = Field(default_factory=list)
 
 
-class ApprovalListResponse(BaseModel):
+class ApprovalListResponse(ApiModel):
     """Paginated list of Four-Eyes approval tasks ordered newest first."""
 
     items: list[ApprovalTaskResponse]

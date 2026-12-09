@@ -11,8 +11,8 @@ import type { AuditEventResponseDetail } from './auditEventResponseDetail';
  */
 export interface AuditEventResponse {
   seq: number;
-  chain_key?: string;
-  chain_seq?: number;
+  chain_key: string;
+  chain_seq: number;
   id: string;
   actor_sub: string;
   account_id: string | null;

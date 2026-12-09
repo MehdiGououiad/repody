@@ -17,7 +17,7 @@ export interface FraudAnalysisDetail {
   id: string;
   case_id: string;
   pipeline_id: string;
-  account_id?: string | null;
+  account_id: string | null;
   mode: FraudAnalysisDetailMode;
   /**
      * @minimum 0
@@ -25,14 +25,14 @@ export interface FraudAnalysisDetail {
      */
   risk_score: number;
   severity: FraudAnalysisDetailSeverity;
-  requires_four_eyes?: boolean;
-  findings?: FraudFinding[];
-  generated_artifacts?: ArtifactRef[];
-  source_filenames?: string[];
-  explanation?: string | null;
-  document_type?: string;
-  policy_version?: string | null;
-  decision_band?: string | null;
-  score_breakdown?: FraudAnalysisDetailScoreBreakdown;
+  requires_four_eyes: boolean;
+  findings: FraudFinding[];
+  generated_artifacts: ArtifactRef[];
+  source_filenames: string[];
+  explanation: string | null;
+  document_type: string;
+  policy_version: string | null;
+  decision_band: string | null;
+  score_breakdown: FraudAnalysisDetailScoreBreakdown;
   created_at: string;
 }

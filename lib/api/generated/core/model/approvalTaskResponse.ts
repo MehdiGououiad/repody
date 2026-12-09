@@ -26,5 +26,5 @@ export interface ApprovalTaskResponse {
   checker_decided_at: string | null;
   created_at: string;
   updated_at: string;
-  overrides?: FieldOverrideResponse[];
+  overrides: FieldOverrideResponse[];
 }

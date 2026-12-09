@@ -4,10 +4,10 @@
  * Repody Core
  * OpenAPI spec version: 0.1.0
  */
-import type { FourEyesGateStage } from './fourEyesGateStage';
-import type { FraudPostVerifyStage } from './fraudPostVerifyStage';
-import type { FraudPreCheckStage } from './fraudPreCheckStage';
-import type { FraudScanStage } from './fraudScanStage';
+import type { FourEyesGateStageInput } from './fourEyesGateStageInput';
+import type { FraudPostVerifyStageInput } from './fraudPostVerifyStageInput';
+import type { FraudPreCheckStageInput } from './fraudPreCheckStageInput';
+import type { FraudScanStageInput } from './fraudScanStageInput';
 import type { IdpDocumentsStageInput } from './idpDocumentsStageInput';
 import type { IdpWorkflowStageRequest } from './idpWorkflowStageRequest';
 
@@ -19,5 +19,5 @@ export interface StartPipelineRequest {
      * @minItems 1
      * @maxItems 20
      */
-  stages: (IdpDocumentsStageInput | IdpWorkflowStageRequest | FraudPreCheckStage | FraudPostVerifyStage | FraudScanStage | FourEyesGateStage)[];
+  stages: (IdpDocumentsStageInput | IdpWorkflowStageRequest | FraudPreCheckStageInput | FraudPostVerifyStageInput | FraudScanStageInput | FourEyesGateStageInput)[];
 }

@@ -6,10 +6,11 @@
  */
 
 /**
- * Run post-extraction Fraud Shield logic and visual localization.
+ * Run a single-pass full Tier 1-3 Fraud Shield scan.
  */
-export interface FraudPostVerifyStage {
-  kind?: 'fraud_post_verify';
+export interface FraudScanStageInput {
+  kind?: 'fraud_scan';
   /** @maxLength 80 */
   document_type?: string;
+  locale?: string | null;
 }

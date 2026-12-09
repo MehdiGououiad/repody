@@ -3,10 +3,10 @@
 from datetime import datetime
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, JsonValue, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from repody_common.document_templates import DocumentDef
-from repody_common.models import CamelModel
+from repody_common.models import ApiModel, CamelModel
 
 CONTRACT_VERSION = "1.0"
 
@@ -30,7 +30,7 @@ SignalClass = Literal["hard", "corroborating", "contextual"]
 FourEyesDecision = Literal["approved", "rejected", "returned_to_maker"]
 
 
-class ArtifactRef(BaseModel):
+class ArtifactRef(ApiModel):
     """Reference to an immutable object stored in S3."""
 
     artifact_id: str
@@ -45,7 +45,7 @@ class ArtifactRef(BaseModel):
     page: int | None = Field(default=None, ge=1)
 
 
-class CaseRef(BaseModel):
+class CaseRef(ApiModel):
     """Domain-agnostic unit of work orchestrated by ``repody-core``.
 
     Supports document cases, pure-JSON standalone Computer-Use payloads, and
@@ -60,7 +60,7 @@ class CaseRef(BaseModel):
     artifacts: list[ArtifactRef] = Field(default_factory=list)
 
 
-class FraudFinding(BaseModel):
+class FraudFinding(ApiModel):
     """Explainable evidence finding produced by Fraud Shield."""
 
     detector: str
@@ -78,7 +78,7 @@ class FraudFinding(BaseModel):
     evidence_data: dict[str, Any] | None = None
 
 
-class FraudInspectFileInput(BaseModel):
+class FraudInspectFileInput(ApiModel):
     """Input to ``fraud.inspect_file.v1``: stateless forensic inspection of one source file."""
 
     contract_version: str = CONTRACT_VERSION
@@ -95,7 +95,7 @@ class FraudInspectFileInput(BaseModel):
         return self
 
 
-class FraudInspectFileOutput(BaseModel):
+class FraudInspectFileOutput(ApiModel):
     """Single-file forensic report returned by ``fraud.inspect_file.v1``."""
 
     contract_version: str = CONTRACT_VERSION
@@ -139,7 +139,7 @@ class ExtractionMeta(CamelModel):
     )
 
 
-class IdpExtractDocumentInput(BaseModel):
+class IdpExtractDocumentInput(ApiModel):
     """The exact template and source of a single, database-independent extraction."""
 
     account_id: str | None = None
@@ -159,14 +159,14 @@ class IdpExtractDocumentInput(BaseModel):
         return self
 
 
-class IdpDocumentExtraction(BaseModel):
+class IdpDocumentExtraction(ApiModel):
     """The persisted JSON report referenced by the extraction task's result."""
 
     fields: dict[str, JsonValue]
     meta: ExtractionMeta
 
 
-class IdpExtractDocumentOutput(BaseModel):
+class IdpExtractDocumentOutput(ApiModel):
     """Extraction results are stored as an artifact, keeping the Hatchet payload small."""
 
     report: ArtifactRef
@@ -174,7 +174,7 @@ class IdpExtractDocumentOutput(BaseModel):
     requires_review: bool
 
 
-class IdpDocumentContext(BaseModel):
+class IdpDocumentContext(ApiModel):
     """Context for one key in the IDP stage's extracted data."""
 
     document_type: str | None = None
@@ -183,7 +183,7 @@ class IdpDocumentContext(BaseModel):
     unconfirmed_fields: list[str] = Field(default_factory=list)
 
 
-class FourEyesApprovalEvent(BaseModel):
+class FourEyesApprovalEvent(ApiModel):
     """Signed Maker-Checker decision that resumes a paused Hatchet durable task."""
 
     contract_version: str = CONTRACT_VERSION

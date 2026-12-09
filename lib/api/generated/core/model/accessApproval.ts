@@ -10,5 +10,5 @@ import type { TenantMemberCredential } from './tenantMemberCredential';
 export interface AccessApproval {
   request: AccessRequestView;
   user_id: string;
-  invited?: TenantMemberCredential | null;
+  invited: TenantMemberCredential | null;
 }

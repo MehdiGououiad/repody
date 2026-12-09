@@ -7,10 +7,10 @@
 
 export interface AccountUsage {
   account_id: string | null;
-  balance?: number;
-  held?: number;
-  available?: number;
-  credits_granted?: number;
-  pages_charged?: number;
-  extraction_stages?: number;
+  balance: number;
+  held: number;
+  available: number;
+  credits_granted: number;
+  pages_charged: number;
+  extraction_stages: number;
 }

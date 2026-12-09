@@ -11,6 +11,6 @@ import type { CoreHealthResponseStatus } from './coreHealthResponseStatus';
  */
 export interface CoreHealthResponse {
   status: CoreHealthResponseStatus;
-  database?: boolean | null;
-  oidc_enabled?: boolean;
+  database: boolean | null;
+  oidc_enabled: boolean;
 }

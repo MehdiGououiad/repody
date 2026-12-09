@@ -20,5 +20,5 @@ export interface CaseResponse {
   created_by: string;
   created_at: string;
   updated_at: string;
-  artifacts?: ArtifactResponse[];
+  artifacts: ArtifactResponse[];
 }

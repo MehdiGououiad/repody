@@ -17,7 +17,7 @@ export interface FraudAnalysisSummary {
   pipeline_id: string;
   mode: FraudAnalysisSummaryMode;
   created_at: string;
-  source_filenames?: string[];
+  source_filenames: string[];
   /**
      * @minimum 0
      * @maximum 100
@@ -25,12 +25,12 @@ export interface FraudAnalysisSummary {
   risk_score: number;
   severity: FraudAnalysisSummarySeverity;
   /** @minimum 0 */
-  findings_count?: number;
-  requires_four_eyes?: boolean;
+  findings_count: number;
+  requires_four_eyes: boolean;
   /** @minimum 0 */
-  artifact_count?: number;
-  document_type?: string;
-  policy_version?: string | null;
-  decision_band?: string | null;
-  score_breakdown?: FraudAnalysisSummaryScoreBreakdown;
+  artifact_count: number;
+  document_type: string;
+  policy_version: string | null;
+  decision_band: string | null;
+  score_breakdown: FraudAnalysisSummaryScoreBreakdown;
 }

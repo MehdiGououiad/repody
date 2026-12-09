@@ -14,7 +14,7 @@ export interface FraudScanJobResponse {
   case_id: string;
   pipeline_id: string;
   status: FraudScanJobResponseStatus;
-  analysis_id?: string | null;
-  error?: string | null;
+  analysis_id: string | null;
+  error: string | null;
   created_at: string;
 }

@@ -9,9 +9,9 @@ import type { RuleOutput } from './ruleOutput';
 
 export interface WorkflowDefinitionOutput {
   /** @maxItems 20 */
-  documents?: DocumentDefOutput[];
+  documents: DocumentDefOutput[];
   /** @maxItems 200 */
-  rules?: RuleOutput[];
-  locale?: string | null;
-  timezone?: string | null;
+  rules: RuleOutput[];
+  locale: string | null;
+  timezone: string | null;
 }

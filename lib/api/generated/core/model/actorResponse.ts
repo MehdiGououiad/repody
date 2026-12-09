@@ -10,6 +10,6 @@
  */
 export interface ActorResponse {
   subject: string;
-  can_edit_workflows?: boolean;
-  can_manage_clients?: boolean;
+  can_edit_workflows: boolean;
+  can_manage_clients: boolean;
 }

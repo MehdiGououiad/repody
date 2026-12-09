@@ -3,10 +3,12 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
+
+from repody_common.models import ApiModel
 
 
-class CreditGrantRequest(BaseModel):
+class CreditGrantRequest(ApiModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     account_id: str = Field(min_length=1, max_length=128)
@@ -22,7 +24,7 @@ class CreditGrant(CreditGrantRequest):
     created_at: datetime
 
 
-class AccountUsage(BaseModel):
+class AccountUsage(ApiModel):
     account_id: str | None
     balance: int = 0
     held: int = 0
@@ -32,5 +34,5 @@ class AccountUsage(BaseModel):
     extraction_stages: int = 0
 
 
-class CreditUsage(BaseModel):
+class CreditUsage(ApiModel):
     accounts: list[AccountUsage]

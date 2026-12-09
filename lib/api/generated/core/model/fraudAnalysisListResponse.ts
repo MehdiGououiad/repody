@@ -13,5 +13,5 @@ export interface FraudAnalysisListResponse {
   items: FraudAnalysisSummary[];
   total: number;
   counts_by_severity: Partial<Record<'clean' | 'low' | 'medium' | 'high' | 'critical', number>>;
-  requires_four_eyes_count?: number;
+  requires_four_eyes_count: number;
 }

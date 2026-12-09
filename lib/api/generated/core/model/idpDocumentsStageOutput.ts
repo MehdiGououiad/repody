@@ -14,8 +14,8 @@ export interface IdpDocumentsStageOutput {
      */
   documents: IdpDocumentAssignmentOutput[];
   /** @maxItems 200 */
-  rules?: RuleOutput[];
-  locale?: string | null;
-  timezone?: string | null;
-  kind?: 'idp_documents';
+  rules: RuleOutput[];
+  locale: string | null;
+  timezone: string | null;
+  kind: 'idp_documents';
 }

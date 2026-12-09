@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from repody_common.contracts import (
     ArtifactRef,
@@ -13,6 +13,7 @@ from repody_common.contracts import (
     IdpExtractDocumentOutput,
 )
 from repody_common.document_templates import DocumentDef
+from repody_common.models import ApiModel
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import PipelineStatus
 from repody_rules import Rule
@@ -20,7 +21,7 @@ from repody_rules import Rule
 PipelineKind = Literal["pipeline", "fraud_scan"]
 
 
-class IdpDocumentAssignment(BaseModel):
+class IdpDocumentAssignment(ApiModel):
     """Explicitly assign a source on this case to an extraction template."""
 
     artifact_id: str = Field(min_length=1, max_length=128)
@@ -33,7 +34,7 @@ class IdpDocumentAssignment(BaseModel):
         return self
 
 
-class IdpExtractionStage(BaseModel):
+class IdpExtractionStage(ApiModel):
     """The explicit extraction inputs saved and sent to the durable pipeline."""
 
     # A worker still on this stage version must reject policy fields it cannot apply.
@@ -63,12 +64,12 @@ class PublishedWorkflowStage(IdpExtractionStage):
     workflow_version: int = Field(ge=1)
 
 
-class WorkflowSourceAssignment(BaseModel):
+class WorkflowSourceAssignment(ApiModel):
     artifact_id: str = Field(min_length=1, max_length=128)
     template_id: str = Field(min_length=1, max_length=64)
 
 
-class IdpWorkflowStageRequest(BaseModel):
+class IdpWorkflowStageRequest(ApiModel):
     """Start the selected version of a saved workflow with explicit source assignments."""
 
     kind: Literal["idp_workflow"] = "idp_workflow"
@@ -77,21 +78,21 @@ class IdpWorkflowStageRequest(BaseModel):
     documents: list[WorkflowSourceAssignment] = Field(min_length=1, max_length=20)
 
 
-class FraudPreCheckStage(BaseModel):
+class FraudPreCheckStage(ApiModel):
     """Run deterministic pre-extraction Fraud Shield checks."""
 
     kind: Literal["fraud_pre_check"] = "fraud_pre_check"
     document_type: str = Field(default="generic", max_length=80)
 
 
-class FraudPostVerifyStage(BaseModel):
+class FraudPostVerifyStage(ApiModel):
     """Run post-extraction Fraud Shield logic and visual localization."""
 
     kind: Literal["fraud_post_verify"] = "fraud_post_verify"
     document_type: str = Field(default="generic", max_length=80)
 
 
-class FraudScanStage(BaseModel):
+class FraudScanStage(ApiModel):
     """Run a single-pass full Tier 1-3 Fraud Shield scan."""
 
     kind: Literal["fraud_scan"] = "fraud_scan"
@@ -99,7 +100,7 @@ class FraudScanStage(BaseModel):
     locale: str | None = Field(default=None, max_length=35)
 
 
-class FourEyesGateStage(BaseModel):
+class FourEyesGateStage(ApiModel):
     """Pause the durable pipeline until Checker approval resolves."""
 
     kind: Literal["four_eyes_gate"] = "four_eyes_gate"
@@ -129,14 +130,14 @@ RequestedPipelineStage = Annotated[
 ]
 
 
-class StartPipelineRequest(BaseModel):
+class StartPipelineRequest(ApiModel):
     """Start a durable multi-module pipeline for an existing case."""
 
     # A pipeline chains a few agents; more stages than this is a malformed request.
     stages: list[RequestedPipelineStage] = Field(min_length=1, max_length=20)
 
 
-class StageResultResponse(BaseModel):
+class StageResultResponse(ApiModel):
     """Persisted output of one completed pipeline stage."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -153,7 +154,7 @@ class StageResultResponse(BaseModel):
     created_at: datetime
 
 
-class PipelineRunResponse(BaseModel):
+class PipelineRunResponse(ApiModel):
     """Persisted pipeline execution state."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -171,7 +172,7 @@ class PipelineRunResponse(BaseModel):
     finished_at: datetime | None
 
 
-class PipelineTaskInput(BaseModel):
+class PipelineTaskInput(ApiModel):
     """Input payload for the durable ``pipeline-execute`` Hatchet workflow."""
 
     pipeline_run_id: str
@@ -180,12 +181,12 @@ class PipelineTaskInput(BaseModel):
     idp_page_limit: int | None = Field(default=None, ge=1, le=200)
 
 
-class ExtractionCreditStart(BaseModel):
+class ExtractionCreditStart(ApiModel):
     pipeline_id: str
     stage_index: int = Field(ge=0)
 
 
-class PipelineApprovalRequest(BaseModel):
+class PipelineApprovalRequest(ApiModel):
     """Resolve the recorded approval for a single pipeline checkpoint."""
 
     approval_id: str
@@ -194,7 +195,7 @@ class PipelineApprovalRequest(BaseModel):
     initial_payload: dict[str, Any] | None = None
 
 
-class PipelineApprovalState(BaseModel):
+class PipelineApprovalState(ApiModel):
     """Checkpointed result from Core's authoritative approval store."""
 
     status: ApprovalStatus | Literal["invalid", "timed_out"]
@@ -202,7 +203,7 @@ class PipelineApprovalState(BaseModel):
     checker_decided_at: datetime | None = None
 
 
-class PipelineStatusUpdate(BaseModel):
+class PipelineStatusUpdate(ApiModel):
     pipeline_id: str
     status: PipelineStatus
     hatchet_run_id: str | None = None
@@ -210,12 +211,12 @@ class PipelineStatusUpdate(BaseModel):
     latest_approval_id: str | None = None
 
 
-class PipelineStatusReceipt(BaseModel):
+class PipelineStatusReceipt(ApiModel):
     # Existing durable runs may replay a successful status write with an empty output.
     accepted: bool = True
 
 
-class PipelineStageRecord(BaseModel):
+class PipelineStageRecord(ApiModel):
     """Checkpointed stage output persisted by Core during pipeline execution."""
 
     pipeline_id: str
@@ -234,7 +235,7 @@ class PipelineStageRecord(BaseModel):
     metered_pages: int = Field(default=0, ge=0, le=2**31 - 1)
 
 
-class FinalizeIdpStageInput(BaseModel):
+class FinalizeIdpStageInput(ApiModel):
     """Non-durable child task input to read IDP reports, run rules, and persist the stage."""
 
     pipeline_id: str
@@ -246,7 +247,7 @@ class FinalizeIdpStageInput(BaseModel):
     carry_fields: bool = False
 
 
-class FinalizeIdpStageOutput(BaseModel):
+class FinalizeIdpStageOutput(ApiModel):
     """Compact deterministic summary returned from ``core.finalize_idp_stage``."""
 
     status: str

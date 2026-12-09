@@ -8,8 +8,8 @@
 /**
  * Pause the durable pipeline until Checker approval resolves.
  */
-export interface FourEyesGateStage {
-  kind?: 'four_eyes_gate';
-  approval_id?: string | null;
-  stage_name?: string;
+export interface FourEyesGateStageOutput {
+  kind: 'four_eyes_gate';
+  approval_id: string | null;
+  stage_name: string;
 }

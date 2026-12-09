@@ -17,10 +17,10 @@ export interface PublishedWorkflowStage {
      */
   documents: IdpDocumentAssignmentOutput[];
   /** @maxItems 200 */
-  rules?: RuleOutput[];
-  locale?: string | null;
-  timezone?: string | null;
-  kind?: 'published_idp_workflow';
+  rules: RuleOutput[];
+  locale: string | null;
+  timezone: string | null;
+  kind: 'published_idp_workflow';
   workflow_id: string;
   /** @minimum 1 */
   workflow_version: number;

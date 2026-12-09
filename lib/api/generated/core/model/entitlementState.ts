@@ -12,9 +12,9 @@ import type { EntitlementStateStatus } from './entitlementStateStatus';
  */
 export interface EntitlementState {
   status: EntitlementStateStatus;
-  modules?: EntitlementStateModulesItem[];
-  customer_id?: string | null;
-  expires_at?: string | null;
-  grace_ends_at?: string | null;
-  warning?: string | null;
+  modules: EntitlementStateModulesItem[];
+  customer_id: string | null;
+  expires_at: string | null;
+  grace_ends_at: string | null;
+  warning: string | null;
 }

@@ -11,5 +11,5 @@
 export interface AuditChainVerificationResponse {
   valid: boolean;
   checked_count: number;
-  first_broken_id?: string | null;
+  first_broken_id: string | null;
 }

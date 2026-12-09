@@ -934,7 +934,7 @@ export interface components {
             request: components["schemas"]["AccessRequestView"];
             /** User Id */
             user_id: string;
-            invited?: components["schemas"]["TenantMemberCredential"] | null;
+            invited: components["schemas"]["TenantMemberCredential"] | null;
         };
         /**
          * AccessRequestInput
@@ -1264,7 +1264,7 @@ export interface components {
              */
             updated_at: string;
             /** Overrides */
-            overrides?: components["schemas"]["FieldOverrideResponse"][];
+            overrides: components["schemas"]["FieldOverrideResponse"][];
         };
         /** ApproveAccessRequest */
         ApproveAccessRequest: {
@@ -1359,11 +1359,11 @@ export interface components {
             /** Byte Size */
             byte_size: number;
             /** Bucket */
-            bucket?: string | null;
+            bucket: string | null;
             /** Source Artifact Id */
-            source_artifact_id?: string | null;
+            source_artifact_id: string | null;
             /** Page */
-            page?: number | null;
+            page: number | null;
         };
         /**
          * ArtifactResponse
@@ -1385,7 +1385,7 @@ export interface components {
             /** Storage Key */
             storage_key: string;
             /** Bucket */
-            bucket?: string | null;
+            bucket: string | null;
             /** Sha256 */
             sha256: string;
             /** Mime Type */
@@ -1393,9 +1393,9 @@ export interface components {
             /** Byte Size */
             byte_size: number;
             /** Source Artifact Id */
-            source_artifact_id?: string | null;
+            source_artifact_id: string | null;
             /** Page */
-            page?: number | null;
+            page: number | null;
             /** Id */
             id: string;
             /** Case Id */
@@ -1421,7 +1421,7 @@ export interface components {
             /** Checked Count */
             checked_count: number;
             /** First Broken Id */
-            first_broken_id?: string | null;
+            first_broken_id: string | null;
         };
         /**
          * AuditEventResponse
@@ -1582,7 +1582,7 @@ export interface components {
              */
             updated_at: string;
             /** Artifacts */
-            artifacts?: components["schemas"]["ArtifactResponse"][];
+            artifacts: components["schemas"]["ArtifactResponse"][];
         };
         /**
          * CaseSummaryOut
@@ -1618,9 +1618,9 @@ export interface components {
              */
             artifact_count: number;
             /** Approval Id */
-            approval_id?: string | null;
+            approval_id: string | null;
             /** Approval Status */
-            approval_status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker" | "cancelled") | null;
+            approval_status: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker" | "cancelled") | null;
         };
         /**
          * Catalog
@@ -1742,7 +1742,7 @@ export interface components {
              */
             status: "ok" | "degraded";
             /** Database */
-            database?: boolean | null;
+            database: boolean | null;
             /**
              * Oidc Enabled
              * @default false
@@ -1982,13 +1982,13 @@ export interface components {
              */
             modules: ("idp" | "fraud")[];
             /** Customer Id */
-            customer_id?: string | null;
+            customer_id: string | null;
             /** Expires At */
-            expires_at?: string | null;
+            expires_at: string | null;
             /** Grace Ends At */
-            grace_ends_at?: string | null;
+            grace_ends_at: string | null;
             /** Warning */
-            warning?: string | null;
+            warning: string | null;
         };
         /**
          * FieldOverrideInput
@@ -2089,7 +2089,7 @@ export interface components {
          * FourEyesGateStage
          * @description Pause the durable pipeline until Checker approval resolves.
          */
-        FourEyesGateStage: {
+        "FourEyesGateStage-Input": {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2097,6 +2097,24 @@ export interface components {
             kind: "four_eyes_gate";
             /** Approval Id */
             approval_id?: string | null;
+            /**
+             * Stage Name
+             * @default four_eyes_gate
+             */
+            stage_name: string;
+        };
+        /**
+         * FourEyesGateStage
+         * @description Pause the durable pipeline until Checker approval resolves.
+         */
+        "FourEyesGateStage-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "four_eyes_gate";
+            /** Approval Id */
+            approval_id: string | null;
             /**
              * Stage Name
              * @default four_eyes_gate
@@ -2115,7 +2133,7 @@ export interface components {
             /** Pipeline Id */
             pipeline_id: string;
             /** Account Id */
-            account_id?: string | null;
+            account_id: string | null;
             /**
              * Mode
              * @enum {string}
@@ -2134,24 +2152,24 @@ export interface components {
              */
             requires_four_eyes: boolean;
             /** Findings */
-            findings?: components["schemas"]["FraudFinding"][];
+            findings: components["schemas"]["FraudFinding"][];
             /** Generated Artifacts */
-            generated_artifacts?: components["schemas"]["ArtifactRef"][];
+            generated_artifacts: components["schemas"]["ArtifactRef"][];
             /** Source Filenames */
-            source_filenames?: string[];
+            source_filenames: string[];
             /** Explanation */
-            explanation?: string | null;
+            explanation: string | null;
             /**
              * Document Type
              * @default generic
              */
             document_type: string;
             /** Policy Version */
-            policy_version?: string | null;
+            policy_version: string | null;
             /** Decision Band */
-            decision_band?: string | null;
+            decision_band: string | null;
             /** Score Breakdown */
-            score_breakdown?: {
+            score_breakdown: {
                 [key: string]: unknown;
             } | null;
             /**
@@ -2201,7 +2219,7 @@ export interface components {
              */
             created_at: string;
             /** Source Filenames */
-            source_filenames?: string[];
+            source_filenames: string[];
             /** Risk Score */
             risk_score: number;
             /**
@@ -2230,11 +2248,11 @@ export interface components {
              */
             document_type: string;
             /** Policy Version */
-            policy_version?: string | null;
+            policy_version: string | null;
             /** Decision Band */
-            decision_band?: string | null;
+            decision_band: string | null;
             /** Score Breakdown */
-            score_breakdown?: {
+            score_breakdown: {
                 [key: string]: unknown;
             } | null;
         };
@@ -2257,16 +2275,16 @@ export interface components {
             /** Detail */
             detail: string;
             /** Page */
-            page?: number | null;
+            page: number | null;
             /** Bbox */
-            bbox?: [
+            bbox: [
                 number,
                 number,
                 number,
                 number
             ] | null;
             /** Source Artifact Id */
-            source_artifact_id?: string | null;
+            source_artifact_id: string | null;
             /**
              * Signal Class
              * @default corroborating
@@ -2284,9 +2302,9 @@ export interface components {
              */
             confidence: number;
             /** Field Path */
-            field_path?: string | null;
+            field_path: string | null;
             /** Evidence Data */
-            evidence_data?: {
+            evidence_data: {
                 [key: string]: unknown;
             } | null;
         };
@@ -2294,7 +2312,23 @@ export interface components {
          * FraudPostVerifyStage
          * @description Run post-extraction Fraud Shield logic and visual localization.
          */
-        FraudPostVerifyStage: {
+        "FraudPostVerifyStage-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fraud_post_verify";
+            /**
+             * Document Type
+             * @default generic
+             */
+            document_type: string;
+        };
+        /**
+         * FraudPostVerifyStage
+         * @description Run post-extraction Fraud Shield logic and visual localization.
+         */
+        "FraudPostVerifyStage-Output": {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2310,7 +2344,23 @@ export interface components {
          * FraudPreCheckStage
          * @description Run deterministic pre-extraction Fraud Shield checks.
          */
-        FraudPreCheckStage: {
+        "FraudPreCheckStage-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fraud_pre_check";
+            /**
+             * Document Type
+             * @default generic
+             */
+            document_type: string;
+        };
+        /**
+         * FraudPreCheckStage
+         * @description Run deterministic pre-extraction Fraud Shield checks.
+         */
+        "FraudPreCheckStage-Output": {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2339,9 +2389,9 @@ export interface components {
              */
             status: "queued" | "running" | "waiting_approval" | "done" | "rejected" | "failed" | "cancelled";
             /** Analysis Id */
-            analysis_id?: string | null;
+            analysis_id: string | null;
             /** Error */
-            error?: string | null;
+            error: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2352,7 +2402,7 @@ export interface components {
          * FraudScanStage
          * @description Run a single-pass full Tier 1-3 Fraud Shield scan.
          */
-        FraudScanStage: {
+        "FraudScanStage-Input": {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2365,6 +2415,24 @@ export interface components {
             document_type: string;
             /** Locale */
             locale?: string | null;
+        };
+        /**
+         * FraudScanStage
+         * @description Run a single-pass full Tier 1-3 Fraud Shield scan.
+         */
+        "FraudScanStage-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fraud_scan";
+            /**
+             * Document Type
+             * @default generic
+             */
+            document_type: string;
+            /** Locale */
+            locale: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2420,11 +2488,11 @@ export interface components {
             /** Documents */
             documents: components["schemas"]["IdpDocumentAssignment-Output"][];
             /** Rules */
-            rules?: components["schemas"]["Rule-Output"][];
+            rules: components["schemas"]["Rule-Output"][];
             /** Locale */
-            locale?: string | null;
+            locale: string | null;
             /** Timezone */
-            timezone?: string | null;
+            timezone: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2494,7 +2562,7 @@ export interface components {
              */
             kind: "pipeline" | "fraud_scan";
             /** Stages */
-            stages: (components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage-Output"] | components["schemas"]["FraudPostVerifyStage-Output"] | components["schemas"]["FraudScanStage-Output"] | components["schemas"]["FourEyesGateStage-Output"])[];
             /**
              * Status
              * @enum {string}
@@ -2503,11 +2571,11 @@ export interface components {
             /** Hatchet Run Id */
             hatchet_run_id: string | null;
             /** Error */
-            error?: string | null;
+            error: string | null;
             /** Latest Approval Id */
-            latest_approval_id?: string | null;
+            latest_approval_id: string | null;
             /** Stage Results */
-            stage_results?: components["schemas"]["StageResultResponse"][];
+            stage_results: components["schemas"]["StageResultResponse"][];
             /**
              * Created At
              * Format: date-time
@@ -2588,11 +2656,11 @@ export interface components {
             /** Documents */
             documents: components["schemas"]["IdpDocumentAssignment-Output"][];
             /** Rules */
-            rules?: components["schemas"]["Rule-Output"][];
+            rules: components["schemas"]["Rule-Output"][];
             /** Locale */
-            locale?: string | null;
+            locale: string | null;
             /** Timezone */
-            timezone?: string | null;
+            timezone: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2795,18 +2863,18 @@ export interface components {
             /** Status */
             status: string;
             /** Analysis Id */
-            analysis_id?: string | null;
+            analysis_id: string | null;
             /** Risk Score */
-            risk_score?: number | null;
+            risk_score: number | null;
             /** Severity */
-            severity?: ("clean" | "low" | "medium" | "high" | "critical") | null;
+            severity: ("clean" | "low" | "medium" | "high" | "critical") | null;
             /**
              * Requires Four Eyes
              * @default false
              */
             requires_four_eyes: boolean;
             /** Output */
-            output?: {
+            output: {
                 [key: string]: unknown;
             };
             /**
@@ -2821,7 +2889,7 @@ export interface components {
          */
         StartPipelineRequest: {
             /** Stages */
-            stages: (components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["IdpWorkflowStageRequest"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["IdpWorkflowStageRequest"] | components["schemas"]["FraudPreCheckStage-Input"] | components["schemas"]["FraudPostVerifyStage-Input"] | components["schemas"]["FraudScanStage-Input"] | components["schemas"]["FourEyesGateStage-Input"])[];
         };
         /** TemplateTypeInfo */
         TemplateTypeInfo: {
@@ -3085,13 +3153,13 @@ export interface components {
         /** WorkflowDefinition */
         "WorkflowDefinition-Output": {
             /** Documents */
-            documents?: components["schemas"]["DocumentDef-Output"][];
+            documents: components["schemas"]["DocumentDef-Output"][];
             /** Rules */
-            rules?: components["schemas"]["Rule-Output"][];
+            rules: components["schemas"]["Rule-Output"][];
             /** Locale */
-            locale?: string | null;
+            locale: string | null;
             /** Timezone */
-            timezone?: string | null;
+            timezone: string | null;
         };
         /** WorkflowDraft */
         WorkflowDraft: {
@@ -3104,7 +3172,7 @@ export interface components {
             /** Id */
             id: string;
             /** Account Id */
-            account_id?: string | null;
+            account_id: string | null;
             /** Name */
             name: string;
             /** Revision */
@@ -3132,7 +3200,7 @@ export interface components {
             /** Rules */
             rules: components["schemas"]["WorkflowRuleCheck"][];
             /** Definitionissues */
-            definitionIssues?: string[];
+            definitionIssues: string[];
         };
         /** WorkflowSourceAssignment */
         WorkflowSourceAssignment: {
@@ -3146,7 +3214,7 @@ export interface components {
             /** Id */
             id: string;
             /** Account Id */
-            account_id?: string | null;
+            account_id: string | null;
             /** Name */
             name: string;
             /** Revision */

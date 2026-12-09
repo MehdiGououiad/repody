@@ -19,7 +19,7 @@ export interface ArtifactRef {
   mime_type: string;
   /** @minimum 0 */
   byte_size: number;
-  bucket?: string | null;
-  source_artifact_id?: string | null;
-  page?: number | null;
+  bucket: string | null;
+  source_artifact_id: string | null;
+  page: number | null;
 }

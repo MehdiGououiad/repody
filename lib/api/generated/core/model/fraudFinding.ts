@@ -17,16 +17,16 @@ export interface FraudFinding {
   severity: FraudFindingSeverity;
   title: string;
   detail: string;
-  page?: number | null;
-  bbox?: [number, number, number, number] | null;
-  source_artifact_id?: string | null;
-  signal_class?: FraudFindingSignalClass;
-  signal_family?: string;
+  page: number | null;
+  bbox: [number, number, number, number] | null;
+  source_artifact_id: string | null;
+  signal_class: FraudFindingSignalClass;
+  signal_family: string;
   /**
      * @minimum 0
      * @maximum 1
      */
-  confidence?: number;
-  field_path?: string | null;
-  evidence_data?: FraudFindingEvidenceData;
+  confidence: number;
+  field_path: string | null;
+  evidence_data: FraudFindingEvidenceData;
 }

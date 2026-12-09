@@ -8,7 +8,7 @@ import type { WorkflowDefinitionOutput } from './workflowDefinitionOutput';
 
 export interface WorkflowResponse {
   id: string;
-  account_id?: string | null;
+  account_id: string | null;
   name: string;
   revision: number;
   published_version: number | null;

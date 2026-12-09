@@ -6,6 +6,13 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from pydantic.alias_generators import to_camel
 
 
+class ApiModel(BaseModel):
+    """A model the API returns: a field with a default is always serialized, so the response
+    schema lists it as required (the generated web client then types it as present)."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
 class CamelModel(BaseModel):
     """camelCase on the wire, snake_case in Python."""
 

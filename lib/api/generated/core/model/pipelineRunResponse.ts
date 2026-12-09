@@ -4,10 +4,10 @@
  * Repody Core
  * OpenAPI spec version: 0.1.0
  */
-import type { FourEyesGateStage } from './fourEyesGateStage';
-import type { FraudPostVerifyStage } from './fraudPostVerifyStage';
-import type { FraudPreCheckStage } from './fraudPreCheckStage';
-import type { FraudScanStage } from './fraudScanStage';
+import type { FourEyesGateStageOutput } from './fourEyesGateStageOutput';
+import type { FraudPostVerifyStageOutput } from './fraudPostVerifyStageOutput';
+import type { FraudPreCheckStageOutput } from './fraudPreCheckStageOutput';
+import type { FraudScanStageOutput } from './fraudScanStageOutput';
 import type { IdpDocumentsStageOutput } from './idpDocumentsStageOutput';
 import type { PipelineRunResponseKind } from './pipelineRunResponseKind';
 import type { PipelineRunResponseStatus } from './pipelineRunResponseStatus';
@@ -20,13 +20,13 @@ import type { StageResultResponse } from './stageResultResponse';
 export interface PipelineRunResponse {
   id: string;
   case_id: string;
-  kind?: PipelineRunResponseKind;
-  stages: (IdpDocumentsStageOutput | PublishedWorkflowStage | FraudPreCheckStage | FraudPostVerifyStage | FraudScanStage | FourEyesGateStage)[];
+  kind: PipelineRunResponseKind;
+  stages: (IdpDocumentsStageOutput | PublishedWorkflowStage | FraudPreCheckStageOutput | FraudPostVerifyStageOutput | FraudScanStageOutput | FourEyesGateStageOutput)[];
   status: PipelineRunResponseStatus;
   hatchet_run_id: string | null;
-  error?: string | null;
-  latest_approval_id?: string | null;
-  stage_results?: StageResultResponse[];
+  error: string | null;
+  latest_approval_id: string | null;
+  stage_results: StageResultResponse[];
   created_at: string;
   finished_at: string | null;
 }

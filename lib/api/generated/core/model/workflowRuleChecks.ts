@@ -8,5 +8,5 @@ import type { WorkflowRuleCheck } from './workflowRuleCheck';
 
 export interface WorkflowRuleChecks {
   rules: WorkflowRuleCheck[];
-  definitionIssues?: string[];
+  definitionIssues: string[];
 }

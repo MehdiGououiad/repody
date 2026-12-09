@@ -8,8 +8,8 @@
 /**
  * Run deterministic pre-extraction Fraud Shield checks.
  */
-export interface FraudPreCheckStage {
-  kind?: 'fraud_pre_check';
+export interface FraudPreCheckStageOutput {
+  kind: 'fraud_pre_check';
   /** @maxLength 80 */
-  document_type?: string;
+  document_type: string;
 }

@@ -18,7 +18,7 @@ export interface CaseSummaryOut {
   created_by: string;
   created_at: string;
   updated_at: string;
-  artifact_count?: number;
-  approval_id?: string | null;
-  approval_status?: CaseSummaryOutApprovalStatus;
+  artifact_count: number;
+  approval_id: string | null;
+  approval_status: CaseSummaryOutApprovalStatus;
 }

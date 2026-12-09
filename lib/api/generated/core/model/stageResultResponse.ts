@@ -15,10 +15,10 @@ export interface StageResultResponse {
   stage_index: number;
   stage_kind: string;
   status: string;
-  analysis_id?: string | null;
-  risk_score?: number | null;
-  severity?: StageResultResponseSeverity;
-  requires_four_eyes?: boolean;
-  output?: StageResultResponseOutput;
+  analysis_id: string | null;
+  risk_score: number | null;
+  severity: StageResultResponseSeverity;
+  requires_four_eyes: boolean;
+  output: StageResultResponseOutput;
   created_at: string;
 }

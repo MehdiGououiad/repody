@@ -11,11 +11,11 @@ import type { ArtifactResponseModule } from './artifactResponseModule';
  * Persisted artifact metadata.
  */
 export interface ArtifactResponse {
-  module?: ArtifactResponseModule;
-  kind?: ArtifactResponseKind;
+  module: ArtifactResponseModule;
+  kind: ArtifactResponseKind;
   /** @minLength 1 */
   storage_key: string;
-  bucket?: string | null;
+  bucket: string | null;
   /**
      * @minLength 64
      * @maxLength 64
@@ -25,10 +25,10 @@ export interface ArtifactResponse {
   mime_type: string;
   /** @minimum 0 */
   byte_size: number;
-  source_artifact_id?: string | null;
-  page?: number | null;
+  source_artifact_id: string | null;
+  page: number | null;
   id: string;
   case_id: string;
-  position?: number;
+  position: number;
   created_at: string;
 }
