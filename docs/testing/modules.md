@@ -1,6 +1,6 @@
 # Test plan, part 2: every module
 
-[TEST-PLAN.md](./TEST-PLAN.md) tested the platform end to end: documents, fraud, rules, hostile files,
+[part 1](./end-to-end.md) tested the platform end to end: documents, fraud, rules, hostile files,
 abuse, failures, load and a production-day replay. This part widens it to every module and to what
 production will meet beyond documents: sign-in, the web app, releases, backups and data deletion.
 

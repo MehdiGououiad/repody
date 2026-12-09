@@ -1,5 +1,5 @@
 # ruff: noqa: T201 - a test server: a request counter on stderr
-"""A stand-in for the model server, for pipeline load tests on staging (docs/TEST-PLAN.md, section 8).
+"""A stand-in for the model server, for pipeline load tests on staging (docs/testing/end-to-end.md, section 8).
 
 Answers OpenAI ``POST /v1/chat/completions`` after STUB_DELAY seconds (plus up to STUB_JITTER), with
 a payslip whose net pay adds up, so runs pass their rules and nothing waits for a reviewer. Every other

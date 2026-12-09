@@ -1,5 +1,5 @@
 # ruff: noqa: T201, S311 - a CLI that reports what it wrote; seeded randomness, not security
-"""Build the production-day replay: about 500 uploads over an hour (docs/TEST-PLAN.md, section 9).
+"""Build the production-day replay: about 500 uploads over an hour (docs/testing/end-to-end.md, section 9).
 
     uv run --with pillow-heif python benchmarks/corpus/build_replay.py benchmarks/corpus/.data
 

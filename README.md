@@ -26,7 +26,7 @@ flowchart LR
 ```
 
 Core Spine (`services/core`) is the **only** HTTP API and **only** application database owner.
-`services/idp` and `services/fraud` are 100% stateless Hatchet workers with zero database access
+`services/idp` and `services/fraud` are stateless Hatchet workers with no database access
 ([ADR 002](./docs/adr/002-core-owns-api-and-data.md); all decisions in
 [docs/adr](./docs/adr/README.md)). Architecture map:
 [CONTEXT.md](./CONTEXT.md).

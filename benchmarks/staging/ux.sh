@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run a UI test plan script (docs/TEST-PLAN-UX.md) against staging, from the server.
+# Run a UI test plan script (docs/testing/ux.md) against staging, from the server.
 #
 #   benchmarks/staging/ux.sh explore                 # every page, per persona and language
 #   PERSONAS=tester LANGS=fr benchmarks/staging/ux.sh explore

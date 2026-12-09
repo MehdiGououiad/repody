@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Staging only: the people the UI test plan signs in as (docs/TEST-PLAN-UX.md), beside
+# Staging only: the people the UI test plan signs in as (docs/testing/ux.md), beside
 # tester@<app host>, the operator that tools/setup-tester-client.sh makes.
 #
 #   benchmarks/staging/ux_accounts.sh

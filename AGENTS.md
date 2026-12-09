@@ -27,7 +27,7 @@ tailscale ssh deploy@repody-vps "docker logs --since 30m repody-core-api-1"
 tailscale ssh deploy@repody-vps "docker logs --since 30m repody-staging-core-worker-1"
 ```
 
-Grafana (Loki) and Bugsink on the server hold older logs and the errors ([deploy/vps/README.md](./deploy/vps/README.md#logs)).
+Grafana (Loki) and Bugsink on the server hold older logs and the errors ([deploy/vps/OPERATIONS.md](./deploy/vps/OPERATIONS.md#logs)).
 
 A client's Kubernetes installation (Helm, a reference, [docs/CLUSTER.md](./docs/CLUSTER.md)):
 
@@ -42,8 +42,8 @@ Every change and audit keeps the principles in
 and says whether it holds today; A14–A17 are proposed. In short:
 
 - **Official-Docs-First (A11):** Before implementing or auditing any library/framework feature, read vendored docs (`node_modules/next/dist/docs/`, `node_modules/@ui-sdk/react/docs/`), fetch official live markdown docs (e.g. Hatchet `docs.hatchet.run`), or search current official docs and the codebase first — never rely on stale training memory or duplicate existing helpers.
-- **Core-Only Control Plane (A1–A4):** `services/core` is the sole HTTP API and Postgres owner (`repody_core_migrator` + `repody_core_app NOBYPASSRLS` + `FORCE ROW LEVEL SECURITY`); `services/idp` and `services/fraud` remain 100% stateless Hatchet workers; zero direct DB/S3/rules I/O inside `@durable_task` bodies.
-- **Zero Hand-Built Infra & Clean Code (A2, A5–A8, A12–A13):** Prefer native framework features, keep Next.js 100% stateless + React Compiler clean, enforce resource/memory math and GPU cost caps, and keep every deploy rollback-safe with digest-pinned signed images.
+- **Core-Only Control Plane (A1–A4):** `services/core` is the sole HTTP API and Postgres owner (`repody_core_migrator` + `repody_core_app NOBYPASSRLS` + `FORCE ROW LEVEL SECURITY`); `services/idp` and `services/fraud` remain stateless Hatchet workers; zero direct DB/S3/rules I/O inside `@durable_task` bodies.
+- **Zero Hand-Built Infra & Clean Code (A2, A5–A8, A12–A13):** Prefer native framework features, keep the web app stateless and React Compiler clean, enforce resource/memory math and GPU cost caps, and keep every deploy rollback-safe with digest-pinned signed images.
 
 ## Hard rules
 
@@ -77,7 +77,7 @@ blocks the task, stop and ask the owner.
   `vX.Y.Z` on a master commit staging already ran: `release.yml` promotes the same signed images to
   production. Ask the owner before tagging. After a release, confirm the health check, the deploy's
   smoke test, and no errors in the API, worker and web logs. Details:
-  [deploy/vps/README.md](./deploy/vps/README.md#releasing).
+  [deploy/vps/OPERATIONS.md](./deploy/vps/OPERATIONS.md#releasing).
 - Do not poll CI in loops: one `gh run watch` or `gh pr checks --watch`, in the background.
 - The repository must stay public: on GitHub's Free plan, a private repository gets 2,000 Actions
   minutes a month (CI uses more) and ignores the environments' secrets, so deploys stop.

@@ -168,7 +168,7 @@ jobs:
             remote "docker logs --tail 40 ${PROJECT}-postgres-1 2>&1" || true
             # Put the running release's Postgres back (a new major refuses the old major's data).
             remote "cd ${DIR} && rm -f compose.yaml.next release.env.next && { [ ! -f compose.yaml ] || ${live_compose} up -d --wait --wait-timeout 300 postgres; }" || true
-            echo "::error::Postgres did not turn healthy: ${TARGET} still runs its previous release (deploy/vps/README.md#postgres)"
+            echo "::error::Postgres did not turn healthy: ${TARGET} still runs its previous release (deploy/vps/OPERATIONS.md#postgres)"
             exit 1
           fi
           mig_name="${PROJECT}-core-migrate-predeploy"
@@ -200,7 +200,7 @@ jobs:
             else
               echo "::error::a service did not turn healthy (first deploy: no previous release to restore)"
             fi
-            echo "Read the logs on the server: deploy/vps/README.md#logs"
+            echo "Read the logs on the server: deploy/vps/OPERATIONS.md#logs"
             exit 1
           fi
           remote "cd ${DIR} && python3 tools/recreate_changed_configs.py"

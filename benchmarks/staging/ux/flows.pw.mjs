@@ -1,4 +1,4 @@
-// Persona journeys of the UI test plan (docs/TEST-PLAN-UX.md). Each step records what the app did, so
+// Persona journeys of the UI test plan (docs/testing/ux.md). Each step records what the app did, so
 // a run reads as "ideal vs today"; soft expectations mark the ideal without stopping the journey.
 import { expect, test } from "@playwright/test";
 import { notebook, RUN, shot, signIn, toastText } from "./helpers.mjs";

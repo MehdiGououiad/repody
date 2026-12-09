@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kill one staging service during a test run (docs/TEST-PLAN.md, section 7), then bring it back.
+# Kill one staging service during a test run (docs/testing/end-to-end.md, section 7), then bring it back.
 #
 #   benchmarks/staging/chaos.sh <service> <seconds before the kill> [seconds down]
 #   e.g. benchmarks/staging/chaos.sh idp-worker 40 0

@@ -1,4 +1,4 @@
-// Discovery pass of the UI test plan (docs/TEST-PLAN-UX.md): every page, per persona and language.
+// Discovery pass of the UI test plan (docs/testing/ux.md): every page, per persona and language.
 // Records the accessibility tree, axe violations, timings, English left on French pages, console errors
 // and a screenshot. Runs in the Playwright container on the VPS (benchmarks/staging/ux.sh explore).
 import fs from "node:fs";

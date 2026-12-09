@@ -1,6 +1,6 @@
 # Test plan, part 3: the platform as its users live it (UI, UX, end-to-end journeys)
 
-Parts 1 and 2 ([TEST-PLAN.md](./TEST-PLAN.md), [TEST-PLAN-EXPANDED.md](./TEST-PLAN-EXPANDED.md)) test
+Parts 1 and 2 ([part 1](./end-to-end.md), [part 2](./modules.md)) test
 the engines: extraction accuracy, fraud signals, rules, load, failures and abuse, mostly through the API.
 This part tests the product as a person uses it, in the browser, on staging.
 

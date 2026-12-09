@@ -1,4 +1,4 @@
-// API load on staging without the model (docs/TEST-PLAN.md, section 8), run by load.sh.
+// API load on staging without the model (docs/testing/end-to-end.md, section 8), run by load.sh.
 // A mix of what users do between documents: list and open cases, list workflows and approvals,
 // create a case with a small PDF (no pipeline, so no GPU time). The arrival rate steps up
 // so the report shows where latency or errors start to climb.

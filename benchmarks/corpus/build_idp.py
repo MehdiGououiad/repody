@@ -8,7 +8,7 @@ values printed on the document, per workflow field. A scalar field lists every a
 (the dataset's normalised value and, when it has one, the raw printed form). `line_items` is a list
 of rows. A field the dataset does not label is left out, so it is not scored.
 
-Sets (docs/TEST-PLAN.md, section 1a):
+Sets (docs/testing/end-to-end.md, section 1a):
 - arabic-latin-invoices: the whole test split (91 invoices in Arabic, French and English, clean to
   photographed, three digit systems).
 - french-invoices: the whole test split (100 French invoices).

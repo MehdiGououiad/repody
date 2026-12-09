@@ -1,5 +1,5 @@
 # ruff: noqa: T201 - the result goes to stdout
-"""Cancel every unfinished pipeline of the two staging test accounts (docs/TEST-PLAN.md).
+"""Cancel every unfinished pipeline of the two staging test accounts (docs/testing/end-to-end.md).
 
 A run waiting for a reviewer holds one of the account's four workflow slots (F-004), so test runs
 must not leave any behind. Run through run.sh: `benchmarks/staging/run.sh cleanup <any corpus>`.

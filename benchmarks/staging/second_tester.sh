@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A second staging service account in another client company, for the cross-account tests
-# (docs/TEST-PLAN.md, section 5): repody-tester-b, operator and admin in client-repody-test-b.
+# (docs/testing/end-to-end.md, section 5): repody-tester-b, operator and admin in client-repody-test-b.
 #
 #   benchmarks/staging/second_tester.sh
 #

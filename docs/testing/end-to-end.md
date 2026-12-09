@@ -1,11 +1,11 @@
-# Test plan
+# Test plan, part 1: end to end
 
 The plan to test Repody end to end the way production will use it: hard French, Arabic and English
 documents, tampered documents, hostile files, abuse of the API, failures and load. It also uses the
 tests to find weak code and remove what no real input reaches.
 
 Part 2, every module beyond documents (sign-in, web app, releases, backups, data deletion):
-[TEST-PLAN-EXPANDED.md](./TEST-PLAN-EXPANDED.md).
+[part 2](./modules.md).
 
 Every dataset, licence and download below was checked on 9 December 2026 (Hugging Face API, the
 publisher's page or Zenodo). Anything not checked is marked as such.

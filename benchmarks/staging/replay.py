@@ -1,5 +1,5 @@
 # ruff: noqa: T201, S311 - a CLI (progress on stderr, record on stdout); random pauses, not security
-"""Production-day replay on staging (docs/TEST-PLAN.md, section 9).
+"""Production-day replay on staging (docs/testing/end-to-end.md, section 9).
 
 Replays benchmarks/corpus/.data/replay (build_replay.py): about 500 uploads at a steady rate over an
 hour, spread over 3 accounts. Each upload goes in as a client's would (a case with its file and an IDP

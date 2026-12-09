@@ -1,4 +1,4 @@
-// Print the generated HTML documents to digital PDFs with Chromium (docs/TEST-PLAN.md, section 1b).
+// Print the generated HTML documents to digital PDFs with Chromium (docs/testing/end-to-end.md, section 1b).
 //   bun benchmarks/corpus/render.mjs benchmarks/corpus/.data/generated
 // Reads <dir>/html/*.html, writes <dir>/pdf/<id>.pdf. Scans and OCR layers are made from these PDFs by degrade.sh.
 import { mkdir, readdir } from "node:fs/promises";

@@ -1,5 +1,5 @@
 # ruff: noqa: T201 - a CLI
-"""A pipeline-load manifest for replay.py --no-follow (docs/TEST-PLAN.md, section 8).
+"""A pipeline-load manifest for replay.py --no-follow (docs/testing/end-to-end.md, section 8).
 
 Takes the payslip PDFs of the replay corpus (build_replay.py) and schedules RATE uploads a second for
 SECONDS, round-robin over accounts a, b and c, all on the payslip workflow, which model_stub.py

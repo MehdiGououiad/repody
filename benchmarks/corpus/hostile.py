@@ -1,5 +1,5 @@
 # ruff: noqa: T201 - a CLI tool reports what it wrote
-"""Make hostile and malformed uploads for the abuse tests (docs/TEST-PLAN.md, section 5).
+"""Make hostile and malformed uploads for the abuse tests (docs/testing/end-to-end.md, section 5).
 
     uv run --locked python benchmarks/corpus/hostile.py benchmarks/corpus/.data/hostile
 
