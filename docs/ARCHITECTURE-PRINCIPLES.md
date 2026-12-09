@@ -157,8 +157,8 @@ level 2, with a short threat model per entry point (web, Core API, workers, admi
 change that alters behaviour updates them in the same pull request.
 
 - Check: CI (`deploy:check`, lychee, knip), review.
-- Today: **partly**. The older ADRs (004, 005, 009, 010, 011, 013) still describe settings and
-  modules that no longer exist.
+- Today: **partly**. The ADRs were rewritten from the code on 2026-12-09 and the code's ADR
+  references checked; the marketing site and the benchmark docs have not been reviewed since.
 
 **A11 Official docs first.** Read the vendored or official docs, and the existing code, before
 building on a library or auditing it. This is a working rule for people and agents; it lives in
