@@ -36,11 +36,15 @@ let tokenAt = 0;
 
 function auth() {
   if (Date.now() - tokenAt > 120_000) {
-    const response = http.post(__ENV.TOKEN_URL, {
-      grant_type: "client_credentials",
-      client_id: "repody-tester",
-      client_secret: __ENV.SECRET,
-    }, { tags: { name: "token" } });
+    const response = http.post(
+      __ENV.TOKEN_URL,
+      {
+        grant_type: "client_credentials",
+        client_id: "repody-tester",
+        client_secret: __ENV.SECRET,
+      },
+      { tags: { name: "token" } },
+    );
     token = response.json("access_token");
     tokenAt = Date.now();
   }
@@ -73,8 +77,11 @@ export default function () {
       case: JSON.stringify({ external_ref: `load-${__VU}-${__ITER}` }),
       files: http.file(PDF, "load.pdf", "application/pdf"),
     };
-    check(http.post(`${API}/cases/with-files`, body, { ...params, tags: { name: "create case" } }), {
-      "create 201": (r) => r.status === 201,
-    });
+    check(
+      http.post(`${API}/cases/with-files`, body, { ...params, tags: { name: "create case" } }),
+      {
+        "create 201": (r) => r.status === 201,
+      },
+    );
   }
 }

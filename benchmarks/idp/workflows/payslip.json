@@ -7,17 +7,72 @@
         "documentType": "Payslip",
         "notes": "A payslip (bulletin de paie).",
         "schema": [
-          {"id": "f-employer", "name": "employer", "templateType": "verbatim-string", "description": "The employer's name"},
-          {"id": "f-employee", "name": "employee_name", "templateType": "verbatim-string", "description": "The employee's full name"},
-          {"id": "f-employee-id", "name": "employee_id", "templateType": "verbatim-string", "description": "The employee identifier"},
-          {"id": "f-start", "name": "period_start", "templateType": "date", "description": "First day of the pay period"},
-          {"id": "f-end", "name": "period_end", "templateType": "date", "description": "Last day of the pay period"},
-          {"id": "f-gross", "name": "gross_pay", "templateType": "number", "description": "Gross pay for this period"},
-          {"id": "f-tax", "name": "tax", "templateType": "number", "description": "Tax withheld for this period"},
-          {"id": "f-deductions", "name": "other_deductions", "templateType": "number", "description": "Deductions other than tax for this period"},
-          {"id": "f-net", "name": "net_pay", "templateType": "number", "description": "Net pay for this period"},
-          {"id": "f-ytd-gross", "name": "ytd_gross", "templateType": "number", "description": "Year-to-date gross"},
-          {"id": "f-ytd-net", "name": "ytd_net", "templateType": "number", "description": "Year-to-date net"}
+          {
+            "id": "f-employer",
+            "name": "employer",
+            "templateType": "verbatim-string",
+            "description": "The employer's name"
+          },
+          {
+            "id": "f-employee",
+            "name": "employee_name",
+            "templateType": "verbatim-string",
+            "description": "The employee's full name"
+          },
+          {
+            "id": "f-employee-id",
+            "name": "employee_id",
+            "templateType": "verbatim-string",
+            "description": "The employee identifier"
+          },
+          {
+            "id": "f-start",
+            "name": "period_start",
+            "templateType": "date",
+            "description": "First day of the pay period"
+          },
+          {
+            "id": "f-end",
+            "name": "period_end",
+            "templateType": "date",
+            "description": "Last day of the pay period"
+          },
+          {
+            "id": "f-gross",
+            "name": "gross_pay",
+            "templateType": "number",
+            "description": "Gross pay for this period"
+          },
+          {
+            "id": "f-tax",
+            "name": "tax",
+            "templateType": "number",
+            "description": "Tax withheld for this period"
+          },
+          {
+            "id": "f-deductions",
+            "name": "other_deductions",
+            "templateType": "number",
+            "description": "Deductions other than tax for this period"
+          },
+          {
+            "id": "f-net",
+            "name": "net_pay",
+            "templateType": "number",
+            "description": "Net pay for this period"
+          },
+          {
+            "id": "f-ytd-gross",
+            "name": "ytd_gross",
+            "templateType": "number",
+            "description": "Year-to-date gross"
+          },
+          {
+            "id": "f-ytd-net",
+            "name": "ytd_net",
+            "templateType": "number",
+            "description": "Year-to-date net"
+          }
         ]
       }
     ],
@@ -26,12 +81,20 @@
         "id": "r-net",
         "name": "Net = gross - tax - other deductions",
         "severity": "flag",
-        "tolerance": {"abs": "0.005"},
+        "tolerance": { "abs": "0.005" },
         "conditions": [
           {
-            "left": {"kind": "field", "field": "net_pay"},
+            "left": { "kind": "field", "field": "net_pay" },
             "operator": "==",
-            "right": {"kind": "calc", "op": "-", "args": [{"kind": "field", "field": "gross_pay"}, {"kind": "field", "field": "tax"}, {"kind": "field", "field": "other_deductions"}]}
+            "right": {
+              "kind": "calc",
+              "op": "-",
+              "args": [
+                { "kind": "field", "field": "gross_pay" },
+                { "kind": "field", "field": "tax" },
+                { "kind": "field", "field": "other_deductions" }
+              ]
+            }
           }
         ]
       }

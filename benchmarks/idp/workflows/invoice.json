@@ -7,27 +7,92 @@
         "documentType": "Invoice",
         "notes": "An invoice (facture, فاتورة) in French, Arabic or English.",
         "schema": [
-          {"id": "f-number", "name": "invoice_number", "templateType": "verbatim-string", "description": "The invoice number as printed"},
-          {"id": "f-issue", "name": "issue_date", "templateType": "date", "description": "The date the invoice was issued"},
-          {"id": "f-due", "name": "due_date", "templateType": "date", "description": "The payment due date, if printed"},
-          {"id": "f-seller", "name": "seller_name", "templateType": "verbatim-string", "description": "The name of the company that issued the invoice"},
-          {"id": "f-seller-tax", "name": "seller_tax_id", "templateType": "verbatim-string", "description": "The seller's VAT number or tax identifier (TVA intracommunautaire, ICE, tax registration number), not the SIRET"},
-          {"id": "f-seller-iban", "name": "seller_iban", "templateType": "iban", "description": "The seller's IBAN for payment, if printed"},
-          {"id": "f-buyer", "name": "buyer_name", "templateType": "verbatim-string", "description": "The name of the customer being invoiced"},
-          {"id": "f-currency", "name": "currency", "templateType": "currency", "description": "The invoice currency"},
-          {"id": "f-subtotal", "name": "subtotal", "templateType": "number", "description": "The total before tax (Total HT, subtotal)"},
-          {"id": "f-tax", "name": "tax_amount", "templateType": "number", "description": "The total tax amount (TVA, VAT)"},
-          {"id": "f-total", "name": "total", "templateType": "number", "description": "The total to pay, tax included (Total TTC, grand total)"},
+          {
+            "id": "f-number",
+            "name": "invoice_number",
+            "templateType": "verbatim-string",
+            "description": "The invoice number as printed"
+          },
+          {
+            "id": "f-issue",
+            "name": "issue_date",
+            "templateType": "date",
+            "description": "The date the invoice was issued"
+          },
+          {
+            "id": "f-due",
+            "name": "due_date",
+            "templateType": "date",
+            "description": "The payment due date, if printed"
+          },
+          {
+            "id": "f-seller",
+            "name": "seller_name",
+            "templateType": "verbatim-string",
+            "description": "The name of the company that issued the invoice"
+          },
+          {
+            "id": "f-seller-tax",
+            "name": "seller_tax_id",
+            "templateType": "verbatim-string",
+            "description": "The seller's VAT number or tax identifier (TVA intracommunautaire, ICE, tax registration number), not the SIRET"
+          },
+          {
+            "id": "f-seller-iban",
+            "name": "seller_iban",
+            "templateType": "iban",
+            "description": "The seller's IBAN for payment, if printed"
+          },
+          {
+            "id": "f-buyer",
+            "name": "buyer_name",
+            "templateType": "verbatim-string",
+            "description": "The name of the customer being invoiced"
+          },
+          {
+            "id": "f-currency",
+            "name": "currency",
+            "templateType": "currency",
+            "description": "The invoice currency"
+          },
+          {
+            "id": "f-subtotal",
+            "name": "subtotal",
+            "templateType": "number",
+            "description": "The total before tax (Total HT, subtotal)"
+          },
+          {
+            "id": "f-tax",
+            "name": "tax_amount",
+            "templateType": "number",
+            "description": "The total tax amount (TVA, VAT)"
+          },
+          {
+            "id": "f-total",
+            "name": "total",
+            "templateType": "number",
+            "description": "The total to pay, tax included (Total TTC, grand total)"
+          },
           {
             "id": "f-lines",
             "name": "line_items",
             "templateType": "object-array",
             "description": "Every invoice line, in order",
             "children": [
-              {"id": "f-line-desc", "name": "description", "templateType": "verbatim-string"},
-              {"id": "f-line-qty", "name": "quantity", "templateType": "number"},
-              {"id": "f-line-price", "name": "unit_price", "templateType": "number", "description": "Price of one unit"},
-              {"id": "f-line-total", "name": "line_total", "templateType": "number", "description": "The line's amount"}
+              { "id": "f-line-desc", "name": "description", "templateType": "verbatim-string" },
+              { "id": "f-line-qty", "name": "quantity", "templateType": "number" },
+              {
+                "id": "f-line-price",
+                "name": "unit_price",
+                "templateType": "number",
+                "description": "Price of one unit"
+              },
+              {
+                "id": "f-line-total",
+                "name": "line_total",
+                "templateType": "number",
+                "description": "The line's amount"
+              }
             ]
           }
         ]
@@ -38,12 +103,19 @@
         "id": "r-total",
         "name": "Total = subtotal + tax",
         "severity": "flag",
-        "tolerance": {"abs": "0.05"},
+        "tolerance": { "abs": "0.05" },
         "conditions": [
           {
-            "left": {"kind": "field", "field": "total"},
+            "left": { "kind": "field", "field": "total" },
             "operator": "==",
-            "right": {"kind": "calc", "op": "+", "args": [{"kind": "field", "field": "subtotal"}, {"kind": "field", "field": "tax_amount"}]}
+            "right": {
+              "kind": "calc",
+              "op": "+",
+              "args": [
+                { "kind": "field", "field": "subtotal" },
+                { "kind": "field", "field": "tax_amount" }
+              ]
+            }
           }
         ]
       }
