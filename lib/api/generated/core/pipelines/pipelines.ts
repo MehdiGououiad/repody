@@ -86,7 +86,7 @@ export const getListCasePipelinesUrl = (caseId: string,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/v1/cases/${caseId}/pipelines?${stringifiedParams}` : `/v1/cases/${caseId}/pipelines`
+  return stringifiedParams.length > 0 ? `/v1/cases/${encodeURIComponent(String(caseId))}/pipelines?${stringifiedParams}` : `/v1/cases/${encodeURIComponent(String(caseId))}/pipelines`
 }
 
 /**
@@ -206,7 +206,7 @@ export const getStartPipelineUrl = (caseId: string,) => {
 
 
 
-  return `/v1/cases/${caseId}/pipelines`
+  return `/v1/cases/${encodeURIComponent(String(caseId))}/pipelines`
 }
 
 /**
@@ -282,7 +282,7 @@ export const useStartPipeline = <TError = ErrorType<void | HTTPValidationError>,
 
 
 
-  return `/v1/pipelines/${pipelineId}`
+  return `/v1/pipelines/${encodeURIComponent(String(pipelineId))}`
 }
 
 /**
@@ -395,7 +395,7 @@ export const getCancelPipelineUrl = (pipelineId: string,) => {
 
 
 
-  return `/v1/pipelines/${pipelineId}/cancel`
+  return `/v1/pipelines/${encodeURIComponent(String(pipelineId))}/cancel`
 }
 
 /**

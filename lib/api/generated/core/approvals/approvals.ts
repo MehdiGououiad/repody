@@ -276,7 +276,7 @@ export const useCreateApproval = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/approvals/${approvalId}`
+  return `/v1/approvals/${encodeURIComponent(String(approvalId))}`
 }
 
 /**
@@ -389,7 +389,7 @@ export const getSubmitMakerReviewUrl = (approvalId: string,) => {
 
 
 
-  return `/v1/approvals/${approvalId}/make`
+  return `/v1/approvals/${encodeURIComponent(String(approvalId))}/make`
 }
 
 /**
@@ -465,7 +465,7 @@ export const useSubmitMakerReview = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/approvals/${approvalId}/check`
+  return `/v1/approvals/${encodeURIComponent(String(approvalId))}/check`
 }
 
 /**

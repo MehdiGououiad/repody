@@ -276,7 +276,7 @@ export const getApproveUrl = (requestId: string,) => {
 
 
 
-  return `/v1/admin/requests/${requestId}/approve`
+  return `/v1/admin/requests/${encodeURIComponent(String(requestId))}/approve`
 }
 
 /**
@@ -352,7 +352,7 @@ export const useApprove = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/admin/requests/${requestId}/decline`
+  return `/v1/admin/requests/${encodeURIComponent(String(requestId))}/decline`
 }
 
 /**

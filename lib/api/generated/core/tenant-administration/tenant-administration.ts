@@ -206,7 +206,7 @@ export const getEnsureTenantUrl = (accountId: string,) => {
 
 
 
-  return `/v1/admin/tenants/${accountId}`
+  return `/v1/admin/tenants/${encodeURIComponent(String(accountId))}`
 }
 
 /**
@@ -289,7 +289,7 @@ export const useEnsureTenant = <TError = ErrorType<HTTPValidationError>,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/v1/admin/tenants/${accountId}/members?${stringifiedParams}` : `/v1/admin/tenants/${accountId}/members`
+  return stringifiedParams.length > 0 ? `/v1/admin/tenants/${encodeURIComponent(String(accountId))}/members?${stringifiedParams}` : `/v1/admin/tenants/${encodeURIComponent(String(accountId))}/members`
 }
 
 /**
@@ -409,7 +409,7 @@ export const getInviteMemberUrl = (accountId: string,) => {
 
 
 
-  return `/v1/admin/tenants/${accountId}/members`
+  return `/v1/admin/tenants/${encodeURIComponent(String(accountId))}/members`
 }
 
 /**
@@ -486,7 +486,7 @@ export const useInviteMember = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/admin/tenants/${accountId}/members/${userId}`
+  return `/v1/admin/tenants/${encodeURIComponent(String(accountId))}/members/${encodeURIComponent(String(userId))}`
 }
 
 /**
@@ -564,7 +564,7 @@ export const useChangeMember = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/admin/tenants/${accountId}/members/${userId}`
+  return `/v1/admin/tenants/${encodeURIComponent(String(accountId))}/members/${encodeURIComponent(String(userId))}`
 }
 
 /**
@@ -641,7 +641,7 @@ export const useRemoveMember = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/admin/tenants/${accountId}/members/${userId}/password`
+  return `/v1/admin/tenants/${encodeURIComponent(String(accountId))}/members/${encodeURIComponent(String(userId))}/password`
 }
 
 /**

@@ -160,7 +160,7 @@ export const useSubmitFraudScan = <TError = ErrorType<void>,
 
 
 
-  return `/v1/fraud/scans/${jobId}`
+  return `/v1/fraud/scans/${encodeURIComponent(String(jobId))}`
 }
 
 /**
@@ -393,7 +393,7 @@ export const getGetFraudAnalysisUrl = (analysisId: string,) => {
 
 
 
-  return `/v1/fraud/analyses/${analysisId}`
+  return `/v1/fraud/analyses/${encodeURIComponent(String(analysisId))}`
 }
 
 /**
@@ -507,7 +507,7 @@ export const getDownloadFraudArtifactUrl = (analysisId: string,
 
 
 
-  return `/v1/fraud/analyses/${analysisId}/artifacts/${artifactId}`
+  return `/v1/fraud/analyses/${encodeURIComponent(String(analysisId))}/artifacts/${encodeURIComponent(String(artifactId))}`
 }
 
 /**

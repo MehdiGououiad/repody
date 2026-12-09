@@ -12,6 +12,8 @@ export default defineConfig({
       client: "react-query",
       httpClient: "fetch",
       clean: true,
+      // Path parameters go through encodeURIComponent, so an id cannot change the route.
+      urlEncodeParameters: true,
       override: {
         mutator: { path: "./lib/api/core-fetch.ts", name: "coreFetch" },
         fetch: { includeHttpResponseReturnType: false },

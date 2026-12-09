@@ -336,7 +336,7 @@ export const useCheckRules = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/workflows/${workflowId}`
+  return `/v1/workflows/${encodeURIComponent(String(workflowId))}`
 }
 
 /**
@@ -436,7 +436,7 @@ export const getArchiveWorkflowUrl = (workflowId: string,) => {
 
 
 
-  return `/v1/workflows/${workflowId}`
+  return `/v1/workflows/${encodeURIComponent(String(workflowId))}`
 }
 
 /**
@@ -507,7 +507,7 @@ export const useArchiveWorkflow = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/workflows/${workflowId}/draft`
+  return `/v1/workflows/${encodeURIComponent(String(workflowId))}/draft`
 }
 
 /**
@@ -579,7 +579,7 @@ export const useUpdateWorkflow = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/workflows/${workflowId}/duplicate`
+  return `/v1/workflows/${encodeURIComponent(String(workflowId))}/duplicate`
 }
 
 /**
@@ -651,7 +651,7 @@ export const useDuplicateWorkflow = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/workflows/${workflowId}/publish`
+  return `/v1/workflows/${encodeURIComponent(String(workflowId))}/publish`
 }
 
 /**
@@ -723,7 +723,7 @@ export const usePublishWorkflow = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/workflows/${workflowId}/runs`
+  return `/v1/workflows/${encodeURIComponent(String(workflowId))}/runs`
 }
 
 /**
@@ -809,7 +809,7 @@ export const useStartWorkflowRun = <TError = ErrorType<void>,
 
 
 
-  return `/v1/workflows/${workflowId}/versions/${version}`
+  return `/v1/workflows/${encodeURIComponent(String(workflowId))}/versions/${encodeURIComponent(String(version))}`
 }
 
 /**

@@ -275,7 +275,7 @@ export const useCreateCase = <TError = ErrorType<HTTPValidationError>,
 
 
 
-  return `/v1/cases/${caseId}`
+  return `/v1/cases/${encodeURIComponent(String(caseId))}`
 }
 
 /**
@@ -389,7 +389,7 @@ export const getDownloadCaseArtifactUrl = (caseId: string,
 
 
 
-  return `/v1/cases/${caseId}/artifacts/${artifactId}`
+  return `/v1/cases/${encodeURIComponent(String(caseId))}/artifacts/${encodeURIComponent(String(artifactId))}`
 }
 
 /**
