@@ -3,7 +3,8 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: /.*\.spec\.mjs/,
+  // Not *.spec.mjs: `bun test` in CI would pick that up.
+  testMatch: /.*\.pw\.mjs/,
   workers: 1,
   timeout: 300_000,
   expect: { timeout: 20_000 },
