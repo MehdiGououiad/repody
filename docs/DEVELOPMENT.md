@@ -41,7 +41,7 @@ The backend's Pydantic models are the source of the API. After changing a route 
 bun run codegen:core
 ```
 
-It writes `lib/api/core-openapi.json`, `lib/api/generated/core-schema.d.ts` and `lib/api/catalog.json`.
+It writes `lib/api/core-openapi.json`, `lib/api/catalog.json` and the generated client in `lib/api/generated/core/` (ADR 016).
 CI fails when any of the three differs from the code (OpenAPI drift).
 
 A schema change needs a new Alembic revision (`services/core/alembic/versions/`); never edit one

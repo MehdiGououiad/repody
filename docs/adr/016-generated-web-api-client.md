@@ -43,7 +43,11 @@ dependency on the generator, so a later switch costs a regeneration, not a rewri
   with its status and Problem Details body.
 - Components use the generated `get…QueryOptions` and `get…MutationOptions` (TanStack Query's
   [query options](https://tanstack.com/query/latest/docs/framework/react/guides/query-options));
-  query keys are never written by hand.
+  query keys are not written by hand, except for a query that combines several calls.
+
+The migration finished with PRs #357–#362: `openapi-fetch`, `openapi-typescript`, the
+`core-schema.d.ts` types and the hand-written `fetchCoreServer` are gone. Server Components read
+through `readOrNull(fn(..., await coreServerRequest()))` (`lib/api/core-server.ts`).
 
 ### Consequences
 

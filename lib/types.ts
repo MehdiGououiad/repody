@@ -1,5 +1,4 @@
 /** Domain types: aliases of the Core API model generated from `lib/api/core-openapi.json`. */
-import type { components } from "@/lib/api/generated/core-schema";
 import type {
   AccessRequestView,
   ActorResponse,
@@ -21,9 +20,6 @@ import type {
   WorkflowRuleCheck,
   WorkflowSummary,
 } from "@/lib/api/generated/core/model";
-
-/** The openapi-typescript schema: still used by the admin and platform reads until they move. */
-export type CoreSchema = components["schemas"];
 
 // Workflows, documents and rules
 export type CoreWorkflow = WorkflowResponse;
