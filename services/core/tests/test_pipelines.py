@@ -46,7 +46,13 @@ from repody_core.schemas.pipelines import (
     PipelineTaskInput,
 )
 from repody_core.settings import get_settings
-from repody_core.worker import client_error, wait_for_pipeline_approval
+from repody_core.worker import (
+    PipelineDeadlineExceededError,
+    _is_expected_failure,  # pyright: ignore[reportPrivateUsage]
+    _is_permanent_error,  # pyright: ignore[reportPrivateUsage]
+    client_error,
+    wait_for_pipeline_approval,
+)
 
 
 @pytest.mark.parametrize("restrict_deployment", [False, True])
@@ -800,3 +806,13 @@ def test_the_client_sees_one_line_never_the_child_traceback() -> None:
     assert client_error(DocumentsRefusedError("Unreadable.")) == "Unreadable."
     assert client_error(RuntimeError("")) == "Pipeline stage failed."
     assert client_error(RuntimeError("first line\n  detail")) == "first line"
+
+
+def test_only_unexpected_failures_are_reported_to_bugsink() -> None:
+    """Refused documents and passed deadlines are outcomes; a ValueError in our code is a fault."""
+    assert _is_expected_failure(DocumentsRefusedError("Unreadable."))
+    assert _is_expected_failure(PipelineDeadlineExceededError("late"))
+    assert not _is_expected_failure(ValueError("bad payload"))
+    assert not _is_expected_failure(RuntimeError("boom"))
+    assert _is_permanent_error(ValueError("bad payload"))
+    assert not _is_permanent_error(RuntimeError("boom"))

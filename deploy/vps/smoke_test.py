@@ -20,6 +20,7 @@ import os
 import sys
 import time
 import uuid
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -28,6 +29,7 @@ from repody_core.schemas.credits import CreditGrantRequest
 from repody_core.settings import get_settings
 
 API = "http://127.0.0.1:8000/v1"
+WEB = "http://web:3000"  # the web app, on the stack network
 ACCOUNT = "client-repody-test"
 WORKFLOW_NAME = "Smoke test (automatic)"
 TOP_UP_BELOW, TOP_UP = 30, 100
@@ -51,6 +53,53 @@ def check(ok: bool, what: str) -> None:
     print(("ok    " if ok else "FAIL  ") + what, flush=True)
     if not ok:
         sys.exit(1)
+
+
+def check_error_tracking() -> None:
+    """Bugsink accepts this stack's reports, from the services and through the web's tunnel.
+
+    One fixed message, so every deploy's report lands in the same Bugsink issue. On 2026-12-08 the
+    Bugsink database was recreated without its project, and every report was refused unseen.
+    """
+    dsn = os.environ.get("SENTRY_DSN", "").strip()
+    if not dsn:
+        check(True, "error tracking not configured (no SENTRY_DSN): skipped")
+        return
+    parts = urlsplit(dsn)
+    project_id = parts.path.strip("/")
+    event_id = uuid.uuid4().hex
+    # Bugsink refuses an envelope without event_id in its header (400), as the SDKs send it.
+    header = {
+        "event_id": event_id,
+        "dsn": dsn,
+        "sent_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    event = {
+        "event_id": event_id,
+        "message": "Deploy smoke check: error tracking accepts reports",
+        "level": "info",
+        "platform": "python",
+        "environment": os.environ.get("DEPLOYMENT_ENVIRONMENT", ""),
+    }
+    body = "\n".join(
+        (json.dumps(header), json.dumps({"type": "event"}), json.dumps(event))
+    ).encode()
+    direct = httpx.post(
+        f"{parts.scheme}://{parts.hostname}:{parts.port or 80}/api/{project_id}/envelope/",
+        content=body,
+        headers={
+            "Content-Type": "application/x-sentry-envelope",
+            "X-Sentry-Auth": f"Sentry sentry_version=7, sentry_key={parts.username}",
+        },
+        timeout=15,
+    )
+    check(
+        direct.status_code == 200, f"Bugsink accepts the services' reports ({direct.status_code})"
+    )
+    tunnel = httpx.post(f"{WEB}/api/errors", content=body, timeout=15)
+    check(
+        tunnel.status_code == 200, f"Bugsink accepts the browser's reports ({tunnel.status_code})"
+    )
 
 
 class TesterAuth(httpx.Auth):
@@ -176,6 +225,7 @@ def ensure_published_workflow(api: httpx.Client) -> tuple[str, int]:
 
 def main() -> None:
     started = time.monotonic()
+    check_error_tracking()
     api = httpx.Client(base_url=API, auth=TesterAuth(), timeout=60)
 
     me_res = api.get("/platform/me")

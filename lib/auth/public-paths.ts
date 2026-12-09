@@ -13,6 +13,16 @@ export function isPublicCorePath(upstreamPath: string): boolean {
   );
 }
 
+/**
+ * An absolute URL on the site the browser reaches. Behind a tunnel or ingress, a Route Handler's
+ * `request.url` is the server's own address (`https://0.0.0.0:3000` in the image), so a redirect
+ * built from it sends the browser nowhere: the public origin comes from `BETTER_AUTH_URL`.
+ */
+export function appUrl(path: string, requestUrl: string): URL {
+  const configured = process.env.BETTER_AUTH_URL?.trim();
+  return new URL(path, configured ? new URL(configured).origin : requestUrl);
+}
+
 const SAME_ORIGIN = "https://same-origin.invalid";
 
 /**

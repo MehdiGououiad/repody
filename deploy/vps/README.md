@@ -567,7 +567,7 @@ Setting it up (once per stack):
 The API, the workers and the web server report each error, with its traceback and request, to
 Bugsink on the same server (no outside service). Bugsink is at `ERRORS_HOST`, behind Cloudflare
 Access; its data is a `bugsink` database in the stack's Postgres, so the nightly backup has it.
-Each project keeps its latest 10,000 events (Bugsink evicts older ones as new ones arrive). The browser's own errors are not reported. There are no
+Each project keeps its latest 10,000 events (Bugsink evicts older ones as new ones arrive). The browser's errors reach it too: the page reports to `/api/errors` on its own origin, and the web server forwards them (Sentry's [tunnel](https://docs.sentry.io/platforms/javascript/configuration/tunneling/)), so Bugsink stays on the private network. There are no
 email alerts unless Bugsink gets an SMTP server (`EMAIL_HOST`, …): open its page to check.
 
 ### Setting it up (once per stack)
@@ -588,6 +588,8 @@ email alerts unless Bugsink gets an SMTP server (`EMAIL_HOST`, …): open its pa
    ```
    Put the printed DSN in `.env` as `BUGSINK_DSN`, with `https://<ERRORS_HOST>` replaced by
    `http://bugsink:8000` (`http://<key>@bugsink:8000/1`), and run `up -d --wait` again.
+   From then on, each deploy's `bugsink-project` recreates that project from `BUGSINK_DSN` if
+   Bugsink's database lost it, and the smoke test fails if Bugsink refuses a report.
 5. Sign in at `https://<ERRORS_HOST>` as `REPODY_ADMIN_EMAIL` with `BUGSINK_ADMIN_PASSWORD`.
 
 ## Operating it
