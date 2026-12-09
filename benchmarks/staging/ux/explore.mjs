@@ -182,8 +182,8 @@ for (const name of personas) {
       delete row.aria;
       await page.screenshot({ path: `${OUT}/${slug}.png`, fullPage: true });
       report.push(row);
-      console.log(
-        `${name} ${lang} ${path} -> ${row.finalPath} ${row.ms}ms axe=${Array.isArray(row.axe) ? row.axe.length : row.axe}`,
+      process.stdout.write(
+        `${name} ${lang} ${path} -> ${row.finalPath} ${row.ms}ms axe=${Array.isArray(row.axe) ? row.axe.length : row.axe}\n`,
       );
     }
     await context.close();
