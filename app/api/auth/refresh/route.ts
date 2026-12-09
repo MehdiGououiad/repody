@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { safeCallbackUrl } from "@/lib/auth/public-paths";
+import { appUrl, safeCallbackUrl } from "@/lib/auth/public-paths";
 import { accessToken, oidcEnabled } from "@/lib/auth/server";
 
 export const runtime = "nodejs";
@@ -12,15 +12,15 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const destination = safeCallbackUrl(request.nextUrl.searchParams.get("next"));
   if (!oidcEnabled) {
-    return NextResponse.redirect(new URL(destination, request.url));
+    return NextResponse.redirect(appUrl(destination, request.url));
   }
   const refreshed = await accessToken(request.headers);
   if (!refreshed) {
-    const logout = new URL("/logout", request.url);
+    const logout = appUrl("/logout", request.url);
     logout.searchParams.set("callbackUrl", destination);
     return NextResponse.redirect(logout);
   }
-  const response = NextResponse.redirect(new URL(destination, request.url));
+  const response = NextResponse.redirect(appUrl(destination, request.url));
   for (const setCookie of refreshed.setCookies) {
     response.headers.append("set-cookie", setCookie);
   }
