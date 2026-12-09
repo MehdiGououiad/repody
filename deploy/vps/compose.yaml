@@ -541,7 +541,7 @@ services:
     depends_on:
       bugsink-init:
         condition: service_completed_successfully
-    environment:
+    environment: &bugsink-env
       SECRET_KEY: ${BUGSINK_SECRET_KEY:-}
       DATABASE_URL: postgresql://bugsink:${BUGSINK_DB_PASSWORD:-}@postgres:5432/bugsink
       CREATE_SUPERUSER: ${REPODY_ADMIN_EMAIL:?}:${BUGSINK_ADMIN_PASSWORD:-}
@@ -568,6 +568,41 @@ services:
     deploy:
       resources:
         limits: { memory: 768M }
+
+  # The project the services report to, from BUGSINK_DSN (its id and key), created if missing.
+  # Idempotent: on 2026-12-08 a recreated Bugsink database had no project and refused every
+  # report. A project whose key differs from BUGSINK_DSN fails the deploy instead.
+  bugsink-project:
+    <<: [*hardening, *no-capabilities]
+    profiles: [errors]
+    image: bugsink/bugsink:2.7.1@sha256:542410db0bbc728a1243ce7c9669397bc64603882de7a97372bf8cf3ac4953ca
+    restart: "no"
+    depends_on:
+      bugsink:
+        condition: service_healthy
+    entrypoint: ["sh", "-eu", "-c"]
+    command:
+      - |
+        if [ -z "$${BUGSINK_DSN}" ]; then echo "BUGSINK_DSN is not set yet: no project"; exit 0; fi
+        bugsink-manage shell -c '
+        import os
+        from urllib.parse import urlsplit
+        from uuid import UUID
+        from projects.models import Project
+        dsn = urlsplit(os.environ["BUGSINK_DSN"])
+        project, created = Project.objects.get_or_create(
+            id=int(dsn.path.strip("/")), defaults={"name": "repody", "sentry_key": dsn.username}
+        )
+        if UUID(str(project.sentry_key)) != UUID(dsn.username):
+            raise SystemExit("Bugsink project %s has another key than BUGSINK_DSN" % project.id)
+        print("Bugsink project", project.id, "created" if created else "present")
+        '
+    environment:
+      <<: *bugsink-env
+      BUGSINK_DSN: ${BUGSINK_DSN:-}
+    deploy:
+      resources:
+        limits: { memory: 256M }
 
   loki:
     # Not read-only: Compose can't place an inline `configs: content:` in a read-only container.
