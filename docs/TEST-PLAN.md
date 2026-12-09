@@ -9,33 +9,33 @@ publisher's page or Zenodo). Anything not checked is marked as such.
 
 ## What the plan covers
 
-| #   | Part                         | Question it answers                                                         | Where it runs                    |
-| --- | ---------------------------- | --------------------------------------------------------------------------- | -------------------------------- |
-| 1   | Corpus                       | Hard FR/AR/EN documents with known values, genuine and tampered             | Local disk, never in git         |
-| 2   | IDP end to end               | Are the extracted values right, and is every wrong value sent to review?    | Staging + its Modal model        |
-| 3   | Fraud end to end             | Which edits are caught, and how many genuine documents are wrongly flagged? | Staging                          |
-| 4   | Rules                        | Do totals, VAT, IBAN and cross-document checks catch inconsistent data?     | CI, then staging                 |
-| 5   | Hostile files                | Can a file crash, hang or exhaust a worker?                                 | Staging (guarded) + CI           |
-| 6   | Abuse of the platform        | Cross-tenant access, self-approval, credit races, replayed requests         | Staging (two test accounts)      |
-| 7   | Failures                     | Does every run end cleanly when a part of the system dies?                  | Staging (guarded)                |
-| 8   | Load                         | What breaks first at 1×, 2×, 5× the expected peak?                          | Staging (guarded), model stubbed |
-| 9   | Production day replay        | All of the above mixed together, as a real day of uploads                   | Staging                          |
-| 10  | Code clean-up from the tests | Which code no input reaches, and which tests check nothing                  | CI (CPU)                         |
-| 11  | Report and gates             | Can this build be released?                                                 | One report per release           |
+| #   | Part                         | Question it answers                                                         | Where it runs               |
+| --- | ---------------------------- | --------------------------------------------------------------------------- | --------------------------- |
+| 1   | Corpus                       | Hard FR/AR/EN documents with known values, genuine and tampered             | Local disk, never in git    |
+| 2   | IDP end to end               | Are the extracted values right, and is every wrong value sent to review?    | Staging + its Modal model   |
+| 3   | Fraud end to end             | Which edits are caught, and how many genuine documents are wrongly flagged? | Staging                     |
+| 4   | Rules                        | Do totals, VAT, IBAN and cross-document checks catch inconsistent data?     | CI, then staging            |
+| 5   | Hostile files                | Can a file crash, hang or exhaust a worker?                                 | Staging + CI                |
+| 6   | Abuse of the platform        | Cross-tenant access, self-approval, credit races, replayed requests         | Staging (two test accounts) |
+| 7   | Failures                     | Does every run end cleanly when a part of the system dies?                  | Staging                     |
+| 8   | Load                         | What breaks first at 1×, 2×, 5× the expected peak?                          | Staging, model stubbed      |
+| 9   | Production day replay        | All of the above mixed together, as a real day of uploads                   | Staging                     |
+| 10  | Code clean-up from the tests | Which code no input reaches, and which tests check nothing                  | CI (CPU)                    |
+| 11  | Report and gates             | Can this build be released?                                                 | One report per release      |
 
 **Everything runs on staging** (the owner's choice), because staging has production's code,
 server, network, auth and Modal model. Staging and production share one server
-(deploy/vps/README.md), so the tests built to break things (load at 2× and 5×, killing services,
-file bombs, fuzzing) are **guarded**:
+(deploy/vps/README.md). Production has no users yet, and the owner accepts that the tests built to
+break things (load at 2× and 5×, killing services, file bombs, fuzzing) may slow production or
+take it down while they run. Limits that still hold:
 
-- They run in a quiet hour, after the owner's go-ahead for that session.
-- They act only on staging's own containers (`repody-staging-*`).
-- They ramp up step by step, with production's health check, the server's CPU, memory and disk
-  watched throughout.
-- They stop at once if production's health check slows or the server passes 80 % CPU or memory.
+- These tests act only on staging's own containers (`repody-staging-*`). Production's data, `.env`
+  and containers are never touched.
+- The server's CPU, memory and disk are recorded throughout, and production's health check is
+  confirmed after each session.
+- When this changes (a first client on production), these tests move to a separate server.
 
-The load numbers then describe this server with production running beside it, which is what
-clients get.
+The load numbers then describe this server with production running beside it.
 
 ## 1. Corpus (hard documents only, plus the genuine controls fraud needs)
 
