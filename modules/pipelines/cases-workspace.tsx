@@ -19,7 +19,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { cn } from "@/lib/utils";
-import { fetchPlatformSummary, listCases, verifyAuditChain } from "./api";
+import { verifyAuditChain } from "@/lib/api/generated/core/audit/audit";
+import { getListCasesQueryOptions } from "@/lib/api/generated/core/cases/cases";
+import { getGetPlatformSummaryQueryOptions } from "@/lib/api/generated/core/platform/platform";
 import { caseStatusToGlyph, matchesWorklistFilter, statusToneClass } from "./helpers";
 import { NewPipelineDrawer } from "./new-pipeline-drawer";
 import type { AuditChainVerification, CaseSummaryItem, WorklistFilter } from "./types";
@@ -153,8 +155,7 @@ export function CasesWorkspace() {
   }, 250);
 
   const summaryQuery = useQuery({
-    queryKey: ["core", "platform-summary"],
-    queryFn: ({ signal }) => fetchPlatformSummary(signal),
+    ...getGetPlatformSummaryQueryOptions(),
     refetchInterval: (q) => (q.state.status === "error" ? false : REFRESH_MS),
     retry: 1,
   });
@@ -168,26 +169,12 @@ export function CasesWorkspace() {
   const usesClientBucket = filter === "resolved";
 
   const casesQuery = useQuery({
-    queryKey: [
-      "core",
-      "cases",
-      {
-        status: serverStatusParam ?? "all",
-        q: committedQuery,
-        limit: usesClientBucket ? 100 : PAGE_SIZE,
-        offset: usesClientBucket ? 0 : (page - 1) * PAGE_SIZE,
-      },
-    ],
-    queryFn: ({ signal }) =>
-      listCases(
-        {
-          status: serverStatusParam,
-          q: committedQuery || undefined,
-          limit: usesClientBucket ? 100 : PAGE_SIZE,
-          offset: usesClientBucket ? 0 : (page - 1) * PAGE_SIZE,
-        },
-        signal,
-      ),
+    ...getListCasesQueryOptions({
+      status: serverStatusParam,
+      q: committedQuery || undefined,
+      limit: usesClientBucket ? 100 : PAGE_SIZE,
+      offset: usesClientBucket ? 0 : (page - 1) * PAGE_SIZE,
+    }),
     refetchInterval: (q) => (q.state.status === "error" ? false : REFRESH_MS),
     retry: 1,
   });
@@ -472,7 +459,7 @@ export function CasesWorkspace() {
         fraudAnalysisId={fraudAnalysisId}
         auditId={auditId}
         onCreated={() => {
-          void queryClient.invalidateQueries({ queryKey: ["core"] });
+          void queryClient.invalidateQueries();
         }}
       />
     </>

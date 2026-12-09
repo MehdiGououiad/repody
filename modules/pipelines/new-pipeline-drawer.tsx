@@ -37,13 +37,10 @@ import {
 import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { cn, shortId } from "@/lib/utils";
 import { useHasModule } from "@/modules/core/entitlement-context";
-import {
-  createApproval,
-  createCase,
-  fetchPublishedWorkflows,
-  fetchWorkflowVersion,
-  startPipeline,
-} from "./api";
+import { createApproval } from "@/lib/api/generated/core/approvals/approvals";
+import { startPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
+import { getGetWorkflowVersionQueryOptions } from "@/lib/api/generated/core/workflows/workflows";
+import { createCaseWithFiles, fetchPublishedWorkflows } from "./api";
 import { parseOverrideValue, workflowSourceAssignments } from "./helpers";
 import type { PipelineStageInput } from "./types";
 
@@ -155,12 +152,8 @@ export function NewPipelineDrawer({
   const publishedVersion = chosen?.published_version ?? null;
   const chosenId = chosen?.id;
   const versionQuery = useQuery({
-    queryKey: ["case-workflow-version", chosenId, publishedVersion],
-    queryFn: ({ signal }) =>
-      chosenId && publishedVersion
-        ? fetchWorkflowVersion(chosenId, publishedVersion, signal)
-        : null,
-    enabled: open && needsWorkflow && publishedVersion !== null,
+    ...getGetWorkflowVersionQueryOptions(chosenId ?? "", publishedVersion ?? 0),
+    enabled: open && needsWorkflow && Boolean(chosenId) && publishedVersion !== null,
   });
   const templates = versionQuery.data?.definition.documents ?? [];
   const templateIds = new Set(templates.map((template) => template.id));
@@ -290,7 +283,7 @@ export function NewPipelineDrawer({
 
     setBusy(true);
     try {
-      const createdCase = await createCase(
+      const createdCase = await createCaseWithFiles(
         { external_ref: externalRef.trim() || null, input_payload: parsedPayload },
         files,
       );
@@ -335,7 +328,7 @@ export function NewPipelineDrawer({
         });
       }
 
-      const run = stages.length > 0 ? await startPipeline(createdCase.id, stages) : null;
+      const run = stages.length > 0 ? await startPipeline(createdCase.id, { stages }) : null;
 
       toast.success(t("pipelineCreated"), {
         description: createdCase.external_ref || createdCase.id,

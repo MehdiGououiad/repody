@@ -1,12 +1,12 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { fetchCoreActor, fetchCoreServer } from "@/lib/api/core-server";
-import { verifySession } from "@/lib/auth/dal";
+import { coreServerRequest, fetchCoreActor, readOrNull } from "@/lib/api/core-server";
+import { getApproval } from "@/lib/api/generated/core/approvals/approvals";
+import { getCase, listCases } from "@/lib/api/generated/core/cases/cases";
 import { oidcEnabled } from "@/lib/auth/server";
 import { hasCore } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 import { CaseInspector } from "@/modules/pipelines/case-inspector";
-import type { ApprovalTask, CaseListResponse, CaseRecord } from "@/modules/pipelines/types";
 
 export const dynamic = "force-dynamic";
 
@@ -26,22 +26,16 @@ export default async function CaseDetailPage({
   if (!hasCore(entitlements)) {
     notFound();
   }
-  const [{ id }, { approvalId, pipelineId }, token] = await Promise.all([
+  const [{ id }, { approvalId, pipelineId }, request] = await Promise.all([
     params,
     searchParams,
-    verifySession(),
+    coreServerRequest(),
   ]);
 
   const [caseRecord, directApproval, caseLookup, actor] = await Promise.all([
-    fetchCoreServer<CaseRecord>(`/v1/cases/${encodeURIComponent(id)}`, { token }),
-    approvalId
-      ? fetchCoreServer<ApprovalTask>(`/v1/approvals/${encodeURIComponent(approvalId)}`, { token })
-      : null,
-    approvalId
-      ? null
-      : fetchCoreServer<CaseListResponse>(`/v1/cases?q=${encodeURIComponent(id)}&limit=10`, {
-          token,
-        }),
+    readOrNull(getCase(id, request)),
+    approvalId ? readOrNull(getApproval(approvalId, request)) : null,
+    approvalId ? null : readOrNull(listCases({ q: id, limit: 10 }, request)),
     fetchCoreActor(),
   ]);
 
@@ -53,10 +47,7 @@ export default async function CaseDetailPage({
   if (!approval && caseLookup) {
     const matched = caseLookup.items.find((item) => item.id === caseRecord.id);
     if (matched?.approval_id) {
-      approval = await fetchCoreServer<ApprovalTask>(
-        `/v1/approvals/${encodeURIComponent(matched.approval_id)}`,
-        { token },
-      );
+      approval = await readOrNull(getApproval(matched.approval_id, await coreServerRequest()));
     }
   }
 

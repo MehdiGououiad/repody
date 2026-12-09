@@ -32,7 +32,10 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { cn, shortId } from "@/lib/utils";
-import { submitCheckerDecision, submitMakerReview } from "./api";
+import {
+  submitCheckerDecision,
+  submitMakerReview,
+} from "@/lib/api/generated/core/approvals/approvals";
 import {
   caseStatusToGlyph,
   evaluateFourEyesGuard,
@@ -196,7 +199,7 @@ export function FourEyesDrawer({
       const updated = await submitMakerReview(
         approval.id,
         { overrides: pendingOverrides, note: makerNote.trim() },
-        devHeaders,
+        { headers: devHeaders },
       );
       setStagedOverrides([]);
       setAfterValue("");
@@ -253,7 +256,7 @@ export function FourEyesDrawer({
       const updated = await submitCheckerDecision(
         approval.id,
         { decision, note: trimmedNote, expected_updated_at: approval.updated_at },
-        devHeaders,
+        { headers: devHeaders },
       );
       setCheckerNote("");
       onUpdated(updated);

@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { IngestionSection } from "@/components/workflow/ingestion-section";
 import { isComplete } from "@/lib/rules/conditions";
 import type { DocumentDef, WorkflowRule } from "@/lib/types";
-import { createCase, startPipeline } from "@/modules/pipelines/api";
+import { startPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
+import { createCaseWithFiles } from "@/modules/pipelines/api";
 import { workflowSourceAssignments } from "@/modules/pipelines/helpers";
 import type { BuilderSync } from "./use-builder-workflow";
 
@@ -43,7 +44,7 @@ export function CorePublishStep({
     documents.every((doc) => files[doc.id] && (doc.schema.length || doc.markdownExtraction));
   const preview = useMutation({
     mutationFn: async () => {
-      const dossier = await createCase(
+      const dossier = await createCaseWithFiles(
         { external_ref: t("previewName", { name }), input_payload: {} },
         documents.map((doc) => files[doc.id]),
       );
@@ -52,20 +53,22 @@ export function CorePublishStep({
         documents.map((doc) => doc.id),
       );
       if (!sources) throw new Error(t("previewFilesMissing"));
-      const run = await startPipeline(dossier.id, [
-        {
-          kind: "idp_documents",
-          documents: sources.map((source, index) => ({
-            artifact_id: source.artifact_id,
-            template: documents[index],
-          })),
-          rules: rules.filter(
-            (rule) => rule.conditions.length > 0 && rule.conditions.every(isComplete),
-          ),
-          locale,
-          timezone,
-        },
-      ]);
+      const run = await startPipeline(dossier.id, {
+        stages: [
+          {
+            kind: "idp_documents",
+            documents: sources.map((source, index) => ({
+              artifact_id: source.artifact_id,
+              template: documents[index],
+            })),
+            rules: rules.filter(
+              (rule) => rule.conditions.length > 0 && rule.conditions.every(isComplete),
+            ),
+            locale,
+            timezone,
+          },
+        ],
+      });
       return `/cases/${encodeURIComponent(dossier.id)}?pipelineId=${encodeURIComponent(run.id)}`;
     },
   });
