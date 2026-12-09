@@ -67,9 +67,15 @@ def check_error_tracking() -> None:
         return
     parts = urlsplit(dsn)
     project_id = parts.path.strip("/")
-    header = {"dsn": dsn, "sent_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    event_id = uuid.uuid4().hex
+    # Bugsink refuses an envelope without event_id in its header (400), as the SDKs send it.
+    header = {
+        "event_id": event_id,
+        "dsn": dsn,
+        "sent_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
     event = {
-        "event_id": uuid.uuid4().hex,
+        "event_id": event_id,
         "message": "Deploy smoke check: error tracking accepts reports",
         "level": "info",
         "platform": "python",
