@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Off-site backups of a Repody stack (deploy/vps/README.md, "Backups"): the single Postgres 19
+# Off-site backups of a Repody stack (deploy/vps/OPERATIONS.md, "Backups"): the single Postgres 19
 # cluster (repody_core, keycloak, hatchet, optional bugsink), SeaweedFS documents, and Hatchet's
 # encryption keys (hatchet-config), encrypted by restic into object storage (Cloudflare R2).
 # Run it from the stack's directory, as deploy:

@@ -51,6 +51,18 @@ Which tool owns which rule: [CODE-QUALITY.md](./CODE-QUALITY.md).
 | `bun run typecheck:services`               | pyright for `repody-common`, `repody-rules`, Core, IDP, Fraud, benchmarks              |
 | `bun run codegen:core`                     | Regenerate Core Spine OpenAPI document, catalog, and TypeScript types                  |
 
+Which one for which change:
+
+| Change type                           | Command                                                                                  |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Anything, before pushing              | `bun run verify`                                                                         |
+| Python services, rules & packages     | `bun run test:services`                                                                  |
+| Architecture dependency rules         | `bun run architecture:check` (import-linter contracts across `packages/*`, `services/*`) |
+| Frontend code                         | `bun lint`, `bun check` and `bun test`                                                   |
+| Unused files, exports or dependencies | `bun run deadcode`                                                                       |
+| API contract changes                  | `bun run codegen:core` then `bun check`                                                  |
+| Helm, Compose or images               | `bun run deploy:check`                                                                   |
+
 In a OneDrive folder, `knip` can report false positives: OneDrive turns folders into reparse
 points that its file walker skips.
 
@@ -77,7 +89,7 @@ Details: [DEVELOPMENT.md](./DEVELOPMENT.md#tests).
 | `bun run security:scan`                       | Trivy on the repository (dependencies, secrets, misconfiguration)         |
 
 The hosted demo is released with a git tag, not a command:
-[deploy/vps/README.md](../deploy/vps/README.md#releasing).
+[deploy/vps/OPERATIONS.md](../deploy/vps/OPERATIONS.md#releasing).
 
 ## The marketing site
 

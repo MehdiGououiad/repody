@@ -1,4 +1,4 @@
-// The UI test plan's flow specs (docs/TEST-PLAN-UX.md), run on the server by benchmarks/staging/ux.sh.
+// The UI test plan's flow specs (docs/testing/ux.md), run on the server by benchmarks/staging/ux.sh.
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({

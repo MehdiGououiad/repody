@@ -1,4 +1,4 @@
-"""The public datasets the test plan uses (docs/TEST-PLAN.md, section 1a), pinned to one revision.
+"""The public datasets the test plan uses (docs/testing/end-to-end.md, section 1a), pinned to one revision.
 
 Licences were read on the dataset card or the publisher's page on 9 December 2026. Only licences
 that allow commercial use are listed; the files stay on disk outside git (`.data/`).

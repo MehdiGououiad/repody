@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Staging identities for the production-day replay (docs/TEST-PLAN.md, section 9):
+# Staging identities for the production-day replay (docs/testing/end-to-end.md, section 9):
 #   repody-tester-c      operator in client-repody-test-c (the third account)
 #   repody-reviewer-a/b/c  checker in client-repody-test, -test-b and -test-c (the Checker of Four-Eyes;
 #                          each account's operator is its Maker)

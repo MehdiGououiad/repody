@@ -79,7 +79,7 @@ Every Python service and package enforces unidirectional dependencies via `bun r
 
 - **Single Postgres 19 cluster:** Hosts `repody_core`, `keycloak`, `hatchet`, and (optional) `bugsink`.
 - **Least-privilege DB roles:** `repody_core_migrator` owns `repody_core` and runs Alembic migrations; `repody_core_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`) runs API and workers under `FORCE ROW LEVEL SECURITY` with `ALTER DEFAULT PRIVILEGES`.
-- **100% Stateless Next.js 16 Web Auth:** Better Auth stores encrypted HTTP-only session cookies with zero Postgres DB in Next.js; `proxy.ts` performs synchronous auth-first checks with zero network I/O; `/api/core/[...path]/route.ts` and `/api/auth/refresh` refresh OIDC tokens safely across replicas using Keycloak 26's refresh-token reuse grace window (`revokeRefreshToken: true`, `refreshTokenMaxReuse`: 2 in production, 10 in the development realm).
+- **Stateless web sessions ([ADR 008](./docs/adr/008-keycloak-and-stateless-web-session.md)):** Better Auth keeps the session in encrypted HTTP-only cookies; the web app has no database; `proxy.ts` performs synchronous auth-first checks with zero network I/O; `/api/core/[...path]/route.ts` and `/api/auth/refresh` refresh OIDC tokens safely across replicas using Keycloak 26's refresh-token reuse grace window (`revokeRefreshToken: true`, `refreshTokenMaxReuse`: 2 in production, 10 in the development realm).
 - **Authorization:** Keycloak realm roles (`viewer`, `operator`, `checker`, `admin`, `platform_admin`) map to 11 fine-grained permissions in `repody_core.domain.identity`. When `REPODY_CORE_TENANCY=shared` (default), non-admin users must belong to exactly one `client-*` group or receive zero permissions (fail-closed).
 - **Observability ([ADR 012](./docs/adr/012-logs-and-errors.md)):** All 4 Python services (`core-api`, `core-worker`, `idp-worker`, `fraud-worker`) share `repody_common.observability.setup_observability()`: JSON `structlog` to journald, shipped by Alloy to Loki (Grafana); errors to Bugsink with the Sentry SDK (`include_local_variables=False`); `X-Request-ID`; quiet `/v1/healthz`. The browser reports errors through the web app's `/api/errors` tunnel. OpenTelemetry (with `HatchetInstrumentor`) is wired but disabled (`OTEL_SDK_DISABLED`) until a collector is deployed.
 
@@ -94,13 +94,4 @@ Every Python service and package enforces unidirectional dependencies via `bun r
 
 ## Tests & Verification
 
-| Layer                                                           | Command                  |
-| --------------------------------------------------------------- | ------------------------ |
-| Full static verification (both languages)                       | `bun run verify`         |
-| Python packages, services & benchmarks                          | `bun run test:services`  |
-| Deploy manifests (Helm, kubeconform, CNPG, Compose, bake, docs) | `bun run deploy:check`   |
-| Frontend unit tests                                             | `bun test`               |
-| Full platform Playwright E2E                                    | `bun run test:platform`  |
-| Playwright smoke (sign-in, navigation)                          | `bun run test:e2e:smoke` |
-
-Full command list: [docs/COMMANDS.md](./docs/COMMANDS.md). Engineering notes: [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md).
+Every command, including the test suites and the full gate: [docs/COMMANDS.md](./docs/COMMANDS.md). Where the tests live: [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md#tests). Plans run on staging: [docs/testing](./docs/testing/README.md).

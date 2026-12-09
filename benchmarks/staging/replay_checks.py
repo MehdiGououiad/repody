@@ -1,5 +1,5 @@
 # ruff: noqa: T201 - a script: it reports on stdout
-"""End-of-day checks for the production-day replay (docs/TEST-PLAN.md, section 9).
+"""End-of-day checks for the production-day replay (docs/testing/end-to-end.md, section 9).
 
 Runs inside staging's core-api container as the platform (read-only checks, nothing is written):
 

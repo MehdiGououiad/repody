@@ -1,5 +1,5 @@
 # ruff: noqa: T201 - a CLI (progress on stderr, record on stdout)
-"""Concurrency races on staging (docs/TEST-PLAN.md, section 6).
+"""Concurrency races on staging (docs/testing/end-to-end.md, section 6).
 
 1. Credits: a fresh account holds exactly 5 credits (CREDITS=5 tops it up to 5, never down). 20 pipelines on one-page images (1 credit hold each)
    start at the same instant. Expected: 5 accepted (202), 15 refused (402), never a negative balance.

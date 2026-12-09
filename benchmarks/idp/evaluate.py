@@ -1,5 +1,5 @@
 # ruff: noqa: T201, RUF001, RUF002 - a CLI report; Arabic digits and separators are intended
-"""Score IDP end to end through Core's API (docs/TEST-PLAN.md, section 2).
+"""Score IDP end to end through Core's API (docs/testing/end-to-end.md, section 2).
 
 Each document is uploaded as a case and extracted by a pipeline with the frozen workflow its sample
 names (benchmarks/idp/workflows/), exactly as a client's would be. Every labelled field is scored:

@@ -95,41 +95,10 @@ Dependencies point inward across all 4 Python packages/services (`services/core`
 - Test-only exports or fake abstractions that make production code harder to read.
 - Workspace log files for platform logs. Use `kubectl`, Grafana, or terminal output.
 
-## Verification Commands
+## Verification
 
-Before an external review, run the full gate:
+Run the smallest command that covers the change, and the full gate (`bun run review:check`) before an external review: [COMMANDS.md](./COMMANDS.md#before-you-push). CI runs the same commands, so a green local `verify` predicts a green pipeline.
 
-```powershell
-bun run review:check
-```
+## Documentation
 
-That is `bun run verify` (lint, format, types and dead code for both languages)
-followed by the backend test suite and the deployment checks. CI runs the same
-commands, so a green local `verify` predicts a green pipeline.
-
-Reformat everything in place with `bun run format`; apply the safe lint fixes with
-`bun run lint:fix` and `bun run lint:py:fix`.
-
-During day-to-day work, run the smallest command that covers the change:
-
-| Change type                           | Command                                                                                  |
-| ------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Anything, before pushing              | `bun run verify`                                                                         |
-| Python services, rules & packages     | `bun run test:services`                                                                  |
-| Architecture dependency rules         | `bun run architecture:check` (import-linter contracts across `packages/*`, `services/*`) |
-| Frontend code                         | `bun lint`, `bun check` and `bun test`                                                   |
-| Unused files, exports or dependencies | `bun run deadcode`                                                                       |
-| API contract changes                  | `bun run codegen:core` then `bun check`                                                  |
-| Helm, Compose or images               | `bun run deploy:check`                                                                   |
-
-## Documentation Rules
-
-- `README.md`: product overview and the laptop path.
-- `docs/README.md`: “I want to…” hub.
-- `docs/LOCAL.md` / `docs/CLUSTER.md`: laptop vs cluster how-tos.
-- `docs/COMMANDS.md`: canonical command list (must match `package.json`).
-- `CONTEXT.md`: architecture vocabulary and domain glossary.
-- `docs/adr/`: accepted decisions that future reviews should not relitigate.
-
-When code changes behavior, update the smallest doc that owns that behavior and add
-cross-links rather than duplicating full instructions in multiple files.
+Which page owns what, and how to write it: [docs/README.md](./README.md#writing-docs).

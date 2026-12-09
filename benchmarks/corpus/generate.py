@@ -1,5 +1,5 @@
 # ruff: noqa: T201, RUF001 - a CLI tool; the Arabic labels and digits are intended
-"""Generate hard French and Moroccan documents with known values (docs/TEST-PLAN.md, section 1b).
+"""Generate hard French and Moroccan documents with known values (docs/testing/end-to-end.md, section 1b).
 
     uv run --locked python benchmarks/corpus/generate.py --seed 1 --count 20
     bun benchmarks/corpus/render.mjs benchmarks/corpus/.data/generated   # HTML -> digital PDF

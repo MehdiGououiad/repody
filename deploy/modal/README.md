@@ -170,7 +170,7 @@ to `600` and `12`.
 
 ## Staging
 
-Staging has its own copy in the Modal environment `staging` (deploy/vps/README.md, "Staging"):
+Staging has its own copy in the Modal environment `staging` (deploy/vps/OPERATIONS.md, "Staging"):
 the same app, with its own weights volume, URL (`<workspace>-staging--repody-nuextract-vllm-serve…`)
 and proxy token. Add `--env staging` to the commands above. It costs only while staging runs
 documents, plus the first slow starts after each deploy.

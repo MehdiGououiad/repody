@@ -7,7 +7,7 @@ The hosted demo's stack, the Helm chart for client installations, and scripts. *
 | Goal                         | Guide                                                | Command                      |
 | ---------------------------- | ---------------------------------------------------- | ---------------------------- |
 | Local laptop                 | [LOCAL.md](../docs/LOCAL.md)                         | `bun run platform`           |
-| Release the hosted demo      | [vps/README.md](./vps/README.md#releasing)           | merge, then `git tag v1.2.3` |
+| Release the hosted demo      | [vps/OPERATIONS.md](./vps/OPERATIONS.md#releasing)   | merge, then `git tag v1.2.3` |
 | Push images / vendor handoff | [CLUSTER.md](../docs/CLUSTER.md#images-and-releases) | `bun run images:release`     |
 | OpenShift / client install   | [CLUSTER.md](../docs/CLUSTER.md)                     | Helm / Argo CD               |
 

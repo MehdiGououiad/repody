@@ -1,5 +1,5 @@
 # ruff: noqa: T201, RUF001 - a CLI tool reports what it wrote; Arabic digits and French spaces are intended
-"""Forge the generated French and Moroccan documents the way fraudsters do (docs/TEST-PLAN.md, 1c).
+"""Forge the generated French and Moroccan documents the way fraudsters do (docs/testing/end-to-end.md, 1c).
 
     uv run --locked python benchmarks/corpus/tamper.py benchmarks/corpus/.data/generated
 

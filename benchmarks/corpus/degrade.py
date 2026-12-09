@@ -4,7 +4,7 @@
     uv run --locked python benchmarks/corpus/degrade.py benchmarks/corpus/.data/generated
 
 Every generated document is kept as a digital PDF and gets one image-only copy per form below,
-so the same ground truth is read three ways (docs/TEST-PLAN.md, section 1b):
+so the same ground truth is read three ways (docs/testing/end-to-end.md, section 1b):
 
 - `scan`: 200 dpi greyscale, a small rotation, sensor noise, JPEG quality 55.
 - `photo`: 150 dpi, a skew, uneven lighting from one side, softer focus, JPEG quality 45.

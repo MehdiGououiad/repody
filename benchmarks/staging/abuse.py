@@ -1,5 +1,5 @@
 # ruff: noqa: T201 - progress goes to stderr, the report to stdout
-"""Cross-account, privilege and input abuse against staging (docs/TEST-PLAN.md, section 5).
+"""Cross-account, privilege and input abuse against staging (docs/testing/end-to-end.md, section 5).
 
     benchmarks/staging/second_tester.sh            # once: tester B in another client company
     benchmarks/staging/run.sh abuse benchmarks/corpus/.data/hostile > benchmark-reports/abuse.json

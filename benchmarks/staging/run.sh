@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run a test-plan harness on staging, inside staging's own network (docs/TEST-PLAN.md).
+# Run a test-plan harness on staging, inside staging's own network (docs/testing/end-to-end.md).
 #
 #   benchmarks/staging/run.sh fraud benchmarks/corpus/.data/fraud --partition holdout > benchmark-reports/fraud.json
 #   benchmarks/staging/run.sh idp benchmarks/corpus/.data/idp --only payslips --limit 5 > benchmark-reports/idp.json
