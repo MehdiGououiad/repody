@@ -12,6 +12,7 @@
 | Understand product / architecture (map, request flow, layers)  | [../CONTEXT.md](../CONTEXT.md)                                                                                          |
 | Understand Fraud Shield and its validation roadmap             | [FRAUD.md](./FRAUD.md)                                                                                                  |
 | Document extraction / VLM / OCR                                | [EXTRACTION.md](./EXTRACTION.md)                                                                                        |
+| Test the platform end to end (corpus, IDP, Fraud, abuse, load) | [TEST-PLAN.md](./TEST-PLAN.md)                                                                                          |
 | Run, workflow and builder states (state machines)              | [LIFECYCLES.md](./LIFECYCLES.md)                                                                                        |
 | Backend, tests, scripts                                        | [DEVELOPMENT.md](./DEVELOPMENT.md)                                                                                      |
 | Code quality review gate                                       | [CODE-QUALITY.md](./CODE-QUALITY.md)                                                                                    |

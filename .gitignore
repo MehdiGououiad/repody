@@ -69,3 +69,6 @@ deploy/llamacpp/logs/
 /site/out/
 /site/.next/
 /site/lib/shared/
+
+# Public datasets for the test plan (benchmarks/corpus/fetch.py): third-party files, never committed.
+benchmarks/corpus/.data/
