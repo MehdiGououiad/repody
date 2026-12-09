@@ -5,6 +5,8 @@
 #   benchmarks/staging/run.sh idp benchmarks/corpus/.data/idp --only payslips --limit 5 > benchmark-reports/idp.json
 #   benchmarks/staging/run.sh hostile benchmarks/corpus/.data/hostile > benchmark-reports/hostile.json
 #   benchmarks/staging/run.sh cleanup benchmarks/corpus/.data/hostile   # after hostile or abuse: they leave runs waiting for review
+#   ACCOUNTS=client-repody-test,client-repody-test-b,client-repody-test-c \
+#     benchmarks/staging/run.sh replay benchmarks/corpus/.data/replay > benchmark-reports/replay.json   # section 9
 #
 # Staging sits behind Cloudflare Access, so the harness runs on the server: the corpus folder and the
 # harness are copied to $REMOTE, then run in a throwaway container from staging's core-api image on
@@ -20,7 +22,7 @@ main() {
   local host=deploy@repody-vps staging=/home/deploy/repody-staging remote=/home/deploy/repody-testrun
   local here kind corpus harness options name digest run
   here=$(cd "$(dirname "$0")" && pwd)
-  kind=${1:?usage: run.sh fraud|idp|hostile|abuse|cleanup <corpus folder with manifest.json> [harness options]}
+  kind=${1:?usage: run.sh fraud|idp|hostile|abuse|cleanup|replay <corpus folder with manifest.json> [harness options]}
   corpus=${2:?corpus folder}
   shift 2
 
@@ -30,6 +32,7 @@ main() {
     hostile) harness=$here/hostile.py; options="--api-base http://core-api:8000/v1" ;;
     abuse) harness=$here/abuse.py; options="--api-base http://core-api:8000/v1" ;;
     cleanup) harness=$here/cleanup.py; options="--api-base http://core-api:8000/v1" ;;
+    replay) harness=$here/replay.py; options="--api-base http://core-api:8000/v1" ;;
     *) echo "unknown harness: $kind" >&2; exit 2 ;;
   esac
 
@@ -44,15 +47,16 @@ main() {
   run=$kind-$(date +%s)-$$
   tailscale ssh "$host" "mkdir -p $remote/runs/$run && cat > $remote/runs/$run/harness.py" < "$harness"
   tar -C "$here/../idp/workflows" -cz . | tailscale ssh "$host" "mkdir -p $remote/runs/$run/workflows && tar -C $remote/runs/$run/workflows -xz"
-  tailscale ssh "$host" "cd $staging && docker compose --env-file .env --env-file release.env exec -T -e CREDITS=\${CREDITS:-2000} core-api python -" < "$here/top_up.py" >&2
+  tailscale ssh "$host" "cd $staging && docker compose --env-file .env --env-file release.env exec -T -e CREDITS=\${CREDITS:-2000} -e ACCOUNTS=${ACCOUNTS:-client-repody-test} core-api python -" < "$here/top_up.py" >&2
 
-  if [[ $kind == idp ]]; then options+=" --workflows /work/runs/$run/workflows"; fi
+  if [[ $kind == idp || $kind == replay ]]; then options+=" --workflows /work/runs/$run/workflows"; fi
   tailscale ssh "$host" "cd $staging \
     && export REPODY_OIDC_CLIENT_SECRET=\$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-) \
     && export REPODY_TESTER_B_SECRET=\$(cat $remote/.tester-b-secret 2>/dev/null || true) \
+    && secret_env= && for f in $remote/.secrets/*; do [ -f \$f ] || continue; n=REPODY_SECRET_\$(basename \$f | tr a-z- A-Z_); export \$n=\$(cat \$f); secret_env=\"\$secret_env -e \$n\"; done \
     && image=\$(docker inspect -f '{{.Config.Image}}' repody-staging-core-api-1) \
     && docker run --rm --network repody-staging_default -v $remote:/work:ro \
-         -e REPODY_OIDC_CLIENT_SECRET -e REPODY_TESTER_B_SECRET \
+         -e REPODY_OIDC_CLIENT_SECRET -e REPODY_TESTER_B_SECRET \$secret_env \
          -e REPODY_OIDC_TOKEN_URL=http://keycloak:8080/realms/repody/protocol/openid-connect/token \
          \"\$image\" python /work/runs/$run/harness.py /work/corpus/$name/manifest.json \
          $options --build \"\$image\" $*"
