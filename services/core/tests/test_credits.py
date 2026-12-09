@@ -20,6 +20,7 @@ from repody_core.infra.auth import CoreUser
 from repody_core.infra.models import PipelineRun
 from repody_core.main import create_app
 from repody_core.schemas.cases import ArtifactCreate, CreateCaseRequest
+from repody_core.schemas.credits import CreditGrantRequest
 from repody_core.schemas.pipelines import (
     ExtractionCreditStart,
     PipelineStageRecord,
@@ -288,3 +289,52 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
         assert await wallet() == (1, 0, 1)
         await core_store.set_pipeline_status(completed, "done")
         assert await wallet() == (1, 0, 1)
+
+
+async def test_a_stage_whose_documents_were_refused_is_not_charged(core_store: CoreStore) -> None:
+    account = "client-refused"
+    await core_store.grant_credits(
+        CreditGrantRequest(account_id=account, amount=30, note="Refusal test"),
+        request_key="refusal",
+        actor_sub="platform-admin",
+    )
+    case_id = new_id("case")
+    pipeline_id = new_id("pipe")
+    await core_store.create_case(
+        case_id=case_id, actor_sub="maker", request=CreateCaseRequest(account_id=account)
+    )
+    await core_store.create_pipeline_run(
+        pipeline_id=pipeline_id,
+        case_id=case_id,
+        stages=[],
+        actor_sub="maker",
+        account_id=account,
+        credit_holds={0: 30},
+        dispatch_input=PipelineTaskInput(
+            pipeline_run_id=pipeline_id, case=CaseRef(case_id=case_id, account_id=account)
+        ),
+    )
+    started = ExtractionCreditStart(pipeline_id=pipeline_id, stage_index=0)
+    assert (await begin_extraction_credit(started, TASK_CONTEXT)).accepted
+    # What the run records when the IDP worker refused every document of the stage.
+    await record_pipeline_stage_result(
+        PipelineStageRecord(
+            pipeline_id=pipeline_id,
+            case_id=case_id,
+            account_id=account,
+            stage_index=0,
+            stage_kind="idp_documents",
+            status="failed",
+            output={"error": "The PDF requires a password to open.", "pages_processed": 0},
+            metered_pages=0,
+        ),
+        TASK_CONTEXT,
+    )
+    await core_store.set_pipeline_status(
+        pipeline_id, "failed", error="The PDF requires a password to open."
+    )
+
+    [usage] = await core_store.list_credit_usage(
+        account_id=account, include_all=False, limit=25, offset=0
+    )
+    assert (usage.balance, usage.held, usage.pages_charged) == (30, 0, 0)

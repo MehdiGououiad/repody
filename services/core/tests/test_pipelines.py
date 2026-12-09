@@ -7,11 +7,13 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from hatchet_sdk.exceptions import FailedTaskRunExceptionGroup, TaskRunError
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
 from repody_common.contracts import (
     FRAUD_INSPECT_FILE_TASK,
+    IDP_DOCUMENT_REFUSED_ERROR,
     IDP_EXTRACT_DOCUMENT_TASK,
     ArtifactRef,
     CaseRef,
@@ -26,8 +28,9 @@ from repody_common.document_templates import DocumentDef
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
 from repody_core.app.pipelines import build_idp_stage_record, execute_pipeline_stages
 from repody_core.app.ports import CaseArtifactStorage, StageInvoker
+from repody_core.domain.errors import DocumentsRefusedError
 from repody_core.infra.entitlements import EnvEntitlementProvider
-from repody_core.infra.queue import APPROVAL_DECIDED_EVENT, HatchetStageInvoker
+from repody_core.infra.queue import APPROVAL_DECIDED_EVENT, HatchetStageInvoker, _run_each
 from repody_core.main import create_app
 from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
@@ -43,7 +46,7 @@ from repody_core.schemas.pipelines import (
     PipelineTaskInput,
 )
 from repody_core.settings import get_settings
-from repody_core.worker import wait_for_pipeline_approval
+from repody_core.worker import client_error, wait_for_pipeline_approval
 
 
 @pytest.mark.parametrize("restrict_deployment", [False, True])
@@ -721,3 +724,79 @@ async def test_a_rejected_idp_warning_ends_the_run_rejected(
     )
     assert result["status"] == "rejected"
     assert invoker.calls == ["idp_documents"]
+
+
+def _child_failure(exc_type: str, message: str) -> FailedTaskRunExceptionGroup:
+    trace = 'Traceback (most recent call last):\n  File "/app/src/repody_idp/worker.py", line 87\n'
+    return FailedTaskRunExceptionGroup(
+        "Workflow run failed",
+        [TaskRunError(exc=message, exc_type=exc_type, trace=trace, task_run_external_id="t-1")],
+    )
+
+
+class _FailingStub(_FakeStub):
+    def __init__(self, name: str, outcomes: list[Any]) -> None:
+        super().__init__(name)
+        self.outcomes = outcomes
+
+    async def aio_run_many(
+        self, items: list[tuple[Any, str | None]], *, return_exceptions: bool = False
+    ) -> list[Any]:
+        return self.outcomes
+
+
+async def test_a_stage_is_refused_only_when_the_worker_refused_every_document() -> None:
+    refused = _child_failure(IDP_DOCUMENT_REFUSED_ERROR, "The PDF requires a password to open.")
+    items = [IdpExtractDocumentInput(source=_SOURCE, template=_TEMPLATE)]
+
+    stub = _FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [refused])
+    with pytest.raises(DocumentsRefusedError, match="requires a password"):
+        await _run_each(stub, items, stage_id="pipe:0")  # type: ignore[arg-type]
+
+    # A failure after the model read pages is not a refusal: the stage may be charged.
+    other = _child_failure("NonRetryableError", "The model returned no Markdown.")
+    with pytest.raises(FailedTaskRunExceptionGroup):
+        await _run_each(_FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [other]), items, stage_id="p:0")  # type: ignore[arg-type]
+
+    # One refused document among read ones: the read pages count, so the error is passed on.
+    read = await _FakeStub(IDP_EXTRACT_DOCUMENT_TASK).aio_run_many(
+        [(items[0], None)], return_exceptions=True
+    )
+    mixed = _FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [refused, *read])
+    with pytest.raises(FailedTaskRunExceptionGroup):
+        await _run_each(mixed, items * 2, stage_id="p:0")  # type: ignore[arg-type]
+
+
+async def test_a_refused_stage_is_recorded_at_zero_pages_and_fails_the_run() -> None:
+    invoker = _FakeStageInvoker()
+    invoker.extract_documents = AsyncMock(  # type: ignore[method-assign]
+        side_effect=DocumentsRefusedError("The PDF requires a password to open.")
+    )
+    records: list[PipelineStageRecord] = []
+
+    async def no_review(_request: PipelineApprovalRequest) -> PipelineApprovalState:
+        raise AssertionError("no review expected")
+
+    with pytest.raises(DocumentsRefusedError):
+        await _run_stages(
+            PipelineTaskInput(
+                pipeline_run_id="pipe-refused",
+                case=CaseRef(case_id="case-refused", artifacts=[_SOURCE]),
+                stages=[_EXTRACTION_STAGE],
+                idp_page_limit=30,
+            ),
+            invoker=invoker,
+            wait_for_approval=no_review,
+            records=records,
+        )
+    [record] = records
+    assert (record.status, record.metered_pages) == ("failed", 0)
+    assert record.output["error"] == "The PDF requires a password to open."
+
+
+def test_the_client_sees_one_line_never_the_child_traceback() -> None:
+    failure = _child_failure(IDP_DOCUMENT_REFUSED_ERROR, "The PDF requires a password to open.")
+    assert client_error(failure) == "The PDF requires a password to open."
+    assert client_error(DocumentsRefusedError("Unreadable.")) == "Unreadable."
+    assert client_error(RuntimeError("")) == "Pipeline stage failed."
+    assert client_error(RuntimeError("first line\n  detail")) == "first line"

@@ -17,3 +17,7 @@ class ModelRequestError(Exception):
         self.detail = detail
         self.pages_sent = pages_sent
         self.non_retryable = non_retryable
+
+
+class UnreadableDocumentError(PermanentExtractionError):
+    """Refused before any page reached the model (unreadable, locked, too large): not charged."""

@@ -47,6 +47,7 @@ from repody_core.infra.queue import (
     HatchetEventPublisher,
     HatchetStageInvoker,
     hatchet,
+    task_errors,
 )
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.infra.storage import get_case_storage
@@ -79,6 +80,14 @@ def _is_permanent_error(exc: Exception) -> bool:
     if isinstance(exc, (ValueError, PipelineDeadlineExceededError)):  # pydantic's too
         return True
     return isinstance(exc, CoreError) and 400 <= exc.status_code < 500
+
+
+def client_error(exc: BaseException) -> str:
+    """The failure as the client sees it: one line, never a child task's traceback (kept in logs)."""
+    child_errors = task_errors(exc)
+    text = child_errors[0].exc if child_errors else str(exc)
+    first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    return first_line[:500] or "Pipeline stage failed."
 
 
 @contextmanager
@@ -529,7 +538,8 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
                 finalize_idp_stage=finalize_idp_stage,
             )
         except Exception as exc:
-            await set_status("failed", error=str(exc) or "Pipeline stage failed.")
+            log.warning("pipeline_failed", pipeline_id=pipeline_id, exc_info=exc)
+            await set_status("failed", error=client_error(exc))
             if _is_permanent_error(exc):
                 raise NonRetryableError(str(exc)) from exc
             raise

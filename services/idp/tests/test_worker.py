@@ -10,6 +10,7 @@ from hatchet_sdk.exceptions import NonRetryableError
 from PIL import Image
 
 from repody_common.contracts import (
+    IDP_DOCUMENT_REFUSED_ERROR,
     IDP_EXTRACT_DOCUMENT_TASK,
     ArtifactRef,
     ExtractionMeta,
@@ -20,7 +21,11 @@ from repody_common.document_templates import DocumentDef, SchemaField
 from repody_common.storage import ObjectNotFoundError
 from repody_idp import worker
 from repody_idp.app.extract_document import extract_source_document
-from repody_idp.extraction.errors import ModelRequestError, PermanentExtractionError
+from repody_idp.extraction.errors import (
+    ModelRequestError,
+    PermanentExtractionError,
+    UnreadableDocumentError,
+)
 from repody_idp.extraction.fields import FieldValue
 from repody_idp.settings import IdpWorkerSettings
 
@@ -245,3 +250,50 @@ def test_worker_registers_the_idp_task_with_observability(
     assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["concurrency"][0].max_runs == 2
     assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["rate_limits"][0].limit == 10
     client.worker.return_value.start.assert_called_once_with()
+
+
+async def test_a_refused_document_fails_with_the_type_core_does_not_charge_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = _png_bytes()
+    payload = IdpExtractDocumentInput(
+        source=_source(raw), template=DocumentDef(id="md", markdown_extraction=True)
+    )
+    monkeypatch.setattr(worker, "get_s3_storage", InMemoryReportStorage)
+    assert worker.DocumentRefusedError.__name__ == IDP_DOCUMENT_REFUSED_ERROR
+
+    # A missing source object: refused before any page was read.
+    with pytest.raises(worker.DocumentRefusedError):
+        await worker._run_extraction(payload)
+
+    monkeypatch.setattr(
+        worker,
+        "extract_source_document",
+        AsyncMock(side_effect=UnreadableDocumentError("The PDF requires a password to open.")),
+    )
+    with pytest.raises(worker.DocumentRefusedError, match="password"):
+        await worker._run_extraction(payload)
+
+    # A failure after the model was called is not a refusal: it may be charged.
+    monkeypatch.setattr(
+        worker,
+        "extract_source_document",
+        AsyncMock(side_effect=PermanentExtractionError("The model returned no Markdown.")),
+    )
+    with pytest.raises(NonRetryableError) as caught:
+        await worker._run_extraction(payload)
+    assert not isinstance(caught.value, worker.DocumentRefusedError)
+
+
+async def test_an_unreadable_file_is_refused_before_the_model() -> None:
+    storage = InMemoryReportStorage()
+    raw = b"not a document"
+    src = _source(raw)
+    storage.objects[src.storage_key] = raw
+    with pytest.raises(UnreadableDocumentError, match="could not be opened"):
+        await extract_source_document(
+            IdpExtractDocumentInput(
+                source=src, template=DocumentDef(id="md", markdown_extraction=True)
+            ),
+            storage=storage,
+        )
