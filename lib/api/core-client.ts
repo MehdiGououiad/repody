@@ -1,7 +1,7 @@
 "use client";
 
 import createClient, { type Middleware } from "openapi-fetch";
-import { ApiError, apiErrorMessage, responseApiError } from "@/lib/api/api-error";
+import { ApiError, apiErrorMessage } from "@/lib/api/api-error";
 import type { paths } from "@/lib/api/generated/core-schema";
 import { signOutToLogin } from "@/lib/auth/client";
 import { openCredits } from "@/lib/credits/dialog";
@@ -44,21 +44,4 @@ export function unwrapCore<T>(result: { data?: T; error?: unknown; response: Res
     throw new ApiError(detail || `HTTP ${result.response.status}`, result.response.status);
   }
   return result.data as T;
-}
-
-/**
- * Raw browser fetch wrapper for multipart uploads and binary responses on `/api/core/v1/*`.
- * Triggers the same `401` sign-out, `402` CreditsDialog, and `ApiError` handling as `coreClient`.
- */
-export async function coreFetch(input: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(input, { cache: "no-store", ...init });
-  if (response.status === 401) {
-    handleUnauthorized();
-  } else if (response.status === 402) {
-    openCredits();
-  }
-  if (!response.ok) {
-    throw await responseApiError(response);
-  }
-  return response;
 }
