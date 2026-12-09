@@ -32,7 +32,13 @@ from repody_core.app.document_rules import (
 )
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher, StageInvoker
 from repody_core.app.workflows import resolve_workflow_stage
-from repody_core.domain.errors import ConflictError, CoreError, ForbiddenError, NotFoundError
+from repody_core.domain.errors import (
+    ConflictError,
+    CoreError,
+    DocumentsRefusedError,
+    ForbiddenError,
+    NotFoundError,
+)
 from repody_core.schemas.cases import CaseResponse
 from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
@@ -444,6 +450,25 @@ async def execute_pipeline_stages(
             if task_input.idp_page_limit is not None and not await begin_extraction(position):
                 return finish("cancelled")
             later_stages = task_input.stages[position + 1 :]
+            try:
+                extractions = await _run_idp_extractions(
+                    task_input, stage, artifacts, invoker, stage_id=stage_id
+                )
+            except DocumentsRefusedError as refused:
+                # No page reached the model: the stage settles at 0 credits, then the run fails.
+                await record_stage(
+                    PipelineStageRecord(
+                        pipeline_id=pipeline_id,
+                        case_id=case.case_id,
+                        account_id=case.account_id,
+                        stage_index=position,
+                        stage_kind=stage.kind,
+                        status="failed",
+                        output={"error": refused.detail, "pages_processed": 0},
+                        metered_pages=0,
+                    )
+                )
+                raise
             finalized = await finalize_idp_stage(
                 FinalizeIdpStageInput(
                     pipeline_id=pipeline_id,
@@ -451,9 +476,7 @@ async def execute_pipeline_stages(
                     account_id=case.account_id,
                     stage_index=position,
                     stage=stage,
-                    extraction_results=await _run_idp_extractions(
-                        task_input, stage, artifacts, invoker, stage_id=stage_id
-                    ),
+                    extraction_results=extractions,
                     carry_fields=any(
                         isinstance(s, (FraudPostVerifyStage, FraudScanStage, FourEyesGateStage))
                         for s in later_stages

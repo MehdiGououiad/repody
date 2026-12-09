@@ -28,7 +28,11 @@ from repody_common.storage import (
 )
 from repody_idp.app.extract_document import extract_source_document
 from repody_idp.extraction import client as inference_client
-from repody_idp.extraction.errors import ModelRequestError, PermanentExtractionError
+from repody_idp.extraction.errors import (
+    ModelRequestError,
+    PermanentExtractionError,
+    UnreadableDocumentError,
+)
 from repody_idp.infra.storage import get_s3_storage
 from repody_idp.settings import IdpWorkerSettings, get_settings
 
@@ -70,13 +74,22 @@ def _idp_rate_limits(settings: IdpWorkerSettings) -> list[RateLimit] | None:
     ]
 
 
+class DocumentRefusedError(NonRetryableError):
+    """The document was refused before any page reached the model; Core charges nothing for it.
+
+    Core recognises it by its type name, ``IDP_DOCUMENT_REFUSED_ERROR``.
+    """
+
+
 async def _run_extraction(input: IdpExtractDocumentInput) -> IdpExtractDocumentOutput:
     try:
         return await extract_source_document(input, storage=get_s3_storage())
+    except UnreadableDocumentError as exc:
+        raise DocumentRefusedError(exc.detail) from exc
     except PermanentExtractionError as exc:
         raise NonRetryableError(exc.detail) from exc
     except _PERMANENT_STORAGE_ERRORS as exc:
-        raise NonRetryableError(str(exc)) from exc
+        raise DocumentRefusedError(str(exc)) from exc
     except ModelRequestError as exc:
         if exc.non_retryable:
             raise NonRetryableError(exc.detail) from exc

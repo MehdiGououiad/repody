@@ -23,7 +23,11 @@ from pydantic import BaseModel
 from repody_common.contracts import ExtractionMeta, SecondRead
 from repody_common.document_templates import DocumentDef
 from repody_idp.extraction import client, nuextract, render
-from repody_idp.extraction.errors import ModelRequestError, PermanentExtractionError
+from repody_idp.extraction.errors import (
+    ModelRequestError,
+    PermanentExtractionError,
+    UnreadableDocumentError,
+)
 from repody_idp.extraction.fields import FieldValue, disagreements, leaf_values, parse_answer
 from repody_idp.settings import IdpWorkerSettings, get_settings
 
@@ -153,16 +157,16 @@ def _inspect_and_validate(
     try:
         info = render.inspect(io.BytesIO(data), max_pages=effective_max)
     except render.LockedPdfError as exc:
-        raise PermanentExtractionError(str(exc)) from exc
+        raise UnreadableDocumentError(str(exc)) from exc
     if info is None or info.pages <= 0:
-        raise PermanentExtractionError(
+        raise UnreadableDocumentError(
             "The file could not be opened as a supported PDF, PNG, JPEG, or WebP document."
         )
     pages_to_send = min(info.pages, effective_max)
     if cfg.inference_context_tokens is not None:
         estimated = _request_tokens(_request(doc, cfg), info.page_pixels[:pages_to_send])
         if estimated > cfg.inference_context_tokens:
-            raise PermanentExtractionError(
+            raise UnreadableDocumentError(
                 f"Document requires ~{estimated} tokens, exceeding the configured "
                 f"{cfg.inference_context_tokens}-token model context limit."
             )
@@ -200,7 +204,7 @@ async def _render_and_ask(
             nuextract.page_parts, data, mime, max_pages=max_pages
         )
     except (OSError, SyntaxError, pdfium.PdfiumError) as error:
-        raise PermanentExtractionError(
+        raise UnreadableDocumentError(
             f"The document could not be decoded or rendered: {error}"
         ) from error
     check_task = asyncio.create_task(_check_read(request, data, mime, max_pages)) if twice else None

@@ -12,6 +12,9 @@ CONTRACT_VERSION = "1.0"
 
 PIPELINE_WORKFLOW = "pipeline-execute"
 IDP_EXTRACT_DOCUMENT_TASK = "idp.extract_document.v1"
+# The error type an IDP task fails with when it refused a document before sending any page to the
+# model (unreadable, locked, too large): Core settles that stage at 0 credits.
+IDP_DOCUMENT_REFUSED_ERROR = "DocumentRefusedError"
 MAX_TASK_PAYLOAD_BYTES = 256 * 1024
 MAX_IDP_REPORT_BYTES = 2 * 1024 * 1024
 FRAUD_INSPECT_FILE_TASK = "fraud.inspect_file.v1"

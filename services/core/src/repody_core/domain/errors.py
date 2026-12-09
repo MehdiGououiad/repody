@@ -56,3 +56,10 @@ class DuplicatePipelineSubmissionError(Exception):
     def __init__(self, existing: Any) -> None:
         super().__init__(f"Duplicate pipeline submission: {getattr(existing, 'id', existing)}")
         self.existing = existing
+
+
+class DocumentsRefusedError(CoreError):
+    """The IDP worker refused every document of a stage before reading a page: nothing is charged."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(422, detail)

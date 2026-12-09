@@ -10,7 +10,7 @@ from repody_common.contracts import (
     IdpExtractDocumentOutput,
 )
 from repody_idp.app.ports import ReportStorage
-from repody_idp.extraction.errors import PermanentExtractionError
+from repody_idp.extraction.errors import PermanentExtractionError, UnreadableDocumentError
 from repody_idp.extraction.pipeline import extract
 from repody_idp.settings import get_settings
 
@@ -19,12 +19,12 @@ async def _read_verified_source(
     storage: ReportStorage, source: ArtifactRef, *, max_bytes: int
 ) -> bytes:
     if source.kind != "source_document":
-        raise PermanentExtractionError("Extraction requires a source document.")
+        raise UnreadableDocumentError("Extraction requires a source document.")
     if source.byte_size > max_bytes:
-        raise PermanentExtractionError("Source document exceeds the maximum upload size limit.")
+        raise UnreadableDocumentError("Source document exceeds the maximum upload size limit.")
     data = await storage.get_bytes(source.storage_key, bucket=source.bucket, max_bytes=max_bytes)
     if hashlib.sha256(data).hexdigest().lower() != source.sha256.lower():
-        raise PermanentExtractionError(f"Source artifact {source.artifact_id} SHA-256 mismatch.")
+        raise UnreadableDocumentError(f"Source artifact {source.artifact_id} SHA-256 mismatch.")
     return data
 
 

@@ -5,10 +5,12 @@ from functools import cache
 
 import structlog
 from hatchet_sdk import Hatchet, IdempotencyCollisionError, Standalone
+from hatchet_sdk.exceptions import FailedTaskRunExceptionGroup, TaskRunError
 from pydantic import BaseModel
 
 from repody_common.contracts import (
     FRAUD_INSPECT_FILE_TASK,
+    IDP_DOCUMENT_REFUSED_ERROR,
     IDP_EXTRACT_DOCUMENT_TASK,
     PIPELINE_WORKFLOW,
     FourEyesApprovalEvent,
@@ -17,6 +19,7 @@ from repody_common.contracts import (
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
+from repody_core.domain.errors import DocumentsRefusedError
 from repody_core.schemas.pipelines import PipelineTaskInput
 from repody_core.settings import get_settings
 
@@ -132,5 +135,25 @@ async def _run_each[I: (IdpExtractDocumentInput, FraudInspectFileInput), O: Base
             failed_artifacts=[artifact_id for artifact_id, _ in failed],
             succeeded=len(results),
         )
+        refusals = [refusal_reason(error) for _, error in failed]
+        if not results and all(reason is not None for reason in refusals):
+            raise DocumentsRefusedError(refusals[0] or "The document was refused.")
         raise failed[0][1]
     return results
+
+
+def task_errors(error: BaseException) -> list[TaskRunError]:
+    """The child task errors a failed Hatchet run carries (none for any other exception)."""
+    if isinstance(error, FailedTaskRunExceptionGroup):
+        return list(error.exceptions)
+    if isinstance(error, TaskRunError):
+        return [error]
+    return []
+
+
+def refusal_reason(error: BaseException) -> str | None:
+    """The IDP worker's reason when it refused a document before reading any page."""
+    errors = task_errors(error)
+    if errors and all(item.exc_type == IDP_DOCUMENT_REFUSED_ERROR for item in errors):
+        return errors[0].exc.strip()
+    return None
