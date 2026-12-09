@@ -436,21 +436,21 @@ volume and `restore/data/documents` into the `repody_seaweedfs-data` volume, and
 
 Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 
-| Service                | Limit                                  | Notes                                                                                                        |
-| ---------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `fraud-worker`         | 2 GiB                                  | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                              |
-| `idp-worker`           | 1.5 GiB                                | Renders PDF pages; up to `IDP_WORKER_CONCURRENCY` tasks at once                                              |
-| `keycloak`             | 1.5 GiB                                | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                                     |
-| `postgres`             | 2 GiB                                  | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=1280MB`); ~12 MiB a connection, measured     |
-| `core-api`             | 768 MiB                                | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                         |
-| `core-worker`          | 768 MiB                                | Durable Hatchet orchestrator (`pool=core`)                                                                   |
-| `hatchet-lite`         | 768 MiB                                | Hatchet engine, API and loopback dashboard                                                                   |
-| `web`                  | 512 MiB                                | Next.js 16 standalone server on Alpine                                                                       |
-| `seaweedfs`            | 512 MiB                                | S3-compatible object storage                                                                                 |
-| `cloudflared`          | 128 MiB                                | Outbound Cloudflare Tunnel connector                                                                         |
-| `bugsink`              | 768 MiB                                | Optional `errors` profile                                                                                    |
-| `loki, alloy, grafana` | 1 GiB, 256 MiB, 768 MiB                | Optional `logs` profile                                                                                      |
-| **Total limits**       | **~10.4 GiB** (~13.1 GiB with profiles) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack                                        |
+| Service                | Limit                                   | Notes                                                                                               |
+| ---------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `fraud-worker`         | 2 GiB                                   | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                     |
+| `idp-worker`           | 1.5 GiB                                 | Renders PDF pages; up to `IDP_WORKER_CONCURRENCY` tasks at once                                     |
+| `keycloak`             | 1.5 GiB                                 | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                            |
+| `postgres`             | 2 GiB                                   | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=1280MB`); ~12 MiB a connection, measured |
+| `core-api`             | 768 MiB                                 | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                |
+| `core-worker`          | 768 MiB                                 | Durable Hatchet orchestrator (`pool=core`)                                                          |
+| `hatchet-lite`         | 768 MiB                                 | Hatchet engine, API and loopback dashboard                                                          |
+| `web`                  | 512 MiB                                 | Next.js 16 standalone server on Alpine                                                              |
+| `seaweedfs`            | 512 MiB                                 | S3-compatible object storage                                                                        |
+| `cloudflared`          | 128 MiB                                 | Outbound Cloudflare Tunnel connector                                                                |
+| `bugsink`              | 768 MiB                                 | Optional `errors` profile                                                                           |
+| `loki, alloy, grafana` | 1 GiB, 256 MiB, 768 MiB                 | Optional `logs` profile                                                                             |
+| **Total limits**       | **~10.4 GiB** (~13.1 GiB with profiles) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack                               |
 
 Model calls go to Modal, 4 at a time (`IDP_INFERENCE_CONCURRENCY`, matching Modal `MAX_INPUTS`).
 Every container runs with `no-new-privileges:true` (enforced by `check_compose.py`), and all
