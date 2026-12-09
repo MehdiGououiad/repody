@@ -14,6 +14,10 @@ if (dsn) {
     integrations: [
       Sentry.httpIntegration({ sessions: false }),
       Sentry.serveTunnelIntegration({ intercept: false, path: ERRORS_TUNNEL_PATH }),
+      // An error-level line of `lib/logger.ts` becomes an event, as in the Python services. No
+      // line is sent as a Sentry log (`log.levels`): Bugsink stores errors; logs go to Loki.
+      // https://docs.sentry.io/platforms/javascript/guides/node/configuration/integrations/pino/
+      Sentry.pinoIntegration({ error: { levels: ["error"] }, log: { levels: [] } }),
     ],
   });
 }

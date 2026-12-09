@@ -5,6 +5,7 @@ import { nextCookies } from "better-auth/next-js";
 import { genericOAuth, keycloak as keycloakProvider } from "better-auth/plugins/generic-oauth";
 import type { Account } from "@/lib/auth/account";
 import { isOidcEnabled, keycloakIssuer } from "@/lib/auth/oidc-config";
+import { logger } from "@/lib/logger";
 
 /**
  * Sign-in with Keycloak through Better Auth, stateless: no database. The session and the
@@ -109,8 +110,7 @@ async function readAccessToken(headers: Headers): Promise<AccessToken> {
 }
 
 function logAuthFailure(event: string, error: unknown): void {
-  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  console.warn(JSON.stringify({ event, error: detail }));
+  logger.warn({ error }, event);
 }
 
 /** Who is signed in, as the app shell shows them (their roles come from `GET /v1/me`). */

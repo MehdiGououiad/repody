@@ -24,8 +24,9 @@ Chosen option: 2.
 - The Python services and the web server report errors with the Sentry SDK to Bugsink. The browser
   reports through the web app's same-origin tunnel (`/api/errors`), because Bugsink sits behind
   Cloudflare Access. A one-shot service creates Bugsink's project on each deploy if it is missing.
-- An unexpected permanent task failure is logged at error level, so it reaches Bugsink; an expected
-  one (a client error, a deadline) is a warning.
+- One rule in every service: a line logged at error level is also a Bugsink event (structlog in
+  Python, pino in the web server); a warning stays in the logs. So an unexpected permanent task
+  failure is logged at error level, and an expected one (a client error, a deadline) is a warning.
 - OpenTelemetry instrumentation is in the code but disabled (`OTEL_SDK_DISABLED`) until a collector
   is deployed; a collector costs memory on the shared server.
 - On Kubernetes, the client's collectors read the same JSON logs; Bugsink is set by DSN.

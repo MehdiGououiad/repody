@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { coreOrigin } from "@/lib/api/backend-origin";
 import { isPublicCorePath } from "@/lib/auth/public-paths";
 import { accessToken, oidcEnabled } from "@/lib/auth/server";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -89,13 +90,13 @@ async function forwardToCore(
 
   if (oidcEnabled && !publicRoute) {
     if (isCrossSiteMutation(request)) {
-      console.warn(
-        JSON.stringify({
-          event: "cross_site_request_refused",
+      logger.warn(
+        {
           path: upstreamPath,
           origin: request.headers.get("origin"),
           secFetchSite: request.headers.get("sec-fetch-site"),
-        }),
+        },
+        "cross_site_request_refused",
       );
       return NextResponse.json({ detail: "Cross-site request refused." }, { status: 403 });
     }
@@ -143,21 +144,13 @@ async function forwardToCore(
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
-      console.error(JSON.stringify({ event: "core_proxy_timeout", path: upstreamPath }));
+      logger.error({ path: upstreamPath }, "core_proxy_timeout");
       return NextResponse.json({ detail: "Core request timed out." }, { status: 504 });
     }
     if (error instanceof DOMException && error.name === "AbortError") {
       return NextResponse.json({ detail: "Request aborted." }, { status: 499 });
     }
-    console.error(
-      JSON.stringify({
-        event: "core_proxy_failed",
-        path: upstreamPath,
-        error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-        cause:
-          error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined,
-      }),
-    );
+    logger.error({ path: upstreamPath, error }, "core_proxy_failed");
     return NextResponse.json({ detail: "Core service is unavailable." }, { status: 502 });
   }
 
