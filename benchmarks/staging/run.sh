@@ -4,6 +4,7 @@
 #   benchmarks/staging/run.sh fraud benchmarks/corpus/.data/fraud --partition holdout > benchmark-reports/fraud.json
 #   benchmarks/staging/run.sh idp benchmarks/corpus/.data/idp --only payslips --limit 5 > benchmark-reports/idp.json
 #   benchmarks/staging/run.sh hostile benchmarks/corpus/.data/hostile > benchmark-reports/hostile.json
+#   benchmarks/staging/run.sh cleanup benchmarks/corpus/.data/hostile   # after hostile or abuse: they leave runs waiting for review
 #
 # Staging sits behind Cloudflare Access, so the harness runs on the server: the corpus folder and the
 # harness are copied to $REMOTE, then run in a throwaway container from staging's core-api image on
@@ -19,7 +20,7 @@ main() {
   local host=deploy@repody-vps staging=/home/deploy/repody-staging remote=/home/deploy/repody-testrun
   local here kind corpus harness options name digest run
   here=$(cd "$(dirname "$0")" && pwd)
-  kind=${1:?usage: run.sh fraud|idp|hostile|abuse <corpus folder with manifest.json> [harness options]}
+  kind=${1:?usage: run.sh fraud|idp|hostile|abuse|cleanup <corpus folder with manifest.json> [harness options]}
   corpus=${2:?corpus folder}
   shift 2
 
@@ -28,6 +29,7 @@ main() {
     idp) harness=$here/../idp/evaluate.py; options="--api-base http://core-api:8000/v1" ;;
     hostile) harness=$here/hostile.py; options="--api-base http://core-api:8000/v1" ;;
     abuse) harness=$here/abuse.py; options="--api-base http://core-api:8000/v1" ;;
+    cleanup) harness=$here/cleanup.py; options="--api-base http://core-api:8000/v1" ;;
     *) echo "unknown harness: $kind" >&2; exit 2 ;;
   esac
 
