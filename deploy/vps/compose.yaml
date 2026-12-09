@@ -361,6 +361,11 @@ services:
         condition: service_completed_successfully
       seaweedfs:
         condition: service_healthy
+      # `up --wait` accepts an exited one-shot only when a service waits for it to complete.
+      # Not required: the errors profile may be off.
+      bugsink-project:
+        condition: service_completed_successfully
+        required: false
     environment:
       <<: *core-env
       OTEL_SERVICE_NAME: repody-core-worker
@@ -577,7 +582,7 @@ services:
     profiles: [errors]
     image: bugsink/bugsink:2.7.1@sha256:542410db0bbc728a1243ce7c9669397bc64603882de7a97372bf8cf3ac4953ca
     restart: "no"
-    # The image's own HEALTHCHECK would make `up --wait` fail this one-shot once it exits.
+    # A one-shot: the image's HEALTHCHECK has nothing to check. core-worker waits for it.
     healthcheck:
       disable: true
     depends_on:
