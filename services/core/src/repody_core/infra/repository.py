@@ -41,6 +41,7 @@ class SqlCoreStore:
         self.create_case = self.cases.create_case
         self.get_case = self.cases.get_case
         self.get_artifact = self.cases.get_artifact
+        self.find_reused_source_files = self.cases.find_reused_source_files
         self.list_cases = self.cases.list_cases
 
         self.create_pipeline_run = self.pipelines.create_pipeline_run
