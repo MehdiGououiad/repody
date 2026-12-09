@@ -12,7 +12,7 @@
         ],
         "summary": "Get Catalog",
         "description": "Return the NuExtract field type taxonomy and rule operators for workflow authoring.",
-        "operationId": "get_catalog_v1_catalog_get",
+        "operationId": "get_catalog",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -34,7 +34,7 @@
         ],
         "summary": "Live",
         "description": "Process liveness probe (no database check).",
-        "operationId": "live_v1_healthz_live_get",
+        "operationId": "live",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -56,7 +56,7 @@
         ],
         "summary": "Ready",
         "description": "Readiness probe verifying Postgres reachability.",
-        "operationId": "ready_v1_healthz_get",
+        "operationId": "ready",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -78,7 +78,7 @@
         ],
         "summary": "Get Available Modules",
         "description": "Return the operational module IDs for internal routing and navigation.",
-        "operationId": "get_available_modules_v1_platform_modules_get",
+        "operationId": "get_available_modules",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -100,7 +100,7 @@
         ],
         "summary": "Get Entitlements",
         "description": "Return the verified offline Ed25519 license state and active modules.",
-        "operationId": "get_entitlements_v1_platform_entitlements_get",
+        "operationId": "get_entitlements",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -137,7 +137,7 @@
         ],
         "summary": "Get Actor",
         "description": "Return the caller's subject and platform capabilities.",
-        "operationId": "get_actor_v1_platform_me_get",
+        "operationId": "get_actor",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -174,7 +174,7 @@
         ],
         "summary": "Get Platform Summary",
         "description": "Return operational case/approval/audit counts and verified license status.",
-        "operationId": "get_platform_summary_v1_platform_summary_get",
+        "operationId": "get_platform_summary",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -211,7 +211,7 @@
         ],
         "summary": "List Cases",
         "description": "List cases scoped to the caller's account ordered newest first.",
-        "operationId": "list_cases_v1_cases_get",
+        "operationId": "list_cases",
         "security": [
           {
             "HTTPBearer": []
@@ -314,7 +314,7 @@
         ],
         "summary": "Create Case",
         "description": "Create a domain-agnostic case (supports zero-document payloads).",
-        "operationId": "create_case_v1_cases_post",
+        "operationId": "create_case",
         "security": [
           {
             "HTTPBearer": []
@@ -361,7 +361,7 @@
         ],
         "summary": "Get Case",
         "description": "Retrieve a case scoped to the caller's account.",
-        "operationId": "get_case_v1_cases__case_id__get",
+        "operationId": "get_case",
         "security": [
           {
             "HTTPBearer": []
@@ -411,7 +411,7 @@
         ],
         "summary": "Download Case Artifact",
         "description": "Download a source or module-generated artifact attached to a case.",
-        "operationId": "download_case_artifact_v1_cases__case_id__artifacts__artifact_id__get",
+        "operationId": "download_case_artifact",
         "security": [
           {
             "HTTPBearer": []
@@ -470,12 +470,12 @@
         ],
         "summary": "Upload Case",
         "description": "Create a case and store its source documents in the configured bucket.",
-        "operationId": "upload_case_v1_cases_with_files_post",
+        "operationId": "upload_case",
         "requestBody": {
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/Body_upload_case_v1_cases_with_files_post"
+                "$ref": "#/components/schemas/Body_upload_case"
               }
             }
           },
@@ -516,7 +516,7 @@
         ],
         "summary": "List Case Pipelines",
         "description": "List pipeline runs attached to a case ordered newest first.",
-        "operationId": "list_case_pipelines_v1_cases__case_id__pipelines_get",
+        "operationId": "list_case_pipelines",
         "security": [
           {
             "HTTPBearer": []
@@ -568,7 +568,7 @@
                   "items": {
                     "$ref": "#/components/schemas/PipelineRunResponse"
                   },
-                  "title": "Response List Case Pipelines V1 Cases  Case Id  Pipelines Get"
+                  "title": "Response List Case Pipelines"
                 }
               }
             }
@@ -591,7 +591,7 @@
         ],
         "summary": "Start Pipeline",
         "description": "Start a durable cross-module pipeline for an existing case.",
-        "operationId": "start_pipeline_v1_cases__case_id__pipelines_post",
+        "operationId": "start_pipeline",
         "security": [
           {
             "HTTPBearer": []
@@ -654,7 +654,7 @@
         ],
         "summary": "Get Pipeline",
         "description": "Retrieve a pipeline run scoped to the caller's account.",
-        "operationId": "get_pipeline_v1_pipelines__pipeline_id__get",
+        "operationId": "get_pipeline",
         "security": [
           {
             "HTTPBearer": []
@@ -704,7 +704,7 @@
         ],
         "summary": "Cancel Pipeline",
         "description": "Cancel a non-terminal pipeline run and signal Hatchet.",
-        "operationId": "cancel_pipeline_v1_pipelines__pipeline_id__cancel_post",
+        "operationId": "cancel_pipeline",
         "security": [
           {
             "HTTPBearer": []
@@ -753,7 +753,7 @@
           "workflows"
         ],
         "summary": "List Workflows",
-        "operationId": "list_workflows_v1_workflows_get",
+        "operationId": "list_workflows",
         "security": [
           {
             "HTTPBearer": []
@@ -816,7 +816,7 @@
                   "items": {
                     "$ref": "#/components/schemas/WorkflowSummary"
                   },
-                  "title": "Response List Workflows V1 Workflows Get"
+                  "title": "Response List Workflows"
                 }
               }
             }
@@ -838,7 +838,7 @@
           "workflows"
         ],
         "summary": "Create Workflow",
-        "operationId": "create_workflow_v1_workflows_post",
+        "operationId": "create_workflow",
         "security": [
           {
             "HTTPBearer": []
@@ -884,7 +884,7 @@
           "workflows"
         ],
         "summary": "Check Rules",
-        "operationId": "check_rules_v1_workflows_check_rules_post",
+        "operationId": "check_rules",
         "requestBody": {
           "content": {
             "application/json": {
@@ -930,7 +930,7 @@
           "workflows"
         ],
         "summary": "Get Workflow",
-        "operationId": "get_workflow_v1_workflows__workflow_id__get",
+        "operationId": "get_workflow",
         "security": [
           {
             "HTTPBearer": []
@@ -977,7 +977,7 @@
           "workflows"
         ],
         "summary": "Archive Workflow",
-        "operationId": "archive_workflow_v1_workflows__workflow_id__delete",
+        "operationId": "archive_workflow",
         "security": [
           {
             "HTTPBearer": []
@@ -1019,7 +1019,7 @@
           "workflows"
         ],
         "summary": "Update Workflow",
-        "operationId": "update_workflow_v1_workflows__workflow_id__draft_put",
+        "operationId": "update_workflow",
         "security": [
           {
             "HTTPBearer": []
@@ -1078,7 +1078,7 @@
           "workflows"
         ],
         "summary": "Duplicate Workflow",
-        "operationId": "duplicate_workflow_v1_workflows__workflow_id__duplicate_post",
+        "operationId": "duplicate_workflow",
         "security": [
           {
             "HTTPBearer": []
@@ -1137,7 +1137,7 @@
           "workflows"
         ],
         "summary": "Publish Workflow",
-        "operationId": "publish_workflow_v1_workflows__workflow_id__publish_post",
+        "operationId": "publish_workflow",
         "security": [
           {
             "HTTPBearer": []
@@ -1197,7 +1197,7 @@
         ],
         "summary": "Start Workflow Run",
         "description": "Upload documents and run an immutable workflow version in a new case.",
-        "operationId": "start_workflow_run_v1_workflows__workflow_id__runs_post",
+        "operationId": "start_workflow_run",
         "security": [
           {
             "HTTPBearer": []
@@ -1238,7 +1238,7 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/Body_start_workflow_run_v1_workflows__workflow_id__runs_post"
+                "$ref": "#/components/schemas/Body_start_workflow_run"
               }
             }
           }
@@ -1285,7 +1285,7 @@
           "workflows"
         ],
         "summary": "Get Workflow Version",
-        "operationId": "get_workflow_version_v1_workflows__workflow_id__versions__version__get",
+        "operationId": "get_workflow_version",
         "security": [
           {
             "HTTPBearer": []
@@ -1345,7 +1345,7 @@
         ],
         "summary": "Get Credit Usage",
         "description": "List account balances and the extraction pages charged by Core.",
-        "operationId": "get_credit_usage_v1_credits_usage_get",
+        "operationId": "get_credit_usage",
         "security": [
           {
             "HTTPBearer": []
@@ -1425,7 +1425,7 @@
         ],
         "summary": "Grant Credits",
         "description": "Grant credits and return the original receipt on a matching retry.",
-        "operationId": "grant_credits_v1_credits_grants_post",
+        "operationId": "grant_credits",
         "security": [
           {
             "HTTPBearer": []
@@ -1488,7 +1488,7 @@
         ],
         "summary": "List Tenants",
         "description": "List tenant groups in the configured identity realm.",
-        "operationId": "list_tenants_v1_admin_tenants_get",
+        "operationId": "list_tenants",
         "security": [
           {
             "HTTPBearer": []
@@ -1550,7 +1550,7 @@
         ],
         "summary": "Ensure Tenant",
         "description": "Provision a tenant group if it does not already exist.",
-        "operationId": "ensure_tenant_v1_admin_tenants__account_id__put",
+        "operationId": "ensure_tenant",
         "security": [
           {
             "HTTPBearer": []
@@ -1600,7 +1600,7 @@
         ],
         "summary": "List Members",
         "description": "Read the members of a tenant group.",
-        "operationId": "list_members_v1_admin_tenants__account_id__members_get",
+        "operationId": "list_members",
         "security": [
           {
             "HTTPBearer": []
@@ -1671,7 +1671,7 @@
         ],
         "summary": "Invite Member",
         "description": "Invite a tenant member with a temporary credential.",
-        "operationId": "invite_member_v1_admin_tenants__account_id__members_post",
+        "operationId": "invite_member",
         "security": [
           {
             "HTTPBearer": []
@@ -1731,7 +1731,7 @@
         ],
         "summary": "Change Member",
         "description": "Set a tenant member's application role or enabled state.",
-        "operationId": "change_member_v1_admin_tenants__account_id__members__user_id__patch",
+        "operationId": "change_member",
         "security": [
           {
             "HTTPBearer": []
@@ -1799,7 +1799,7 @@
         ],
         "summary": "Remove Member",
         "description": "Disable a tenant member, end their Keycloak sessions, and remove their membership.",
-        "operationId": "remove_member_v1_admin_tenants__account_id__members__user_id__delete",
+        "operationId": "remove_member",
         "security": [
           {
             "HTTPBearer": []
@@ -1852,7 +1852,7 @@
         ],
         "summary": "Reset Member Password",
         "description": "Rotate a tenant member's temporary credential and end their Keycloak sessions.",
-        "operationId": "reset_member_password_v1_admin_tenants__account_id__members__user_id__password_post",
+        "operationId": "reset_member_password",
         "security": [
           {
             "HTTPBearer": []
@@ -1912,7 +1912,7 @@
         ],
         "summary": "List Events",
         "description": "Read the latest provisioning, onboarding, and grant events.",
-        "operationId": "list_events_v1_admin_events_get",
+        "operationId": "list_events",
         "security": [
           {
             "HTTPBearer": []
@@ -1959,7 +1959,7 @@
                   "items": {
                     "$ref": "#/components/schemas/AuditEventResponse"
                   },
-                  "title": "Response List Events V1 Admin Events Get"
+                  "title": "Response List Events"
                 }
               }
             }
@@ -1984,7 +1984,7 @@
         ],
         "summary": "Submit",
         "description": "Accept the public contact form when access intake is enabled.",
-        "operationId": "submit_v1_access_requests_post",
+        "operationId": "submit",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2033,7 +2033,7 @@
         ],
         "summary": "List Requests",
         "description": "Read access requests for platform administrators.",
-        "operationId": "list_requests_v1_admin_requests_get",
+        "operationId": "list_requests",
         "security": [
           {
             "HTTPBearer": []
@@ -2096,7 +2096,7 @@
                   "items": {
                     "$ref": "#/components/schemas/AccessRequestView"
                   },
-                  "title": "Response List Requests V1 Admin Requests Get"
+                  "title": "Response List Requests"
                 }
               }
             }
@@ -2121,7 +2121,7 @@
         ],
         "summary": "Approve",
         "description": "Approve the request and record the starting grant in Core.",
-        "operationId": "approve_v1_admin_requests__request_id__approve_post",
+        "operationId": "approve",
         "security": [
           {
             "HTTPBearer": []
@@ -2180,7 +2180,7 @@
         ],
         "summary": "Decline",
         "description": "Decline a request without provisioning a member.",
-        "operationId": "decline_v1_admin_requests__request_id__decline_post",
+        "operationId": "decline",
         "security": [
           {
             "HTTPBearer": []
@@ -2239,7 +2239,7 @@
         ],
         "summary": "Submit Fraud Scan",
         "description": "Scan uploaded documents or reuse source documents already attached to a case.",
-        "operationId": "submit_fraud_scan_v1_fraud_scans_post",
+        "operationId": "submit_fraud_scan",
         "security": [
           {
             "HTTPBearer": []
@@ -2268,7 +2268,7 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/Body_submit_fraud_scan_v1_fraud_scans_post"
+                "$ref": "#/components/schemas/Body_submit_fraud_scan"
               }
             }
           }
@@ -2303,7 +2303,7 @@
         ],
         "summary": "Get Fraud Scan Job",
         "description": "Read the status of a Fraud Shield scan job.",
-        "operationId": "get_fraud_scan_job_v1_fraud_scans__job_id__get",
+        "operationId": "get_fraud_scan_job",
         "security": [
           {
             "HTTPBearer": []
@@ -2353,7 +2353,7 @@
         ],
         "summary": "List Fraud Analyses",
         "description": "List Fraud Shield reports stored in Core with severity and Four-Eyes facets.",
-        "operationId": "list_fraud_analyses_v1_fraud_analyses_get",
+        "operationId": "list_fraud_analyses",
         "security": [
           {
             "HTTPBearer": []
@@ -2471,7 +2471,7 @@
         ],
         "summary": "Get Fraud Analysis",
         "description": "Fetch a full explainable Fraud Shield report by analysis ID or pipeline ID.",
-        "operationId": "get_fraud_analysis_v1_fraud_analyses__analysis_id__get",
+        "operationId": "get_fraud_analysis",
         "security": [
           {
             "HTTPBearer": []
@@ -2521,7 +2521,7 @@
         ],
         "summary": "Download Fraud Artifact",
         "description": "Download a forensic heatmap, revision diff, or page preview artifact.",
-        "operationId": "download_fraud_artifact_v1_fraud_analyses__analysis_id__artifacts__artifact_id__get",
+        "operationId": "download_fraud_artifact",
         "security": [
           {
             "HTTPBearer": []
@@ -2580,7 +2580,7 @@
         ],
         "summary": "List Approvals",
         "description": "List Four-Eyes approval tasks scoped to the caller's account ordered newest first.",
-        "operationId": "list_approvals_v1_approvals_get",
+        "operationId": "list_approvals",
         "security": [
           {
             "HTTPBearer": []
@@ -2664,7 +2664,7 @@
         ],
         "summary": "Create Approval",
         "description": "Open a Four-Eyes approval checkpoint for a case.",
-        "operationId": "create_approval_v1_approvals_post",
+        "operationId": "create_approval",
         "security": [
           {
             "HTTPBearer": []
@@ -2711,7 +2711,7 @@
         ],
         "summary": "Get Approval",
         "description": "Read a Four-Eyes approval task and its audited field overrides.",
-        "operationId": "get_approval_v1_approvals__approval_id__get",
+        "operationId": "get_approval",
         "security": [
           {
             "HTTPBearer": []
@@ -2761,7 +2761,7 @@
         ],
         "summary": "Submit Maker Review",
         "description": "Record Maker review and optional field overrides, advancing to Checker.",
-        "operationId": "submit_maker_review_v1_approvals__approval_id__make_post",
+        "operationId": "submit_maker_review",
         "security": [
           {
             "HTTPBearer": []
@@ -2821,7 +2821,7 @@
         ],
         "summary": "Submit Checker Decision",
         "description": "Record independent Checker decision and notify Hatchet.",
-        "operationId": "submit_checker_decision_v1_approvals__approval_id__check_post",
+        "operationId": "submit_checker_decision",
         "security": [
           {
             "HTTPBearer": []
@@ -2881,7 +2881,7 @@
         ],
         "summary": "List Audit Events",
         "description": "List hash-chained regulatory audit events visible to the caller.",
-        "operationId": "list_audit_events_v1_audit_events_get",
+        "operationId": "list_audit_events",
         "security": [
           {
             "HTTPBearer": []
@@ -2928,7 +2928,7 @@
                   "items": {
                     "$ref": "#/components/schemas/AuditEventResponse"
                   },
-                  "title": "Response List Audit Events V1 Audit Events Get"
+                  "title": "Response List Audit Events"
                 }
               }
             }
@@ -2953,7 +2953,7 @@
         ],
         "summary": "Verify Audit Chain",
         "description": "Verify SHA-256 hash-chain integrity across all stored audit events.",
-        "operationId": "verify_audit_chain_v1_audit_events_verify_get",
+        "operationId": "verify_audit_chain",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4381,7 +4381,7 @@
         "title": "AuditEventResponse",
         "description": "One entry in the SHA-256 hash-chained audit ledger."
       },
-      "Body_start_workflow_run_v1_workflows__workflow_id__runs_post": {
+      "Body_start_workflow_run": {
         "properties": {
           "files": {
             "items": {
@@ -4436,9 +4436,9 @@
           "files",
           "documents"
         ],
-        "title": "Body_start_workflow_run_v1_workflows__workflow_id__runs_post"
+        "title": "Body_start_workflow_run"
       },
-      "Body_submit_fraud_scan_v1_fraud_scans_post": {
+      "Body_submit_fraud_scan": {
         "properties": {
           "files": {
             "anyOf": [
@@ -4501,9 +4501,9 @@
           }
         },
         "type": "object",
-        "title": "Body_submit_fraud_scan_v1_fraud_scans_post"
+        "title": "Body_submit_fraud_scan"
       },
-      "Body_upload_case_v1_cases_with_files_post": {
+      "Body_upload_case": {
         "properties": {
           "case": {
             "type": "string",
@@ -4526,7 +4526,7 @@
           "case",
           "files"
         ],
-        "title": "Body_upload_case_v1_cases_with_files_post"
+        "title": "Body_upload_case"
       },
       "Calc-Input": {
         "properties": {

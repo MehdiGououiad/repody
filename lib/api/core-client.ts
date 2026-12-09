@@ -8,7 +8,8 @@ import { openCredits } from "@/lib/credits/dialog";
 
 let signingOut = false;
 
-function handleUnauthorized(): void {
+/** Sign out once and return to the sign-in page (a 401 from Core). */
+export function handleUnauthorized(): void {
   if (typeof window === "undefined") return;
   if (signingOut || window.location.pathname.startsWith("/login")) return;
   signingOut = true;

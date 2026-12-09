@@ -6,6 +6,7 @@ from http import HTTPStatus
 
 import httpx
 from fastapi import FastAPI, Request
+from fastapi.routing import APIRoute
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -56,6 +57,14 @@ def _problem_response(
     )
 
 
+def _operation_id(route: APIRoute) -> str:
+    """Name each operation after its route function, so generated clients read ``listCases``.
+
+    https://fastapi.tiangolo.com/advanced/generate-clients/#custom-generate-unique-id-function
+    """
+    return route.name
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -90,6 +99,7 @@ def create_app() -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
         max_body_size=MAX_REQUEST_BODY_BYTES,
+        generate_unique_id_function=_operation_id,
     )
     bootstrap.wire_dependencies(app)
     settings = get_settings()
