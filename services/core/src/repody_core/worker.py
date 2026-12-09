@@ -199,7 +199,7 @@ async def _redispatch(
 async def read_pipeline_approval(
     input: PipelineApprovalRequest, _ctx: Context
 ) -> PipelineApprovalState:
-    async with db.system_session() as session:
+    async with db.account_session(input.account_id) as session:
         store = SqlCoreStore(session)
         approval = await store.get_approval(input.approval_id)
         if approval is None and input.initial_payload is not None and input.stage_name:
@@ -246,7 +246,7 @@ async def read_pipeline_approval(
 async def record_pipeline_status(
     input: PipelineStatusUpdate, _ctx: Context
 ) -> PipelineStatusReceipt:
-    async with db.system_session() as session:
+    async with db.account_session(input.account_id) as session:
         try:
             await SqlCoreStore(session).set_pipeline_status(
                 input.pipeline_id,
@@ -272,7 +272,7 @@ async def begin_extraction_credit(
     input: ExtractionCreditStart, _ctx: Context
 ) -> PipelineStatusReceipt:
     with _fail_fast_on_permanent_errors():
-        async with db.system_session() as session:
+        async with db.account_session(input.account_id) as session:
             accepted = await SqlCoreStore(session).begin_credit_stage(
                 input.pipeline_id, input.stage_index
             )
@@ -281,7 +281,7 @@ async def begin_extraction_credit(
 
 async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Context) -> None:
     with _fail_fast_on_permanent_errors():
-        async with db.system_session() as session:
+        async with db.account_session(input.account_id) as session:
             await SqlCoreStore(session).record_stage_result(input)
 
 
@@ -291,7 +291,7 @@ async def finalize_idp_stage_task(
     """Read the IDP reports, apply the rules, and record the stage (a child of the pipeline)."""
     with _fail_fast_on_permanent_errors():
         record, summary = await build_idp_stage_record(input, storage=get_case_storage())
-        async with db.system_session() as session:
+        async with db.account_session(record.account_id) as session:
             await SqlCoreStore(session).record_stage_result(record)
     return summary
 
@@ -464,6 +464,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         deadline = await ctx.aio_now() + run_budget
 
         pipeline_id = input.pipeline_run_id
+        account_id = input.case.account_id
 
         async def set_status(
             status: PipelineStatus,
@@ -476,6 +477,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
             receipt = await record_status.aio_run(
                 PipelineStatusUpdate(
                     pipeline_id=pipeline_id,
+                    account_id=account_id,
                     status=status,
                     hatchet_run_id=ctx.workflow_run_id,
                     error=error,
@@ -492,7 +494,9 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
 
         async def begin_extraction(stage_index: int) -> bool:
             receipt = await begin_credit_stage.aio_run(
-                ExtractionCreditStart(pipeline_id=pipeline_id, stage_index=stage_index),
+                ExtractionCreditStart(
+                    pipeline_id=pipeline_id, account_id=account_id, stage_index=stage_index
+                ),
                 child_key=f"credit:{pipeline_id}:{stage_index}",
             )
             return receipt.accepted
@@ -568,7 +572,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
 
     @pipeline.on_failure_task(retries=2, execution_timeout=_DB_HELPER_TIMEOUT)
     async def on_pipeline_failure(input: PipelineTaskInput, ctx: Context) -> None:
-        async with db.system_session() as session:
+        async with db.account_session(input.case.account_id) as session:
             try:
                 await SqlCoreStore(session).set_pipeline_status(
                     input.pipeline_run_id,

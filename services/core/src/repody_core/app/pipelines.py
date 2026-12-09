@@ -408,7 +408,10 @@ async def execute_pipeline_stages(
     ) -> PipelineApprovalState:
         if stage.approval_id is not None:
             request = PipelineApprovalRequest(
-                approval_id=stage.approval_id, case_id=case.case_id, stage_name=stage.stage_name
+                approval_id=stage.approval_id,
+                case_id=case.case_id,
+                account_id=case.account_id,
+                stage_name=stage.stage_name,
             )
             return await wait_for_approval(request)
         initial_payload = dict(case.input_payload)
@@ -422,6 +425,7 @@ async def execute_pipeline_stages(
             PipelineApprovalRequest(
                 approval_id=f"{pipeline_id}:review:{position}",
                 case_id=case.case_id,
+                account_id=case.account_id,
                 stage_name=stage.stage_name,
                 initial_payload=initial_payload,
             )
