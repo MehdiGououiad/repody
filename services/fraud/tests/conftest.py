@@ -46,7 +46,7 @@ def text_pdf(
         for key, value in (xmp or {}).items():
             meta[key] = value
     out = io.BytesIO()
-    pdf.save(out, compress_streams=False, linearize=linearize)
+    pdf.save(out, compress_streams=False, linearize=linearize, static_id=True)
     return out.getvalue()
 
 
@@ -200,5 +200,5 @@ def subset_pdf(added_tag: str) -> bytes:
         b"BT /F2 12 Tf 200 700 Td (9999.00) Tj ET"
     )
     out = io.BytesIO()
-    pdf.save(out)
+    pdf.save(out, static_id=True)
     return out.getvalue()

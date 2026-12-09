@@ -85,7 +85,7 @@ def test_a_huge_uncompressed_and_flate_xmp_packet_is_not_inflated() -> None:
     pdf = pikepdf.open(io.BytesIO(text_pdf()))
     pdf.Root.Metadata = pdf.make_stream(b"<x:xmpmeta>" + b" " * 1_200_000 + b"</x:xmpmeta>")
     out = io.BytesIO()
-    pdf.save(out, compress_streams=False)
+    pdf.save(out, compress_streams=False, static_id=True)
     assert analyze_pdf_metadata(out.getvalue()) == []
 
     # Flate zip-bomb: tiny compressed stream that inflates to > 1 MB
@@ -96,7 +96,7 @@ def test_a_huge_uncompressed_and_flate_xmp_packet_is_not_inflated() -> None:
     stream[pikepdf.Name.Filter] = pikepdf.Name.FlateDecode
     pdf2.Root.Metadata = stream
     out2 = io.BytesIO()
-    pdf2.save(out2, compress_streams=False)
+    pdf2.save(out2, compress_streams=False, static_id=True)
     assert analyze_pdf_metadata(out2.getvalue()) == []
 
 
@@ -111,7 +111,7 @@ def test_trailer_id_and_producer_mismatch_are_reported_as_context() -> None:
         b"</rdf:RDF></x:xmpmeta>"
     )
     out = io.BytesIO()
-    pdf.save(out, compress_streams=False)
+    pdf.save(out, compress_streams=False, static_id=True)
     saved = out.getvalue()
     codes = {f.code for f in analyze_pdf_metadata(saved)}
     assert "PDF_METADATA_MISMATCH" in codes
@@ -225,7 +225,7 @@ def test_acroform_substring_mismatch_and_inherited_parent_value_are_caught(tmp_p
     )
     pdf.Root.AcroForm = pikepdf.Dictionary(Fields=pikepdf.Array([parent]))
     out = io.BytesIO()
-    pdf.save(out)
+    pdf.save(out, static_id=True)
     signed = sign(out.getvalue(), cert, key)
     findings = analyze_pdf_signatures(signed, trust_store_pem_path=str(cert))
     assert any(f.code == "PDF_SIG_SHADOW_ATTACK" for f in findings)
@@ -261,7 +261,7 @@ def _with_annotation(subtype: str, rect: list[int]) -> bytes:
     )
     pdf.pages[0].Annots = pdf.make_indirect(pikepdf.Array([pdf.make_indirect(annot)]))
     out = io.BytesIO()
-    pdf.save(out)
+    pdf.save(out, static_id=True)
     return out.getvalue()
 
 

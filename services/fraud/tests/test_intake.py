@@ -24,7 +24,7 @@ def _image(fmt: str, size: tuple[int, int] = (64, 32), mode: str = "RGB") -> byt
 def _resave(data: bytes, **save: object) -> bytes:
     pdf = pikepdf.open(io.BytesIO(data))
     out = io.BytesIO()
-    pdf.save(out, **save)  # pyright: ignore[reportArgumentType]
+    pdf.save(out, static_id=True, **save)  # pyright: ignore[reportArgumentType]
     return out.getvalue()
 
 
@@ -38,7 +38,7 @@ def _with_javascript() -> bytes:
         S=pikepdf.Name.JavaScript, JS=pikepdf.String("app.alert('hi');")
     )
     out = io.BytesIO()
-    pdf.save(out)
+    pdf.save(out, static_id=True)
     return out.getvalue()
 
 
@@ -46,7 +46,7 @@ def _with_attachment() -> bytes:
     pdf = pikepdf.open(io.BytesIO(text_pdf()))
     pdf.attachments["factur-x.xml"] = pikepdf.AttachedFileSpec(pdf, b"<Invoice/>")
     out = io.BytesIO()
-    pdf.save(out)
+    pdf.save(out, static_id=True)
     return out.getvalue()
 
 
@@ -55,7 +55,7 @@ def _pages(count: int) -> bytes:
     for _ in range(count):
         pdf.add_blank_page(page_size=(595, 842))
     out = io.BytesIO()
-    pdf.save(out)
+    pdf.save(out, static_id=True)
     return out.getvalue()
 
 
