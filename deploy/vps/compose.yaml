@@ -106,12 +106,18 @@ services:
     # Connections budget (max_connections=120): Hatchet 45 (main 30, OLAP 10, pub/sub 5),
     # Keycloak 20, core-api 14, core-worker 14, core-migrate 2, Bugsink/backups ~10, and 3
     # reserved for superusers = 108.
+    # Memory budget (limit below, 2 GiB): measured at 1.7 uploads/s with 57 connections, the
+    # backends held 691 MiB and shared memory 276 MiB (shared_buffers + dynamic shared memory),
+    # and that stayed after the load: ~12 MiB a backend. At the full 108 connections that is
+    # ~1.3 GiB + 276 MiB shared, plus autovacuum (3 x maintenance_work_mem) and some page
+    # cache. 1 GiB was OOM-killed twice (PostgreSQL docs, "Linux Memory Overcommit": the
+    # kernel kills a backend, and Postgres ends and restarts every session).
     command:
       - postgres
       - -c
       - shared_buffers=256MB
       - -c
-      - effective_cache_size=640MB
+      - effective_cache_size=1280MB
       - -c
       - random_page_cost=1.1
       - -c
@@ -163,7 +169,7 @@ services:
       retries: 10
     deploy:
       resources:
-        limits: { memory: 1G }
+        limits: { memory: 2G }
 
   hatchet-lite:
     <<: *hardening
@@ -795,6 +801,34 @@ configs:
               for: 0s
               annotations:
                 summary: '{{ $$labels.service }} logged errors in the last 5 minutes (Bugsink has their traces).'
+            # Postgres logs in its own text format (no level label). A killed process (for example by
+            # the kernel's OOM killer, see the postgres memory budget) restarts every session.
+            - uid: repody-postgres-crash
+              title: A Postgres process was killed
+              condition: C
+              data:
+                - refId: A
+                  relativeTimeRange: { from: 300, to: 0 }
+                  datasourceUid: loki
+                  model:
+                    refId: A
+                    expr: 'sum(count_over_time({service="postgres"} |= "was terminated by signal" [5m]))'
+                    queryType: instant
+                - refId: B
+                  datasourceUid: __expr__
+                  model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: replaceNN, replaceWithValue: 0 } }
+                - refId: C
+                  datasourceUid: __expr__
+                  model:
+                    refId: C
+                    type: threshold
+                    expression: B
+                    conditions: [{ evaluator: { type: gt, params: [0] } }]
+              noDataState: OK
+              execErrState: Error
+              for: 0s
+              annotations:
+                summary: Postgres restarted its sessions after one of its processes was killed (journalctl -k | grep -i oom).
   grafana-datasources:
     content: |
       apiVersion: 1

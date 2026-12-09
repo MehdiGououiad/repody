@@ -45,7 +45,7 @@ Secrets never leave the server.
 ## What you need
 
 - A VPS: Ubuntu 24.04 LTS, 4 vCPU, 12–16 GB RAM recommended for production + staging side by side
-  (container limits total ~9.4 GiB for one base stack, ~12.1 GiB with `logs` and `errors` profiles;
+  (container limits total ~10.4 GiB for one base stack, ~13.1 GiB with `logs` and `errors` profiles;
   typical idle usage is much lower), 80 GB disk.
 - A domain on Cloudflare (free plan), and free Cloudflare Zero Trust and Tailscale accounts.
 - Published images. Every master commit whose CI passes publishes `repody-core`, `repody-idp`,
@@ -441,21 +441,21 @@ volume and `restore/data/documents` into the `repody_seaweedfs-data` volume, and
 
 Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 
-| Service                | Limit                                  | Notes                                                                                                        |
-| ---------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `fraud-worker`         | 2 GiB                                  | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                              |
-| `idp-worker`           | 1.5 GiB                                | Renders PDF pages; up to `IDP_WORKER_CONCURRENCY` tasks at once                                              |
-| `keycloak`             | 1.5 GiB                                | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                                     |
-| `postgres`             | 1 GiB                                  | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=640MB`, `wal_compression=lz4`, 256 MB `shm_size`) |
-| `core-api`             | 768 MiB                                | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                         |
-| `core-worker`          | 768 MiB                                | Durable Hatchet orchestrator (`pool=core`)                                                                   |
-| `hatchet-lite`         | 768 MiB                                | Hatchet engine, API and loopback dashboard                                                                   |
-| `web`                  | 512 MiB                                | Next.js 16 standalone server on Alpine                                                                       |
-| `seaweedfs`            | 512 MiB                                | S3-compatible object storage                                                                                 |
-| `cloudflared`          | 128 MiB                                | Outbound Cloudflare Tunnel connector                                                                         |
-| `bugsink`              | 768 MiB                                | Optional `errors` profile                                                                                    |
-| `loki, alloy, grafana` | 1 GiB, 256 MiB, 768 MiB                | Optional `logs` profile                                                                                      |
-| **Total limits**       | **~9.4 GiB** (~12.1 GiB with profiles) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack                                        |
+| Service                | Limit                                   | Notes                                                                                               |
+| ---------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `fraud-worker`         | 2 GiB                                   | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                     |
+| `idp-worker`           | 1.5 GiB                                 | Renders PDF pages; up to `IDP_WORKER_CONCURRENCY` tasks at once                                     |
+| `keycloak`             | 1.5 GiB                                 | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                            |
+| `postgres`             | 2 GiB                                   | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=1280MB`); ~12 MiB a connection, measured |
+| `core-api`             | 768 MiB                                 | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                |
+| `core-worker`          | 768 MiB                                 | Durable Hatchet orchestrator (`pool=core`)                                                          |
+| `hatchet-lite`         | 768 MiB                                 | Hatchet engine, API and loopback dashboard                                                          |
+| `web`                  | 512 MiB                                 | Next.js 16 standalone server on Alpine                                                              |
+| `seaweedfs`            | 512 MiB                                 | S3-compatible object storage                                                                        |
+| `cloudflared`          | 128 MiB                                 | Outbound Cloudflare Tunnel connector                                                                |
+| `bugsink`              | 768 MiB                                 | Optional `errors` profile                                                                           |
+| `loki, alloy, grafana` | 1 GiB, 256 MiB, 768 MiB                 | Optional `logs` profile                                                                             |
+| **Total limits**       | **~10.4 GiB** (~13.1 GiB with profiles) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack                               |
 
 Model calls go to Modal, 4 at a time (`IDP_INFERENCE_CONCURRENCY`, matching Modal `MAX_INPUTS`).
 Every container runs with `no-new-privileges:true` (enforced by `check_compose.py`), and all
@@ -547,9 +547,11 @@ Each line has the labels `service` (compose service), `container`, `environment`
 API and worker's JSON, `level`. Traces, metrics and their tools (Tempo, Prometheus) are for local
 development only (docs/LOCAL.md): tracing is off in production.
 
-Grafana also provisions two alert rules from `compose.yaml`: **No good backup in 26 hours** (set
+Grafana also provisions three alert rules from `compose.yaml`: **No good backup in 26 hours** (set
 `BACKUP_ALERT_PAUSED=true` in `.env` on stacks without off-site backups, such as staging) and
-**Error-level log lines** (any `error` or `critical` line in the last 5 minutes). Both notify
+**Error-level log lines** (any `error` or `critical` line in the last 5 minutes), and **A Postgres
+process was killed** (Postgres's own "was terminated by signal" line, for example the kernel's OOM
+killer: Postgres then restarts every session). All three notify
 Grafana's default contact point (**Alerting → Contact points**).
 
 Setting it up (once per stack):
