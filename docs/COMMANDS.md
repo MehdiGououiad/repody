@@ -49,7 +49,7 @@ Which tool owns which rule: [CODE-QUALITY.md](./CODE-QUALITY.md).
 | `bun run architecture:check`               | Import layers for `repody-rules`, Core Spine, IDP and Fraud Shield (import-linter)     |
 | `bun run lint:services`                    | ruff + import-linter for `repody-common`, `repody-rules`, Core, IDP, Fraud, benchmarks |
 | `bun run typecheck:services`               | pyright for `repody-common`, `repody-rules`, Core, IDP, Fraud, benchmarks              |
-| `bun run codegen:core`                     | Regenerate Core's OpenAPI document, catalog, types and web client (ADR 016)            |
+| `bun run codegen:core`                     | Regenerate Core's OpenAPI document, catalog and web client (ADR 016)                   |
 
 Which one for which change:
 

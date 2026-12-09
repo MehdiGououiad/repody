@@ -219,7 +219,7 @@ jobs:
           args: --offline --include-fragments --no-progress "*.md" "docs/**/*.md" "deploy/**/*.md" "e2e/**/*.md"
           fail: true
       - name: Generate the Core client (ADR 016)
-        run: bun run codegen:core:types && bun run codegen:core:client
+        run: bun run codegen:core:client
       - name: Core client drift check
         run: git diff --exit-code lib/api/generated && test -z "$(git status --porcelain lib/api/generated)"
       - name: Typecheck (TypeScript 7, the check script)

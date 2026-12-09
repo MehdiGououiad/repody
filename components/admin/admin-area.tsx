@@ -11,7 +11,7 @@ import { Section } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ADMIN_QUERY, coreAdmin } from "@/lib/api/core-admin";
-import type { components } from "@/lib/api/generated/core-schema";
+import type { AuditEventResponse } from "@/lib/api/generated/core/model";
 import { errorMessage } from "@/lib/query/get-query-client";
 
 const EVENT_LABELS = {
@@ -119,7 +119,7 @@ export function EventsSection({ account }: { account?: string }) {
   );
 }
 
-function EventRow({ event }: { event: components["schemas"]["AuditEventResponse"] }) {
+function EventRow({ event }: { event: AuditEventResponse }) {
   const t = useTranslations("admin");
   const format = useFormatter();
   const label = EVENT_LABELS[event.action as keyof typeof EVENT_LABELS];
