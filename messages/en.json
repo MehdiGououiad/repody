@@ -67,7 +67,8 @@
     "deploying": "Deploying…",
     "saveFailed": "Could not save workflow",
     "deleteWarning": "This action cannot be undone.",
-    "confirm": "Confirm"
+    "confirm": "Confirm",
+    "forbidden": "Your role does not allow this. Ask an admin if you need access."
   },
   "workflows": {
     "builder": {
@@ -922,6 +923,7 @@
     "checkpointOpened": "Four-Eyes approval checkpoint opened.",
     "noCheckpointTitle": "No Four-Eyes checkpoint attached",
     "noCheckpoint": "Open an approval checkpoint to enable Maker field overrides and independent Checker sign-off.",
+    "noCheckpointReadOnly": "No approval checkpoint yet. A Maker opens one when the case needs review.",
     "fourEyesTitle": "Four-Eyes Approval Gate",
     "payloadHash": "Payload SHA-256",
     "copyHash": "Copy SHA-256 hash",

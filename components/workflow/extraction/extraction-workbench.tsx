@@ -145,7 +145,7 @@ export function ExtractionWorkbench({
   const active = documents.find((d) => d.id === activeId) ?? documents[0];
   const activeIndex = documents.indexOf(active);
   const wide = useMediaQuery("(min-width: 1024px)");
-  const canEdit = useCan("workflow:write");
+  const canEdit = useCan("case:write");
 
   if (!active) return null;
   const updateDoc = (patch: Partial<DocumentDef>) =>

@@ -4,12 +4,12 @@
  * Repody Core
  * OpenAPI spec version: 0.1.0
  */
+import type { Permission } from './permission';
 
 /**
- * Authenticated caller and platform capabilities in Core.
+ * Authenticated caller and what Core lets them do (the web app shows only those actions).
  */
 export interface ActorResponse {
   subject: string;
-  can_edit_workflows: boolean;
-  can_manage_clients: boolean;
+  permissions: Permission[];
 }

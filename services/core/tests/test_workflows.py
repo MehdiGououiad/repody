@@ -96,7 +96,7 @@ async def test_workflow_lifecycle_preserves_published_history_and_tenant_scope(
     url = "/v1/workflows"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         actor = await client.get("/v1/platform/me")
-        assert actor.json()["can_edit_workflows"] is True
+        assert "case:write" in actor.json()["permissions"]
         rule_check = await client.post(
             f"{url}/check-rules",
             json={

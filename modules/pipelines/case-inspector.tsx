@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
+import { useCan } from "@/components/auth/access-context";
 import { Crumb, Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -50,6 +51,7 @@ import {
   statusToneClass,
 } from "./helpers";
 import type { ApprovalTask, AuditChainVerification, AuditEventRecord, CaseRecord } from "./types";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
 function auditEventTone(action: string): "neutral" | "pass" | "warn" | "fail" {
   if (action.includes("approved") || action.includes("completed")) return "pass";
@@ -187,6 +189,7 @@ export function CaseInspector({
   oidcEnabled: boolean;
 }) {
   const t = useTranslations("cases");
+  const errorMessage = useErrorMessage();
   const locale = useLocale();
   const queryClient = useQueryClient();
   const isDesktop = useMediaQuery("(min-width: 1024px)");
@@ -195,6 +198,8 @@ export function CaseInspector({
   const [leftTab, setLeftTab] = useState<"payload" | "audit">("payload");
   const [rawJsonOpen, setRawJsonOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const canOpenCheckpoint = useCan("approval:make");
+  const canVerifyChain = useCan("audit:verify");
   const [verifying, setVerifying] = useState(false);
   const [chainStatus, setChainStatus] = useState<AuditChainVerification | null>(null);
   const [selectedOverrideField, setSelectedOverrideField] = useState<{
@@ -262,7 +267,7 @@ export function CaseInspector({
       handleApprovalUpdated(fetched);
       toast.success(t("checkpointOpened"));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("actionFailed"));
+      toast.error(errorMessage(err, t("actionFailed")));
     } finally {
       setCreating(false);
     }
@@ -279,7 +284,7 @@ export function CaseInspector({
         toast.error(t("auditChainBroken", { id: result.first_broken_id ?? "unknown" }));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("verifyFailed"));
+      toast.error(errorMessage(err, t("verifyFailed")));
     } finally {
       setVerifying(false);
     }
@@ -481,31 +486,37 @@ export function CaseInspector({
             {failedPipeline.error}
           </p>
         ) : null}
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={creating}
-          onClick={() => void handleOpenCheckpoint()}
-        >
-          <ShieldCheck className="size-3.5" aria-hidden />
-          <span>{t("openCheckpoint")}</span>
-        </Button>
+        {canOpenCheckpoint ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={creating}
+            onClick={() => void handleOpenCheckpoint()}
+          >
+            <ShieldCheck className="size-3.5" aria-hidden />
+            <span>{t("openCheckpoint")}</span>
+          </Button>
+        ) : null}
       </div>
     );
   } else {
     rightPane = (
       <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
         <p className="max-w-sm text-[13px] font-medium text-ink">{t("noCheckpointTitle")}</p>
-        <p className="max-w-sm text-xs text-ink-3">{t("noCheckpoint")}</p>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={creating}
-          onClick={() => void handleOpenCheckpoint()}
-        >
-          <ShieldCheck className="size-3.5" aria-hidden />
-          <span>{t("openCheckpoint")}</span>
-        </Button>
+        <p className="max-w-sm text-xs text-ink-3">
+          {t(canOpenCheckpoint ? "noCheckpoint" : "noCheckpointReadOnly")}
+        </p>
+        {canOpenCheckpoint ? (
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={creating}
+            onClick={() => void handleOpenCheckpoint()}
+          >
+            <ShieldCheck className="size-3.5" aria-hidden />
+            <span>{t("openCheckpoint")}</span>
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -529,16 +540,18 @@ export function CaseInspector({
       }
       actions={
         <>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={verifying}
-            onClick={() => void handleVerifyChain()}
-          >
-            <ShieldCheck className="size-3.5 text-pass-ink" aria-hidden />
-            <span>{t("verifyAuditChain")}</span>
-          </Button>
-          {!approval && !waitingForPipeline ? (
+          {canVerifyChain ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={verifying}
+              onClick={() => void handleVerifyChain()}
+            >
+              <ShieldCheck className="size-3.5 text-pass-ink" aria-hidden />
+              <span>{t("verifyAuditChain")}</span>
+            </Button>
+          ) : null}
+          {canOpenCheckpoint && !approval && !waitingForPipeline ? (
             <Button
               variant="primary"
               size="sm"

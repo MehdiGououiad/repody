@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api/api-error";
 import { getCreditUsage } from "@/lib/api/generated/core/credits/credits";
 import { getActor } from "@/lib/api/generated/core/platform/platform";
 import { verifySession } from "@/lib/auth/dal";
-import type { Access, AccessCredits, Actor, Permission } from "@/lib/types";
+import type { Access, AccessCredits, Actor } from "@/lib/types";
 
 const LOW_BALANCE_THRESHOLD = 20;
 
@@ -51,7 +51,7 @@ export const fetchCoreActor = cache(async (): Promise<Actor | null> => {
 /** Current tenant's credit balance (`GET /v1/credits/usage`), null for unscoped/platform admins. */
 export const fetchCoreCredits = cache(async (): Promise<AccessCredits | null> => {
   const actor = await fetchCoreActor();
-  if (!actor || actor.can_manage_clients) return null;
+  if (!actor || actor.permissions.includes("clients:manage")) return null;
   try {
     const usage = await readOrNull(
       getCreditUsage({ limit: 1, offset: 0 }, await coreServerRequest()),
@@ -78,20 +78,13 @@ export const fetchCoreAccess = cache(async (): Promise<Access> => {
   if (!actor) {
     return { subject: null, permissions: [], credits: null };
   }
-  const permissions: Permission[] = ["workflow:read"];
-  if (actor.can_edit_workflows) permissions.push("workflow:write");
-  if (actor.can_manage_clients) permissions.push("clients:manage");
-  return {
-    subject: actor.subject,
-    permissions,
-    credits,
-  };
+  return { subject: actor.subject, permissions: actor.permissions, credits };
 });
 
 export async function requireCoreAdmin(): Promise<void> {
   // Not fetchCoreActor: a Core outage (5xx) must reach error.tsx, not /unauthorized.
   const actor = await readOrNull(getActor(await coreServerRequest()));
-  if (!actor?.can_manage_clients) {
+  if (!actor?.permissions.includes("clients:manage")) {
     redirect("/unauthorized");
   }
 }

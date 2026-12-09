@@ -144,6 +144,7 @@ export * from './listTenantsParams';
 export * from './listWorkflowsParams';
 export * from './literalValue';
 export * from './makerSubmitRequest';
+export * from './permission';
 export * from './pipelineRunResponse';
 export * from './pipelineRunResponseKind';
 export * from './pipelineRunResponseStatus';

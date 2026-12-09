@@ -14,6 +14,7 @@ import { ResizableGroup, ResizableHandle, ResizablePanel } from "@/components/ui
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { Tooltip } from "@/components/ui/tooltip";
 import { getListFraudAnalysesQueryKey } from "@/lib/api/generated/core/fraud/fraud";
+import { useCan } from "@/components/auth/access-context";
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { cn } from "@/lib/utils";
@@ -32,10 +33,14 @@ export function FraudWorkbench({ analysis }: { analysis: FraudAnalysis }) {
   const findings = analysis.findings ?? [];
   const generatedArtifacts = analysis.generated_artifacts ?? [];
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const canCreate = useCan("case:write");
   const [selectedFinding, setSelectedFinding] = useState<FraudFinding | null>(findings[0] ?? null);
 
   useShortcut("escape", () => router.push("/fraud"), { description: t("title") });
-  useShortcut("c", () => setDrawerOpen(true), { description: t("newScan") });
+  useShortcut("c", () => setDrawerOpen(true), {
+    description: t("newScan"),
+    when: () => canCreate,
+  });
 
   const displayTitle = formatSourceLabel(analysis.source_filenames, shortAnalysisId(analysis.id));
 
@@ -85,11 +90,13 @@ export function FraudWorkbench({ analysis }: { analysis: FraudAnalysis }) {
               {copied ? <Check className="text-pass" aria-hidden /> : <Link2 aria-hidden />}
             </Button>
           </Tooltip>
-          <Button type="button" variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
-            <Plus aria-hidden />
-            <span className="max-sm:sr-only">{t("newScan")}</span>
-            <Kbd className="max-sm:hidden">C</Kbd>
-          </Button>
+          {canCreate ? (
+            <Button type="button" variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
+              <Plus aria-hidden />
+              <span className="max-sm:sr-only">{t("newScan")}</span>
+              <Kbd className="max-sm:hidden">C</Kbd>
+            </Button>
+          ) : null}
         </div>
       }
       bleed

@@ -83,10 +83,14 @@ export function CommandPalette() {
   const hasCore = useHasCore();
   const showSwitcher = useShowModuleSwitcher();
   const [open, setOpen] = useState(false);
-  const canWriteWorkflow = useCan("workflow:write");
-  const canReadWorkflows = useCan("workflow:read");
+  const canCreate = useCan("case:write");
+  const canReadWorkflows = useCan("case:read");
   const canManageClients = useCan("clients:manage");
-  const canCreateWorkflow = hasIdp && canWriteWorkflow;
+  const canVerifyChain = useCan("audit:verify");
+  const canCreateWorkflow = hasIdp && canCreate;
+  const canCreateScan = hasFraud && canCreate;
+  const canCreatePipeline = hasCore && canCreate;
+  const canVerify = hasCore && canVerifyChain;
 
   const navItems = ALL_NAV_ITEMS.filter((entry) => {
     if (entry.href === "/hub" && !showSwitcher) return false;
@@ -106,7 +110,7 @@ export function CommandPalette() {
   const fraudAnalyses = useRecentFraudAnalyses(open && hasFraud, 6).data?.items ?? [];
   const recentCases = useRecentCases(open && hasCore, 6).data?.items ?? [];
 
-  const hasActions = canCreateWorkflow || hasFraud || hasCore;
+  const hasActions = canCreateWorkflow || canCreateScan || canCreatePipeline || canVerify;
 
   async function runVerifyAuditChain() {
     try {
@@ -171,7 +175,7 @@ export function CommandPalette() {
                     <span className="ms-auto text-xs text-ink-3">C</span>
                   </CommandItem>
                 ) : null}
-                {hasFraud ? (
+                {canCreateScan ? (
                   <CommandItem
                     value="new-scan"
                     keywords={[tNav("newScan"), tNav("fraud")]}
@@ -183,7 +187,7 @@ export function CommandPalette() {
                     {tNav("newScan")}
                   </CommandItem>
                 ) : null}
-                {hasCore ? (
+                {canCreatePipeline ? (
                   <CommandItem
                     value="new-pipeline"
                     keywords={[tNav("newPipeline"), tNav("cases")]}
@@ -195,7 +199,7 @@ export function CommandPalette() {
                     {tNav("newPipeline")}
                   </CommandItem>
                 ) : null}
-                {hasCore && canManageClients ? (
+                {canVerify ? (
                   <CommandItem
                     value="verify-audit-chain"
                     keywords={[tWorkspaces("hubLive.verifyChain"), "sha256", "audit"]}

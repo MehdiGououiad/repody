@@ -67,7 +67,8 @@
     "deploying": "Déploiement…",
     "saveFailed": "Impossible d'enregistrer le workflow",
     "deleteWarning": "Cette action est irréversible.",
-    "confirm": "Confirmer"
+    "confirm": "Confirmer",
+    "forbidden": "Votre rôle ne permet pas cette action. Demandez l'accès à un administrateur si besoin."
   },
   "workflows": {
     "builder": {
@@ -922,6 +923,7 @@
     "checkpointOpened": "Point de contrôle Quatre-Yeux ouvert.",
     "noCheckpointTitle": "Aucun point de contrôle Quatre-Yeux",
     "noCheckpoint": "Ouvrez un point d'approbation pour activer les corrections Maker et la validation indépendante Checker.",
+    "noCheckpointReadOnly": "Aucun point d'approbation pour l'instant. Un Maker en ouvre un quand le dossier doit être revu.",
     "fourEyesTitle": "Porte d'approbation Quatre-Yeux",
     "payloadHash": "SHA-256 de la charge",
     "copyHash": "Copier le hash SHA-256",

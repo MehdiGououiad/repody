@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from repody_common.entitlements import LicenseStatus, ModuleId
 from repody_common.models import ApiModel
+from repody_core.domain.identity import Permission
 
 
 class AuditEventResponse(ApiModel):
@@ -49,11 +50,10 @@ class PlatformModulesResponse(ApiModel):
 
 
 class ActorResponse(ApiModel):
-    """Authenticated caller and platform capabilities in Core."""
+    """Authenticated caller and what Core lets them do (the web app shows only those actions)."""
 
     subject: str
-    can_edit_workflows: bool = False
-    can_manage_clients: bool = False
+    permissions: list[Permission]
 
 
 class PlatformCounts(ApiModel):

@@ -54,16 +54,17 @@ export function GlobalShortcuts() {
   const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
   const showSwitcher = useShowModuleSwitcher();
-  const canCreateWorkflow = useCan("workflow:write");
+  const canCreate = useCan("case:write");
   const activeWorkspace = resolveActiveWorkspace(pathname, entitlements);
   const [listed, setListed] = useState<ReturnType<typeof shortcuts.list>>([]);
 
-  const createAction =
-    activeWorkspace === "fraud" && hasFraud
+  const createAction = !canCreate
+    ? null
+    : activeWorkspace === "fraud" && hasFraud
       ? { href: "/fraud?new=1", label: tNav("newScan") }
       : (activeWorkspace === "cases" || activeWorkspace === "hub") && hasCore
         ? { href: "/cases?new=1", label: tNav("newPipeline") }
-        : hasIdp && canCreateWorkflow
+        : hasIdp
           ? { href: "/workflows/new", label: tNav("newWorkflow") }
           : null;
 

@@ -10,6 +10,7 @@ import type {
   DocumentDefOutput,
   FieldRef as CoreFieldRef,
   LiteralValue as CoreLiteralValue,
+  Permission as CorePermission,
   RuleOutput,
   SchemaFieldOutput,
   TemplateTypeInfo,
@@ -74,7 +75,7 @@ export type TemplateTypeGroup = TemplateTypeInfo["group"];
 
 // Platform access and credits (derived from Core `/v1/platform/me` and `/v1/credits/usage`)
 export type Actor = ActorResponse;
-export type Permission = "workflow:read" | "workflow:write" | "clients:manage";
+export type Permission = CorePermission;
 export type AccessCredits = {
   accountId: string | null;
   balance: number;

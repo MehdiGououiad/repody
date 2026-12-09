@@ -14,7 +14,7 @@ from repody_core.app.ports import (
     PipelineDispatcher,
     TokenVerifier,
 )
-from repody_core.domain.identity import DEV_USER, CoreUser
+from repody_core.domain.identity import DEV_USER, CoreUser, Permission
 from repody_core.settings import get_settings
 
 bearer = HTTPBearer(auto_error=False, description="Keycloak access token")
@@ -100,7 +100,7 @@ def get_health_probe() -> HealthProbe:
 HealthProbeDep = Annotated[HealthProbe, Depends(get_health_probe)]
 
 
-def require(permission: str):
+def require(permission: Permission):
     """Enforce an RBAC permission on the route."""
 
     def dependency(user: OptionalUser) -> CoreUser:
