@@ -150,7 +150,7 @@ jobs:
           uv run --no-sync --no-build ruff check
       - name: Typecheck (pyright)
         run: |
-          uv run --no-sync --no-build pyright benchmarks/fraud
+          uv run --no-sync --no-build pyright benchmarks/fraud benchmarks/corpus
           uv run --no-sync --no-build pyright -p packages/repody-common
           uv run --no-sync --no-build pyright -p packages/repody-rules
           uv run --no-sync --no-build pyright -p services/core
@@ -168,7 +168,7 @@ jobs:
           git diff --exit-code lib/api/core-openapi.json lib/api/catalog.json
       - name: Pytest (repody-common, repody-rules, repody-core, repody-fraud, repody-idp)
         run: |
-          uv run --no-sync --no-build pytest -q --tb=short benchmarks/fraud
+          uv run --no-sync --no-build pytest -q --tb=short benchmarks/fraud benchmarks/corpus
           uv run --no-sync --no-build --directory packages/repody-common pytest -q --tb=short
           uv run --no-sync --no-build --directory packages/repody-rules pytest -q --tb=short
           REPODY_TEST_POSTGRES_URL=postgresql+asyncpg://repody@localhost:5432/postgres \
