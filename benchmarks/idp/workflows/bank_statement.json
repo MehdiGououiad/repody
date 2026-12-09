@@ -1,0 +1,97 @@
+{
+  "name": "Test plan: bank statement",
+  "definition": {
+    "documents": [
+      {
+        "id": "doc-statement",
+        "documentType": "Bank statement",
+        "notes": "A bank statement (relevé de compte, كشف الحساب), possibly several pages.",
+        "schema": [
+          {
+            "id": "f-bank",
+            "name": "bank_name",
+            "templateType": "verbatim-string",
+            "description": "The bank's name"
+          },
+          {
+            "id": "f-holder",
+            "name": "account_holder",
+            "templateType": "verbatim-string",
+            "description": "The account holder's name"
+          },
+          {
+            "id": "f-iban",
+            "name": "iban",
+            "templateType": "iban",
+            "description": "The account IBAN"
+          },
+          {
+            "id": "f-start",
+            "name": "period_start",
+            "templateType": "date",
+            "description": "First day of the statement period"
+          },
+          {
+            "id": "f-end",
+            "name": "period_end",
+            "templateType": "date",
+            "description": "Last day of the statement period"
+          },
+          {
+            "id": "f-opening",
+            "name": "opening_balance",
+            "templateType": "number",
+            "description": "Balance at the start of the period"
+          },
+          {
+            "id": "f-closing",
+            "name": "closing_balance",
+            "templateType": "number",
+            "description": "Balance at the end of the period"
+          },
+          {
+            "id": "f-debits",
+            "name": "total_debits",
+            "templateType": "number",
+            "description": "Sum of all debits in the period"
+          },
+          {
+            "id": "f-credits",
+            "name": "total_credits",
+            "templateType": "number",
+            "description": "Sum of all credits in the period"
+          }
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-balance",
+        "name": "Closing = opening + credits - debits",
+        "severity": "flag",
+        "tolerance": { "abs": "0.005" },
+        "conditions": [
+          {
+            "left": { "kind": "field", "field": "closing_balance" },
+            "operator": "==",
+            "right": {
+              "kind": "calc",
+              "op": "-",
+              "args": [
+                {
+                  "kind": "calc",
+                  "op": "+",
+                  "args": [
+                    { "kind": "field", "field": "opening_balance" },
+                    { "kind": "field", "field": "total_credits" }
+                  ]
+                },
+                { "kind": "field", "field": "total_debits" }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

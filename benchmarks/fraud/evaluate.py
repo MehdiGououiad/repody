@@ -2,6 +2,7 @@
 """Evaluate Fraud Shield decisions through Core's Fraud scan API (ADR 014)."""
 
 import argparse
+import contextlib
 import hashlib
 import json
 import mimetypes
@@ -62,10 +63,16 @@ class Corpus(BaseModel):
                 raise ValueError(f"Sample {sample.id} duplicates bytes from another partition.")
 
 
+class Finding(BaseModel):
+    code: str
+    severity: str
+
+
 class Report(BaseModel):
     decision_band: Decision
     policy_version: str | None
     risk_score: int
+    findings: list[Finding] = Field(default_factory=list)
 
 
 class Observation(BaseModel):
@@ -77,7 +84,36 @@ class Observation(BaseModel):
     decision: Decision | Literal["unscored"]
     policy_version: str | None = None
     risk_score: int | None = None
+    codes: list[str] = Field(default_factory=list)
+    expected_codes: list[str] = Field(default_factory=list)
+    seconds: float | None = None
     error: str | None = None
+
+
+class ClientCredentials(httpx.Auth):
+    """An OAuth client-credentials token, fetched again when the API answers 401."""
+
+    def __init__(self, token_url: str, client_id: str, client_secret: str) -> None:
+        self._form = {
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": client_secret,
+        }
+        self._token_url = token_url
+        self._token = self._fetch()
+
+    def _fetch(self) -> str:
+        response = httpx.post(self._token_url, data=self._form, timeout=15)
+        response.raise_for_status()
+        return response.json()["access_token"]
+
+    def auth_flow(self, request: httpx.Request):
+        request.headers["Authorization"] = f"Bearer {self._token}"
+        response = yield request
+        if response.status_code == 401:
+            self._token = self._fetch()
+            request.headers["Authorization"] = f"Bearer {self._token}"
+            yield request
 
 
 class ScanError(ValueError):
@@ -100,12 +136,16 @@ def checked(response: httpx.Response, expected: int) -> Any:
     return response.json()
 
 
+RATE_LIMIT_WAITS = 65
+
+
 def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout: float) -> Report:
     path = sample_path(root, sample)
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    with path.open("rb") as document:
-        accepted = checked(
-            client.post(
+
+    def submit() -> httpx.Response:
+        with path.open("rb") as document:
+            return client.post(
                 "scans",
                 headers={"Idempotency-Key": f"{run_id}-{sample.id}"},
                 data={
@@ -115,9 +155,19 @@ def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout:
                     "case_id": f"eval-{run_id}-{sample.group}",
                 },
                 files={"files": ("specimen" + path.suffix, document, mime)},
-            ),
-            202,
-        )
+            )
+
+    response = submit()
+    # The account's hourly scan limit: wait for the window to move (the API sends no
+    # Retry-After), up to RATE_LIMIT_WAITS minutes.
+    for _ in range(RATE_LIMIT_WAITS):
+        if response.status_code != 429:
+            break
+        # Said aloud: these waits count in the sample's seconds, which are then not scan time.
+        print(f"{sample.id}: hourly scan limit reached; waiting a minute", file=sys.stderr)
+        time.sleep(60)
+        response = submit()
+    accepted = checked(response, 202)
 
     job = ScanJob.model_validate(accepted)
     job_url = f"scans/{job.id}"
@@ -130,7 +180,14 @@ def scan(client: httpx.Client, root: Path, sample: Sample, run_id: str, timeout:
 
     if job.status not in {"done", "waiting_approval"} or not job.analysis_id:
         raise ScanError(f"Scan ended with status {job.status}.")
-    return Report.model_validate(checked(client.get(f"analyses/{job.analysis_id}"), 200))
+    report = Report.model_validate(checked(client.get(f"analyses/{job.analysis_id}"), 200))
+    if job.status == "waiting_approval":
+        # A run waiting on a reviewer counts as running against the account's pipeline
+        # concurrency, so four of them stop the account; close it, as a reviewer would.
+        # Housekeeping only: the verdict is already read.
+        with contextlib.suppress(httpx.HTTPError):
+            client.post(client.base_url.join(f"../pipelines/{job.id}/cancel"))
+    return report
 
 
 def summarize(rows: list[Observation]) -> dict[str, Any]:
@@ -159,6 +216,18 @@ def summarize(rows: list[Observation]) -> dict[str, Any]:
     }
 
 
+def code_counts(rows: list[Observation]) -> dict[str, Any]:
+    """How often each finding fired per label, and how often each expected code was found."""
+    fired = {
+        label: dict(Counter(code for row in rows if row.label == label for code in row.codes))
+        for label in ("genuine", "fraud")
+    }
+    expected = Counter(code for row in rows for code in row.expected_codes)
+    found = Counter(code for row in rows for code in row.expected_codes if code in row.codes)
+    recall = {code: {"found": found[code], "expected": total} for code, total in expected.items()}
+    return {"fired": fired, "expected_found": recall}
+
+
 def evaluate(
     client: httpx.Client,
     corpus: Corpus,
@@ -173,8 +242,9 @@ def evaluate(
         if sample.partition != partition:
             continue
         dimensions = sample.model_dump(
-            include={"id", "label", "document_type", "locale", "variant"}
+            include={"id", "label", "document_type", "locale", "variant", "expected_codes"}
         )
+        started = time.monotonic()
         try:
             report = scan(client, root, sample, run_id, timeout)
         except (httpx.HTTPError, TimeoutError, ValueError) as exc:
@@ -188,11 +258,35 @@ def evaluate(
                 decision=report.decision_band,
                 policy_version=report.policy_version,
                 risk_score=report.risk_score,
+                codes=sorted({finding.code for finding in report.findings}),
+                seconds=round(time.monotonic() - started, 2),
             )
         )
     if not observations:
         raise ValueError(f"No documents in the {partition} partition.")
     return observations
+
+
+def _auth() -> httpx.Auth | None:
+    """A tester token: client credentials when `REPODY_OIDC_TOKEN_URL` is set, else a fixed token."""
+    if token_url := os.environ.get("REPODY_OIDC_TOKEN_URL"):
+        return ClientCredentials(
+            token_url,
+            os.environ.get("REPODY_OIDC_CLIENT_ID", "repody-tester"),
+            os.environ["REPODY_OIDC_CLIENT_SECRET"],
+        )
+    if token := os.environ.get("REPODY_FRAUD_BENCHMARK_TOKEN"):
+        return _Bearer(token)
+    return None
+
+
+class _Bearer(httpx.Auth):
+    def __init__(self, token: str) -> None:
+        self._token = token
+
+    def auth_flow(self, request: httpx.Request):
+        request.headers["Authorization"] = f"Bearer {self._token}"
+        yield request
 
 
 def main() -> int:
@@ -209,10 +303,8 @@ def main() -> int:
     raw = manifest.read_bytes()
     corpus = Corpus.model_validate_json(raw)
     corpus.validate_partitions(manifest.parent)
-    token = os.environ.get("REPODY_FRAUD_BENCHMARK_TOKEN")
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
     with httpx.Client(
-        base_url=args.api_base.rstrip("/") + "/", timeout=45, trust_env=False, headers=headers
+        base_url=args.api_base.rstrip("/") + "/", timeout=45, trust_env=False, auth=_auth()
     ) as client:
         rows = evaluate(client, corpus, manifest.parent, args.partition, timeout=args.timeout)
     slices = {
@@ -227,6 +319,7 @@ def main() -> int:
         "manifest_sha256": hashlib.sha256(raw).hexdigest(),
         "partition": args.partition,
         "overall": summarize(rows),
+        "codes": code_counts(rows),
         "slices": slices,
         "samples": [row.model_dump() for row in rows],
     }

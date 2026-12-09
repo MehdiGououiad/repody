@@ -49,7 +49,12 @@ def _sample(**overrides: Any) -> Any:
 def test_scan_reads_the_report_while_review_is_pending(tmp_path: Path) -> None:
     (tmp_path / "a.pdf").write_bytes(b"sample")
 
+    cancelled: list[str] = []
+
     def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/cancel"):
+            cancelled.append(request.url.path)
+            return httpx.Response(200, json={"id": "scan-1", "status": "cancelled"})
         if request.method == "POST":
             return httpx.Response(202, json={"id": "scan-1", "status": "queued"})
         if request.url.path.endswith("/scans/scan-1"):
@@ -68,9 +73,13 @@ def test_scan_reads_the_report_while_review_is_pending(tmp_path: Path) -> None:
             },
         )
 
-    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(respond)) as client:
+    with httpx.Client(
+        base_url="http://test/v1/fraud/", transport=httpx.MockTransport(respond)
+    ) as client:
         report = evaluate_mod.scan(client, tmp_path, _sample(), "fixture", 2)
     assert report.decision_band == "four_eyes_review"
+    # the pending review is closed so it does not hold one of the account's pipeline slots
+    assert cancelled == ["/v1/pipelines/scan-1/cancel"]
 
 
 def test_smoke_corpus_is_deterministic_passes_validation_and_hits_expected_codes(
