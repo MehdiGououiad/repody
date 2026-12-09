@@ -102,6 +102,7 @@ describe("status mapping and worklist filtering", () => {
     expect(caseStatusToGlyph("in_progress")).toBe("running");
     expect(caseStatusToGlyph("waiting_maker")).toBe("waiting");
     expect(caseStatusToGlyph("open")).toBe("waiting");
+    expect(caseStatusToGlyph("cancelled")).toBe("skipped");
 
     expect(statusToneClass("approved")).toContain("bg-pass-wash");
     expect(statusToneClass("rejected")).toContain("bg-fail-wash");

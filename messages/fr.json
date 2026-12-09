@@ -980,7 +980,8 @@
       "returned_to_maker": "Renvoyé au Maker",
       "approved": "Approuvé",
       "rejected": "Rejeté",
-      "failed": "Échec"
+      "failed": "Échec",
+      "cancelled": "Annulé"
     },
     "pipelineReviewPending": "Le pipeline ouvrira une approbation lorsqu'une étape nécessitera une revue."
   }

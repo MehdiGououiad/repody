@@ -2598,7 +2598,8 @@
                     "waiting_checker",
                     "approved",
                     "rejected",
-                    "returned_to_maker"
+                    "returned_to_maker",
+                    "cancelled"
                   ],
                   "type": "string"
                 },
@@ -3810,7 +3811,8 @@
               "waiting_checker",
               "approved",
               "rejected",
-              "returned_to_maker"
+              "returned_to_maker",
+              "cancelled"
             ],
             "title": "Status"
           },
@@ -4881,7 +4883,8 @@
                   "waiting_checker",
                   "approved",
                   "rejected",
-                  "returned_to_maker"
+                  "returned_to_maker",
+                  "cancelled"
                 ]
               },
               {

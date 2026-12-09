@@ -15,7 +15,14 @@ from repody_core.domain.errors import (
     DuplicatePipelineSubmissionError,
     NotFoundError,
 )
-from repody_core.infra.models import Artifact, Case, PipelineRun, PipelineStageResult
+from repody_core.domain.lifecycle import OPEN_APPROVAL_STATES
+from repody_core.infra.models import (
+    ApprovalTask,
+    Artifact,
+    Case,
+    PipelineRun,
+    PipelineStageResult,
+)
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.infra.repos.credits import CreditsRepo
 from repody_core.schemas.cases import CaseStatus, PipelineStatus
@@ -292,6 +299,7 @@ class PipelinesRepo:
             run.finished_at = now
             run.dispatch_input = None
             await self._credits.finish_credit_reservations(run)
+            await self._close_open_approval(run, now)
 
         parent_case = await self._session.get(Case, run.case_id)
         if parent_case is not None:
@@ -304,9 +312,35 @@ class PipelinesRepo:
                 next_case_status = "rejected"
             elif status == "failed":
                 next_case_status = "failed"
+            elif status == "cancelled" and parent_case.status in (
+                "in_progress",
+                "waiting_maker",
+                "waiting_checker",
+            ):
+                next_case_status = "open"  # nothing runs on it any more: it can be run again
             if next_case_status is not None:
                 parent_case.status = next_case_status
                 parent_case.updated_at = now
+
+    async def _close_open_approval(self, run: PipelineRun, now: datetime) -> None:
+        """A run that ends without its review decided closes that review: nobody can sign it later."""
+        if run.latest_approval_id is None:
+            return
+        task = await self._session.get(
+            ApprovalTask, run.latest_approval_id, with_for_update=True, populate_existing=True
+        )
+        if task is None or task.status not in OPEN_APPROVAL_STATES:
+            return
+        task.status = "cancelled"
+        task.updated_at = now
+        await self._audit.append(
+            actor_sub="system:pipeline",
+            account_id=run.account_id,
+            module="core",
+            action="approval.cancelled",
+            resource_id=task.id,
+            detail={"case_id": task.case_id, "pipeline_id": run.id, "pipeline_status": run.status},
+        )
 
     async def record_stage_result(
         self,
