@@ -65,7 +65,7 @@ admin). Stop with `bun run platform stop`.
 
 ## Stack
 
-- **Frontend:** Next.js 16 (stateless BFF), React 19, `@ui-sdk/react`, Tailwind CSS, TanStack Query, `openapi-fetch`, Better Auth, Bun 1.4.4
+- **Frontend:** Next.js 16 (stateless BFF), React 19, `@ui-sdk/react`, Tailwind CSS, TanStack Query, an Orval-generated Core client, Better Auth, Bun 1.4.4
 - **Control plane & workers:** Python 3.14, FastAPI, SQLAlchemy 2, asyncpg, Alembic, Pydantic v2, `repody-common`, `repody-rules`
 - **Orchestration:** [Hatchet v1](https://hatchet.run) (durable workflows, per-account round-robin concurrency, retries, crons)
 - **Data & auth:** Single Postgres 19 cluster (`FORCE ROW LEVEL SECURITY` + `NOBYPASSRLS`), S3-compatible storage (SeaweedFS / R2), Keycloak 26 OIDC

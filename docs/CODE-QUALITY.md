@@ -77,14 +77,14 @@ Dependencies point inward across all 4 Python packages/services (`services/core`
 - **Suppressions must explain themselves.** Every `oxlint-disable-next-line`,
   `# noqa` and `# pyright:` comment states why the rule does not apply.
 
-| Area       | Expected shape                                                                               | Review signal                                                                  |
-| ---------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Pipelines  | Durable Hatchet orchestration in `services/core/src/repody_core/worker.py` & `app/pipelines` | Zero direct DB/S3/rules I/O in durable workflow body; conditional status moves |
-| Rules      | Typed `Condition` models evaluated directly (`packages/repody-rules/src/repody_rules/`)      | Pure Python + Pydantic; zero DB, S3, HTTP, or Hatchet imports                  |
-| HTTP layer | `services/core/src/repody_core/api/` validates auth, schemas, and delegates to `app/`        | Routers never import `infra/` or `sqlalchemy`                                  |
-| Workers    | `services/idp/` and `services/fraud/` are stateless Hatchet pools (`pool=idp`, `pool=fraud`) | Zero database credentials, zero HTTP APIs, bounded memory/sandbox limits       |
-| Deployment | `deploy/helm/` and `deploy/vps/compose.yaml` express runtime modules                         | Docs and env examples match `settings.py` defaults (`deploy/ENV.md`)           |
-| Frontend   | `app/` pages stay thin; feature workspaces live in `modules/`; UI wrappers in `components/`  | UI code uses generated `$core` types (`lib/api/generated/core-schema.d.ts`)    |
+| Area       | Expected shape                                                                               | Review signal                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Pipelines  | Durable Hatchet orchestration in `services/core/src/repody_core/worker.py` & `app/pipelines` | Zero direct DB/S3/rules I/O in durable workflow body; conditional status moves       |
+| Rules      | Typed `Condition` models evaluated directly (`packages/repody-rules/src/repody_rules/`)      | Pure Python + Pydantic; zero DB, S3, HTTP, or Hatchet imports                        |
+| HTTP layer | `services/core/src/repody_core/api/` validates auth, schemas, and delegates to `app/`        | Routers never import `infra/` or `sqlalchemy`                                        |
+| Workers    | `services/idp/` and `services/fraud/` are stateless Hatchet pools (`pool=idp`, `pool=fraud`) | Zero database credentials, zero HTTP APIs, bounded memory/sandbox limits             |
+| Deployment | `deploy/helm/` and `deploy/vps/compose.yaml` express runtime modules                         | Docs and env examples match `settings.py` defaults (`deploy/ENV.md`)                 |
+| Frontend   | `app/` pages stay thin; feature workspaces live in `modules/`; UI wrappers in `components/`  | UI code calls Core through the generated client (`lib/api/generated/core/`, ADR 016) |
 
 ## Smells To Reject In Review
 

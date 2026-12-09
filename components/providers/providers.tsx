@@ -4,7 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
 import { TimeZoneSync } from "@/components/providers/time-zone-sync";
-import { handleUnauthorized } from "@/lib/api/core-client";
+import { handleUnauthorized } from "@/lib/auth/client";
 import { onCoreStatus } from "@/lib/api/core-fetch";
 import { openCredits } from "@/lib/credits/dialog";
 import { getQueryClient } from "@/lib/query/get-query-client";

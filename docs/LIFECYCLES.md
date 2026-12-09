@@ -5,7 +5,7 @@ transitions, and the code allowed to change each one. Decision: [ADR 006](./adr/
 
 **Rule of thumb:** a status changes only through the code named under "Owner". Core Spine owns
 every persisted state, enforces transitions with Postgres CHECK constraints and conditional
-updates, and publishes them as enums in the Core OpenAPI schema (`lib/api/generated/core-schema.d.ts`).
+updates, and publishes them as enums in the Core OpenAPI schema (the generated client's model, `lib/api/generated/core/model/`).
 The frontend holds each async flow as one discriminated union, so a contradictory state cannot be built.
 
 | State machine                             | States                                                                     | Owner                                                                         | Enforced by                                                               |
