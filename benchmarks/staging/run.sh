@@ -22,7 +22,7 @@ main() {
   local host=deploy@repody-vps staging=/home/deploy/repody-staging remote=/home/deploy/repody-testrun
   local here kind corpus harness options name digest run
   here=$(cd "$(dirname "$0")" && pwd)
-  kind=${1:?usage: run.sh fraud|idp|hostile|abuse|cleanup|replay <corpus folder with manifest.json> [harness options]}
+  kind=${1:?usage: run.sh fraud|idp|hostile|abuse|cleanup|replay|races <corpus folder with manifest.json> [harness options]}
   corpus=${2:?corpus folder}
   shift 2
 
@@ -33,6 +33,7 @@ main() {
     abuse) harness=$here/abuse.py; options="--api-base http://core-api:8000/v1" ;;
     cleanup) harness=$here/cleanup.py; options="--api-base http://core-api:8000/v1" ;;
     replay) harness=$here/replay.py; options="--api-base http://core-api:8000/v1" ;;
+    races) harness=$here/races.py; options="--api-base http://core-api:8000/v1" ;;
     *) echo "unknown harness: $kind" >&2; exit 2 ;;
   esac
 
@@ -47,9 +48,9 @@ main() {
   run=$kind-$(date +%s)-$$
   tailscale ssh "$host" "mkdir -p $remote/runs/$run && cat > $remote/runs/$run/harness.py" < "$harness"
   tar -C "$here/../idp/workflows" -cz . | tailscale ssh "$host" "mkdir -p $remote/runs/$run/workflows && tar -C $remote/runs/$run/workflows -xz"
-  tailscale ssh "$host" "cd $staging && docker compose --env-file .env --env-file release.env exec -T -e CREDITS=\${CREDITS:-2000} -e ACCOUNTS=${ACCOUNTS:-client-repody-test} core-api python -" < "$here/top_up.py" >&2
+  tailscale ssh "$host" "cd $staging && docker compose --env-file .env --env-file release.env exec -T -e CREDITS=${CREDITS:-2000} -e ACCOUNTS=${ACCOUNTS:-client-repody-test} core-api python -" < "$here/top_up.py" >&2
 
-  if [[ $kind == idp || $kind == replay ]]; then options+=" --workflows /work/runs/$run/workflows"; fi
+  if [[ $kind == idp || $kind == replay || $kind == races ]]; then options+=" --workflows /work/runs/$run/workflows"; fi
   tailscale ssh "$host" "cd $staging \
     && export REPODY_OIDC_CLIENT_SECRET=\$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-) \
     && export REPODY_TESTER_B_SECRET=\$(cat $remote/.tester-b-secret 2>/dev/null || true) \
