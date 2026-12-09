@@ -211,6 +211,34 @@ async def test_upload_rejects_tiff_and_cleans_s3_on_db_error(
     assert storage.objects == {}
 
 
+async def test_a_run_finished_without_review_completes_its_case(
+    core_store: Any,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Any,
+) -> None:
+    """A case whose run ends with no review to decide reads Completed, and In progress on a rerun."""
+    app = _build_client_app(core_store, core_gateway, entitlement_factory(("fraud",)), core_storage)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        case_res = await client.post(
+            "/v1/cases/with-files",
+            data={"case": "{}"},
+            files=[("files", ("source.pdf", b"%PDF-1.7\n%%EOF\n", "application/pdf"))],
+        )
+        case_id = case_res.json()["id"]
+        pipe_id = (await client.post("/v1/fraud/scans", data={"case_id": case_id})).json()["id"]
+        await core_store.set_pipeline_status(pipe_id, "running")
+        assert (await client.get(f"/v1/cases/{case_id}")).json()["status"] == "in_progress"
+
+        await core_store.set_pipeline_status(pipe_id, "done")
+        assert (await client.get(f"/v1/cases/{case_id}")).json()["status"] == "completed"
+
+        rerun = (await client.post("/v1/fraud/scans", data={"case_id": case_id})).json()["id"]
+        await core_store.set_pipeline_status(rerun, "running")
+        assert (await client.get(f"/v1/cases/{case_id}")).json()["status"] == "in_progress"
+
+
 async def test_cancelling_a_run_closes_its_open_review(
     core_store: Any,
     core_gateway: Any,

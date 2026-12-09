@@ -304,10 +304,13 @@ class PipelinesRepo:
         parent_case = await self._session.get(Case, run.case_id)
         if parent_case is not None:
             next_case_status: CaseStatus | None = None
-            if status == "running" and parent_case.status == "open":
+            if status == "running" and parent_case.status in ("open", "completed"):
                 next_case_status = "in_progress"
             elif status == "waiting_approval" and parent_case.status in ("open", "in_progress"):
                 next_case_status = "waiting_maker"
+            elif status == "done" and parent_case.status == "in_progress":
+                # Finished with no review to decide; a reviewed case keeps its decision.
+                next_case_status = "completed"
             elif status == "rejected":
                 next_case_status = "rejected"
             elif status == "failed":

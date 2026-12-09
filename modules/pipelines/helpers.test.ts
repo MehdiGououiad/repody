@@ -95,6 +95,7 @@ describe("value formatting and override parsing", () => {
 describe("status mapping and worklist filtering", () => {
   test("maps case and approval statuses to glyph and tone classes", () => {
     expect(caseStatusToGlyph("approved")).toBe("passed");
+    expect(caseStatusToGlyph("completed")).toBe("passed");
     expect(caseStatusToGlyph("rejected")).toBe("failed");
     expect(caseStatusToGlyph("failed")).toBe("failed");
     expect(caseStatusToGlyph("waiting_checker")).toBe("warning");

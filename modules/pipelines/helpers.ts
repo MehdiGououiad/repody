@@ -115,6 +115,7 @@ export function caseStatusToGlyph(
 ): PipelineGlyphStatus {
   switch (status) {
     case "approved":
+    case "completed":
       return "passed";
     case "rejected":
     case "failed":
@@ -134,6 +135,7 @@ export function caseStatusToGlyph(
 export function statusToneClass(status: CaseStatus | ApprovalStatus | null | undefined): string {
   switch (status) {
     case "approved":
+    case "completed":
       return "border-pass/40 bg-pass-wash text-pass-ink";
     case "rejected":
     case "failed":
@@ -168,6 +170,7 @@ export function matchesWorklistFilter(
     item.approval_status === "approved" ||
     item.approval_status === "rejected" ||
     item.status === "approved" ||
+    item.status === "completed" ||
     item.status === "rejected" ||
     item.status === "failed"
   );
