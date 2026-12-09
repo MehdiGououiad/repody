@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Repody Fraud Shield — zero-training sovereign document integrity and forensics Hatchet worker"
 requires-python = ">=3.14"
 dependencies = [
-  "repody-common[observability,s3]",
+  "repody-common[hatchet,observability,s3]",
   "pydantic>=2.14.3",
   "pydantic-settings>=2.16.4",
   "hatchet-sdk>=2.0.2,<3",

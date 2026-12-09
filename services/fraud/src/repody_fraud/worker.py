@@ -4,7 +4,6 @@ from collections.abc import AsyncGenerator
 from datetime import timedelta
 
 from hatchet_sdk import (
-    ConcurrencyStrategy,
     Context,
     DesiredWorkerLabel,
     Hatchet,
@@ -18,6 +17,7 @@ from repody_common.contracts import (
     FraudInspectFileInput,
     FraudInspectFileOutput,
 )
+from repody_common.fairness import per_account_concurrency
 from repody_common.observability import setup_observability
 from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_fraud.app.service import FraudService
@@ -45,18 +45,6 @@ def build_inspect_file_workflow(
 ) -> Standalone[FraudInspectFileInput, FraudInspectFileOutput]:
     """Register ``fraud.inspect_file.v1`` (single-file stateless forensic inspection)."""
     settings = get_settings()
-    concurrency = [
-        ConcurrencyStrategy(
-            expression=(
-                "has(input.account_id) && input.account_id != null "
-                "&& input.account_id != '' ? 'account:' + input.account_id : 'system'"
-            ),
-            max_runs=settings.max_runs_per_account,
-            strategy="GROUP_ROUND_ROBIN",
-            name="repody-fraud-per-account",
-            is_tenant_scoped=True,
-        )
-    ]
 
     @client.task(
         name=FRAUD_INSPECT_FILE_TASK,
@@ -67,7 +55,9 @@ def build_inspect_file_workflow(
         backoff_factor=2.0,  # retries after 1s, then 2s: a storage blip clears
         backoff_max=timedelta(seconds=30),
         desired_worker_labels=_FRAUD_POOL,
-        concurrency=concurrency,
+        concurrency=per_account_concurrency(
+            "repody-fraud-per-account", settings.max_runs_per_account
+        ),
     )
     async def inspect_file_task(
         input: FraudInspectFileInput, _ctx: Context

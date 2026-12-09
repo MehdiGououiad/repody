@@ -5,7 +5,6 @@ from datetime import timedelta
 
 import structlog
 from hatchet_sdk import (
-    ConcurrencyStrategy,
     Context,
     DesiredWorkerLabel,
     Hatchet,
@@ -20,6 +19,7 @@ from repody_common.contracts import (
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
+from repody_common.fairness import account_group, per_account_concurrency
 from repody_common.observability import setup_observability
 from repody_common.storage import (
     ObjectAccessDeniedError,
@@ -40,10 +40,6 @@ from repody_idp.settings import IdpWorkerSettings, get_settings
 log = structlog.get_logger(__name__)
 
 _IDP_POOL = [DesiredWorkerLabel(key="pool", value="idp", required=True)]
-_IDP_GROUP = (
-    "has(input.account_id) && input.account_id != null && input.account_id != '' "
-    "? 'repody-idp:account:' + input.account_id : 'repody-idp:core'"
-)
 _PERMANENT_STORAGE_ERRORS = (
     ObjectNotFoundError,
     ObjectAccessDeniedError,
@@ -52,24 +48,12 @@ _PERMANENT_STORAGE_ERRORS = (
 )
 
 
-def _idp_concurrency(settings: IdpWorkerSettings) -> list[ConcurrencyStrategy]:
-    return [
-        ConcurrencyStrategy(
-            expression=_IDP_GROUP,
-            max_runs=settings.runs_in_progress_per_client,
-            strategy="GROUP_ROUND_ROBIN",
-            name="repody-idp-per-client",
-            is_tenant_scoped=True,
-        )
-    ]
-
-
 def _idp_rate_limits(settings: IdpWorkerSettings) -> list[RateLimit] | None:
     if not settings.runs_per_minute_per_client:
         return None
     return [
         RateLimit(
-            dynamic_key=_IDP_GROUP,
+            dynamic_key=account_group("repody-idp"),
             units=1,
             limit=settings.runs_per_minute_per_client,
             duration="MINUTE",
@@ -118,7 +102,9 @@ def build_idp_workflow(
         backoff_factor=3.0,
         backoff_max=timedelta(seconds=60),
         desired_worker_labels=_IDP_POOL,
-        concurrency=_idp_concurrency(settings),
+        concurrency=per_account_concurrency(
+            "repody-idp-per-client", settings.runs_in_progress_per_client
+        ),
         rate_limits=_idp_rate_limits(settings),
     )
     async def extract_document(
