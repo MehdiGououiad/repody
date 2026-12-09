@@ -17,10 +17,20 @@ import {
 } from "./helpers";
 import type { ArtifactRef, FraudFinding } from "./types";
 
+/** A finding that points at no page, box or field. */
+const UNLOCATED = {
+  page: null,
+  bbox: null,
+  source_artifact_id: null,
+  field_path: null,
+  evidence_data: null,
+} as const;
+
 describe("fraud helpers", () => {
   test("sortFindingsBySeverity puts the worst finding first", () => {
     const sample: FraudFinding[] = [
       {
+        ...UNLOCATED,
         detector: "pdf_structure",
         code: "LOW_1",
         severity: "low",
@@ -31,6 +41,7 @@ describe("fraud helpers", () => {
         confidence: 0.7,
       },
       {
+        ...UNLOCATED,
         detector: "pdf_revision_diff",
         code: "CRIT_1",
         severity: "critical",
@@ -41,6 +52,7 @@ describe("fraud helpers", () => {
         confidence: 0.99,
       },
       {
+        ...UNLOCATED,
         detector: "visual_classical",
         code: "HIGH_3",
         severity: "high",
@@ -96,7 +108,9 @@ describe("fraud helpers", () => {
       sha256: "abc",
       mime_type: "image/webp",
       byte_size: 1024,
-      page,
+      bucket: null,
+      source_artifact_id: null,
+      page: page ?? null,
     });
 
     const pages = previewPages([
@@ -138,6 +152,7 @@ describe("fraud helpers", () => {
       sha256: "abc",
       mime_type: "image/png",
       byte_size: 512,
+      bucket: null,
       page,
       source_artifact_id: sourceId,
     });
@@ -146,6 +161,7 @@ describe("fraud helpers", () => {
       mk("p2", "page_preview", 1, "src-b"),
     ]);
     const findingB: FraudFinding = {
+      ...UNLOCATED,
       detector: "pdf_visual",
       code: "PDF_TEXT_COVERED",
       severity: "high",

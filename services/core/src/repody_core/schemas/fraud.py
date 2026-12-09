@@ -3,16 +3,17 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
+from repody_common.models import ApiModel
 from repody_core.schemas.cases import PipelineStatus
 
 SEVERITY_KEYS: tuple[FraudSeverity, ...] = ("clean", "low", "medium", "high", "critical")
 FraudAnalysisMode = Literal["standalone", "pre_check", "post_verify"]
 
 
-class FraudScanJobResponse(BaseModel):
+class FraudScanJobResponse(ApiModel):
     """Status of a Fraud Shield scan orchestrated as a one-stage Core pipeline."""
 
     id: str
@@ -24,7 +25,7 @@ class FraudScanJobResponse(BaseModel):
     created_at: datetime
 
 
-class FraudAnalysisSummary(BaseModel):
+class FraudAnalysisSummary(ApiModel):
     """Lightweight Fraud Shield report row for paginated history views."""
 
     id: str
@@ -44,7 +45,7 @@ class FraudAnalysisSummary(BaseModel):
     score_breakdown: dict[str, Any] | None = None
 
 
-class FraudAnalysisListResponse(BaseModel):
+class FraudAnalysisListResponse(ApiModel):
     """Paginated Fraud Shield history with global severity and review facets."""
 
     items: list[FraudAnalysisSummary]
@@ -53,7 +54,7 @@ class FraudAnalysisListResponse(BaseModel):
     requires_four_eyes_count: int = 0
 
 
-class FraudAnalysisDetail(BaseModel):
+class FraudAnalysisDetail(ApiModel):
     """Full explainable Fraud Shield report served by Core."""
 
     id: str

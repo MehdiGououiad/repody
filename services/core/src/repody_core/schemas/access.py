@@ -3,9 +3,9 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import ConfigDict, Field, StringConstraints
 
-from repody_common.models import CamelModel
+from repody_common.models import ApiModel, CamelModel
 from repody_common.tenant_identity import CLIENT_SLUG, ClientRole, Email
 from repody_core.schemas.tenants import TenantMemberCredential
 
@@ -29,7 +29,7 @@ class AccessRequestInput(CamelModel):
     turnstile_token: str = Field("", max_length=2048, repr=False)
 
 
-class AccessRequestView(BaseModel):
+class AccessRequestView(ApiModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -47,17 +47,17 @@ class AccessRequestView(BaseModel):
     decided_at: datetime | None
 
 
-class ApproveAccessRequest(BaseModel):
+class ApproveAccessRequest(ApiModel):
     slug: str = Field(pattern=CLIENT_SLUG)
     role: ClientRole = "admin"
     credits: int = Field(default=200, ge=0, le=100_000)
 
 
-class DeclineAccessRequest(BaseModel):
+class DeclineAccessRequest(ApiModel):
     note: Message = ""
 
 
-class AccessApproval(BaseModel):
+class AccessApproval(ApiModel):
     request: AccessRequestView
     user_id: str
     invited: TenantMemberCredential | None = None

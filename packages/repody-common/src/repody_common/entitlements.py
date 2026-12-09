@@ -5,6 +5,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 
+from repody_common.models import ApiModel
+
 ModuleId = Literal["idp", "fraud"]
 LicenseStatus = Literal["active", "grace", "expired", "invalid", "unconfigured"]
 
@@ -35,7 +37,7 @@ class LicenseClaims(BaseModel):
         return self
 
 
-class EntitlementState(BaseModel):
+class EntitlementState(ApiModel):
     """Verified runtime entitlement state exposed by ``repody-core``."""
 
     status: LicenseStatus

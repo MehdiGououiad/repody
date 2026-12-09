@@ -57,7 +57,7 @@ is made an error on purpose.
   `lib/api/core-client.ts` and `lib/api/core-server.ts`; shared Python DB/S3/OIDC/contract helpers
   live in `packages/repody-common`.
 - **One source per contract.** Status values are Python `Literal`s; the database CHECKs, the
-  OpenAPI schema and the generated TypeScript types all come from Core Spine (`bun run codegen:core`).
+  OpenAPI schema, the generated types and the web client (Orval, ADR 016) all come from Core (`bun run codegen:core`).
   The rule operators each field type takes come from the API's catalog, generated into
   `lib/api/catalog.json`, not a hand-written frontend copy.
 - **Layer enforcement across all Python services and packages.** `bun run architecture:check` runs

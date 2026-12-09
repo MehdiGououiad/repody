@@ -4,9 +4,10 @@ import json
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from repody_common.contracts import ArtifactKind, ModuleSource
+from repody_common.models import ApiModel
 from repody_core.schemas.approvals import ApprovalStatus
 
 # A case payload is copied into each agent task; Hatchet messages stop at 4 MB.
@@ -35,7 +36,7 @@ PipelineStatus = Literal[
 ]
 
 
-class ArtifactCreate(BaseModel):
+class ArtifactCreate(ApiModel):
     """Metadata for attaching an artifact reference to a case."""
 
     module: ModuleSource = "core"
@@ -60,7 +61,7 @@ class ArtifactResponse(ArtifactCreate):
     created_at: datetime
 
 
-class CreateCaseRequest(BaseModel):
+class CreateCaseRequest(ApiModel):
     """Create a domain-agnostic case (artifacts, JSON input_payload, or both)."""
 
     account_id: str | None = Field(default=None, max_length=128)
@@ -82,7 +83,7 @@ class CreateCaseRequest(BaseModel):
         return value
 
 
-class CaseResponse(BaseModel):
+class CaseResponse(ApiModel):
     """Case summary and current lifecycle state."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -98,7 +99,7 @@ class CaseResponse(BaseModel):
     artifacts: list[ArtifactResponse] = Field(default_factory=list)
 
 
-class CaseSummaryOut(BaseModel):
+class CaseSummaryOut(ApiModel):
     """Lightweight case list row including latest Four-Eyes approval state."""
 
     id: str
@@ -113,7 +114,7 @@ class CaseSummaryOut(BaseModel):
     approval_status: ApprovalStatus | None = None
 
 
-class CaseListResponse(BaseModel):
+class CaseListResponse(ApiModel):
     """Paginated list of cases ordered newest first."""
 
     items: list[CaseSummaryOut]

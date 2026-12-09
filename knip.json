@@ -13,7 +13,7 @@
     "benchmarks/**/*.mjs"
   ],
   "project": ["**/*.{ts,tsx,mjs,css}"],
-  "ignore": ["site/**"],
+  "ignore": ["site/**", "lib/api/generated/**"],
   "ignoreExportsUsedInFile": true,
   "ignoreBinaries": ["helm", "tasklist", "trivy", "uv"],
   "ignoreDependencies": ["@axe-core/playwright"]

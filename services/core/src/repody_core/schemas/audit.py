@@ -3,12 +3,11 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel
-
 from repody_common.entitlements import LicenseStatus, ModuleId
+from repody_common.models import ApiModel
 
 
-class AuditEventResponse(BaseModel):
+class AuditEventResponse(ApiModel):
     """One entry in the SHA-256 hash-chained audit ledger."""
 
     seq: int
@@ -26,7 +25,7 @@ class AuditEventResponse(BaseModel):
     created_at: datetime
 
 
-class AuditChainVerificationResponse(BaseModel):
+class AuditChainVerificationResponse(ApiModel):
     """Result of verifying the hash chain over stored audit events."""
 
     valid: bool
@@ -34,7 +33,7 @@ class AuditChainVerificationResponse(BaseModel):
     first_broken_id: str | None = None
 
 
-class CoreHealthResponse(BaseModel):
+class CoreHealthResponse(ApiModel):
     """Service liveness/readiness report."""
 
     status: Literal["ok", "degraded"]
@@ -42,14 +41,14 @@ class CoreHealthResponse(BaseModel):
     oidc_enabled: bool = False
 
 
-class PlatformModulesResponse(BaseModel):
+class PlatformModulesResponse(ApiModel):
     """Installation-wide module availability with no customer or license details."""
 
     status: LicenseStatus
     modules: tuple[ModuleId, ...]
 
 
-class ActorResponse(BaseModel):
+class ActorResponse(ApiModel):
     """Authenticated caller and platform capabilities in Core."""
 
     subject: str
@@ -57,7 +56,7 @@ class ActorResponse(BaseModel):
     can_manage_clients: bool = False
 
 
-class PlatformCounts(BaseModel):
+class PlatformCounts(ApiModel):
     """Operational SQL counts scoped to an account or the entire platform."""
 
     total_cases: int = 0

@@ -3,9 +3,10 @@
 from datetime import datetime
 from typing import Annotated, Self
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from repody_common.document_templates import DocumentDef
+from repody_common.models import ApiModel
 from repody_rules import Rule
 
 WorkflowName = Annotated[
@@ -13,7 +14,7 @@ WorkflowName = Annotated[
 ]
 
 
-class WorkflowDefinition(BaseModel):
+class WorkflowDefinition(ApiModel):
     documents: list[DocumentDef] = Field(default_factory=list, max_length=20)
     rules: list[Rule] = Field(default_factory=list, max_length=200)
     locale: str | None = Field(default=None, max_length=35)
@@ -26,25 +27,25 @@ class WorkflowDefinition(BaseModel):
         return self
 
 
-class WorkflowDraft(BaseModel):
+class WorkflowDraft(ApiModel):
     name: WorkflowName
     definition: WorkflowDefinition = Field(default_factory=WorkflowDefinition)
 
 
-class WorkflowRuleCheck(BaseModel):
+class WorkflowRuleCheck(ApiModel):
     rule_id: str = Field(serialization_alias="ruleId")
     issues: list[str]
     checks: list[str]
 
 
-class WorkflowRuleChecks(BaseModel):
+class WorkflowRuleChecks(ApiModel):
     rules: list[WorkflowRuleCheck]
     definition_issues: list[str] = Field(
         default_factory=list, serialization_alias="definitionIssues"
     )
 
 
-class DuplicateWorkflowRequest(BaseModel):
+class DuplicateWorkflowRequest(ApiModel):
     name: WorkflowName
 
 
@@ -52,11 +53,11 @@ class UpdateWorkflowDraft(WorkflowDraft):
     expected_revision: int = Field(ge=1)
 
 
-class PublishWorkflowRequest(BaseModel):
+class PublishWorkflowRequest(ApiModel):
     expected_revision: int = Field(ge=1)
 
 
-class WorkflowSummary(BaseModel):
+class WorkflowSummary(ApiModel):
     id: str
     account_id: str | None = None
     name: str
@@ -69,7 +70,7 @@ class WorkflowResponse(WorkflowSummary):
     definition: WorkflowDefinition
 
 
-class WorkflowVersionResponse(BaseModel):
+class WorkflowVersionResponse(ApiModel):
     workflow_id: str
     account_id: str | None
     version: int

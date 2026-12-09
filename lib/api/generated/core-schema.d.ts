@@ -15,7 +15,7 @@ export interface paths {
          * Get Catalog
          * @description Return the NuExtract field type taxonomy and rule operators for workflow authoring.
          */
-        get: operations["get_catalog_v1_catalog_get"];
+        get: operations["get_catalog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -35,7 +35,7 @@ export interface paths {
          * Live
          * @description Process liveness probe (no database check).
          */
-        get: operations["live_v1_healthz_live_get"];
+        get: operations["live"];
         put?: never;
         post?: never;
         delete?: never;
@@ -55,7 +55,7 @@ export interface paths {
          * Ready
          * @description Readiness probe verifying Postgres reachability.
          */
-        get: operations["ready_v1_healthz_get"];
+        get: operations["ready"];
         put?: never;
         post?: never;
         delete?: never;
@@ -75,7 +75,7 @@ export interface paths {
          * Get Available Modules
          * @description Return the operational module IDs for internal routing and navigation.
          */
-        get: operations["get_available_modules_v1_platform_modules_get"];
+        get: operations["get_available_modules"];
         put?: never;
         post?: never;
         delete?: never;
@@ -95,7 +95,7 @@ export interface paths {
          * Get Entitlements
          * @description Return the verified offline Ed25519 license state and active modules.
          */
-        get: operations["get_entitlements_v1_platform_entitlements_get"];
+        get: operations["get_entitlements"];
         put?: never;
         post?: never;
         delete?: never;
@@ -115,7 +115,7 @@ export interface paths {
          * Get Actor
          * @description Return the caller's subject and platform capabilities.
          */
-        get: operations["get_actor_v1_platform_me_get"];
+        get: operations["get_actor"];
         put?: never;
         post?: never;
         delete?: never;
@@ -135,7 +135,7 @@ export interface paths {
          * Get Platform Summary
          * @description Return operational case/approval/audit counts and verified license status.
          */
-        get: operations["get_platform_summary_v1_platform_summary_get"];
+        get: operations["get_platform_summary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -155,13 +155,13 @@ export interface paths {
          * List Cases
          * @description List cases scoped to the caller's account ordered newest first.
          */
-        get: operations["list_cases_v1_cases_get"];
+        get: operations["list_cases"];
         put?: never;
         /**
          * Create Case
          * @description Create a domain-agnostic case (supports zero-document payloads).
          */
-        post: operations["create_case_v1_cases_post"];
+        post: operations["create_case"];
         delete?: never;
         options?: never;
         head?: never;
@@ -179,7 +179,7 @@ export interface paths {
          * Get Case
          * @description Retrieve a case scoped to the caller's account.
          */
-        get: operations["get_case_v1_cases__case_id__get"];
+        get: operations["get_case"];
         put?: never;
         post?: never;
         delete?: never;
@@ -199,7 +199,7 @@ export interface paths {
          * Download Case Artifact
          * @description Download a source or module-generated artifact attached to a case.
          */
-        get: operations["download_case_artifact_v1_cases__case_id__artifacts__artifact_id__get"];
+        get: operations["download_case_artifact"];
         put?: never;
         post?: never;
         delete?: never;
@@ -221,7 +221,7 @@ export interface paths {
          * Upload Case
          * @description Create a case and store its source documents in the configured bucket.
          */
-        post: operations["upload_case_v1_cases_with_files_post"];
+        post: operations["upload_case"];
         delete?: never;
         options?: never;
         head?: never;
@@ -239,13 +239,13 @@ export interface paths {
          * List Case Pipelines
          * @description List pipeline runs attached to a case ordered newest first.
          */
-        get: operations["list_case_pipelines_v1_cases__case_id__pipelines_get"];
+        get: operations["list_case_pipelines"];
         put?: never;
         /**
          * Start Pipeline
          * @description Start a durable cross-module pipeline for an existing case.
          */
-        post: operations["start_pipeline_v1_cases__case_id__pipelines_post"];
+        post: operations["start_pipeline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -263,7 +263,7 @@ export interface paths {
          * Get Pipeline
          * @description Retrieve a pipeline run scoped to the caller's account.
          */
-        get: operations["get_pipeline_v1_pipelines__pipeline_id__get"];
+        get: operations["get_pipeline"];
         put?: never;
         post?: never;
         delete?: never;
@@ -285,7 +285,7 @@ export interface paths {
          * Cancel Pipeline
          * @description Cancel a non-terminal pipeline run and signal Hatchet.
          */
-        post: operations["cancel_pipeline_v1_pipelines__pipeline_id__cancel_post"];
+        post: operations["cancel_pipeline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -300,10 +300,10 @@ export interface paths {
             cookie?: never;
         };
         /** List Workflows */
-        get: operations["list_workflows_v1_workflows_get"];
+        get: operations["list_workflows"];
         put?: never;
         /** Create Workflow */
-        post: operations["create_workflow_v1_workflows_post"];
+        post: operations["create_workflow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -320,7 +320,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Check Rules */
-        post: operations["check_rules_v1_workflows_check_rules_post"];
+        post: operations["check_rules"];
         delete?: never;
         options?: never;
         head?: never;
@@ -335,11 +335,11 @@ export interface paths {
             cookie?: never;
         };
         /** Get Workflow */
-        get: operations["get_workflow_v1_workflows__workflow_id__get"];
+        get: operations["get_workflow"];
         put?: never;
         post?: never;
         /** Archive Workflow */
-        delete: operations["archive_workflow_v1_workflows__workflow_id__delete"];
+        delete: operations["archive_workflow"];
         options?: never;
         head?: never;
         patch?: never;
@@ -354,7 +354,7 @@ export interface paths {
         };
         get?: never;
         /** Update Workflow */
-        put: operations["update_workflow_v1_workflows__workflow_id__draft_put"];
+        put: operations["update_workflow"];
         post?: never;
         delete?: never;
         options?: never;
@@ -372,7 +372,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Duplicate Workflow */
-        post: operations["duplicate_workflow_v1_workflows__workflow_id__duplicate_post"];
+        post: operations["duplicate_workflow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -389,7 +389,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Publish Workflow */
-        post: operations["publish_workflow_v1_workflows__workflow_id__publish_post"];
+        post: operations["publish_workflow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -409,7 +409,7 @@ export interface paths {
          * Start Workflow Run
          * @description Upload documents and run an immutable workflow version in a new case.
          */
-        post: operations["start_workflow_run_v1_workflows__workflow_id__runs_post"];
+        post: operations["start_workflow_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -424,7 +424,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Workflow Version */
-        get: operations["get_workflow_version_v1_workflows__workflow_id__versions__version__get"];
+        get: operations["get_workflow_version"];
         put?: never;
         post?: never;
         delete?: never;
@@ -444,7 +444,7 @@ export interface paths {
          * Get Credit Usage
          * @description List account balances and the extraction pages charged by Core.
          */
-        get: operations["get_credit_usage_v1_credits_usage_get"];
+        get: operations["get_credit_usage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -466,7 +466,7 @@ export interface paths {
          * Grant Credits
          * @description Grant credits and return the original receipt on a matching retry.
          */
-        post: operations["grant_credits_v1_credits_grants_post"];
+        post: operations["grant_credits"];
         delete?: never;
         options?: never;
         head?: never;
@@ -484,7 +484,7 @@ export interface paths {
          * List Tenants
          * @description List tenant groups in the configured identity realm.
          */
-        get: operations["list_tenants_v1_admin_tenants_get"];
+        get: operations["list_tenants"];
         put?: never;
         post?: never;
         delete?: never;
@@ -505,7 +505,7 @@ export interface paths {
          * Ensure Tenant
          * @description Provision a tenant group if it does not already exist.
          */
-        put: operations["ensure_tenant_v1_admin_tenants__account_id__put"];
+        put: operations["ensure_tenant"];
         post?: never;
         delete?: never;
         options?: never;
@@ -524,13 +524,13 @@ export interface paths {
          * List Members
          * @description Read the members of a tenant group.
          */
-        get: operations["list_members_v1_admin_tenants__account_id__members_get"];
+        get: operations["list_members"];
         put?: never;
         /**
          * Invite Member
          * @description Invite a tenant member with a temporary credential.
          */
-        post: operations["invite_member_v1_admin_tenants__account_id__members_post"];
+        post: operations["invite_member"];
         delete?: never;
         options?: never;
         head?: never;
@@ -551,14 +551,14 @@ export interface paths {
          * Remove Member
          * @description Disable a tenant member, end their Keycloak sessions, and remove their membership.
          */
-        delete: operations["remove_member_v1_admin_tenants__account_id__members__user_id__delete"];
+        delete: operations["remove_member"];
         options?: never;
         head?: never;
         /**
          * Change Member
          * @description Set a tenant member's application role or enabled state.
          */
-        patch: operations["change_member_v1_admin_tenants__account_id__members__user_id__patch"];
+        patch: operations["change_member"];
         trace?: never;
     };
     "/v1/admin/tenants/{account_id}/members/{user_id}/password": {
@@ -574,7 +574,7 @@ export interface paths {
          * Reset Member Password
          * @description Rotate a tenant member's temporary credential and end their Keycloak sessions.
          */
-        post: operations["reset_member_password_v1_admin_tenants__account_id__members__user_id__password_post"];
+        post: operations["reset_member_password"];
         delete?: never;
         options?: never;
         head?: never;
@@ -592,7 +592,7 @@ export interface paths {
          * List Events
          * @description Read the latest provisioning, onboarding, and grant events.
          */
-        get: operations["list_events_v1_admin_events_get"];
+        get: operations["list_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -614,7 +614,7 @@ export interface paths {
          * Submit
          * @description Accept the public contact form when access intake is enabled.
          */
-        post: operations["submit_v1_access_requests_post"];
+        post: operations["submit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -632,7 +632,7 @@ export interface paths {
          * List Requests
          * @description Read access requests for platform administrators.
          */
-        get: operations["list_requests_v1_admin_requests_get"];
+        get: operations["list_requests"];
         put?: never;
         post?: never;
         delete?: never;
@@ -654,7 +654,7 @@ export interface paths {
          * Approve
          * @description Approve the request and record the starting grant in Core.
          */
-        post: operations["approve_v1_admin_requests__request_id__approve_post"];
+        post: operations["approve"];
         delete?: never;
         options?: never;
         head?: never;
@@ -674,7 +674,7 @@ export interface paths {
          * Decline
          * @description Decline a request without provisioning a member.
          */
-        post: operations["decline_v1_admin_requests__request_id__decline_post"];
+        post: operations["decline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -694,7 +694,7 @@ export interface paths {
          * Submit Fraud Scan
          * @description Scan uploaded documents or reuse source documents already attached to a case.
          */
-        post: operations["submit_fraud_scan_v1_fraud_scans_post"];
+        post: operations["submit_fraud_scan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -712,7 +712,7 @@ export interface paths {
          * Get Fraud Scan Job
          * @description Read the status of a Fraud Shield scan job.
          */
-        get: operations["get_fraud_scan_job_v1_fraud_scans__job_id__get"];
+        get: operations["get_fraud_scan_job"];
         put?: never;
         post?: never;
         delete?: never;
@@ -732,7 +732,7 @@ export interface paths {
          * List Fraud Analyses
          * @description List Fraud Shield reports stored in Core with severity and Four-Eyes facets.
          */
-        get: operations["list_fraud_analyses_v1_fraud_analyses_get"];
+        get: operations["list_fraud_analyses"];
         put?: never;
         post?: never;
         delete?: never;
@@ -752,7 +752,7 @@ export interface paths {
          * Get Fraud Analysis
          * @description Fetch a full explainable Fraud Shield report by analysis ID or pipeline ID.
          */
-        get: operations["get_fraud_analysis_v1_fraud_analyses__analysis_id__get"];
+        get: operations["get_fraud_analysis"];
         put?: never;
         post?: never;
         delete?: never;
@@ -772,7 +772,7 @@ export interface paths {
          * Download Fraud Artifact
          * @description Download a forensic heatmap, revision diff, or page preview artifact.
          */
-        get: operations["download_fraud_artifact_v1_fraud_analyses__analysis_id__artifacts__artifact_id__get"];
+        get: operations["download_fraud_artifact"];
         put?: never;
         post?: never;
         delete?: never;
@@ -792,13 +792,13 @@ export interface paths {
          * List Approvals
          * @description List Four-Eyes approval tasks scoped to the caller's account ordered newest first.
          */
-        get: operations["list_approvals_v1_approvals_get"];
+        get: operations["list_approvals"];
         put?: never;
         /**
          * Create Approval
          * @description Open a Four-Eyes approval checkpoint for a case.
          */
-        post: operations["create_approval_v1_approvals_post"];
+        post: operations["create_approval"];
         delete?: never;
         options?: never;
         head?: never;
@@ -816,7 +816,7 @@ export interface paths {
          * Get Approval
          * @description Read a Four-Eyes approval task and its audited field overrides.
          */
-        get: operations["get_approval_v1_approvals__approval_id__get"];
+        get: operations["get_approval"];
         put?: never;
         post?: never;
         delete?: never;
@@ -838,7 +838,7 @@ export interface paths {
          * Submit Maker Review
          * @description Record Maker review and optional field overrides, advancing to Checker.
          */
-        post: operations["submit_maker_review_v1_approvals__approval_id__make_post"];
+        post: operations["submit_maker_review"];
         delete?: never;
         options?: never;
         head?: never;
@@ -858,7 +858,7 @@ export interface paths {
          * Submit Checker Decision
          * @description Record independent Checker decision and notify Hatchet.
          */
-        post: operations["submit_checker_decision_v1_approvals__approval_id__check_post"];
+        post: operations["submit_checker_decision"];
         delete?: never;
         options?: never;
         head?: never;
@@ -876,7 +876,7 @@ export interface paths {
          * List Audit Events
          * @description List hash-chained regulatory audit events visible to the caller.
          */
-        get: operations["list_audit_events_v1_audit_events_get"];
+        get: operations["list_audit_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -896,7 +896,7 @@ export interface paths {
          * Verify Audit Chain
          * @description Verify SHA-256 hash-chain integrity across all stored audit events.
          */
-        get: operations["verify_audit_chain_v1_audit_events_verify_get"];
+        get: operations["verify_audit_chain"];
         put?: never;
         post?: never;
         delete?: never;
@@ -934,7 +934,7 @@ export interface components {
             request: components["schemas"]["AccessRequestView"];
             /** User Id */
             user_id: string;
-            invited?: components["schemas"]["TenantMemberCredential"] | null;
+            invited: components["schemas"]["TenantMemberCredential"] | null;
         };
         /**
          * AccessRequestInput
@@ -1264,7 +1264,7 @@ export interface components {
              */
             updated_at: string;
             /** Overrides */
-            overrides?: components["schemas"]["FieldOverrideResponse"][];
+            overrides: components["schemas"]["FieldOverrideResponse"][];
         };
         /** ApproveAccessRequest */
         ApproveAccessRequest: {
@@ -1359,11 +1359,11 @@ export interface components {
             /** Byte Size */
             byte_size: number;
             /** Bucket */
-            bucket?: string | null;
+            bucket: string | null;
             /** Source Artifact Id */
-            source_artifact_id?: string | null;
+            source_artifact_id: string | null;
             /** Page */
-            page?: number | null;
+            page: number | null;
         };
         /**
          * ArtifactResponse
@@ -1385,7 +1385,7 @@ export interface components {
             /** Storage Key */
             storage_key: string;
             /** Bucket */
-            bucket?: string | null;
+            bucket: string | null;
             /** Sha256 */
             sha256: string;
             /** Mime Type */
@@ -1393,9 +1393,9 @@ export interface components {
             /** Byte Size */
             byte_size: number;
             /** Source Artifact Id */
-            source_artifact_id?: string | null;
+            source_artifact_id: string | null;
             /** Page */
-            page?: number | null;
+            page: number | null;
             /** Id */
             id: string;
             /** Case Id */
@@ -1421,7 +1421,7 @@ export interface components {
             /** Checked Count */
             checked_count: number;
             /** First Broken Id */
-            first_broken_id?: string | null;
+            first_broken_id: string | null;
         };
         /**
          * AuditEventResponse
@@ -1466,8 +1466,8 @@ export interface components {
              */
             created_at: string;
         };
-        /** Body_start_workflow_run_v1_workflows__workflow_id__runs_post */
-        Body_start_workflow_run_v1_workflows__workflow_id__runs_post: {
+        /** Body_start_workflow_run */
+        Body_start_workflow_run: {
             /** Files */
             files: string[];
             /**
@@ -1480,8 +1480,8 @@ export interface components {
             /** External Ref */
             external_ref?: string | null;
         };
-        /** Body_submit_fraud_scan_v1_fraud_scans_post */
-        Body_submit_fraud_scan_v1_fraud_scans_post: {
+        /** Body_submit_fraud_scan */
+        Body_submit_fraud_scan: {
             /** Files */
             files?: string[] | null;
             /** Extracted Data */
@@ -1496,8 +1496,8 @@ export interface components {
             /** Locale */
             locale?: string | null;
         };
-        /** Body_upload_case_v1_cases_with_files_post */
-        Body_upload_case_v1_cases_with_files_post: {
+        /** Body_upload_case */
+        Body_upload_case: {
             /** Case */
             case: string;
             /** Files */
@@ -1582,7 +1582,7 @@ export interface components {
              */
             updated_at: string;
             /** Artifacts */
-            artifacts?: components["schemas"]["ArtifactResponse"][];
+            artifacts: components["schemas"]["ArtifactResponse"][];
         };
         /**
          * CaseSummaryOut
@@ -1618,9 +1618,9 @@ export interface components {
              */
             artifact_count: number;
             /** Approval Id */
-            approval_id?: string | null;
+            approval_id: string | null;
             /** Approval Status */
-            approval_status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker" | "cancelled") | null;
+            approval_status: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker" | "cancelled") | null;
         };
         /**
          * Catalog
@@ -1742,7 +1742,7 @@ export interface components {
              */
             status: "ok" | "degraded";
             /** Database */
-            database?: boolean | null;
+            database: boolean | null;
             /**
              * Oidc Enabled
              * @default false
@@ -1982,13 +1982,13 @@ export interface components {
              */
             modules: ("idp" | "fraud")[];
             /** Customer Id */
-            customer_id?: string | null;
+            customer_id: string | null;
             /** Expires At */
-            expires_at?: string | null;
+            expires_at: string | null;
             /** Grace Ends At */
-            grace_ends_at?: string | null;
+            grace_ends_at: string | null;
             /** Warning */
-            warning?: string | null;
+            warning: string | null;
         };
         /**
          * FieldOverrideInput
@@ -2089,7 +2089,7 @@ export interface components {
          * FourEyesGateStage
          * @description Pause the durable pipeline until Checker approval resolves.
          */
-        FourEyesGateStage: {
+        "FourEyesGateStage-Input": {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2097,6 +2097,24 @@ export interface components {
             kind: "four_eyes_gate";
             /** Approval Id */
             approval_id?: string | null;
+            /**
+             * Stage Name
+             * @default four_eyes_gate
+             */
+            stage_name: string;
+        };
+        /**
+         * FourEyesGateStage
+         * @description Pause the durable pipeline until Checker approval resolves.
+         */
+        "FourEyesGateStage-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "four_eyes_gate";
+            /** Approval Id */
+            approval_id: string | null;
             /**
              * Stage Name
              * @default four_eyes_gate
@@ -2115,7 +2133,7 @@ export interface components {
             /** Pipeline Id */
             pipeline_id: string;
             /** Account Id */
-            account_id?: string | null;
+            account_id: string | null;
             /**
              * Mode
              * @enum {string}
@@ -2134,24 +2152,24 @@ export interface components {
              */
             requires_four_eyes: boolean;
             /** Findings */
-            findings?: components["schemas"]["FraudFinding"][];
+            findings: components["schemas"]["FraudFinding"][];
             /** Generated Artifacts */
-            generated_artifacts?: components["schemas"]["ArtifactRef"][];
+            generated_artifacts: components["schemas"]["ArtifactRef"][];
             /** Source Filenames */
-            source_filenames?: string[];
+            source_filenames: string[];
             /** Explanation */
-            explanation?: string | null;
+            explanation: string | null;
             /**
              * Document Type
              * @default generic
              */
             document_type: string;
             /** Policy Version */
-            policy_version?: string | null;
+            policy_version: string | null;
             /** Decision Band */
-            decision_band?: string | null;
+            decision_band: string | null;
             /** Score Breakdown */
-            score_breakdown?: {
+            score_breakdown: {
                 [key: string]: unknown;
             } | null;
             /**
@@ -2201,7 +2219,7 @@ export interface components {
              */
             created_at: string;
             /** Source Filenames */
-            source_filenames?: string[];
+            source_filenames: string[];
             /** Risk Score */
             risk_score: number;
             /**
@@ -2230,11 +2248,11 @@ export interface components {
              */
             document_type: string;
             /** Policy Version */
-            policy_version?: string | null;
+            policy_version: string | null;
             /** Decision Band */
-            decision_band?: string | null;
+            decision_band: string | null;
             /** Score Breakdown */
-            score_breakdown?: {
+            score_breakdown: {
                 [key: string]: unknown;
             } | null;
         };
@@ -2257,16 +2275,16 @@ export interface components {
             /** Detail */
             detail: string;
             /** Page */
-            page?: number | null;
+            page: number | null;
             /** Bbox */
-            bbox?: [
+            bbox: [
                 number,
                 number,
                 number,
                 number
             ] | null;
             /** Source Artifact Id */
-            source_artifact_id?: string | null;
+            source_artifact_id: string | null;
             /**
              * Signal Class
              * @default corroborating
@@ -2284,9 +2302,9 @@ export interface components {
              */
             confidence: number;
             /** Field Path */
-            field_path?: string | null;
+            field_path: string | null;
             /** Evidence Data */
-            evidence_data?: {
+            evidence_data: {
                 [key: string]: unknown;
             } | null;
         };
@@ -2294,7 +2312,23 @@ export interface components {
          * FraudPostVerifyStage
          * @description Run post-extraction Fraud Shield logic and visual localization.
          */
-        FraudPostVerifyStage: {
+        "FraudPostVerifyStage-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fraud_post_verify";
+            /**
+             * Document Type
+             * @default generic
+             */
+            document_type: string;
+        };
+        /**
+         * FraudPostVerifyStage
+         * @description Run post-extraction Fraud Shield logic and visual localization.
+         */
+        "FraudPostVerifyStage-Output": {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2310,7 +2344,23 @@ export interface components {
          * FraudPreCheckStage
          * @description Run deterministic pre-extraction Fraud Shield checks.
          */
-        FraudPreCheckStage: {
+        "FraudPreCheckStage-Input": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fraud_pre_check";
+            /**
+             * Document Type
+             * @default generic
+             */
+            document_type: string;
+        };
+        /**
+         * FraudPreCheckStage
+         * @description Run deterministic pre-extraction Fraud Shield checks.
+         */
+        "FraudPreCheckStage-Output": {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2339,9 +2389,9 @@ export interface components {
              */
             status: "queued" | "running" | "waiting_approval" | "done" | "rejected" | "failed" | "cancelled";
             /** Analysis Id */
-            analysis_id?: string | null;
+            analysis_id: string | null;
             /** Error */
-            error?: string | null;
+            error: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2352,7 +2402,7 @@ export interface components {
          * FraudScanStage
          * @description Run a single-pass full Tier 1-3 Fraud Shield scan.
          */
-        FraudScanStage: {
+        "FraudScanStage-Input": {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2365,6 +2415,24 @@ export interface components {
             document_type: string;
             /** Locale */
             locale?: string | null;
+        };
+        /**
+         * FraudScanStage
+         * @description Run a single-pass full Tier 1-3 Fraud Shield scan.
+         */
+        "FraudScanStage-Output": {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fraud_scan";
+            /**
+             * Document Type
+             * @default generic
+             */
+            document_type: string;
+            /** Locale */
+            locale: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2420,11 +2488,11 @@ export interface components {
             /** Documents */
             documents: components["schemas"]["IdpDocumentAssignment-Output"][];
             /** Rules */
-            rules?: components["schemas"]["Rule-Output"][];
+            rules: components["schemas"]["Rule-Output"][];
             /** Locale */
-            locale?: string | null;
+            locale: string | null;
             /** Timezone */
-            timezone?: string | null;
+            timezone: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2494,7 +2562,7 @@ export interface components {
              */
             kind: "pipeline" | "fraud_scan";
             /** Stages */
-            stages: (components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpDocumentsStage-Output"] | components["schemas"]["PublishedWorkflowStage"] | components["schemas"]["FraudPreCheckStage-Output"] | components["schemas"]["FraudPostVerifyStage-Output"] | components["schemas"]["FraudScanStage-Output"] | components["schemas"]["FourEyesGateStage-Output"])[];
             /**
              * Status
              * @enum {string}
@@ -2503,11 +2571,11 @@ export interface components {
             /** Hatchet Run Id */
             hatchet_run_id: string | null;
             /** Error */
-            error?: string | null;
+            error: string | null;
             /** Latest Approval Id */
-            latest_approval_id?: string | null;
+            latest_approval_id: string | null;
             /** Stage Results */
-            stage_results?: components["schemas"]["StageResultResponse"][];
+            stage_results: components["schemas"]["StageResultResponse"][];
             /**
              * Created At
              * Format: date-time
@@ -2588,11 +2656,11 @@ export interface components {
             /** Documents */
             documents: components["schemas"]["IdpDocumentAssignment-Output"][];
             /** Rules */
-            rules?: components["schemas"]["Rule-Output"][];
+            rules: components["schemas"]["Rule-Output"][];
             /** Locale */
-            locale?: string | null;
+            locale: string | null;
             /** Timezone */
-            timezone?: string | null;
+            timezone: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2795,18 +2863,18 @@ export interface components {
             /** Status */
             status: string;
             /** Analysis Id */
-            analysis_id?: string | null;
+            analysis_id: string | null;
             /** Risk Score */
-            risk_score?: number | null;
+            risk_score: number | null;
             /** Severity */
-            severity?: ("clean" | "low" | "medium" | "high" | "critical") | null;
+            severity: ("clean" | "low" | "medium" | "high" | "critical") | null;
             /**
              * Requires Four Eyes
              * @default false
              */
             requires_four_eyes: boolean;
             /** Output */
-            output?: {
+            output: {
                 [key: string]: unknown;
             };
             /**
@@ -2821,7 +2889,7 @@ export interface components {
          */
         StartPipelineRequest: {
             /** Stages */
-            stages: (components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["IdpWorkflowStageRequest"] | components["schemas"]["FraudPreCheckStage"] | components["schemas"]["FraudPostVerifyStage"] | components["schemas"]["FraudScanStage"] | components["schemas"]["FourEyesGateStage"])[];
+            stages: (components["schemas"]["IdpDocumentsStage-Input"] | components["schemas"]["IdpWorkflowStageRequest"] | components["schemas"]["FraudPreCheckStage-Input"] | components["schemas"]["FraudPostVerifyStage-Input"] | components["schemas"]["FraudScanStage-Input"] | components["schemas"]["FourEyesGateStage-Input"])[];
         };
         /** TemplateTypeInfo */
         TemplateTypeInfo: {
@@ -3085,13 +3153,13 @@ export interface components {
         /** WorkflowDefinition */
         "WorkflowDefinition-Output": {
             /** Documents */
-            documents?: components["schemas"]["DocumentDef-Output"][];
+            documents: components["schemas"]["DocumentDef-Output"][];
             /** Rules */
-            rules?: components["schemas"]["Rule-Output"][];
+            rules: components["schemas"]["Rule-Output"][];
             /** Locale */
-            locale?: string | null;
+            locale: string | null;
             /** Timezone */
-            timezone?: string | null;
+            timezone: string | null;
         };
         /** WorkflowDraft */
         WorkflowDraft: {
@@ -3104,7 +3172,7 @@ export interface components {
             /** Id */
             id: string;
             /** Account Id */
-            account_id?: string | null;
+            account_id: string | null;
             /** Name */
             name: string;
             /** Revision */
@@ -3132,7 +3200,7 @@ export interface components {
             /** Rules */
             rules: components["schemas"]["WorkflowRuleCheck"][];
             /** Definitionissues */
-            definitionIssues?: string[];
+            definitionIssues: string[];
         };
         /** WorkflowSourceAssignment */
         WorkflowSourceAssignment: {
@@ -3146,7 +3214,7 @@ export interface components {
             /** Id */
             id: string;
             /** Account Id */
-            account_id?: string | null;
+            account_id: string | null;
             /** Name */
             name: string;
             /** Revision */
@@ -3187,7 +3255,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    get_catalog_v1_catalog_get: {
+    get_catalog: {
         parameters: {
             query?: never;
             header?: never;
@@ -3207,7 +3275,7 @@ export interface operations {
             };
         };
     };
-    live_v1_healthz_live_get: {
+    live: {
         parameters: {
             query?: never;
             header?: never;
@@ -3227,7 +3295,7 @@ export interface operations {
             };
         };
     };
-    ready_v1_healthz_get: {
+    ready: {
         parameters: {
             query?: never;
             header?: never;
@@ -3247,7 +3315,7 @@ export interface operations {
             };
         };
     };
-    get_available_modules_v1_platform_modules_get: {
+    get_available_modules: {
         parameters: {
             query?: never;
             header?: never;
@@ -3267,7 +3335,7 @@ export interface operations {
             };
         };
     };
-    get_entitlements_v1_platform_entitlements_get: {
+    get_entitlements: {
         parameters: {
             query?: never;
             header?: never;
@@ -3296,7 +3364,7 @@ export interface operations {
             };
         };
     };
-    get_actor_v1_platform_me_get: {
+    get_actor: {
         parameters: {
             query?: never;
             header?: never;
@@ -3325,7 +3393,7 @@ export interface operations {
             };
         };
     };
-    get_platform_summary_v1_platform_summary_get: {
+    get_platform_summary: {
         parameters: {
             query?: never;
             header?: never;
@@ -3354,7 +3422,7 @@ export interface operations {
             };
         };
     };
-    list_cases_v1_cases_get: {
+    list_cases: {
         parameters: {
             query?: {
                 status?: ("open" | "in_progress" | "waiting_maker" | "waiting_checker" | "approved" | "rejected" | "failed" | "completed") | null;
@@ -3388,7 +3456,7 @@ export interface operations {
             };
         };
     };
-    create_case_v1_cases_post: {
+    create_case: {
         parameters: {
             query?: never;
             header?: never;
@@ -3421,7 +3489,7 @@ export interface operations {
             };
         };
     };
-    get_case_v1_cases__case_id__get: {
+    get_case: {
         parameters: {
             query?: never;
             header?: never;
@@ -3452,7 +3520,7 @@ export interface operations {
             };
         };
     };
-    download_case_artifact_v1_cases__case_id__artifacts__artifact_id__get: {
+    download_case_artifact: {
         parameters: {
             query?: never;
             header?: never;
@@ -3484,7 +3552,7 @@ export interface operations {
             };
         };
     };
-    upload_case_v1_cases_with_files_post: {
+    upload_case: {
         parameters: {
             query?: never;
             header?: never;
@@ -3493,7 +3561,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["Body_upload_case_v1_cases_with_files_post"];
+                "multipart/form-data": components["schemas"]["Body_upload_case"];
             };
         };
         responses: {
@@ -3529,7 +3597,7 @@ export interface operations {
             };
         };
     };
-    list_case_pipelines_v1_cases__case_id__pipelines_get: {
+    list_case_pipelines: {
         parameters: {
             query?: {
                 limit?: number;
@@ -3563,7 +3631,7 @@ export interface operations {
             };
         };
     };
-    start_pipeline_v1_cases__case_id__pipelines_post: {
+    start_pipeline: {
         parameters: {
             query?: never;
             header?: never;
@@ -3605,7 +3673,7 @@ export interface operations {
             };
         };
     };
-    get_pipeline_v1_pipelines__pipeline_id__get: {
+    get_pipeline: {
         parameters: {
             query?: never;
             header?: never;
@@ -3636,7 +3704,7 @@ export interface operations {
             };
         };
     };
-    cancel_pipeline_v1_pipelines__pipeline_id__cancel_post: {
+    cancel_pipeline: {
         parameters: {
             query?: never;
             header?: never;
@@ -3667,7 +3735,7 @@ export interface operations {
             };
         };
     };
-    list_workflows_v1_workflows_get: {
+    list_workflows: {
         parameters: {
             query?: {
                 limit?: number;
@@ -3702,7 +3770,7 @@ export interface operations {
             };
         };
     };
-    create_workflow_v1_workflows_post: {
+    create_workflow: {
         parameters: {
             query?: never;
             header?: never;
@@ -3735,7 +3803,7 @@ export interface operations {
             };
         };
     };
-    check_rules_v1_workflows_check_rules_post: {
+    check_rules: {
         parameters: {
             query?: never;
             header?: never;
@@ -3768,7 +3836,7 @@ export interface operations {
             };
         };
     };
-    get_workflow_v1_workflows__workflow_id__get: {
+    get_workflow: {
         parameters: {
             query?: never;
             header?: never;
@@ -3799,7 +3867,7 @@ export interface operations {
             };
         };
     };
-    archive_workflow_v1_workflows__workflow_id__delete: {
+    archive_workflow: {
         parameters: {
             query?: never;
             header?: never;
@@ -3828,7 +3896,7 @@ export interface operations {
             };
         };
     };
-    update_workflow_v1_workflows__workflow_id__draft_put: {
+    update_workflow: {
         parameters: {
             query?: never;
             header?: never;
@@ -3863,7 +3931,7 @@ export interface operations {
             };
         };
     };
-    duplicate_workflow_v1_workflows__workflow_id__duplicate_post: {
+    duplicate_workflow: {
         parameters: {
             query?: never;
             header?: never;
@@ -3898,7 +3966,7 @@ export interface operations {
             };
         };
     };
-    publish_workflow_v1_workflows__workflow_id__publish_post: {
+    publish_workflow: {
         parameters: {
             query?: never;
             header?: never;
@@ -3933,7 +4001,7 @@ export interface operations {
             };
         };
     };
-    start_workflow_run_v1_workflows__workflow_id__runs_post: {
+    start_workflow_run: {
         parameters: {
             query?: never;
             header?: {
@@ -3946,7 +4014,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["Body_start_workflow_run_v1_workflows__workflow_id__runs_post"];
+                "multipart/form-data": components["schemas"]["Body_start_workflow_run"];
             };
         };
         responses: {
@@ -3997,7 +4065,7 @@ export interface operations {
             };
         };
     };
-    get_workflow_version_v1_workflows__workflow_id__versions__version__get: {
+    get_workflow_version: {
         parameters: {
             query?: never;
             header?: never;
@@ -4029,7 +4097,7 @@ export interface operations {
             };
         };
     };
-    get_credit_usage_v1_credits_usage_get: {
+    get_credit_usage: {
         parameters: {
             query?: {
                 account_id?: string | null;
@@ -4062,7 +4130,7 @@ export interface operations {
             };
         };
     };
-    grant_credits_v1_credits_grants_post: {
+    grant_credits: {
         parameters: {
             query?: never;
             header: {
@@ -4104,7 +4172,7 @@ export interface operations {
             };
         };
     };
-    list_tenants_v1_admin_tenants_get: {
+    list_tenants: {
         parameters: {
             query?: {
                 offset?: number;
@@ -4136,7 +4204,7 @@ export interface operations {
             };
         };
     };
-    ensure_tenant_v1_admin_tenants__account_id__put: {
+    ensure_tenant: {
         parameters: {
             query?: never;
             header?: never;
@@ -4167,7 +4235,7 @@ export interface operations {
             };
         };
     };
-    list_members_v1_admin_tenants__account_id__members_get: {
+    list_members: {
         parameters: {
             query?: {
                 offset?: number;
@@ -4201,7 +4269,7 @@ export interface operations {
             };
         };
     };
-    invite_member_v1_admin_tenants__account_id__members_post: {
+    invite_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -4236,7 +4304,7 @@ export interface operations {
             };
         };
     };
-    remove_member_v1_admin_tenants__account_id__members__user_id__delete: {
+    remove_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -4266,7 +4334,7 @@ export interface operations {
             };
         };
     };
-    change_member_v1_admin_tenants__account_id__members__user_id__patch: {
+    change_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -4302,7 +4370,7 @@ export interface operations {
             };
         };
     };
-    reset_member_password_v1_admin_tenants__account_id__members__user_id__password_post: {
+    reset_member_password: {
         parameters: {
             query?: never;
             header?: never;
@@ -4334,7 +4402,7 @@ export interface operations {
             };
         };
     };
-    list_events_v1_admin_events_get: {
+    list_events: {
         parameters: {
             query?: {
                 account_id?: string | null;
@@ -4366,7 +4434,7 @@ export interface operations {
             };
         };
     };
-    submit_v1_access_requests_post: {
+    submit: {
         parameters: {
             query?: never;
             header?: never;
@@ -4420,7 +4488,7 @@ export interface operations {
             };
         };
     };
-    list_requests_v1_admin_requests_get: {
+    list_requests: {
         parameters: {
             query?: {
                 status?: ("new" | "provisioning" | "approved" | "declined") | null;
@@ -4453,7 +4521,7 @@ export interface operations {
             };
         };
     };
-    approve_v1_admin_requests__request_id__approve_post: {
+    approve: {
         parameters: {
             query?: never;
             header?: never;
@@ -4488,7 +4556,7 @@ export interface operations {
             };
         };
     };
-    decline_v1_admin_requests__request_id__decline_post: {
+    decline: {
         parameters: {
             query?: never;
             header?: never;
@@ -4523,7 +4591,7 @@ export interface operations {
             };
         };
     };
-    submit_fraud_scan_v1_fraud_scans_post: {
+    submit_fraud_scan: {
         parameters: {
             query?: never;
             header?: {
@@ -4534,7 +4602,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "multipart/form-data": components["schemas"]["Body_submit_fraud_scan_v1_fraud_scans_post"];
+                "multipart/form-data": components["schemas"]["Body_submit_fraud_scan"];
             };
         };
         responses: {
@@ -4570,7 +4638,7 @@ export interface operations {
             };
         };
     };
-    get_fraud_scan_job_v1_fraud_scans__job_id__get: {
+    get_fraud_scan_job: {
         parameters: {
             query?: never;
             header?: never;
@@ -4601,7 +4669,7 @@ export interface operations {
             };
         };
     };
-    list_fraud_analyses_v1_fraud_analyses_get: {
+    list_fraud_analyses: {
         parameters: {
             query?: {
                 severity?: ("clean" | "low" | "medium" | "high" | "critical") | null;
@@ -4636,7 +4704,7 @@ export interface operations {
             };
         };
     };
-    get_fraud_analysis_v1_fraud_analyses__analysis_id__get: {
+    get_fraud_analysis: {
         parameters: {
             query?: never;
             header?: never;
@@ -4667,7 +4735,7 @@ export interface operations {
             };
         };
     };
-    download_fraud_artifact_v1_fraud_analyses__analysis_id__artifacts__artifact_id__get: {
+    download_fraud_artifact: {
         parameters: {
             query?: never;
             header?: never;
@@ -4699,7 +4767,7 @@ export interface operations {
             };
         };
     };
-    list_approvals_v1_approvals_get: {
+    list_approvals: {
         parameters: {
             query?: {
                 status?: ("waiting_maker" | "waiting_checker" | "approved" | "rejected" | "returned_to_maker" | "cancelled") | null;
@@ -4732,7 +4800,7 @@ export interface operations {
             };
         };
     };
-    create_approval_v1_approvals_post: {
+    create_approval: {
         parameters: {
             query?: never;
             header?: never;
@@ -4765,7 +4833,7 @@ export interface operations {
             };
         };
     };
-    get_approval_v1_approvals__approval_id__get: {
+    get_approval: {
         parameters: {
             query?: never;
             header?: never;
@@ -4796,7 +4864,7 @@ export interface operations {
             };
         };
     };
-    submit_maker_review_v1_approvals__approval_id__make_post: {
+    submit_maker_review: {
         parameters: {
             query?: never;
             header?: never;
@@ -4831,7 +4899,7 @@ export interface operations {
             };
         };
     };
-    submit_checker_decision_v1_approvals__approval_id__check_post: {
+    submit_checker_decision: {
         parameters: {
             query?: never;
             header?: never;
@@ -4866,7 +4934,7 @@ export interface operations {
             };
         };
     };
-    list_audit_events_v1_audit_events_get: {
+    list_audit_events: {
         parameters: {
             query?: {
                 case_id?: string | null;
@@ -4898,7 +4966,7 @@ export interface operations {
             };
         };
     };
-    verify_audit_chain_v1_audit_events_verify_get: {
+    verify_audit_chain: {
         parameters: {
             query?: never;
             header?: never;
