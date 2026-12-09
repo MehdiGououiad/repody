@@ -9,7 +9,7 @@ from repody_common.storage import S3Settings
 
 
 class FraudSettings(S3Settings):
-    """Configuration for Fraud Shield CPU Hatchet workers (ADR 014)."""
+    """Configuration for Fraud Shield CPU Hatchet workers (ADR 002)."""
 
     model_config = SettingsConfigDict(
         env_prefix="FRAUD_",

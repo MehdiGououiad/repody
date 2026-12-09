@@ -77,7 +77,7 @@ def upgrade() -> None:
         "FROM cases c WHERE pr.case_id = c.id AND pr.account_id IS NULL"
     )
 
-    # 3. Indexed stage results table (ADR 014).
+    # 3. Indexed stage results table (ADR 002).
     op.create_table(
         "pipeline_stage_results",
         sa.Column("id", sa.String(), nullable=False),

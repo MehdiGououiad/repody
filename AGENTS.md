@@ -35,12 +35,14 @@ A client's Kubernetes installation (Helm, a reference, [docs/CLUSTER.md](./docs/
 kubectl -n repody logs -f deploy/repody-core
 ```
 
-## Golden Architecture Principles (A1–A13)
+## Architecture principles (A1–A17)
 
-Every change and audit must uphold [ADR 016](./docs/adr/016-golden-architecture-principles.md):
+Every change and audit keeps the principles in
+[docs/ARCHITECTURE-PRINCIPLES.md](./docs/ARCHITECTURE-PRINCIPLES.md) ([ADR 001](./docs/adr/001-record-decisions.md)). Each names its check
+and says whether it holds today; A14–A17 are proposed. In short:
 
 - **Official-Docs-First (A11):** Before implementing or auditing any library/framework feature, read vendored docs (`node_modules/next/dist/docs/`, `node_modules/@ui-sdk/react/docs/`), fetch official live markdown docs (e.g. Hatchet `docs.hatchet.run`), or search current official docs and the codebase first — never rely on stale training memory or duplicate existing helpers.
-- **Core-Only Control Plane (A1–A4):** `services/core` is the sole HTTP API and Postgres 19 owner (`repody_core_migrator` + `repody_core_app NOBYPASSRLS` + `FORCE ROW LEVEL SECURITY`); `services/idp` and `services/fraud` remain 100% stateless Hatchet workers; zero direct DB/S3/rules I/O inside `@durable_task` bodies.
+- **Core-Only Control Plane (A1–A4):** `services/core` is the sole HTTP API and Postgres owner (`repody_core_migrator` + `repody_core_app NOBYPASSRLS` + `FORCE ROW LEVEL SECURITY`); `services/idp` and `services/fraud` remain 100% stateless Hatchet workers; zero direct DB/S3/rules I/O inside `@durable_task` bodies.
 - **Zero Hand-Built Infra & Clean Code (A2, A5–A8, A12–A13):** Prefer native framework features, keep Next.js 100% stateless + React Compiler clean, enforce resource/memory math and GPU cost caps, and keep every deploy rollback-safe with digest-pinned signed images.
 
 ## Hard rules

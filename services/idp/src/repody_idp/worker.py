@@ -1,4 +1,4 @@
-"""Hatchet worker for the stateless IDP extraction pool (``pool=idp``, ADR 014, ADR 015)."""
+"""Hatchet worker for the stateless IDP extraction pool (``pool=idp``, ADR 002)."""
 
 from collections.abc import AsyncGenerator
 from datetime import timedelta

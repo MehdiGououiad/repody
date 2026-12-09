@@ -82,7 +82,7 @@ def main() -> None:
     app_id = deployed_app_id(args.env)
     vllm = modal.Cls.from_name(APP, "Vllm", environment_name=args.env)
     # Apply the environment's idle timeout BEFORE prewarming so a mid-loop failure never leaves
-    # staging running on production's 10-minute scaledown window (ADR 016 A12).
+    # staging running on production's 10-minute scaledown window (principle A12).
     if (idle := IDLE_SECONDS[args.env]) is not None:
         settings = vllm().update_autoscaler(scaledown_window=idle)
         print(f"{args.env}: the model stops after {settings.scaledown_window} s idle", flush=True)

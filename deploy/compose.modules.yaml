@@ -1,4 +1,4 @@
-# Repody On-Premises & Local Modular Stack (Docker Compose Profiles — ADR 013, ADR 014, ADR 015).
+# Repody On-Premises & Local Modular Stack (Docker Compose Profiles — ADR 002, ADR 013).
 #
 # Core Spine (`core-api`, `core-worker`) is the single HTTP API and Postgres owner (`repody_core`).
 # Product modules run as pure stateless Hatchet workers (`--profile idp`, `--profile fraud`) with

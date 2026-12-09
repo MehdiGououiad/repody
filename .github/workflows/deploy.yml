@@ -190,7 +190,7 @@ jobs:
 
           if ! remote "cd ${DIR} && ${live_compose} up -d --wait --wait-timeout 600 --remove-orphans"; then
             remote "cd ${DIR} && ${live_compose} ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'" || true
-            # Migrations are expand/contract (ADR 015): the previous release runs on the new schema.
+            # Migrations are expand/contract (ADR 011): the previous release runs on the new schema.
             if remote "test -f ${DIR}/compose.yaml.prev && test -f ${DIR}/release.env.prev"; then
               if remote "cd ${DIR} && mv -f compose.yaml.prev compose.yaml && mv -f release.env.prev release.env && ${live_compose} up -d --wait --wait-timeout 600 --remove-orphans"; then
                 echo "::error::a service did not turn healthy: ${TARGET} is back on its previous release"

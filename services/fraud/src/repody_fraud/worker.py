@@ -1,4 +1,4 @@
-"""Hatchet worker for the Fraud Shield agent pool (``pool=fraud``, ADR 014)."""
+"""Hatchet worker for the Fraud Shield agent pool (``pool=fraud``, ADR 002)."""
 
 from collections.abc import AsyncGenerator
 from datetime import timedelta

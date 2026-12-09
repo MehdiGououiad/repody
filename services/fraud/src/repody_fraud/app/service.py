@@ -10,7 +10,7 @@ files, page and pixel limits), then deterministic file checks run:
 
 All parsing of one file runs in an isolated Linux child process with address-space, RSS, CPU,
 wall-clock, and IPC caps (``app/sandbox.py``): a hostile file goes to review and never crashes the
-worker. Fraud keeps no state (ADR 015): Core owns cases, multi-file aggregation, and decisions.
+worker. Fraud keeps no state (ADR 002): Core owns cases, multi-file aggregation, and decisions.
 """
 
 from __future__ import annotations

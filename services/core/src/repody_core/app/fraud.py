@@ -1,4 +1,4 @@
-"""Core-owned Fraud Shield scan submission and report read use cases (ADR 014)."""
+"""Core-owned Fraud Shield scan submission and report read use cases (ADR 002)."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -86,7 +86,7 @@ async def submit_fraud_scan(
     idempotency_key: str | None = None,
     is_platform_admin: bool = False,
 ) -> FraudScanJobResponse:
-    """Submit a Fraud Shield scan as a one-stage Core pipeline (ADR 014)."""
+    """Submit a Fraud Shield scan as a one-stage Core pipeline (ADR 002)."""
     if not entitlements.current().has_module("fraud"):
         raise ForbiddenError("Module 'fraud' is not enabled and licensed for this installation.")
     if not uploads and case_id is None:

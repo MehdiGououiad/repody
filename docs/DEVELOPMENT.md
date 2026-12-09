@@ -31,7 +31,7 @@ The hot path: Core Spine (`services/core/src/repody_core/worker.py` `pipeline-ex
 Fraud Shield (`services/fraud/`, `fraud.inspect_file.v1`) →
 IDP Worker (`services/idp/`, `idp.extract_document`) →
 Rules evaluation (`packages/repody-rules/`, `evaluate_rules`) and credit settlement
-([ADR 016](./adr/016-golden-architecture-principles.md)).
+([ADR 005](./adr/005-workflows-and-typed-rules.md), [ADR 014](./adr/014-credits-per-page.md)).
 
 ## The API contract
 

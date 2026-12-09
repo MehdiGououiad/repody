@@ -1,20 +1,25 @@
 # Architecture decision records
 
-| ADR                                                | Topic                                                                       |
-| -------------------------------------------------- | --------------------------------------------------------------------------- |
-| [004](./004-cloud-kubernetes-packaging.md)         | Cloud / Kubernetes (Helm, microservice images)                              |
-| [005](./005-kubernetes-only-external-inference.md) | Kubernetes deployment with external inference                               |
-| [009](./009-simple-backend.md)                     | One workflow definition, typed rules, one queue, multipart uploads          |
-| [010](./010-explicit-lifecycles.md)                | Explicit lifecycles: one owner per status, DB constraints, UI unions        |
-| [011](./011-hatchet.md)                            | Hatchet runs the queue, its limits and the maintenance cron                 |
-| [012](./012-hosted-demo-on-a-vps.md)               | The hosted demo runs on one VPS with Compose; client installations use Helm |
-| [013](./013-modular-three-agent-platform.md)       | Core spine + modular product workers (IDP, Fraud Shield)                    |
-| [014](./014-core-orchestrates-agents.md)           | Core orchestrates; IDP and Fraud are stateless Hatchet worker agents        |
-| [015](./015-agents-keep-no-tables.md)              | Agents keep no tables; Core owns workflows, runs, credits, users & audits   |
-| [016](./016-golden-architecture-principles.md)     | **Golden Architecture Principles (A1–A13)** — non-negotiable target spec    |
+One decision per record, in [MADR 4.0](https://adr.github.io/madr/) ([001](./001-record-decisions.md)).
+The rules every change keeps, with their checks, are in
+[ARCHITECTURE-PRINCIPLES.md](../ARCHITECTURE-PRINCIPLES.md).
 
-Current platform shape: [ADR 014](./014-core-orchestrates-agents.md),
-[ADR 015](./015-agents-keep-no-tables.md), and
-[ADR 016](./016-golden-architecture-principles.md).
+| ADR                                                | Decision                                                                  | Status   |
+| -------------------------------------------------- | ------------------------------------------------------------------------- | -------- |
+| [001](./001-record-decisions.md)                   | Decisions are short MADR records; principles live on one page with checks | accepted |
+| [002](./002-core-owns-api-and-data.md)             | Core is the only API and data owner; agents are stateless Hatchet workers | accepted |
+| [003](./003-hatchet-runs-background-work.md)       | Hatchet runs all background work                                          | accepted |
+| [004](./004-versioned-agent-contracts.md)          | Agent tasks have versioned contracts; files travel as references          | accepted |
+| [005](./005-workflows-and-typed-rules.md)          | A workflow is a versioned definition; rules are typed conditions          | accepted |
+| [006](./006-explicit-lifecycles.md)                | Every status is an explicit state machine, enforced by the database       | accepted |
+| [007](./007-row-level-security.md)                 | Tenants are isolated by Postgres row-level security                       | accepted |
+| [008](./008-keycloak-and-stateless-web-session.md) | Keycloak is the identity provider; web sessions live in cookies only      | accepted |
+| [009](./009-audit-chain-and-four-eyes.md)          | A tamper-evident audit chain; sensitive decisions need four eyes          | accepted |
+| [010](./010-external-extraction-model.md)          | The extraction model runs outside the platform (OpenAI-compatible API)    | accepted |
+| [011](./011-vps-demo-and-helm-for-clients.md)      | The hosted demo runs on one VPS with Compose; clients install with Helm   | accepted |
+| [012](./012-logs-and-errors.md)                    | Logs go to Loki, errors to Bugsink; tracing waits for a collector         | accepted |
+| [013](./013-licences-and-module-entitlements.md)   | Dependencies are permissive or LGPL; modules need an offline licence      | accepted |
+| [014](./014-credits-per-page.md)                   | Extraction is paid in credits, one per page, held then settled            | accepted |
+| [015](./015-personal-data-retention.md)            | How long uploaded documents and their results are kept                    | proposed |
 
 Start with [CONTEXT.md](../../CONTEXT.md) and the [documentation map](../README.md).

@@ -1,4 +1,4 @@
-"""Core-owned Fraud Shield scan submission and analysis read schemas (ADR 014)."""
+"""Core-owned Fraud Shield scan submission and analysis read schemas (ADR 002)."""
 
 from datetime import datetime
 from typing import Any, Literal
