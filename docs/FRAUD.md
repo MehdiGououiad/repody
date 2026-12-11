@@ -1,5 +1,18 @@
 ﻿# Fraud Shield
 
+## Hourly scan limit
+
+Core admits up to 120 runs per account in a rolling hour by default. Set
+`REPODY_CORE_FRAUD_SCANS_PER_HOUR` to change the limit or use `0` to disable it.
+Standalone scans and case pipelines with fraud stages share the same allowance.
+Each admitted run counts once, regardless of file count or number of fraud stages.
+Platform administrators bypass the check.
+
+When the limit is reached, Core returns HTTP 429 with a `Retry-After` header in seconds.
+Wait that long before trying again. Another submission can take the next available slot.
+Repeating a standalone scan with its original `Idempotency-Key` returns the existing job
+even when the account is at its limit.
+
 ## What runs today
 
 Fraud Shield is a stateless Hatchet worker pool (`pool=fraud`, no HTTP API, zero DB credentials) orchestrated by Core ([ADR 002](./adr/002-core-owns-api-and-data.md)). Core exposes the Fraud routes (`/v1/fraud/scans`, `/v1/fraud/analyses`) and schedules per-file inspection via one Hatchet task (`fraud.inspect_file.v1`) across standalone scans, pre-checks before IDP, and post-verifications after IDP (reusing the pre-check's analysis when the pipeline already ran one).

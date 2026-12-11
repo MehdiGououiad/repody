@@ -3,7 +3,6 @@
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -217,19 +216,6 @@ async def prepare_pipeline(
         isinstance(stage, (FraudPreCheckStage, FraudPostVerifyStage, FraudScanStage))
         for stage in stages
     )
-    if (
-        has_fraud_stage
-        and case.account_id is not None
-        and not is_platform_admin
-        and settings.fraud_scans_per_hour > 0
-    ):
-        recent_count = await store.count_recent_fraud_scans(
-            account=case.account_id,
-            since=datetime.now(UTC) - timedelta(hours=1),
-        )
-        if recent_count >= settings.fraud_scans_per_hour:
-            raise CoreError(429, "Hourly fraud scan limit reached for this account.")
-
     case_ref = CaseRef(
         case_id=case.id,
         account_id=case.account_id,
@@ -275,6 +261,9 @@ async def prepare_pipeline(
         dispatch_input=task_input,
         kind=kind,
         idempotency_key=idempotency_key,
+        fraud_hourly_limit=settings.fraud_scans_per_hour
+        if has_fraud_stage and not is_platform_admin
+        else 0,
         credit_holds=credit_holds,
         record_case_created_audit=record_case_created_audit,
         case_artifact_count=case_artifact_count,

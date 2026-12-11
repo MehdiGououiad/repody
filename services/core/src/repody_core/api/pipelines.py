@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query
 
 from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
+from repody_core.api.fraud import FRAUD_LIMIT_RESPONSE
 from repody_core.app import pipelines as app_pipelines
 from repody_core.domain.identity import CoreUser
 from repody_core.schemas.pipelines import (
@@ -37,7 +38,10 @@ async def list_case_pipelines(
 @router.post(
     "/cases/{case_id}/pipelines",
     status_code=202,
-    responses={402: {"description": "The account cannot reserve credits for extraction."}},
+    responses={
+        429: FRAUD_LIMIT_RESPONSE,
+        402: {"description": "The account cannot reserve credits for extraction."},
+    },
 )
 async def start_pipeline(
     case_id: ResourceId,

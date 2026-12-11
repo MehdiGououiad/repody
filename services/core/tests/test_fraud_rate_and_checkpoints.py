@@ -1,5 +1,6 @@
 """Tests for Core's per-account Fraud scan rate guard and daily audit checkpoint anchoring."""
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -16,7 +17,7 @@ from repody_core.api.deps import (
 )
 from repody_core.domain.identity import CoreUser
 from repody_core.infra.entitlements import EnvEntitlementProvider
-from repody_core.infra.models import AuditCheckpoint
+from repody_core.infra.models import AuditCheckpoint, Case
 from repody_core.main import create_app
 from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.settings import get_settings
@@ -66,7 +67,9 @@ async def test_fraud_scan_hourly_rate_guard_and_idempotency(
             files={"files": ("doc.pdf", b"%PDF-1.4 sample", "application/pdf")},
         )
         assert blocked.status_code == 429
+        assert 1 <= int(blocked.headers["Retry-After"]) <= 3600
         assert "limit" in blocked.json()["detail"].lower()
+        assert blocked.headers["Retry-After"] in blocked.json()["detail"]
 
         # Idempotent retry of an existing key still succeeds even while at limit.
         replay = await client.post(
@@ -98,6 +101,62 @@ async def test_fraud_scan_hourly_rate_guard_and_idempotency(
             files={"files": ("doc.pdf", b"%PDF-1.4 sample", "application/pdf")},
         )
         assert admin_scan.status_code == 202
+
+
+@pytest.mark.parametrize("same_key", [False, True])
+async def test_concurrent_fraud_admission(
+    db_session: Any,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    same_key: bool,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "fraud_scans_per_hour", 1)
+    app = create_app()
+    # Neither request can finish before both have passed the upload preflight.
+    ready = asyncio.Barrier(2)
+    put = core_storage.put
+
+    async def simultaneous_upload(key: str, data: bytes, mime_type: str) -> str:
+        async with asyncio.timeout(10):
+            await ready.wait()
+        return await put(key, data, mime_type)
+
+    monkeypatch.setattr(core_storage, "put", simultaneous_upload)
+    # Keep the real request-scoped store so concurrent requests use separate transactions.
+    app.dependency_overrides[get_dispatcher] = lambda: core_gateway
+    app.dependency_overrides[get_case_storage] = lambda: core_storage
+    entitlements = entitlement_factory(("fraud",))
+    app.dependency_overrides[get_entitlement_provider] = lambda: entitlements
+    app.dependency_overrides[optional_user] = lambda: CoreUser(
+        subject="alice", client="client-race", roles=frozenset({"operator"})
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        replies = await asyncio.gather(
+            *(
+                client.post(
+                    "/v1/fraud/scans",
+                    headers={"Idempotency-Key": key},
+                    files={"files": ("doc.pdf", b"%PDF-1.4 sample", "application/pdf")},
+                )
+                for key in ("first", "first" if same_key else "second")
+            )
+        )
+        assert sorted(r.status_code for r in replies) == ([202, 202] if same_key else [202, 429])
+        assert len({r.json()["id"] for r in replies if r.status_code == 202}) == 1
+        assert len(core_gateway.dispatched) == len(core_storage.objects) == 1
+        case_id = core_gateway.dispatched[0].case.case_id
+        assert list(await db_session.scalars(select(Case.id))) == [case_id]
+        url = f"/v1/cases/{case_id}/pipelines"
+        body = {"stages": [{"kind": "fraud_pre_check"}]}
+        blocked = await client.post(url, json=body)
+        assert blocked.status_code == 429
+        assert 1 <= int(blocked.headers["Retry-After"]) <= 3600
+        assert len((await client.get(url)).json()) == 1
+        monkeypatch.setattr(settings, "fraud_scans_per_hour", 0)
+        assert (await client.post(url, json=body)).status_code == 202
 
 
 async def test_anchor_audit_checkpoints_tracks_per_chain_tips_idempotently(

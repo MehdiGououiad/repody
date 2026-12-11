@@ -28,7 +28,7 @@ from repody_core.api import (
     tenants,
     workflows,
 )
-from repody_core.domain.errors import CoreError
+from repody_core.domain.errors import CoreError, FraudRateLimitError
 from repody_core.settings import get_settings
 
 MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
@@ -115,7 +115,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(CoreError)
     async def core_error(_request: Request, exc: CoreError) -> JSONResponse:
-        return _problem_response(exc.status_code, exc.detail)
+        headers = (
+            {"Retry-After": str(exc.retry_after)} if isinstance(exc, FraudRateLimitError) else None
+        )
+        return _problem_response(exc.status_code, exc.detail, headers=headers)
 
     @app.exception_handler(KeycloakError)
     async def keycloak_error(_request: Request, exc: KeycloakError) -> JSONResponse:

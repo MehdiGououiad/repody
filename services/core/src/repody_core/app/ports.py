@@ -176,6 +176,7 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         dispatch_input: PipelineTaskInput,
         kind: PipelineKind = "pipeline",
         idempotency_key: str | None = None,
+        fraud_hourly_limit: int = 0,
         credit_holds: dict[int, int] | None = None,
         record_case_created_audit: bool = False,
         case_artifact_count: int = 0,
@@ -239,12 +240,7 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         offset: int = 0,
     ) -> list[PipelineRunResponse]: ...
 
-    async def count_recent_fraud_scans(
-        self,
-        *,
-        account: str,
-        since: datetime,
-    ) -> int: ...
+    async def fraud_retry_after(self, *, account: str, limit: int) -> int | None: ...
 
     async def list_fraud_analyses(
         self,

@@ -631,6 +631,18 @@
               }
             }
           },
+          "429": {
+            "description": "Hourly fraud scan limit reached for this account.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until capacity is available.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
           "402": {
             "description": "The account cannot reserve credits for extraction."
           },
@@ -2280,6 +2292,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FraudScanJobResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Hourly fraud scan limit reached for this account.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until capacity is available.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
                 }
               }
             }

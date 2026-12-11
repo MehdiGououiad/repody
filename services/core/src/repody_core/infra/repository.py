@@ -53,7 +53,7 @@ class SqlCoreStore:
         self.cancel_pipeline_run = self.pipelines.cancel_pipeline_run
         self.get_pipeline_run = self.pipelines.get_pipeline_run
         self.list_case_pipelines = self.pipelines.list_case_pipelines
-        self.count_recent_fraud_scans = self.pipelines.count_recent_fraud_scans
+        self.fraud_retry_after = self.pipelines.fraud_retry_after
         self.list_fraud_analyses = self.pipelines.list_fraud_analyses
         self.get_fraud_analysis = self.pipelines.get_fraud_analysis
 
