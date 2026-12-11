@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { API, apiAuthHeaders } from "../helpers/api";
 import {
@@ -63,10 +64,47 @@ test.describe("Core Workflows", () => {
       .getByRole("toolbar", { name: "Steps" })
       .getByRole("button", { name: /Test & deploy|Preview & publish/ })
       .click();
-    await page.getByRole("button", { name: "Publish version" }).click();
+    const publish = page.getByRole("button", { name: "Publish version" });
+    await expect(publish).toHaveAccessibleDescription(/You can publish without a test/);
+    await publish.click();
     await expect(page.getByText(/Version 1 published/).first()).toBeVisible();
     const saved = await fetchWorkflow(page, workflow.id);
     expect(saved.published_version).toBe(1);
     watch.expectNoErrors();
+  });
+
+  test("builder reuses samples and explains disabled draft actions", async ({ page }) => {
+    await openBuilder(page, workflow.id);
+    const steps = page.getByRole("toolbar", { name: "Steps" });
+    const testStep = steps.getByRole("button", { name: /Test & deploy|Preview & publish/ });
+    const runTest = page.getByRole("button", { name: "Run draft test" });
+
+    await testStep.click();
+    await expect(runTest).toBeDisabled();
+    await expect(runTest).toHaveAccessibleDescription(
+      "Add a sample for each document type to run the test.",
+    );
+
+    await steps.getByRole("button", { name: "Fields" }).click();
+    const sample = "commercial-invoice.png";
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name: /Drop a sample of this document/ }).click(),
+    ]);
+    await picker.setFiles(join("e2e", "fixtures", "documents", sample));
+    await expect(page.getByRole("img", { name: sample })).toBeVisible();
+
+    await steps.getByRole("button", { name: "Rules" }).click();
+    await page.getByRole("button", { name: "Add a rule" }).click();
+    await page.getByRole("textbox", { name: /Rule name/ }).fill("Check invoice total");
+
+    await testStep.click();
+    await expect(page.getByText(sample, { exact: true })).toBeVisible();
+    await expect(runTest).toBeEnabled();
+    const publish = page.getByRole("button", { name: "Publish version" });
+    await expect(publish).toBeDisabled();
+    await expect(publish).toHaveAccessibleDescription(
+      "Complete the conditions in “Check invoice total” before publishing.",
+    );
   });
 });

@@ -118,6 +118,10 @@ stateDiagram-v2
 One mutation runs at a time: Save and Publish are disabled outside `idle`, and autosave waits for
 `idle`, so a publish never races an in-flight draft save.
 
+The Test step reuses the samples selected in Fields. A draft test needs a sample and an extraction
+definition for every document type. The builder names unfinished rules that block publishing and
+recommends reviewing a test before publishing. A test result is optional.
+
 ## Adding or changing a state
 
 1. Backend: update the `Literal` enum in `services/core/src/repody_core/schemas/` and enforce

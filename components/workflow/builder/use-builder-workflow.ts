@@ -15,7 +15,7 @@ import {
 } from "@/lib/api/generated/core/workflows/workflows";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
 import { errorMessage } from "@/lib/query/get-query-client";
-import { isComplete } from "@/lib/rules/conditions";
+import { hasCompleteConditions } from "@/lib/rules/conditions";
 import type { DocumentDef, Workflow, WorkflowRule } from "@/lib/types";
 
 const AUTOSAVE_MS = 2_500;
@@ -140,7 +140,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     const snapshot = draft;
     if (!snapshot.name.trim()) throw new Error(t("toasts.nameRequired"));
     const rules = finishedRulesOnly
-      ? snapshot.rules.filter((r) => r.conditions.length > 0 && r.conditions.every(isComplete))
+      ? snapshot.rules.filter((rule) => hasCompleteConditions(rule.conditions))
       : snapshot.rules;
     const stored = await saveMutation.mutateAsync({
       id: workflowId,

@@ -3,10 +3,11 @@
 import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { useId } from "react";
 import { Section } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { IngestionSection } from "@/components/workflow/ingestion-section";
-import { isComplete } from "@/lib/rules/conditions";
+import { hasCompleteConditions } from "@/lib/rules/conditions";
 import type { DocumentDef, WorkflowRule } from "@/lib/types";
 import { startPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 import { createCaseWithFiles } from "@/modules/pipelines/api";
@@ -39,9 +40,23 @@ export function CorePublishStep({
   onPublish: () => void;
 }) {
   const t = useTranslations("workflows.builder.core");
-  const ready =
+  const previewHelpId = useId();
+  const publishHelpId = useId();
+  const hasTemplates =
     documents.length > 0 &&
-    documents.every((doc) => files[doc.id] && (doc.schema.length || doc.markdownExtraction));
+    documents.every(
+      (doc) =>
+        doc.documentType.trim() &&
+        (doc.schema.some((field) => field.name.trim()) || doc.markdownExtraction),
+    );
+  const hasSamples = documents.every((doc) => files[doc.id]);
+  const previewHelp = !hasTemplates
+    ? t("previewNeedsFields")
+    : !hasSamples
+      ? t("previewNeedsSamples")
+      : null;
+  const unfinishedIndex = rules.findIndex((rule) => !hasCompleteConditions(rule.conditions));
+  const unfinishedRule = rules[unfinishedIndex];
   const preview = useMutation({
     mutationFn: async () => {
       const dossier = await createCaseWithFiles(
@@ -61,9 +76,7 @@ export function CorePublishStep({
               artifact_id: source.artifact_id,
               template: documents[index],
             })),
-            rules: rules.filter(
-              (rule) => rule.conditions.length > 0 && rule.conditions.every(isComplete),
-            ),
+            rules: rules.filter((rule) => hasCompleteConditions(rule.conditions)),
             locale,
             timezone,
           },
@@ -79,7 +92,12 @@ export function CorePublishStep({
         <Section title={t("previewTitle")} hint={t("previewHint")}>
           <IngestionSection documents={documents} files={files} onFilesChange={onFilesChange} />
           <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={() => preview.mutate()} disabled={!ready || preview.isPending}>
+            <Button
+              onClick={() => preview.mutate()}
+              disabled={Boolean(previewHelp) || preview.isPending}
+              focusableWhenDisabled
+              aria-describedby={previewHelp ? previewHelpId : undefined}
+            >
               {preview.isPending ? t("previewStarting") : t("previewAction")}
             </Button>
             {preview.data ? (
@@ -91,14 +109,40 @@ export function CorePublishStep({
               </Button>
             ) : null}
           </div>
-          {preview.error ? <p className="text-sm text-fail-ink">{preview.error.message}</p> : null}
+          {previewHelp ? (
+            <p id={previewHelpId} className="text-xs text-ink-3">
+              {previewHelp}
+            </p>
+          ) : null}
+          {preview.error ? (
+            <p role="alert" className="text-sm text-fail-ink">
+              {preview.error.message}
+            </p>
+          ) : null}
         </Section>
       ) : null}
       <Section title={t("publishTitle")} hint={t(deployed ? "publishedHint" : "publishHint")}>
         {canEdit ? (
-          <Button variant="primary" onClick={onPublish} disabled={sync !== "idle"}>
-            {sync === "deploying" ? t("publishing") : t("publishAction")}
-          </Button>
+          <>
+            <p id={publishHelpId} className="text-xs text-ink-3">
+              {unfinishedRule
+                ? t("publishUnfinishedRule", {
+                    name:
+                      unfinishedRule.name.trim() ||
+                      t("ruleNumber", { number: unfinishedIndex + 1 }),
+                  })
+                : t("publishTestWarning")}
+            </p>
+            <Button
+              variant="primary"
+              onClick={onPublish}
+              disabled={sync !== "idle" || Boolean(unfinishedRule)}
+              focusableWhenDisabled
+              aria-describedby={publishHelpId}
+            >
+              {sync === "deploying" ? t("publishing") : t("publishAction")}
+            </Button>
+          </>
         ) : null}
       </Section>
     </div>

@@ -55,6 +55,10 @@ export function isComplete(condition: RuleCondition): boolean {
   return leftDone && rightDone;
 }
 
+export function hasCompleteConditions(conditions: readonly RuleCondition[]): boolean {
+  return conditions.length > 0 && conditions.every(isComplete);
+}
+
 /** Whether the user has started filling the condition (for the "incomplete" hint). */
 export function isTouched(condition: RuleCondition): boolean {
   return (
