@@ -354,7 +354,7 @@ export function NewPipelineDrawer({
   return (
     <Drawer open={open} onOpenChange={onOpenChange} side="right">
       <DrawerContent size="md">
-        <DrawerHeader title={t("drawerTitle")} description={t("drawerDescription")} />
+        <DrawerHeader title={t("newPipeline")} description={t("drawerDescription")} />
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <DrawerBody className="flex flex-col gap-5">
             <Field name="external_ref">

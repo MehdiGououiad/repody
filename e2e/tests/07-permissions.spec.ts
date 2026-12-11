@@ -19,7 +19,10 @@ test("a viewer reads Core pages without write or admin controls", async ({ brows
     await expect(page.getByRole("link", { name: "New workflow" })).toHaveCount(0);
 
     await nav.getByRole("link", { name: /^Settings/ }).click();
-    await expect(page.getByText("Workspace access")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your account" })).toBeVisible();
+    await expect(
+      page.getByRole("definition").filter({ hasText: KEYCLOAK_VIEWER.name }),
+    ).toBeVisible();
     await expect(page).not.toHaveURL(/unauthorized/);
     watch.expectNoErrors();
   } finally {

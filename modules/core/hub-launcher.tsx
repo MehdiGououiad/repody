@@ -194,7 +194,7 @@ export function HubLauncher() {
 
   return (
     <Page
-      title={t("hubTitle")}
+      title={t("hub")}
       description={t("hubSubtitle")}
       status={licensePill}
       actions={
@@ -323,7 +323,7 @@ export function HubLauncher() {
           </div>
         ) : null}
 
-        <Section title={t("hubLive.modulesSection")} hint={t("hubLive.modulesHint")}>
+        <Section title={t("hubLive.modulesSection")}>
           <div className={cn(card, "divide-y divide-line")}>
             {hasIdp ? (
               <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between">
