@@ -1,5 +1,6 @@
 import dynamic from "next/dynamic";
 import { notFound, redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { BuilderShellLoader } from "@/components/workflow/builder-shell-loader";
 import { fetchCoreActor } from "@/lib/api/core-server";
 import { newWorkflow } from "@/lib/workflow/new-items";
@@ -13,6 +14,11 @@ const NewWorkflowBuilder = dynamic(
     })),
   { loading: () => <BuilderShellLoader /> },
 );
+
+export async function generateMetadata() {
+  const t = await getTranslations("nav");
+  return { title: t("newWorkflow") };
+}
 
 export default async function NewWorkflowPage() {
   const [entitlements, actor] = await Promise.all([fetchEntitlements(), fetchCoreActor()]);

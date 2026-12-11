@@ -48,6 +48,7 @@ export function BuilderTopbar({
       <span className="hidden text-ink-4 sm:block" aria-hidden>
         /
       </span>
+      <h1 className="sr-only">{name.trim() || t("namePlaceholder")}</h1>
       <BareInput
         value={name}
         onChange={(e) => onNameChange(e.target.value)}

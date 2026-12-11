@@ -30,6 +30,7 @@ test.describe("Core Workflows", () => {
     await open(page, "/workflows");
     await page.keyboard.press("c");
     await expect(page).toHaveURL(/\/workflows\/new$/);
+    await expect(page).toHaveTitle(/^New workflow/);
     const start = page.getByRole("dialog", { name: "New workflow" });
     const title = `QA new ${Date.now()}`;
     await start.getByRole("textbox", { name: "Workflow name" }).fill(title);
@@ -49,6 +50,8 @@ test.describe("Core Workflows", () => {
   test("builder saves fields and publishes a version in Core", async ({ page }) => {
     const watch = watchErrors(page);
     await openBuilder(page, workflow.id);
+    await expect.poll(() => page.title()).toContain(workflow.name);
+    await expect(page.getByRole("heading", { level: 1, name: workflow.name })).toBeVisible();
     await page.getByRole("button", { name: "Add field" }).click();
     const fields = page.getByRole("region", { name: "Invoice" }).getByRole("listitem");
     const added = fields.last();

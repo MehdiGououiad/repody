@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { cache } from "react";
 import { coreServerRequest, fetchCoreActor, readOrNull } from "@/lib/api/core-server";
 import { getApproval } from "@/lib/api/generated/core/approvals/approvals";
 import { getCase, listCases } from "@/lib/api/generated/core/cases/cases";
@@ -10,9 +11,17 @@ import { CaseInspector } from "@/modules/pipelines/case-inspector";
 
 export const dynamic = "force-dynamic";
 
+const getCaseForPage = cache(async (id: string) => {
+  if (!hasCore(await fetchEntitlements())) notFound();
+  const caseRecord = await readOrNull(getCase(id, await coreServerRequest()));
+  if (!caseRecord) notFound();
+  return caseRecord;
+});
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const [{ id }, t] = await Promise.all([params, getTranslations("cases")]);
-  return { title: `${id} · ${t("title")}` };
+  const { id } = await params;
+  const [caseRecord, t] = await Promise.all([getCaseForPage(id), getTranslations("cases")]);
+  return { title: caseRecord.external_ref?.trim() || t("title") };
 }
 
 export default async function CaseDetailPage({
@@ -22,26 +31,15 @@ export default async function CaseDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ approvalId?: string; pipelineId?: string }>;
 }) {
-  const entitlements = await fetchEntitlements();
-  if (!hasCore(entitlements)) {
-    notFound();
-  }
-  const [{ id }, { approvalId, pipelineId }, request] = await Promise.all([
-    params,
-    searchParams,
-    coreServerRequest(),
-  ]);
+  const [{ id }, { approvalId, pipelineId }] = await Promise.all([params, searchParams]);
+  const caseRecord = await getCaseForPage(id);
+  const request = await coreServerRequest();
 
-  const [caseRecord, directApproval, caseLookup, actor] = await Promise.all([
-    readOrNull(getCase(id, request)),
+  const [directApproval, caseLookup, actor] = await Promise.all([
     approvalId ? readOrNull(getApproval(approvalId, request)) : null,
     approvalId ? null : readOrNull(listCases({ q: id, limit: 10 }, request)),
     fetchCoreActor(),
   ]);
-
-  if (!caseRecord) {
-    notFound();
-  }
 
   let approval = directApproval?.case_id === caseRecord.id ? directApproval : null;
   if (!approval && caseLookup) {

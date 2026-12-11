@@ -1,7 +1,8 @@
 import dynamic from "next/dynamic";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { Section } from "@/components/layout/page";
+import { cache } from "react";
+import { Page } from "@/components/layout/page";
 import { BuilderShellLoader } from "@/components/workflow/builder-shell-loader";
 import { coreServerRequest, fetchCoreActor, readOrNull } from "@/lib/api/core-server";
 import { getWorkflow } from "@/lib/api/generated/core/workflows/workflows";
@@ -18,12 +19,10 @@ const EditWorkflowBuilder = dynamic(
   { loading: () => <BuilderShellLoader /> },
 );
 
-export default async function WorkflowBuilderPage({ params }: { params: Promise<{ id: string }> }) {
-  const [entitlements, actor, { id }] = await Promise.all([
-    fetchEntitlements(),
-    fetchCoreActor(),
-    params,
-  ]);
+type Props = { params: Promise<{ id: string }> };
+
+const getDraft = cache(async (id: string) => {
+  const [entitlements, actor] = await Promise.all([fetchEntitlements(), fetchCoreActor()]);
   if (!hasModule(entitlements, "idp")) {
     notFound();
   }
@@ -32,15 +31,25 @@ export default async function WorkflowBuilderPage({ params }: { params: Promise<
   }
   const draft = await readOrNull(getWorkflow(id, await coreServerRequest()));
   if (!draft) notFound();
+  return draft;
+});
+
+export async function generateMetadata({ params }: Props) {
+  const { id } = await params;
+  const draft = await getDraft(id);
+  return { title: draft.name };
+}
+
+export default async function WorkflowBuilderPage({ params }: Props) {
+  const { id } = await params;
+  const draft = await getDraft(id);
   const workflow = workflowForEditor(draft, newWorkflow());
   if (!workflow) {
     const t = await getTranslations("workflows.builder.core");
     return (
-      <div className="p-6">
-        <Section title={draft.name}>
-          <p className="text-sm text-ink-3">{t("advancedRules")}</p>
-        </Section>
-      </div>
+      <Page title={draft.name}>
+        <p className="text-sm text-ink-3">{t("advancedRules")}</p>
+      </Page>
     );
   }
   return <EditWorkflowBuilder workflow={workflow} />;

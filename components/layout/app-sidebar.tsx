@@ -54,13 +54,13 @@ function Count({ value, tone = "neutral" }: { value: number; tone?: "neutral" | 
     <AnimatePresence mode="popLayout" initial={false}>
       <motion.span
         key={value}
-        initial={{ y: -6, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 6, opacity: 0 }}
+        initial={{ y: -6 }}
+        animate={{ y: 0 }}
+        exit={{ y: 6 }}
         transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
         className={cn(
           "ms-auto inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-semibold tabular-nums",
-          tone === "fail" ? "bg-fail-wash text-fail-ink" : "bg-selected text-ink-2",
+          tone === "fail" ? "bg-fail-solid text-on-fail" : "bg-selected text-ink",
         )}
       >
         {value}
