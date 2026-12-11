@@ -459,7 +459,7 @@ async def execute_pipeline_stages(
                     task_input, stage, artifacts, invoker, stage_id=stage_id
                 )
             except DocumentsRefusedError as refused:
-                # No page reached the model: the stage settles at 0 credits, then the run fails.
+                # Settle the successful documents before failing the stage.
                 await record_stage(
                     PipelineStageRecord(
                         pipeline_id=pipeline_id,
@@ -468,8 +468,11 @@ async def execute_pipeline_stages(
                         stage_index=position,
                         stage_kind=stage.kind,
                         status="failed",
-                        output={"error": refused.detail, "pages_processed": 0},
-                        metered_pages=0,
+                        output={
+                            "error": refused.detail,
+                            "pages_processed": refused.pages_processed,
+                        },
+                        metered_pages=refused.pages_processed,
                     )
                 )
                 raise
@@ -700,12 +703,7 @@ def _validate_idp_reports(
 ) -> list[dict[str, Any]]:
     documents: list[dict[str, Any]] = []
     for entry, result in zip(stage.documents, results, strict=True):
-        if (
-            result.report.source_artifact_id != entry.artifact_id
-            or result.report.module != "idp"
-            or result.report.kind != "json_report"
-        ):
-            raise ValueError("IDP returned a report for a different source.")
+        result.validate_source(entry.artifact_id)
         documents.append({"template_id": entry.template.id, **result.model_dump(mode="json")})
     return documents
 

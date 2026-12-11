@@ -59,7 +59,8 @@ class DuplicatePipelineSubmissionError(Exception):
 
 
 class DocumentsRefusedError(CoreError):
-    """The IDP worker refused every document of a stage before reading a page: nothing is charged."""
+    """Every failed extraction was refused before reading. Other documents may have been read."""
 
-    def __init__(self, detail: str) -> None:
+    def __init__(self, detail: str, *, pages_processed: int = 0) -> None:
         super().__init__(422, detail)
+        self.pages_processed = pages_processed

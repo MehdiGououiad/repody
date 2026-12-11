@@ -173,6 +173,14 @@ class IdpExtractDocumentOutput(ApiModel):
     pages_processed: int = Field(ge=0)
     requires_review: bool
 
+    def validate_source(self, artifact_id: str) -> None:
+        if (
+            self.report.source_artifact_id != artifact_id
+            or self.report.module != "idp"
+            or self.report.kind != "json_report"
+        ):
+            raise ValueError("IDP returned a report for a different source.")
+
 
 class IdpDocumentContext(ApiModel):
     """Context for one key in the IDP stage's extracted data."""
