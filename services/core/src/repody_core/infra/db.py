@@ -28,6 +28,7 @@ __all__ = [
     "CreatedAt",
     "UpdatedAt",
     "UtcDateTime",
+    "account_session",
     "bind_rls_context",
     "get_engine",
     "get_session_factory",
@@ -85,7 +86,22 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
 
 @asynccontextmanager
 async def system_session() -> AsyncGenerator[AsyncSession]:
-    """Yield an async session authorized as Core's internal system/worker identity for RLS."""
+    """Yield a platform-admin session, for upkeep across every account (crons, recovery).
+
+    Work for one case uses :func:`account_session` instead.
+    """
     async with get_session_factory()() as session:
         bind_rls_context(session, tenant_id=None, is_platform_admin=True)
+        yield session
+
+
+@asynccontextmanager
+async def account_session(account_id: str | None) -> AsyncGenerator[AsyncSession]:
+    """Yield a session limited by RLS to one account's rows, for work done on that account's behalf.
+
+    A case without an account (single tenancy, or a platform admin's tenant-less case) is visible
+    only to the platform-admin context, as in the API, so it gets the system identity.
+    """
+    async with get_session_factory()() as session:
+        bind_rls_context(session, tenant_id=account_id, is_platform_admin=account_id is None)
         yield session

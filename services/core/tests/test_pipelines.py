@@ -549,6 +549,7 @@ async def test_approval_waits_once_for_the_decision_event_and_rereads_by_id() ->
     request = PipelineApprovalRequest(
         approval_id="apr-1",
         case_id="case-1",
+        account_id=None,
         stage_name="fraud_post_verify",
         initial_payload={"extracted_data": {"total": "1"}},
     )
@@ -576,7 +577,7 @@ async def test_a_return_to_the_maker_waits_again_for_the_next_decision() -> None
             PipelineApprovalState(status="rejected", checker_decided_at=start + timedelta(hours=3)),
         ]
     )
-    request = PipelineApprovalRequest(approval_id="apr-3", case_id="case-3")
+    request = PipelineApprovalRequest(approval_id="apr-3", case_id="case-3", account_id=None)
 
     state = await wait_for_pipeline_approval(request, ctx, reader, timedelta(hours=72))  # type: ignore[arg-type]
 
@@ -588,7 +589,7 @@ async def test_a_return_to_the_maker_waits_again_for_the_next_decision() -> None
 async def test_approval_wait_times_out_at_the_deadline() -> None:
     ctx = _FakeDurableContext(datetime(2026, 12, 1, tzinfo=UTC))
     reader = _FakeApprovalReader([PipelineApprovalState(status="waiting_checker")] * 2)
-    request = PipelineApprovalRequest(approval_id="apr-2", case_id="case-2")
+    request = PipelineApprovalRequest(approval_id="apr-2", case_id="case-2", account_id=None)
 
     state = await wait_for_pipeline_approval(request, ctx, reader, timedelta(minutes=40))  # type: ignore[arg-type]
 

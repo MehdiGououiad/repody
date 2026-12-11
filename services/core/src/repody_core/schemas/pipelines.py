@@ -183,6 +183,7 @@ class PipelineTaskInput(ApiModel):
 
 class ExtractionCreditStart(ApiModel):
     pipeline_id: str
+    account_id: str | None
     stage_index: int = Field(ge=0)
 
 
@@ -191,6 +192,7 @@ class PipelineApprovalRequest(ApiModel):
 
     approval_id: str
     case_id: str
+    account_id: str | None
     stage_name: str | None = None
     initial_payload: dict[str, Any] | None = None
 
@@ -205,6 +207,7 @@ class PipelineApprovalState(ApiModel):
 
 class PipelineStatusUpdate(ApiModel):
     pipeline_id: str
+    account_id: str | None
     status: PipelineStatus
     hatchet_run_id: str | None = None
     error: str | None = None
@@ -221,7 +224,7 @@ class PipelineStageRecord(ApiModel):
 
     pipeline_id: str
     case_id: str
-    account_id: str | None = None
+    account_id: str | None
     stage_index: int
     stage_kind: str
     status: str = "completed"
@@ -240,7 +243,7 @@ class FinalizeIdpStageInput(ApiModel):
 
     pipeline_id: str
     case_id: str
-    account_id: str | None = None
+    account_id: str | None
     stage_index: int = Field(ge=0)
     stage: IdpDocumentsStage | PublishedWorkflowStage
     extraction_results: list[IdpExtractDocumentOutput]

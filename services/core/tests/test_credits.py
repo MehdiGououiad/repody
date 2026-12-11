@@ -230,7 +230,7 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
         )
         assert sorted(response.status_code for response in replies) == [202, 402]
         (admitted,) = [response.json() for response in replies if response.status_code == 202]
-        empty = ExtractionCreditStart(pipeline_id=admitted["id"], stage_index=0)
+        empty = ExtractionCreditStart(pipeline_id=admitted["id"], account_id=account, stage_index=0)
         assert await wallet() == (2, 2, 0)
         assert (await client.post(f"/v1/pipelines/{admitted['id']}/cancel")).status_code == 200
         assert not (await begin_extraction_credit(empty, TASK_CONTEXT)).accepted
@@ -253,7 +253,7 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
         assert await wallet() == (2, 0, 2)
 
         interrupted = (await client.post(submit, json=stages)).json()["id"]
-        started = ExtractionCreditStart(pipeline_id=interrupted, stage_index=0)
+        started = ExtractionCreditStart(pipeline_id=interrupted, account_id=account, stage_index=0)
         assert (await begin_extraction_credit(started, TASK_CONTEXT)).accepted
         cancel_path = f"/v1/pipelines/{interrupted}/cancel"
         assert (await client.post(cancel_path)).status_code == 200
@@ -268,7 +268,8 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
         completed = (await client.post(submit, json=stages)).json()["id"]
         assert (
             await begin_extraction_credit(
-                ExtractionCreditStart(pipeline_id=completed, stage_index=0), TASK_CONTEXT
+                ExtractionCreditStart(pipeline_id=completed, account_id=account, stage_index=0),
+                TASK_CONTEXT,
             )
         ).accepted
         report = PipelineStageRecord(
@@ -314,7 +315,7 @@ async def test_a_stage_whose_documents_were_refused_is_not_charged(core_store: C
             pipeline_run_id=pipeline_id, case=CaseRef(case_id=case_id, account_id=account)
         ),
     )
-    started = ExtractionCreditStart(pipeline_id=pipeline_id, stage_index=0)
+    started = ExtractionCreditStart(pipeline_id=pipeline_id, account_id=account, stage_index=0)
     assert (await begin_extraction_credit(started, TASK_CONTEXT)).accepted
     # What the run records when the IDP worker refused every document of the stage.
     await record_pipeline_stage_result(

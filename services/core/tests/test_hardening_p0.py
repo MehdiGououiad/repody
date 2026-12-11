@@ -290,6 +290,7 @@ async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
     payload = FinalizeIdpStageInput(
         pipeline_id="pipe-1",
         case_id="case-1",
+        account_id=None,
         stage_index=0,
         stage=IdpDocumentsStage(
             documents=[IdpDocumentAssignment(artifact_id="art-src", template=template)]
