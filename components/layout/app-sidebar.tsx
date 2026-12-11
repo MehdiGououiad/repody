@@ -83,8 +83,8 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const hasCore = useHasCore();
   const activeWorkspace = resolveActiveWorkspace(pathname, entitlements);
 
-  const canReadWorkflows = useCan("workflow:read");
-  const canWriteWorkflow = useCan("workflow:write");
+  const canReadWorkflows = useCan("case:read");
+  const canCreate = useCan("case:write");
   const canManageClients = useCan("clients:manage");
 
   const navItems = navItemsForWorkspace(activeWorkspace).filter((item) => {
@@ -94,8 +94,10 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
     return true;
   });
 
-  const quickCreate =
-    activeWorkspace === "idp" && hasIdp && canWriteWorkflow
+  // Workflows, scans and pipelines all need case:write (a viewer or checker creates nothing).
+  const quickCreate = !canCreate
+    ? null
+    : activeWorkspace === "idp" && hasIdp
       ? { href: "/workflows/new", label: t("newWorkflow") }
       : activeWorkspace === "fraud" && hasFraud
         ? { href: "/fraud?new=1", label: t("newScan") }

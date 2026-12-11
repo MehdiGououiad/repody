@@ -626,7 +626,7 @@ export const getGetActorUrl = () => {
 }
 
 /**
- * Return the caller's subject and platform capabilities.
+ * Return the caller's subject and permissions.
  * @summary Get Actor
  */
 export const getActor = async ( options?: Parameters<typeof coreFetch>[1]): Promise<ActorResponse> => {
@@ -674,7 +674,7 @@ export type GetActorQueryError = ErrorType<HTTPValidationError>
 
 
 /**
- * Return the caller's subject and platform capabilities.
+ * Return the caller's subject and permissions.
  * @summary Get Actor
  */
 export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = ErrorType<HTTPValidationError>>(
@@ -688,7 +688,7 @@ export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Return the caller's subject and platform capabilities.
+ * Return the caller's subject and permissions.
  * @summary Get Actor
  */
 export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = ErrorType<HTTPValidationError>>(
@@ -702,7 +702,7 @@ export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Return the caller's subject and platform capabilities.
+ * Return the caller's subject and permissions.
  * @summary Get Actor
  */
 export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = ErrorType<HTTPValidationError>>(
@@ -710,7 +710,7 @@ export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Return the caller's subject and platform capabilities.
+ * Return the caller's subject and permissions.
  * @summary Get Actor
  */
 export function useGetActor<TData = Awaited<ReturnType<typeof getActor>>, TError = ErrorType<HTTPValidationError>>(

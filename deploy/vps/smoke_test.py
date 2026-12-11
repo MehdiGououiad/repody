@@ -230,10 +230,10 @@ def main() -> None:
 
     me_res = api.get("/platform/me")
     check(me_res.status_code == 200, f"signed in ({me_res.status_code})")
-    me = me_res.json()
+    permissions = me_res.json()["permissions"]
     check(
-        me.get("can_edit_workflows") is True and me.get("can_manage_clients") is False,
-        "operator, not admin",
+        "case:write" in permissions and "clients:manage" not in permissions,
+        "tester can run workflows and cannot manage clients",
     )
 
     asyncio.run(top_up())
@@ -332,7 +332,10 @@ def main() -> None:
     check(any(c["id"] == case_id for c in cases), "smoke case is visible in own account")
     check(all(c.get("account_id") == ACCOUNT for c in cases), "cases are own company's only")
     check(api.get("/admin/requests").status_code == 403, "admin requests refused for operator")
-    check(api.get("/audit-events/verify").status_code == 403, "audit verify refused for operator")
+    check(
+        api.get("/audit-events/verify").status_code == 200,
+        "operator can verify its account's audit chain",
+    )
     check(api.get("/cases/case-not-its-own").status_code == 404, "unknown case returns 404")
 
     print(f"smoke test passed in {round(time.monotonic() - started)} s", flush=True)

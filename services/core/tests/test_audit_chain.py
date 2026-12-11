@@ -177,9 +177,23 @@ def test_core_settings_requires_oidc_in_production_and_staging() -> None:
         assert valid.oidc_enabled is True
 
 
-def test_audit_verify_permission_requires_platform_admin() -> None:
-    tenant_admin = CoreUser(subject="admin-1", roles=frozenset({"admin"}), client="bank-a")
-    platform_admin = CoreUser(subject="plat-1", roles=frozenset({"platform_admin"}))
+async def test_a_tenant_verifies_only_its_own_audit_chain(core_store: Any) -> None:
+    """Every role that reads the audit trail may verify it; RLS keeps it to the caller's account."""
+    from repody_core.infra.uow import SqlUnitOfWork
+    from repody_core.schemas.cases import CreateCaseRequest
 
-    assert tenant_admin.can("audit:verify") is False
-    assert platform_admin.can("audit:verify") is True
+    for role in ("viewer", "operator", "checker", "admin"):
+        assert CoreUser(subject="u", roles=frozenset({role}), client="bank-a").can("audit:verify")
+    for account, count in (("client-bank-a", 2), ("client-bank-b", 3)):
+        for i in range(count):
+            await core_store.create_case(
+                case_id=f"case-{account}-{i}",
+                actor_sub="maker-1",
+                request=CreateCaseRequest(account_id=account),
+            )
+
+    async with SqlUnitOfWork(tenant_id="client-bank-a") as tenant_store:
+        own = await verify_stored_audit_chain(tenant_store)
+    assert (own.valid, own.checked_count) == (True, 2)
+    everything = await verify_stored_audit_chain(core_store)
+    assert (everything.valid, everything.checked_count) == (True, 5)

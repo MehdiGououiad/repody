@@ -38,7 +38,7 @@ export function CoreWorkflowsCatalog({
   const tCommon = useTranslations("common");
   const router = useRouter();
   const queryClient = useQueryClient();
-  const canEdit = useCan("workflow:write");
+  const canEdit = useCan("case:write");
   const listRef = useRef<HTMLDivElement>(null);
   useListKeys(listRef);
 

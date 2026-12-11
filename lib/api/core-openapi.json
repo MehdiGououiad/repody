@@ -136,7 +136,7 @@
           "platform"
         ],
         "summary": "Get Actor",
-        "description": "Return the caller's subject and platform capabilities.",
+        "description": "Return the caller's subject and permissions.",
         "operationId": "get_actor",
         "responses": {
           "200": {
@@ -3379,25 +3379,21 @@
             "type": "string",
             "title": "Subject"
           },
-          "can_edit_workflows": {
-            "type": "boolean",
-            "title": "Can Edit Workflows",
-            "default": false
-          },
-          "can_manage_clients": {
-            "type": "boolean",
-            "title": "Can Manage Clients",
-            "default": false
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "type": "array",
+            "title": "Permissions"
           }
         },
         "type": "object",
         "required": [
           "subject",
-          "can_edit_workflows",
-          "can_manage_clients"
+          "permissions"
         ],
         "title": "ActorResponse",
-        "description": "Authenticated caller and platform capabilities in Core."
+        "description": "Authenticated caller and what Core lets them do (the web app shows only those actions)."
       },
       "Agg-Input": {
         "properties": {
@@ -7483,6 +7479,22 @@
         "type": "object",
         "title": "MakerSubmitRequest",
         "description": "Maker review submission (with optional audited field overrides)."
+      },
+      "Permission": {
+        "type": "string",
+        "enum": [
+          "case:read",
+          "case:write",
+          "workflow:delete",
+          "credits:read",
+          "credits:grant",
+          "approval:read",
+          "approval:make",
+          "approval:check",
+          "audit:read",
+          "audit:verify",
+          "clients:manage"
+        ]
       },
       "PipelineRunResponse": {
         "properties": {

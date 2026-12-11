@@ -34,7 +34,7 @@ export function BuilderTopbar({
   const t = useTranslations("workflows.builder");
   const tCommon = useTranslations("common");
   const saveHint = useShortcutHint("mod+s");
-  const canEdit = useCan("workflow:write");
+  const canEdit = useCan("case:write");
   useShortcut("mod+s", onSaveDraft, { allowInInput: true, description: tCommon("saveDraft") });
 
   return (

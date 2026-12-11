@@ -19,7 +19,7 @@ export default async function NewWorkflowPage() {
   if (!hasModule(entitlements, "idp")) {
     notFound();
   }
-  if (!actor?.can_edit_workflows) {
+  if (!actor?.permissions.includes("case:write")) {
     redirect("/workflows");
   }
   return <NewWorkflowBuilder workflow={newWorkflow()} />;

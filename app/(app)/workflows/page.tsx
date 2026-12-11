@@ -37,7 +37,7 @@ export default async function WorkflowsPage() {
       title={tNav("workflows")}
       bleed
       actions={
-        actor?.can_edit_workflows ? (
+        actor?.permissions.includes("case:write") ? (
           <Button variant="primary" render={<Link href="/workflows/new" />}>
             <Plus />
             {tNav("newWorkflow")}

@@ -43,6 +43,7 @@ import { getGetWorkflowVersionQueryOptions } from "@/lib/api/generated/core/work
 import { createCaseWithFiles, fetchPublishedWorkflows } from "./api";
 import { parseOverrideValue, workflowSourceAssignments } from "./helpers";
 import type { PipelineStageInput } from "./types";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
 type CaseUpload = { id: string; file: File; templateId: string | null };
 
@@ -118,6 +119,7 @@ export function NewPipelineDrawer({
   const router = useRouter();
   const t = useTranslations("cases");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const hasIdp = useHasModule("idp");
   const hasFraud = useHasModule("fraud");
 
@@ -343,7 +345,7 @@ export function NewPipelineDrawer({
       const path = `/cases/${encodeURIComponent(createdCase.id)}`;
       router.push(query.size ? `${path}?${query.toString()}` : path);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("createFailed"));
+      setError(errorMessage(err, t("createFailed")));
     } finally {
       setBusy(false);
     }

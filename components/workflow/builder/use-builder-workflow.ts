@@ -52,7 +52,7 @@ function saveStateOf(state: {
 export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "edit") {
   const t = useTranslations("workflows.builder");
   const tCommon = useTranslations("common");
-  const canEdit = useCan("workflow:write");
+  const canEdit = useCan("case:write");
   const router = useRouter();
   const queryClient = useQueryClient();
 

@@ -30,7 +30,7 @@ const NAV_BY_KEY: Record<MainNavLabelKey, MainNavItem> = {
     href: "/workflows",
     labelKey: "workflows",
     icon: GitBranch,
-    permission: "workflow:read",
+    permission: "case:read",
   },
   fraud: { href: "/fraud", labelKey: "fraud", icon: ShieldAlert },
   cases: { href: "/cases", labelKey: "cases", icon: GitCompareArrows },

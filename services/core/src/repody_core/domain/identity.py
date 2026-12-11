@@ -1,56 +1,40 @@
 """Pure domain caller identity and RBAC matrix for ``repody_core``."""
 
 from dataclasses import dataclass
+from typing import Literal
 
-_CREDITS_READ = "credits:read"
+type Permission = Literal[
+    "case:read",
+    "case:write",
+    "workflow:delete",
+    "credits:read",
+    "credits:grant",
+    "approval:read",
+    "approval:make",
+    "approval:check",
+    "audit:read",
+    "audit:verify",
+    "clients:manage",
+]
 
-CORE_PERMISSIONS: dict[str, frozenset[str]] = {
-    "viewer": frozenset({"case:read", "approval:read", "audit:read"}),
-    "operator": frozenset(
-        {
-            "case:read",
-            "case:write",
-            _CREDITS_READ,
-            "approval:read",
-            "approval:make",
-            "audit:read",
-        }
-    ),
-    "checker": frozenset(
-        {
-            "case:read",
-            "approval:read",
-            "approval:check",
-            "audit:read",
-        }
-    ),
-    "admin": frozenset(
-        {
-            "case:read",
-            "case:write",
-            "workflow:delete",
-            _CREDITS_READ,
-            "approval:read",
-            "approval:make",
-            "approval:check",
-            "audit:read",
-        }
-    ),
-    "platform_admin": frozenset(
-        {
-            "case:read",
-            "case:write",
-            "workflow:delete",
-            _CREDITS_READ,
-            "approval:read",
-            "approval:make",
-            "approval:check",
-            "audit:read",
-            "audit:verify",
-            "credits:grant",
-            "clients:manage",
-        }
-    ),
+
+def _grant(*permissions: Permission) -> frozenset[Permission]:
+    return frozenset(permissions)
+
+
+# Verifying the hash chain is read-only, and RLS limits it to the caller's own account, so every
+# role that reads the audit trail may verify it (an auditor's main task).
+_READ = _grant("case:read", "approval:read", "audit:read", "audit:verify")
+_MAKE = _grant("case:write", "credits:read", "approval:make")
+
+CORE_PERMISSIONS: dict[str, frozenset[Permission]] = {
+    "viewer": _READ,
+    "operator": _READ | _MAKE,
+    "checker": _READ | _grant("approval:check"),
+    "admin": _READ | _MAKE | _grant("approval:check", "workflow:delete"),
+    "platform_admin": _READ
+    | _MAKE
+    | _grant("approval:check", "workflow:delete", "credits:grant", "clients:manage"),
 }
 
 
@@ -62,9 +46,14 @@ class CoreUser:
     roles: frozenset[str]
     client: str | None = None
 
-    def can(self, permission: str) -> bool:
+    def can(self, permission: Permission) -> bool:
         """Whether any of the caller's roles grants ``permission``."""
-        return any(permission in CORE_PERMISSIONS.get(role, ()) for role in self.roles)
+        return permission in self.permissions
+
+    @property
+    def permissions(self) -> frozenset[Permission]:
+        """Every permission the caller's roles grant."""
+        return frozenset().union(*(CORE_PERMISSIONS.get(role, ()) for role in self.roles))
 
     @property
     def is_platform_admin(self) -> bool:

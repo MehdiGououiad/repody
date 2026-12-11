@@ -8,6 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
+import { useCan } from "@/components/auth/access-context";
 import { ListKeysHint, useListKeys } from "@/components/layout/list-keys";
 import { Page } from "@/components/layout/page";
 import { RelativeTime } from "@/components/shared/relative-time";
@@ -25,6 +26,7 @@ import { getGetPlatformSummaryQueryOptions } from "@/lib/api/generated/core/plat
 import { caseStatusToGlyph, matchesWorklistFilter, statusToneClass } from "./helpers";
 import { NewPipelineDrawer } from "./new-pipeline-drawer";
 import type { AuditChainVerification, CaseSummaryItem, WorklistFilter } from "./types";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
 const PAGE_SIZE = 25;
 const REFRESH_MS = 10_000;
@@ -124,13 +126,16 @@ function CaseRow({ item }: { item: CaseSummaryItem }) {
 
 export function CasesWorkspace() {
   const t = useTranslations("cases");
+  const errorMessage = useErrorMessage();
   const searchParams = useSearchParams();
   const hydrated = useHydrated();
   const queryClient = useQueryClient();
   const listRef = useRef<HTMLDivElement>(null);
   useListKeys(listRef);
 
-  const shouldAutoOpen = searchParams.get("new") === "1";
+  const canCreate = useCan("case:write");
+  const canVerifyChain = useCan("audit:verify");
+  const shouldAutoOpen = canCreate && searchParams.get("new") === "1";
   const initialRef = searchParams.get("ref");
   const fraudAnalysisId = searchParams.get("fraudAnalysisId") ?? searchParams.get("fraudId");
   const auditId = searchParams.get("auditId") ?? searchParams.get("fromAudit");
@@ -211,7 +216,7 @@ export function CasesWorkspace() {
         toast.error(t("auditChainBroken", { id: result.first_broken_id ?? "unknown" }));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("verifyFailed"));
+      toast.error(errorMessage(err, t("verifyFailed")));
     } finally {
       setVerifying(false);
     }
@@ -254,20 +259,24 @@ export function CasesWorkspace() {
         }
         actions={
           <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleVerifyAuditChain}
-              disabled={verifying}
-            >
-              <ShieldCheck className="size-3.5 text-pass-ink" aria-hidden />
-              <span>{t("verifyAuditChain")}</span>
-            </Button>
-            <Button variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
-              <Plus className="size-3.5" aria-hidden />
-              <span>{t("newPipeline")}</span>
-              <Kbd className="max-sm:hidden">C</Kbd>
-            </Button>
+            {canVerifyChain ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleVerifyAuditChain}
+                disabled={verifying}
+              >
+                <ShieldCheck className="size-3.5 text-pass-ink" aria-hidden />
+                <span>{t("verifyAuditChain")}</span>
+              </Button>
+            ) : null}
+            {canCreate ? (
+              <Button variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
+                <Plus className="size-3.5" aria-hidden />
+                <span>{t("newPipeline")}</span>
+                <Kbd className="max-sm:hidden">C</Kbd>
+              </Button>
+            ) : null}
           </>
         }
         toolbar={
@@ -373,10 +382,12 @@ export function CasesWorkspace() {
                     <RefreshCw className="size-3.5" aria-hidden />
                     <span>{t("retry")}</span>
                   </Button>
-                  <Button variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
-                    <Plus className="size-3.5" aria-hidden />
-                    <span>{t("newPipeline")}</span>
-                  </Button>
+                  {canCreate ? (
+                    <Button variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
+                      <Plus className="size-3.5" aria-hidden />
+                      <span>{t("newPipeline")}</span>
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             ) : pagedItems.length === 0 ? (
@@ -396,7 +407,7 @@ export function CasesWorkspace() {
                   >
                     {t("clearFilters")}
                   </Button>
-                ) : (
+                ) : canCreate ? (
                   <Button
                     className="mt-2"
                     variant="primary"
@@ -406,7 +417,7 @@ export function CasesWorkspace() {
                     <Plus className="size-3.5" aria-hidden />
                     <span>{t("launchFirstPipeline")}</span>
                   </Button>
-                )}
+                ) : null}
               </div>
             ) : (
               <ul className="divide-y divide-line">

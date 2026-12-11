@@ -122,8 +122,8 @@ export function HubLauncher() {
   const hasIdp = useHasModule("idp");
   const hasFraud = useHasModule("fraud");
   const hasCore = useHasCore();
-  const canWriteWorkflow = useCan("workflow:write");
-  const canVerifyAudit = useCan("clients:manage");
+  const canCreate = useCan("case:write");
+  const canVerifyAudit = useCan("audit:verify");
   const t = useTranslations("workspaces");
   const format = useFormatter();
 
@@ -359,7 +359,7 @@ export function HubLauncher() {
                   ) : null}
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  {canWriteWorkflow ? (
+                  {canCreate ? (
                     <Button variant="ghost" size="sm" render={<Link href="/workflows/new" />}>
                       <Plus aria-hidden />
                       <span>{t("hubLive.newWorkflow")}</span>
@@ -408,10 +408,12 @@ export function HubLauncher() {
                   ) : null}
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  <Button variant="ghost" size="sm" render={<Link href="/fraud?new=1" />}>
-                    <Plus aria-hidden />
-                    <span>{t("hubLive.newScan")}</span>
-                  </Button>
+                  {canCreate ? (
+                    <Button variant="ghost" size="sm" render={<Link href="/fraud?new=1" />}>
+                      <Plus aria-hidden />
+                      <span>{t("hubLive.newScan")}</span>
+                    </Button>
+                  ) : null}
                   <Button variant="secondary" size="sm" render={<Link href="/fraud" />}>
                     <span>{t("openWorkspace")}</span>
                     <ArrowRight aria-hidden />
@@ -467,10 +469,12 @@ export function HubLauncher() {
                 <p className="text-[13px] text-ink-3">{t("hubLive.coreOfflineHint")}</p>
               )}
               <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <Button variant="secondary" size="sm" render={<Link href="/cases?new=1" />}>
-                  <Plus aria-hidden />
-                  <span>{t("hubLive.newPipeline")}</span>
-                </Button>
+                {canCreate ? (
+                  <Button variant="secondary" size="sm" render={<Link href="/cases?new=1" />}>
+                    <Plus aria-hidden />
+                    <span>{t("hubLive.newPipeline")}</span>
+                  </Button>
+                ) : null}
                 <Button variant="primary" size="sm" render={<Link href="/cases" />}>
                   <span>{t("openWorkspace")}</span>
                   <ArrowRight aria-hidden />

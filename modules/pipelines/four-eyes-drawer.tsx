@@ -45,6 +45,7 @@ import {
   statusToneClass,
 } from "./helpers";
 import type { ApprovalTask, FourEyesDecision } from "./types";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
 type StagedOverride = {
   id: string;
@@ -73,6 +74,7 @@ export function FourEyesDrawer({
 }) {
   const t = useTranslations("cases");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const format = useFormatter();
 
   const flattened = useMemo(
@@ -209,7 +211,7 @@ export function FourEyesDrawer({
       setRoleTab("checker");
       toast.success(t("makerSubmitted"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("actionFailed"));
+      setError(errorMessage(err, t("actionFailed")));
     } finally {
       setBusy(false);
     }
@@ -262,7 +264,7 @@ export function FourEyesDrawer({
       onUpdated(updated);
       toast.success(t(`decisionToast.${decision}`));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("actionFailed"));
+      setError(errorMessage(err, t("actionFailed")));
     } finally {
       setBusy(false);
     }

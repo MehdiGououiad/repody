@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
+import { useCan } from "@/components/auth/access-context";
 import { ListKeysHint, useListKeys } from "@/components/layout/list-keys";
 import { Page } from "@/components/layout/page";
 import { RelativeTime } from "@/components/shared/relative-time";
@@ -117,7 +118,8 @@ export function FraudWorkspace() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   useListKeys(listRef);
 
-  const shouldAutoOpen = searchParams.get("new") === "1";
+  const canCreate = useCan("case:write");
+  const shouldAutoOpen = canCreate && searchParams.get("new") === "1";
   const prefillJson = searchParams.get("extractedJson");
   const linkedCaseId = searchParams.get("caseId");
 
@@ -190,11 +192,13 @@ export function FraudWorkspace() {
         ) : null
       }
       actions={
-        <Button type="button" variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
-          <Plus aria-hidden />
-          <span>{t("newScan")}</span>
-          <Kbd className="max-sm:hidden">C</Kbd>
-        </Button>
+        canCreate ? (
+          <Button type="button" variant="primary" size="sm" onClick={() => setDrawerOpen(true)}>
+            <Plus aria-hidden />
+            <span>{t("newScan")}</span>
+            <Kbd className="max-sm:hidden">C</Kbd>
+          </Button>
+        ) : undefined
       }
       toolbar={
         <div className="flex w-full min-w-0 items-center gap-2 overflow-x-auto">
@@ -275,15 +279,17 @@ export function FraudWorkspace() {
                   <RefreshCw aria-hidden />
                   {t("queue.retry")}
                 </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setDrawerOpen(true)}
-                >
-                  <Plus aria-hidden />
-                  {t("newScan")}
-                </Button>
+                {canCreate ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setDrawerOpen(true)}
+                  >
+                    <Plus aria-hidden />
+                    {t("newScan")}
+                  </Button>
+                ) : null}
               </div>
             </div>
           ) : visibleItems.length === 0 ? (
@@ -304,7 +310,7 @@ export function FraudWorkspace() {
                 >
                   {t("filters.clearAll")}
                 </Button>
-              ) : (
+              ) : canCreate ? (
                 <Button
                   type="button"
                   variant="primary"
@@ -315,7 +321,7 @@ export function FraudWorkspace() {
                   <Plus aria-hidden />
                   {t("queue.emptyCta")}
                 </Button>
-              )}
+              ) : null}
             </div>
           ) : (
             <div>

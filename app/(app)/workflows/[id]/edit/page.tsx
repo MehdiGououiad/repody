@@ -27,7 +27,7 @@ export default async function WorkflowBuilderPage({ params }: { params: Promise<
   if (!hasModule(entitlements, "idp")) {
     notFound();
   }
-  if (!actor?.can_edit_workflows) {
+  if (!actor?.permissions.includes("case:write")) {
     redirect("/unauthorized");
   }
   const draft = await readOrNull(getWorkflow(id, await coreServerRequest()));
