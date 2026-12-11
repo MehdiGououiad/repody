@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { API, apiAuthHeaders } from "../helpers/api";
 import {
@@ -14,6 +15,13 @@ async function fetchWorkflow(page: Page, id: string) {
     headers: apiAuthHeaders(),
   });
   return response.json();
+}
+
+function waitForDraftSave(page: Page, id: string) {
+  return page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" && response.url().endsWith(`/workflows/${id}/draft`),
+  );
 }
 
 test.describe("Core Workflows", () => {
@@ -56,17 +64,77 @@ test.describe("Core Workflows", () => {
     const fields = page.getByRole("region", { name: "Invoice" }).getByRole("listitem");
     const added = fields.last();
     await added.getByRole("textbox", { name: "Name" }).fill("due_date");
+    const draftSave = waitForDraftSave(page, workflow.id);
     await page.keyboard.press("Control+s");
+    expect((await draftSave).ok()).toBe(true);
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    const draft = await fetchWorkflow(page, workflow.id);
+    expect(draft.definition.documents[0].schema).toContainEqual(
+      expect.objectContaining({ name: "due_date" }),
+    );
 
     await page
       .getByRole("toolbar", { name: "Steps" })
       .getByRole("button", { name: /Test & deploy|Preview & publish/ })
       .click();
-    await page.getByRole("button", { name: "Publish version" }).click();
+    const publish = page.getByRole("button", { name: "Publish version" });
+    await expect(publish).toHaveAccessibleDescription(/You can publish without a test/);
+    await publish.click();
     await expect(page.getByText(/Version 1 published/).first()).toBeVisible();
     const saved = await fetchWorkflow(page, workflow.id);
     expect(saved.published_version).toBe(1);
+    expect(saved.revision).toBe(draft.revision);
     watch.expectNoErrors();
+  });
+
+  test("builder reuses samples and explains disabled draft actions", async ({ page }) => {
+    await page.clock.install();
+    await openBuilder(page, workflow.id);
+    const saves: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "PUT" && request.url().endsWith(`/workflows/${workflow.id}/draft`)) {
+        saves.push(request.url());
+      }
+    });
+    const steps = page.getByRole("toolbar", { name: "Steps" });
+    const testStep = steps.getByRole("button", { name: /Test & deploy|Preview & publish/ });
+    const runTest = page.getByRole("button", { name: "Run draft test" });
+
+    await testStep.click();
+    await expect(runTest).toBeDisabled();
+    await expect(runTest).toHaveAccessibleDescription(
+      "Add a sample for each document type to run the test.",
+    );
+
+    await steps.getByRole("button", { name: "Fields" }).click();
+    const sample = "commercial-invoice.png";
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name: /Drop a sample of this document/ }).click(),
+    ]);
+    await picker.setFiles(join("e2e", "fixtures", "documents", sample));
+    await expect(page.getByRole("img", { name: sample })).toBeVisible();
+
+    await steps.getByRole("button", { name: "Rules" }).click();
+    await page.getByRole("button", { name: "Add a rule" }).click();
+    await page.getByRole("textbox", { name: /Rule name/ }).fill("Check invoice total");
+
+    await testStep.click();
+    await expect(page.getByText(sample, { exact: true })).toBeVisible();
+    await expect(runTest).toBeEnabled();
+    const publish = page.getByRole("button", { name: "Publish version" });
+    await expect(publish).toBeDisabled();
+    await expect(publish).toHaveAccessibleDescription(
+      "Complete the conditions in “Check invoice total” before publishing.",
+    );
+    await page.clock.fastForward(3000);
+    await page.getByRole("textbox", { name: "Workflow name" }).fill("Invoice draft");
+    const saved = waitForDraftSave(page, workflow.id);
+    await page.clock.fastForward(3000);
+    expect((await saved).ok()).toBe(true);
+    expect(saves).toHaveLength(1);
+    const draft = await fetchWorkflow(page, workflow.id);
+    expect(draft.name).toBe("Invoice draft");
+    expect(draft.definition.rules).toEqual([]);
   });
 });
