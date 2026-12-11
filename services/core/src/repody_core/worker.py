@@ -23,7 +23,6 @@ from hatchet_sdk import (
     or_,
 )
 from pydantic import ValidationError
-from sqlalchemy.exc import IntegrityError
 
 from repody_common.contracts import (
     PIPELINE_WORKFLOW,
@@ -33,6 +32,7 @@ from repody_common.contracts import (
     IdpExtractDocumentOutput,
 )
 from repody_common.observability import setup_observability
+from repody_core.app.approvals import resolve_pipeline_approval
 from repody_core.app.pipelines import (
     acknowledge_dispatch,
     build_idp_stage_record,
@@ -40,7 +40,6 @@ from repody_core.app.pipelines import (
 )
 from repody_core.app.ports import PipelineDispatcher, StageInvoker
 from repody_core.domain.errors import ConflictError, CoreError, NotFoundError
-from repody_core.domain.hashing import canonical_sha256
 from repody_core.infra import db
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
@@ -200,47 +199,7 @@ async def read_pipeline_approval(
     input: PipelineApprovalRequest, _ctx: Context
 ) -> PipelineApprovalState:
     async with db.account_session(input.account_id) as session:
-        store = SqlCoreStore(session)
-        approval = await store.get_approval(input.approval_id)
-        if approval is None and input.initial_payload is not None and input.stage_name:
-            case = await store.get_case(input.case_id, account=None)
-            if case is None:
-                return PipelineApprovalState(status="invalid")
-            try:
-                approval = await store.create_approval(
-                    approval_id=input.approval_id,
-                    case_id=case.id,
-                    stage_name=input.stage_name,
-                    payload_snapshot=input.initial_payload,
-                    payload_sha256=canonical_sha256(input.initial_payload),
-                    actor_sub="system:pipeline",
-                    account_id=case.account_id,
-                )
-            except IntegrityError:
-                await session.rollback()
-                approval = await store.get_approval(input.approval_id)
-        if (
-            approval is None
-            or approval.case_id != input.case_id
-            or (input.stage_name is not None and approval.stage_name != input.stage_name)
-        ):
-            return PipelineApprovalState(status="invalid")
-        if approval.status == "approved":
-            if (
-                not approval.maker_sub
-                or not approval.checker_sub
-                or approval.maker_sub == approval.checker_sub
-                or canonical_sha256(approval.payload_snapshot) != approval.payload_sha256
-            ):
-                return PipelineApprovalState(status="invalid")
-            return PipelineApprovalState(
-                status="approved",
-                payload_snapshot=approval.payload_snapshot,
-                checker_decided_at=approval.checker_decided_at,
-            )
-        return PipelineApprovalState(
-            status=approval.status, checker_decided_at=approval.checker_decided_at
-        )
+        return await resolve_pipeline_approval(SqlCoreStore(session), input)
 
 
 async def record_pipeline_status(

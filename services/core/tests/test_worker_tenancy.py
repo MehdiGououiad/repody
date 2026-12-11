@@ -1,5 +1,6 @@
 """Per-run worker tasks act inside the run's account: RLS hides every other account's rows."""
 
+import asyncio
 from unittest.mock import MagicMock
 
 import pytest
@@ -79,3 +80,27 @@ async def test_an_approval_cannot_be_opened_on_another_accounts_case(
 
     state = await read_pipeline_approval(request(OWNER), TASK_CONTEXT)
     assert state.status == "waiting_maker"
+
+
+async def test_concurrent_checkpoint_delivery_creates_one_audit_event(
+    core_store: CoreStore,
+) -> None:
+    case_id, pipeline_id = await _owned_run(core_store)
+    request = PipelineApprovalRequest(
+        approval_id=f"{pipeline_id}:review:0",
+        case_id=case_id,
+        account_id=OWNER,
+        stage_name="four_eyes",
+        initial_payload={"total": "1"},
+    )
+    first, second = await asyncio.gather(
+        read_pipeline_approval(request, TASK_CONTEXT),
+        read_pipeline_approval(request, TASK_CONTEXT),
+    )
+    assert first == second
+    assert first.status == "waiting_maker"
+    assert first.payload_snapshot is None
+    events = await core_store.list_audit_events(account_id=OWNER, case_id=case_id)
+    assert [e.resource_id for e in events if e.action == "approval.created"] == [
+        request.approval_id
+    ]

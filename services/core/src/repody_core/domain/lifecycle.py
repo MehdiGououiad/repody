@@ -1,6 +1,8 @@
 """Allowed state transitions for Four-Eyes approvals."""
 
-from typing import Literal
+from typing import Any, Literal
+
+from repody_core.domain.hashing import canonical_sha256
 
 ApprovalState = Literal[
     "waiting_maker",
@@ -31,3 +33,15 @@ def assert_approval_transition(current: ApprovalState, target: ApprovalState) ->
     """Raise ``ValueError`` if transitioning an approval from ``current`` to ``target`` is invalid."""
     if target not in APPROVAL_TRANSITIONS[current]:
         raise ValueError(f"Invalid approval transition: {current} -> {target}.")
+
+
+def approval_is_intact(
+    *, maker_sub: str | None, checker_sub: str | None, payload: dict[str, Any], digest: str
+) -> bool:
+    """Only two distinct reviewers can authorize the exact snapshot that was recorded."""
+    return (
+        bool(maker_sub)
+        and bool(checker_sub)
+        and maker_sub != checker_sub
+        and canonical_sha256(payload) == digest
+    )
