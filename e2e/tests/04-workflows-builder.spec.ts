@@ -17,6 +17,13 @@ async function fetchWorkflow(page: Page, id: string) {
   return response.json();
 }
 
+function waitForDraftSave(page: Page, id: string) {
+  return page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" && response.url().endsWith(`/workflows/${id}/draft`),
+  );
+}
+
 test.describe("Core Workflows", () => {
   let workflow: TempWorkflow;
   test.beforeEach(async ({ request }) => {
@@ -57,9 +64,14 @@ test.describe("Core Workflows", () => {
     const fields = page.getByRole("region", { name: "Invoice" }).getByRole("listitem");
     const added = fields.last();
     await added.getByRole("textbox", { name: "Name" }).fill("due_date");
+    const draftSave = waitForDraftSave(page, workflow.id);
     await page.keyboard.press("Control+s");
+    expect((await draftSave).ok()).toBe(true);
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     const draft = await fetchWorkflow(page, workflow.id);
+    expect(draft.definition.documents[0].schema).toContainEqual(
+      expect.objectContaining({ name: "due_date" }),
+    );
 
     await page
       .getByRole("toolbar", { name: "Steps" })
@@ -117,11 +129,9 @@ test.describe("Core Workflows", () => {
     );
     await page.clock.fastForward(3000);
     await page.getByRole("textbox", { name: "Workflow name" }).fill("Invoice draft");
-    const saved = page.waitForResponse(
-      (response) => response.url().endsWith(`/workflows/${workflow.id}/draft`) && response.ok(),
-    );
+    const saved = waitForDraftSave(page, workflow.id);
     await page.clock.fastForward(3000);
-    await saved;
+    expect((await saved).ok()).toBe(true);
     expect(saves).toHaveLength(1);
     const draft = await fetchWorkflow(page, workflow.id);
     expect(draft.name).toBe("Invoice draft");
