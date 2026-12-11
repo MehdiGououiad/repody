@@ -14,7 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -122,6 +122,7 @@ export function FourEyesDrawer({
 
   const effectiveActor = (!oidcEnabled && actorOverride.trim()) || currentActorSub || "";
   const guard = evaluateFourEyesGuard(approval, effectiveActor);
+  const selfApprovalHintId = useId();
   const devHeaders =
     !oidcEnabled && actorOverride.trim() ? { "X-Dev-User": actorOverride.trim() } : undefined;
 
@@ -277,6 +278,8 @@ export function FourEyesDrawer({
         variant="primary"
         size="sm"
         disabled={!guard.canCheck || busy}
+        focusableWhenDisabled={guard.selfApprovalBlocked}
+        aria-describedby={guard.selfApprovalBlocked ? selfApprovalHintId : undefined}
         onClick={() => void handleCheckerDecision("approved")}
       >
         <ShieldCheck className="size-3.5" aria-hidden />
@@ -674,7 +677,10 @@ export function FourEyesDrawer({
         <TabsPanel value="checker" className="pt-3.5">
           <div className="flex flex-col gap-3.5">
             {guard.selfApprovalBlocked ? (
-              <output className="flex items-start gap-2 rounded-lg border border-warn/40 bg-warn-wash p-3 text-xs text-warn-ink">
+              <output
+                id={selfApprovalHintId}
+                className="flex items-start gap-2 rounded-lg border border-warn/40 bg-warn-wash p-3 text-xs text-warn-ink"
+              >
                 <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                 <span>{t("selfApprovalBlocked")}</span>
               </output>
@@ -702,13 +708,7 @@ export function FourEyesDrawer({
               {checkerNoteError ? <FieldError match>{checkerNoteError}</FieldError> : null}
             </Field>
 
-            {guard.selfApprovalBlocked ? (
-              <Tooltip label={t("selfApprovalBlocked")}>
-                <div className="inline-flex">{checkerButtons}</div>
-              </Tooltip>
-            ) : (
-              checkerButtons
-            )}
+            {checkerButtons}
           </div>
         </TabsPanel>
       </Tabs>

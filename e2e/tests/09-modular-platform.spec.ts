@@ -45,6 +45,7 @@ test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are 
   await scan.getByRole("button", { name: /Run forensic scan/ }).click();
 
   await expect(page).toHaveURL(/\/fraud\/frd[_-][^/?#]+$/);
+  await expect.poll(() => page.title()).toContain(invoiceName);
   await expect(page.getByRole("meter", { name: "Forensic Risk Score" })).toBeVisible();
   await expect(page.getByText("INCOMPLETE_PAGE_COVERAGE", { exact: true })).toBeVisible();
   await expect(page.getByText("Four-Eyes review required", { exact: true })).toBeVisible();
@@ -72,6 +73,7 @@ test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are 
   await launch.getByRole("button", { name: "Launch pipeline" }).click();
 
   await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?approvalId=apr-[^&]+$/);
+  await expect(page).toHaveTitle(/^Browser Four-Eyes review/);
   const caseUrl = new URL(page.url());
   const caseId = caseUrl.pathname.split("/").at(-1);
   const approvalId = caseUrl.searchParams.get("approvalId");
@@ -98,7 +100,11 @@ test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are 
   await expect(page.getByText("Staged overrides (1)")).toBeVisible();
   await page.getByRole("button", { name: "Submit to Checker" }).click();
   await expect(page.getByText(/Segregation of duties enforced/i).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect(approve).toBeDisabled();
+  await expect(approve).toHaveAccessibleDescription(/Segregation of duties enforced/i);
+  await approve.focus();
+  await expect(approve).toBeFocused();
 
   const made = await request.get(approvalUrl);
   await expect(made).toBeOK();
