@@ -119,14 +119,17 @@ async def _run_each[I: (IdpExtractDocumentInput, FraudInspectFileInput), O: Base
         return_exceptions=True,
     )
     results: list[O] = []
+    pages_processed = 0
     failed: list[tuple[str, BaseException]] = []
     for item, outcome in zip(items, outcomes, strict=True):
         if isinstance(outcome, asyncio.CancelledError):
             raise outcome
         if isinstance(outcome, BaseException):
             failed.append((item.source.artifact_id, outcome))
-        else:
-            results.append(outcome)
+            continue
+        if isinstance(item, IdpExtractDocumentInput):
+            pages_processed += _validated_pages(item, outcome)
+        results.append(outcome)
     if failed:
         log.warning(
             "stage_batch_partial_failure",
@@ -136,10 +139,23 @@ async def _run_each[I: (IdpExtractDocumentInput, FraudInspectFileInput), O: Base
             succeeded=len(results),
         )
         refusals = [refusal_reason(error) for _, error in failed]
-        if not results and all(reason is not None for reason in refusals):
-            raise DocumentsRefusedError(refusals[0] or "The document was refused.")
+        if isinstance(items[0], IdpExtractDocumentInput) and all(
+            reason is not None for reason in refusals
+        ):
+            raise DocumentsRefusedError(
+                refusals[0] or "The document was refused.", pages_processed=pages_processed
+            )
         raise failed[0][1]
     return results
+
+
+def _validated_pages(item: IdpExtractDocumentInput, result: BaseModel) -> int:
+    if not isinstance(result, IdpExtractDocumentOutput):
+        raise ValueError("IDP returned an invalid extraction result.")
+    result.validate_source(item.source.artifact_id)
+    if item.page_limit is not None and result.pages_processed > item.page_limit:
+        raise ValueError("IDP exceeded the document page limit.")
+    return result.pages_processed
 
 
 def task_errors(error: BaseException) -> list[TaskRunError]:

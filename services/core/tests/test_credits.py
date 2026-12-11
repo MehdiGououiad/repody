@@ -292,7 +292,10 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
         assert await wallet() == (1, 0, 1)
 
 
-async def test_a_stage_whose_documents_were_refused_is_not_charged(core_store: CoreStore) -> None:
+@pytest.mark.parametrize("pages", [0, 3])
+async def test_refused_stage_charges_only_read_pages_once(
+    core_store: CoreStore, pages: int
+) -> None:
     account = "client-refused"
     await core_store.grant_credits(
         CreditGrantRequest(account_id=account, amount=30, note="Refusal test"),
@@ -317,20 +320,18 @@ async def test_a_stage_whose_documents_were_refused_is_not_charged(core_store: C
     )
     started = ExtractionCreditStart(pipeline_id=pipeline_id, account_id=account, stage_index=0)
     assert (await begin_extraction_credit(started, TASK_CONTEXT)).accepted
-    # What the run records when the IDP worker refused every document of the stage.
-    await record_pipeline_stage_result(
-        PipelineStageRecord(
-            pipeline_id=pipeline_id,
-            case_id=case_id,
-            account_id=account,
-            stage_index=0,
-            stage_kind="idp_documents",
-            status="failed",
-            output={"error": "The PDF requires a password to open.", "pages_processed": 0},
-            metered_pages=0,
-        ),
-        TASK_CONTEXT,
+    record = PipelineStageRecord(
+        pipeline_id=pipeline_id,
+        case_id=case_id,
+        account_id=account,
+        stage_index=0,
+        stage_kind="idp_documents",
+        status="failed",
+        output={"error": "The PDF requires a password to open.", "pages_processed": pages},
+        metered_pages=pages,
     )
+    await record_pipeline_stage_result(record, TASK_CONTEXT)
+    await record_pipeline_stage_result(record, TASK_CONTEXT)
     await core_store.set_pipeline_status(
         pipeline_id, "failed", error="The PDF requires a password to open."
     )
@@ -338,4 +339,4 @@ async def test_a_stage_whose_documents_were_refused_is_not_charged(core_store: C
     [usage] = await core_store.list_credit_usage(
         account_id=account, include_all=False, limit=25, offset=0
     )
-    assert (usage.balance, usage.held, usage.pages_charged) == (30, 0, 0)
+    assert (usage.balance, usage.held, usage.pages_charged) == (30 - pages, 0, pages)

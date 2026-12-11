@@ -752,7 +752,7 @@ class _FailingStub(_FakeStub):
         return self.outcomes
 
 
-async def test_a_stage_is_refused_only_when_the_worker_refused_every_document() -> None:
+async def test_only_known_pre_read_failures_count_as_refusals() -> None:
     refused = _child_failure(IDP_DOCUMENT_REFUSED_ERROR, "The PDF requires a password to open.")
     items = [IdpExtractDocumentInput(source=_SOURCE, template=_TEMPLATE)]
 
@@ -765,20 +765,45 @@ async def test_a_stage_is_refused_only_when_the_worker_refused_every_document() 
     with pytest.raises(FailedTaskRunExceptionGroup):
         await _run_each(_FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [other]), items, stage_id="p:0")  # type: ignore[arg-type]
 
-    # One refused document among read ones: the read pages count, so the error is passed on.
-    read = await _FakeStub(IDP_EXTRACT_DOCUMENT_TASK).aio_run_many(
-        [(items[0], None)], return_exceptions=True
-    )
-    mixed = _FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [refused, *read])
+    mixed = _FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [refused, other])
     with pytest.raises(FailedTaskRunExceptionGroup):
         await _run_each(mixed, items * 2, stage_id="p:0")  # type: ignore[arg-type]
 
 
-async def test_a_refused_stage_is_recorded_at_zero_pages_and_fails_the_run() -> None:
-    invoker = _FakeStageInvoker()
-    invoker.extract_documents = AsyncMock(  # type: ignore[method-assign]
-        side_effect=DocumentsRefusedError("The PDF requires a password to open.")
+async def test_refusal_cannot_hide_a_mismatched_or_over_limit_result() -> None:
+    item = IdpExtractDocumentInput(source=_SOURCE, template=_TEMPLATE, page_limit=1)
+    other = item.model_copy(update={"source": _SOURCE.model_copy(update={"artifact_id": "other"})})
+    refused = _child_failure(IDP_DOCUMENT_REFUSED_ERROR, "Unreadable.")
+    [read] = await _FakeStub(IDP_EXTRACT_DOCUMENT_TASK).aio_run_many(
+        [(item, None)], return_exceptions=True
     )
+    stub = _FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [refused, read])
+    with pytest.raises(ValueError, match="different source"):
+        await _run_each(stub, [item, other], stage_id="p:0")  # type: ignore[arg-type]
+    stub.outcomes = [refused, read.model_copy(update={"pages_processed": 2})]
+    with pytest.raises(ValueError, match="page limit"):
+        await _run_each(stub, [other, item], stage_id="p:0")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("read_count", [0, 1, 2])
+async def test_refusals_fail_the_run_but_only_read_pages_are_metered(read_count: int) -> None:
+    sources = [
+        _SOURCE.model_copy(update={"artifact_id": f"doc-{i}"}) for i in range(read_count + 1)
+    ]
+    stage = IdpDocumentsStage(
+        documents=[
+            IdpDocumentAssignment(artifact_id=s.artifact_id, template=_TEMPLATE) for s in sources
+        ],
+        locale="en-GB",
+    )
+    read = await _FakeStub(IDP_EXTRACT_DOCUMENT_TASK).aio_run_many(
+        [(IdpExtractDocumentInput(source=s, template=_TEMPLATE), None) for s in sources[1:]],
+        return_exceptions=True,
+    )
+    refused = _child_failure(IDP_DOCUMENT_REFUSED_ERROR, "The PDF requires a password to open.")
+    stub = _FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [refused, *read])
+    invoker = HatchetStageInvoker(_FakeHatchet())  # type: ignore[arg-type]
+    invoker._extract_stub = stub  # type: ignore[assignment]
     records: list[PipelineStageRecord] = []
 
     async def no_review(_request: PipelineApprovalRequest) -> PipelineApprovalState:
@@ -788,8 +813,8 @@ async def test_a_refused_stage_is_recorded_at_zero_pages_and_fails_the_run() -> 
         await _run_stages(
             PipelineTaskInput(
                 pipeline_run_id="pipe-refused",
-                case=CaseRef(case_id="case-refused", artifacts=[_SOURCE]),
-                stages=[_EXTRACTION_STAGE],
+                case=CaseRef(case_id="case-refused", artifacts=sources),
+                stages=[stage],
                 idp_page_limit=30,
             ),
             invoker=invoker,
@@ -797,7 +822,8 @@ async def test_a_refused_stage_is_recorded_at_zero_pages_and_fails_the_run() -> 
             records=records,
         )
     [record] = records
-    assert (record.status, record.metered_pages) == ("failed", 0)
+    assert (record.status, record.metered_pages) == ("failed", read_count)
+    assert record.output["pages_processed"] == read_count
     assert record.output["error"] == "The PDF requires a password to open."
 
 
