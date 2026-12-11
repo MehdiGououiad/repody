@@ -702,13 +702,14 @@ async def test_invalid_fraud_batch_stops_before_recording_or_extraction(
     invoker = _FakeStageInvoker(fraud_batch=batch)
     records: list[PipelineStageRecord] = []
     review = AsyncMock(side_effect=AssertionError("Invalid results cannot be reviewed"))
+    task_input = PipelineTaskInput(
+        pipeline_run_id="pipe-invalid",
+        case=CaseRef(case_id="case-invalid", artifacts=[_SOURCE]),
+        stages=[FraudPreCheckStage(), _EXTRACTION_STAGE],
+    )
     with pytest.raises(ValueError, match="Fraud"):
         await _run_stages(
-            PipelineTaskInput(
-                pipeline_run_id="pipe-invalid",
-                case=CaseRef(case_id="case-invalid", artifacts=[_SOURCE]),
-                stages=[FraudPreCheckStage(), _EXTRACTION_STAGE],
-            ),
+            task_input,
             invoker=invoker,
             wait_for_approval=review,
             records=records,
