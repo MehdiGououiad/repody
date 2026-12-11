@@ -31,6 +31,16 @@ from repody_core.schemas.fraud import (
     FraudScanJobResponse,
 )
 
+FRAUD_LIMIT_RESPONSE = {
+    "description": "Hourly fraud scan limit reached for this account.",
+    "headers": {
+        "Retry-After": {
+            "description": "Seconds until capacity is available.",
+            "schema": {"type": "integer", "minimum": 1},
+        }
+    },
+}
+
 router = APIRouter(prefix="/fraud", tags=["fraud"])
 ResourceId = Annotated[str, Path(min_length=1, max_length=128)]
 
@@ -53,6 +63,7 @@ def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
     "/scans",
     status_code=202,
     responses={
+        429: FRAUD_LIMIT_RESPONSE,
         413: {"description": "Uploaded files exceed the size limit."},
         415: {"description": "An uploaded file type is unsupported."},
         422: {"description": "A source document is required, or the scan input is invalid."},

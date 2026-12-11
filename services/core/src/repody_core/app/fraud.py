@@ -1,6 +1,5 @@
 """Core-owned Fraud Shield scan submission and report read use cases (ADR 002)."""
 
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from repody_common.contracts import FraudSeverity
@@ -13,6 +12,7 @@ from repody_core.domain.errors import (
     CoreError,
     DuplicatePipelineSubmissionError,
     ForbiddenError,
+    FraudRateLimitError,
     NotFoundError,
 )
 from repody_core.schemas.cases import CreateCaseRequest
@@ -99,20 +99,19 @@ async def submit_fraud_scan(
     )
     clean_idem = (idempotency_key or "").strip() or None
     scan_account = case.account_id if case is not None else account_id
+    # Avoid storing uploads we already know will be refused. Look up replays after
+    # the preflight so a concurrent winner at the limit still returns its job.
+    limit = get_settings().fraud_scans_per_hour
+    retry_after = None
+    if uploads and scan_account is not None and not is_platform_admin and limit:
+        retry_after = await store.fraud_retry_after(account=scan_account, limit=limit)
     existing = await app_pipelines.find_pipeline_submission(
         store, kind="fraud_scan", account=scan_account, idempotency_key=clean_idem
     )
     if existing is not None:
         return _pipeline_to_scan_job(existing)
-
-    hourly_limit = get_settings().fraud_scans_per_hour
-    if scan_account is not None and not is_platform_admin and hourly_limit > 0:
-        recent_count = await store.count_recent_fraud_scans(
-            account=scan_account,
-            since=datetime.now(UTC) - timedelta(hours=1),
-        )
-        if recent_count >= hourly_limit:
-            raise CoreError(429, "Hourly fraud scan limit reached for this account.")
+    if retry_after is not None:
+        raise FraudRateLimitError(retry_after)
 
     created_new_case = case is None
     if case is None:

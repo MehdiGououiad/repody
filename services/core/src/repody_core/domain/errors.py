@@ -12,6 +12,15 @@ class CoreError(Exception):
         self.detail = detail
 
 
+class FraudRateLimitError(CoreError):
+    def __init__(self, retry_after: int) -> None:
+        super().__init__(
+            429,
+            f"Hourly fraud scan limit reached for this account. Retry in {retry_after} seconds.",
+        )
+        self.retry_after = retry_after
+
+
 class NotFoundError(CoreError):
     """Requested resource does not exist or is outside the caller's account."""
 

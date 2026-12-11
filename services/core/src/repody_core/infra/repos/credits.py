@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,11 +21,7 @@ class CreditsRepo:
     async def reserve_credits(
         self, pipeline_id: str, account_id: str, holds: dict[int, int]
     ) -> None:
-        # One admission for an account at a time. Ledger and holds share a statement snapshot.
-        await self._session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-            {"key": f"repody_core_credit_admission:{account_id}"},
-        )
+        # The caller holds the account admission lock. Ledger and holds share a snapshot.
         balance = (
             select(func.coalesce(func.sum(CreditEntry.amount), 0))
             .where(CreditEntry.account_id == account_id)

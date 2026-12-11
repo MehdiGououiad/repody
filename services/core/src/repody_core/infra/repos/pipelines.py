@@ -1,9 +1,10 @@
 """Pipelines, stage results, and Fraud analysis read repository mixin."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from math import ceil
 from typing import Any
 
-from sqlalchemy import Text, case, cast, func, or_, select
+from sqlalchemy import Text, case, cast, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -13,6 +14,7 @@ from repody_common.ids import new_id
 from repody_core.domain.errors import (
     ConflictError,
     DuplicatePipelineSubmissionError,
+    FraudRateLimitError,
     NotFoundError,
 )
 from repody_core.domain.lifecycle import OPEN_APPROVAL_STATES
@@ -105,6 +107,24 @@ class PipelinesRepo:
         self._audit = audit
         self._credits = credits
 
+    async def _admit_run(
+        self, pipeline_id: str, account: str, fraud_limit: int, holds: dict[int, int] | None
+    ) -> None:
+        # Reuse the credit admission key for runs that need both checks.
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"repody_core_credit_admission:{account}"},
+        )
+        # A separate statement sees the previous holder's commit under READ COMMITTED.
+        if fraud_limit:
+            delay = await self.fraud_retry_after(
+                account=account, limit=fraud_limit, exclude_id=pipeline_id
+            )
+            if delay is not None:
+                raise FraudRateLimitError(delay)
+        if holds:
+            await self._credits.reserve_credits(pipeline_id, account, holds)
+
     async def create_pipeline_run(
         self,
         *,
@@ -116,6 +136,7 @@ class PipelinesRepo:
         dispatch_input: PipelineTaskInput,
         kind: PipelineKind = "pipeline",
         idempotency_key: str | None = None,
+        fraud_hourly_limit: int = 0,
         credit_holds: dict[int, int] | None = None,
         record_case_created_audit: bool = False,
         case_artifact_count: int = 0,
@@ -137,14 +158,12 @@ class PipelinesRepo:
             finished_at=None,
             stage_results=[],
         )
-        # Global lock hierarchy: 1) row locks -> 2) credit_admission -> 3) audit_chain.
-        # Flush the pipeline row, reserve credits, then append audit rows so concurrent
-        # submissions never deadlock.
+        # Resolve duplicate keys first. Lock order is rows, account admission, audit chain.
         self._session.add(run)
         try:
             await self._session.flush()
-            if credit_holds and account_id is not None:
-                await self._credits.reserve_credits(pipeline_id, account_id, credit_holds)
+            if account_id is not None and (fraud_hourly_limit or credit_holds):
+                await self._admit_run(pipeline_id, account_id, fraud_hourly_limit, credit_holds)
             if record_case_created_audit:
                 await self._audit.append(
                     actor_sub=actor_sub,
@@ -496,20 +515,28 @@ class PipelinesRepo:
         runs = list(await self._session.scalars(stmt))
         return [PipelineRunResponse.model_validate(run) for run in runs]
 
-    async def count_recent_fraud_scans(self, *, account: str, since: datetime) -> int:
-        count = await self._session.scalar(
-            select(func.count(PipelineRun.id)).where(
-                PipelineRun.account_id == account,
-                PipelineRun.created_at >= since,
-                or_(
-                    PipelineRun.kind == "fraud_scan",
-                    PipelineRun.stages.contains([{"kind": "fraud_scan"}]),
-                    PipelineRun.stages.contains([{"kind": "fraud_pre_check"}]),
-                    PipelineRun.stages.contains([{"kind": "fraud_post_verify"}]),
-                ),
-            )
+    async def fraud_retry_after(
+        self, *, account: str, limit: int, exclude_id: str | None = None
+    ) -> int | None:
+        """The limit-th newest run expires when another submission can fit."""
+        now = datetime.now(UTC)
+        window = timedelta(hours=1)
+        query = select(PipelineRun.created_at).where(
+            PipelineRun.account_id == account,
+            PipelineRun.created_at > now - window,
+            or_(
+                PipelineRun.kind == "fraud_scan",
+                *(PipelineRun.stages.contains([{"kind": kind}]) for kind in _FRAUD_STAGE_KINDS),
+            ),
         )
-        return int(count or 0)
+        if exclude_id is not None:
+            query = query.where(PipelineRun.id != exclude_id)
+        boundary = await self._session.scalar(
+            query.order_by(PipelineRun.created_at.desc()).offset(limit - 1).limit(1)
+        )
+        if boundary is None:
+            return None
+        return max(1, ceil((boundary + window - now).total_seconds()))
 
     async def list_fraud_analyses(
         self,
