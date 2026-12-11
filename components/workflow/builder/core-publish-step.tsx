@@ -32,7 +32,7 @@ function DraftTestSection({
   timezone,
   files,
   onFilesChange,
-}: DraftTestProps) {
+}: Readonly<DraftTestProps>) {
   const t = useTranslations("workflows.builder.core");
   const helpId = useId();
   const hasTemplates =

@@ -26,6 +26,19 @@ interface Draft {
   rules: WorkflowRule[];
 }
 
+function autosaveSnapshot(draft: Draft, saved: Draft): Draft | null {
+  const rules: WorkflowRule[] = [];
+  for (const rule of draft.rules) {
+    if (hasCompleteConditions(rule.conditions)) {
+      rules.push(rule);
+    } else if (saved.rules.some((previous) => previous.id === rule.id)) {
+      // Editing an existing rule must never silently delete it from the saved draft.
+      return null;
+    }
+  }
+  return { ...draft, rules };
+}
+
 export type BuilderSync = "idle" | "saving" | "deploying";
 
 export type SaveState =
@@ -126,28 +139,20 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     });
   };
 
-  /**
-   * Persist the draft to Core. Silent autosave filters out half-written rules AND records
-   * `{ ...snapshot, rules }` as `saved` so unfinished rules stay visibly dirty until completed.
-   */
-  const persist = async ({
-    navigate,
-    finishedRulesOnly = false,
-  }: {
-    navigate: boolean;
-    finishedRulesOnly?: boolean;
-  }): Promise<{ id: string; revision: number }> => {
-    const snapshot = draft;
+  const persist = async (
+    snapshot: Draft,
+    navigate: boolean,
+  ): Promise<{ id: string; revision: number }> => {
     if (!snapshot.name.trim()) throw new Error(t("toasts.nameRequired"));
-    const rules = finishedRulesOnly
-      ? snapshot.rules.filter((rule) => hasCompleteConditions(rule.conditions))
-      : snapshot.rules;
+    if (revision !== null && dequal(snapshot, saved)) {
+      return { id: workflowId, revision };
+    }
     const stored = await saveMutation.mutateAsync({
       id: workflowId,
       expectedRevision: revision,
       name: snapshot.name,
       documents: snapshot.documents,
-      rules,
+      rules: snapshot.rules,
     });
     const wasNew = revision === null;
     setWorkflowId(stored.id);
@@ -158,7 +163,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
       if (navigate) router.replace(href);
       else window.history.replaceState(null, "", href);
     }
-    setSaved({ ...snapshot, rules });
+    setSaved(snapshot);
     setSaveError(null);
     void queryClient.invalidateQueries({ queryKey: getListWorkflowsQueryKey() });
     return { id: stored.id, revision: stored.revision };
@@ -167,7 +172,9 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const handleSaveDraft = async ({ silent = false } = {}) => {
     if (!canEdit || sync !== "idle") return;
     try {
-      await persist({ navigate: !silent, finishedRulesOnly: silent });
+      const snapshot = silent ? autosaveSnapshot(draft, saved) : draft;
+      if (!snapshot) return;
+      await persist(snapshot, !silent);
       if (!silent) {
         toast.success(t("toasts.draftSaved"), { description: t("toasts.draftSavedDetail") });
       }
@@ -181,7 +188,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const handlePublish = async () => {
     if (!canEdit || sync !== "idle") return;
     try {
-      const savedDraft = await persist({ navigate: false });
+      const savedDraft = await persist(draft, false);
       const result = await publishMutation.mutateAsync({
         id: savedDraft.id,
         expectedRevision: savedDraft.revision,

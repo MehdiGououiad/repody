@@ -59,6 +59,7 @@ test.describe("Core Workflows", () => {
     await added.getByRole("textbox", { name: "Name" }).fill("due_date");
     await page.keyboard.press("Control+s");
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    const draft = await fetchWorkflow(page, workflow.id);
 
     await page
       .getByRole("toolbar", { name: "Steps" })
@@ -70,11 +71,19 @@ test.describe("Core Workflows", () => {
     await expect(page.getByText(/Version 1 published/).first()).toBeVisible();
     const saved = await fetchWorkflow(page, workflow.id);
     expect(saved.published_version).toBe(1);
+    expect(saved.revision).toBe(draft.revision);
     watch.expectNoErrors();
   });
 
   test("builder reuses samples and explains disabled draft actions", async ({ page }) => {
+    await page.clock.install();
     await openBuilder(page, workflow.id);
+    const saves: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "PUT" && request.url().endsWith(`/workflows/${workflow.id}/draft`)) {
+        saves.push(request.url());
+      }
+    });
     const steps = page.getByRole("toolbar", { name: "Steps" });
     const testStep = steps.getByRole("button", { name: /Test & deploy|Preview & publish/ });
     const runTest = page.getByRole("button", { name: "Run draft test" });
@@ -106,5 +115,16 @@ test.describe("Core Workflows", () => {
     await expect(publish).toHaveAccessibleDescription(
       "Complete the conditions in “Check invoice total” before publishing.",
     );
+    await page.clock.fastForward(3000);
+    await page.getByRole("textbox", { name: "Workflow name" }).fill("Invoice draft");
+    const saved = page.waitForResponse(
+      (response) => response.url().endsWith(`/workflows/${workflow.id}/draft`) && response.ok(),
+    );
+    await page.clock.fastForward(3000);
+    await saved;
+    expect(saves).toHaveLength(1);
+    const draft = await fetchWorkflow(page, workflow.id);
+    expect(draft.name).toBe("Invoice draft");
+    expect(draft.definition.rules).toEqual([]);
   });
 });
