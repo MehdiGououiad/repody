@@ -1,7 +1,9 @@
+import { headers } from "next/headers";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Page, Section } from "@/components/layout/page";
 import { StatusGlyph } from "@/components/ui/status-glyph";
-import { fetchCoreAccess } from "@/lib/api/core-server";
+import { fetchCoreCredits } from "@/lib/api/core-server";
+import { currentAccount } from "@/lib/auth/server";
 import { hasCore, hasModule, type LicenseStatus } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 
@@ -15,13 +17,13 @@ function licenseGlyph(status: LicenseStatus) {
   return "failed" as const;
 }
 
-function Rows({ rows }: { rows: ReadonlyArray<[string, React.ReactNode]> }) {
+function Rows({ rows }: { rows: ReadonlyArray<readonly [string, React.ReactNode]> }) {
   return (
     <dl className="divide-y divide-line rounded-lg shadow-panel">
       {rows.map(([label, value]) => (
         <div key={label} className="grid gap-1 px-4 py-3 text-[13px] sm:grid-cols-[200px_1fr]">
           <dt className="text-ink-3">{label}</dt>
-          <dd className="min-w-0 text-ink">{value}</dd>
+          <dd className="min-w-0 wrap-anywhere text-ink">{value}</dd>
         </div>
       ))}
     </dl>
@@ -29,18 +31,29 @@ function Rows({ rows }: { rows: ReadonlyArray<[string, React.ReactNode]> }) {
 }
 
 export default async function SettingsPage() {
-  const [tNav, tHints, tEnt, tSettings, format, entitlements, access] = await Promise.all([
-    getTranslations("nav"),
-    getTranslations("pageHints"),
-    getTranslations("settings.entitlements"),
-    getTranslations("settings"),
-    getFormatter(),
-    fetchEntitlements(),
-    fetchCoreAccess(),
-  ]);
+  const [tNav, tHints, tEnt, tSettings, format, entitlements, account, credits] = await Promise.all(
+    [
+      getTranslations("nav"),
+      getTranslations("pageHints"),
+      getTranslations("settings.entitlements"),
+      getTranslations("settings"),
+      getFormatter(),
+      fetchEntitlements(),
+      headers().then(currentAccount),
+      fetchCoreCredits(),
+    ],
+  );
   const hasIdp = hasModule(entitlements, "idp");
   const hasFraud = hasModule(entitlements, "fraud");
   const coreEnabled = hasCore(entitlements);
+  const name = account?.name?.trim();
+  const email = account?.email?.trim();
+  const profileRows = (
+    [
+      [tSettings("account.name"), name === email ? null : name],
+      [tSettings("account.email"), email],
+    ] as const
+  ).filter(([, value]) => value);
 
   const moduleBadge = (enabled: boolean) => (
     <span className="inline-flex items-center gap-1.5 text-ink-2">
@@ -74,47 +87,21 @@ export default async function SettingsPage() {
           ) : null}
         </Section>
 
-        {access.subject ? (
-          <Section title={tSettings("access.title")} hint={tSettings("access.hint")}>
-            <Rows
-              rows={[
-                [
-                  tSettings("access.subject"),
-                  <span key="subject" className="font-mono text-xs text-ink-2">
-                    {access.subject}
-                  </span>,
-                ],
-                [
-                  tSettings("access.capabilities"),
-                  access.permissions.length ? (
-                    <span key="caps" className="flex flex-wrap gap-1.5">
-                      {access.permissions.map((perm) => (
-                        <span
-                          key={perm}
-                          className="inline-flex h-5 items-center rounded bg-selected px-2 font-mono text-2xs text-ink-2"
-                        >
-                          {perm}
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    "—"
-                  ),
-                ],
-              ]}
-            />
+        {profileRows.length ? (
+          <Section title={tSettings("account.title")}>
+            <Rows rows={profileRows} />
           </Section>
         ) : null}
 
-        {access.credits ? (
+        {credits ? (
           <Section title={tSettings("credits.title")} hint={tSettings("credits.hint")}>
             <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-line shadow-panel sm:grid-cols-4">
               {(
                 [
-                  [tSettings("credits.balance"), access.credits.balance],
-                  [tSettings("credits.available"), access.credits.available],
-                  [tSettings("credits.held"), access.credits.held],
-                  [tSettings("credits.pagesCharged"), access.credits.pagesCharged],
+                  [tSettings("credits.balance"), credits.balance],
+                  [tSettings("credits.available"), credits.available],
+                  [tSettings("credits.held"), credits.held],
+                  [tSettings("credits.pagesCharged"), credits.pagesCharged],
                 ] as const
               ).map(([label, value]) => (
                 <div key={label} className="bg-panel px-4 py-3">

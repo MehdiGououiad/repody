@@ -33,7 +33,7 @@ test("launches a published Core workflow with a template for each uploaded file"
   });
   await page.goto(`${base}/cases?new=1`);
   const drawer = page.getByRole("dialog");
-  await expect(drawer.getByRole("heading", { name: "New governance pipeline" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "New pipeline" })).toBeVisible();
   await drawer.getByLabel("External reference").fill("Core workflow browser smoke");
   for (const stage of ["Fraud Pre-Check", "Fraud Post-Verify", "Four-Eyes Approval Gate"]) {
     const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });

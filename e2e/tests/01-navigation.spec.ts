@@ -41,6 +41,12 @@ test.describe("Navigation and shell", () => {
     watch.expectNoErrors();
   });
 
+  test("a pipeline opens with a title and case details in plain language", async ({ page }) => {
+    await page.goto("/cases?new=1");
+    const drawer = page.getByRole("dialog", { name: "New pipeline" });
+    await expect(drawer.getByRole("heading", { name: "Case details" })).toBeVisible();
+  });
+
   test("the command palette searches, navigates and switches theme", async ({ page }) => {
     const watch = watchErrors(page);
     await open(page, "/workflows");

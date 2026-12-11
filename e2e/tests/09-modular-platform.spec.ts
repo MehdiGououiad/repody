@@ -31,7 +31,7 @@ test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are 
     await expect(page.getByRole("button", { name: "Workspace" })).toHaveCount(0);
   } else {
     await expect(page).toHaveURL(/\/hub$/);
-    await expect(page.getByRole("heading", { name: "Sovereign Automation Hub" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
     await page.goto(`${base}/fraud`);
   }
 
@@ -65,7 +65,7 @@ test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are 
   const analysisId = new URL(page.url()).pathname.split("/").at(-1);
   await page.getByRole("link", { name: /Escalate to Pipelines & Approvals/ }).click();
   await expect(page).toHaveURL(/\/cases\?new=1&fraudAnalysisId=frd[_-]/);
-  const launch = page.getByRole("dialog", { name: "New governance pipeline" });
+  const launch = page.getByRole("dialog", { name: "New pipeline" });
   await launch.getByLabel("External reference").fill("Browser Four-Eyes review");
   await launch.getByRole("button", { name: "Add field" }).click();
   await launch.getByLabel("Field path").last().fill("invoice.total");
