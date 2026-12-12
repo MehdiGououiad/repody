@@ -1178,6 +1178,9 @@ def test_the_client_sees_one_line_never_the_child_traceback() -> None:
     private = "http://storage.internal/private-key"
     assert client_error(RuntimeError(private)) == "Pipeline stage failed."
     assert client_error(_child_failure("RuntimeError", private)) == "Pipeline stage failed."
+    assert client_error(_child_failure("ReportWriteError", private)) == (
+        "The extraction report could not be verified."
+    )
     assert client_error(_child_failure("StorageUnavailableError", private)) == (
         "Document storage is temporarily unavailable."
     )

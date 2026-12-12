@@ -49,6 +49,11 @@ stateDiagram-v2
   Keep these objects available through retries and replay. Older callers use inline results.
 - Each stage's outcome is persisted in `pipeline_stage_results`
   (`services/core/src/repody_core/infra/models.py`).
+- After IDP inference, the storage SDK retries report writes. If the write still raises,
+  IDP reads the content-addressed object once with a byte limit and accepts an exact match.
+  Otherwise it raises a non-retryable `ReportWriteError` so Hatchet cannot repeat paid
+  inference for an upload error. An interrupted worker may still be redelivered if it dies
+  before recording its outcome. A missing report is never a pre-read document refusal.
 - `done`, `rejected`, `failed`, and `cancelled` are terminal; credits reserved on enqueue are
   settled once when the pipeline finishes or released on failure/cancellation.
 - `POST /v1/pipelines/{id}/cancel` cancels queued, running, or waiting pipelines and forwards
