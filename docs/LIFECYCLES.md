@@ -72,6 +72,10 @@ stateDiagram-v2
   queued task that reaches such a gate fails without applying the old decision.
 - Makers can correct document fields. The top-level `idp_report_ids` and
   `fraud_analysis_id` references are reserved for Core and cannot be edited.
+- For a run-owned gate, Core locks the pipeline row and commits the review, its audit
+  event, the link to the run and the waiting status together. Cancellation takes the
+  same lock. It either prevents creation or closes the linked review. Hatchet waits
+  for a decision after the transaction ends. Repeated delivery reads the same review.
 
 ## Workflow
 

@@ -211,11 +211,19 @@ class PipelineApprovalRequest(ApiModel):
     stage_name: str | None = None
     initial_payload: dict[str, Any] | None = None
 
+    @property
+    def checkpoint_pipeline_id(self) -> str | None:
+        """Run-owned reviews use the same durable key across worker versions."""
+        pipeline_id, _, position = self.approval_id.rpartition(":review:")
+        return pipeline_id if pipeline_id and position.isdecimal() else None
+
 
 class PipelineApprovalState(ApiModel):
     """Checkpointed result from Core's authoritative approval store."""
 
     status: ApprovalStatus | Literal["invalid", "timed_out"]
+    # Older recorded child results still need the separate status step on replay.
+    linked: bool = False
     payload_snapshot: dict[str, Any] | None = None
     checker_decided_at: datetime | None = None
 

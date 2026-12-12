@@ -477,14 +477,16 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
             )
 
         async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
-            # Create or load the ApprovalTask first, then link latest_approval_id on PipelineRun.
+            # Run-owned checkpoints link atomically. A supplied manual review still needs linking.
             initial_read_at = await ctx.aio_now()
             initial_state = await read_approval.aio_run(
                 request, child_key=f"approval:{request.approval_id}:init"
             )
             if initial_state.status == "invalid":
                 return initial_state
-            if not await set_status("waiting_approval", latest_approval_id=request.approval_id):
+            if not initial_state.linked and not await set_status(
+                "waiting_approval", latest_approval_id=request.approval_id
+            ):
                 return PipelineApprovalState(status="invalid")
             remaining = deadline - await ctx.aio_now()
             state = await wait_for_pipeline_approval(

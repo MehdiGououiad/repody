@@ -38,6 +38,7 @@ class ApprovalsRepo:
         payload_sha256: str,
         actor_sub: str,
         account_id: str | None,
+        commit: bool = True,
     ) -> ApprovalTaskResponse:
         now = datetime.now(UTC)
         stmt = (
@@ -67,7 +68,8 @@ class ApprovalsRepo:
             resource_id=approval_id,
             detail={"case_id": case_id, "payload_sha256": payload_sha256},
         )
-        await self._session.commit()
+        if commit:
+            await self._session.commit()
         return ApprovalTaskResponse.model_validate(task)
 
     async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None:

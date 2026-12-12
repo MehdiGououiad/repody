@@ -24,8 +24,8 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.audit = AuditRepo(session)
         self.credits = CreditsRepo(session, self.audit)
         self.cases = CasesRepo(session, self.audit)
-        self.pipelines = PipelinesRepo(session, self.audit, self.credits)
         self.approvals = ApprovalsRepo(session, self.audit)
+        self.pipelines = PipelinesRepo(session, self.audit, self.credits, self.approvals)
         self.workflows = WorkflowsRepo(session, self.audit)
         self.access = AccessRepo(session, self.audit, self.credits)
 
@@ -63,6 +63,7 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.list_credit_usage = self.credits.list_credit_usage
 
         self.create_approval = self.approvals.create_approval
+        self.open_pipeline_approval = self.pipelines.open_pipeline_approval
         self.get_approval = self.approvals.get_approval
         self.list_approvals = self.approvals.list_approvals
         self.apply_maker_review = self.approvals.apply_maker_review
