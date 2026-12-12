@@ -1,7 +1,7 @@
 """Four-Eyes approvals and field overrides repository mixin."""
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, get_args
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -254,6 +254,8 @@ class ApprovalsRepo:
             .where(
                 ApprovalTask.checker_decided_at.is_not(None),
                 ApprovalTask.decision_event_pushed_at.is_(None),
+                # Cancellation supersedes a pending return-to-maker event, but retains its audit data.
+                ApprovalTask.status.in_(get_args(FourEyesDecision)),
             )
             .order_by(ApprovalTask.checker_decided_at)
             .limit(limit)

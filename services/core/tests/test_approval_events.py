@@ -1,6 +1,6 @@
 """Every Checker decision's Hatchet event is pushed, even when the first push fails."""
 
-from repody_common.contracts import FourEyesApprovalEvent
+from repody_common.contracts import CaseRef, FourEyesApprovalEvent, FourEyesDecision
 from repody_core.app import approvals, cases
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.schemas.approvals import (
@@ -9,6 +9,7 @@ from repody_core.schemas.approvals import (
     MakerSubmitRequest,
 )
 from repody_core.schemas.cases import CreateCaseRequest
+from repody_core.schemas.pipelines import PipelineTaskInput
 
 
 class _Publisher:
@@ -22,7 +23,9 @@ class _Publisher:
         self.pushed.append(event)
 
 
-async def _decided(store: SqlCoreStore, publisher: _Publisher) -> str:
+async def _decided(
+    store: SqlCoreStore, publisher: _Publisher, decision: FourEyesDecision = "approved"
+) -> str:
     case = await cases.create_case(
         store, actor_sub="maker", account_id=None, request=CreateCaseRequest()
     )
@@ -45,7 +48,7 @@ async def _decided(store: SqlCoreStore, publisher: _Publisher) -> str:
         approval_id=task.id,
         checker_sub="checker",
         account_id=None,
-        request=CheckerDecisionRequest(decision="approved"),
+        request=CheckerDecisionRequest(decision=decision),
     )
     return task.id
 
@@ -68,3 +71,33 @@ async def test_a_failed_push_stays_pending_until_the_cron_pushes_it(
     ]
     await core_store.mark_decision_event_pushed(approval_id, pending[0].decided_at)
     assert await core_store.pending_decision_events(10) == []
+
+
+async def test_cancelled_return_does_not_block_recovery_of_other_decisions(
+    core_store: SqlCoreStore,
+) -> None:
+    offline = _Publisher(fail=True)
+    returned = await _decided(core_store, offline, "returned_to_maker")
+    [event] = await core_store.pending_decision_events(1)
+    assert event.approval_id == returned
+    await core_store.create_pipeline_run(
+        pipeline_id="run",
+        case_id=event.case_id,
+        stages=[],
+        actor_sub="maker",
+        account_id=None,
+        credit_holds={},
+        dispatch_input=PipelineTaskInput(
+            pipeline_run_id="run", case=CaseRef(case_id=event.case_id)
+        ),
+    )
+    await core_store.set_pipeline_status("run", "waiting_approval", latest_approval_id=returned)
+    await core_store.cancel_pipeline_run("run", account=None, actor_sub="maker")
+    closed = await core_store.get_approval(returned)
+    assert closed is not None
+    assert closed.status == "cancelled"
+    assert closed.checker_decided_at == event.decided_at
+
+    next_id = await _decided(core_store, offline)
+    [pending] = await core_store.pending_decision_events(1)
+    assert pending.approval_id == next_id
