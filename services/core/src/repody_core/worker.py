@@ -26,6 +26,7 @@ from hatchet_sdk import (
 from pydantic import ValidationError
 
 from repody_common.contracts import (
+    IDP_REPORT_WRITE_ERROR,
     PIPELINE_WORKFLOW,
     FraudInspectFileInput,
     FraudInspectFileOutput,
@@ -94,8 +95,11 @@ def _is_expected_failure(exc: Exception) -> bool:
 
 def client_error(exc: BaseException) -> str:
     """Only known public errors can enter a client-visible run record."""
+    errors = task_errors(exc)
+    if any(error.exc_type == IDP_REPORT_WRITE_ERROR for error in errors):
+        return "The extraction report could not be verified."
     if isinstance(exc, StorageUnavailableError) or any(
-        error.exc_type == StorageUnavailableError.__name__ for error in task_errors(exc)
+        error.exc_type == StorageUnavailableError.__name__ for error in errors
     ):
         return str(StorageUnavailableError())
     text = (

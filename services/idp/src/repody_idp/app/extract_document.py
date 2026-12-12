@@ -15,6 +15,27 @@ from repody_idp.extraction.pipeline import extract
 from repody_idp.settings import get_settings
 
 
+class UnconfirmedReportError(Exception):
+    """Inference completed but the report could not be verified in object storage."""
+
+
+async def _store_report(storage: ReportStorage, key: str, encoded: bytes) -> str:
+    """Recover a lost PUT acknowledgement without repeating inference."""
+    try:
+        return await storage.put_bytes(key, encoded, "application/json")
+    except Exception as write_error:  # noqa: BLE001 - no storage exception should replay paid work
+        # The storage SDK has already retried. A timeout can follow a successful write.
+        try:
+            stored = await storage.get_bytes(key, bucket=storage.bucket, max_bytes=len(encoded))
+        except Exception as read_error:  # noqa: BLE001 - expose only exception types to Hatchet
+            raise UnconfirmedReportError(
+                type(write_error).__name__, type(read_error).__name__
+            ) from None
+        if stored != encoded:
+            raise UnconfirmedReportError(type(write_error).__name__, "content_mismatch") from None
+        return storage.bucket
+
+
 async def _read_verified_source(
     storage: ReportStorage, source: ArtifactRef, *, max_bytes: int
 ) -> bytes:
@@ -49,7 +70,7 @@ async def extract_source_document(
     digest = hashlib.sha256(encoded).hexdigest()
     artifact_id = hashlib.sha256(f"{source.artifact_id}:{digest}".encode()).hexdigest()
     key = f"idp-reports/{source.artifact_id}/{digest}.json"
-    bucket = await storage.put_bytes(key, encoded, "application/json")
+    bucket = await _store_report(storage, key, encoded)
     return IdpExtractDocumentOutput(
         report=ArtifactRef(
             artifact_id=f"idp-{artifact_id}",

@@ -16,6 +16,7 @@ IDP_EXTRACT_DOCUMENT_TASK = "idp.extract_document.v1"
 # The error type an IDP task fails with when it refused a document before sending any page to the
 # model (unreadable, locked, too large): Core settles that stage at 0 credits.
 IDP_DOCUMENT_REFUSED_ERROR = "DocumentRefusedError"
+IDP_REPORT_WRITE_ERROR = "ReportWriteError"
 MAX_CASE_FILES = 20
 MAX_TASK_PAYLOAD_BYTES = 256 * 1024
 MAX_FRAUD_EVIDENCE_BYTES = 2 * 1024 * 1024

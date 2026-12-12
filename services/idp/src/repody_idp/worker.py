@@ -27,7 +27,7 @@ from repody_common.storage import (
     ObjectNotFoundError,
     ObjectTooLargeError,
 )
-from repody_idp.app.extract_document import extract_source_document
+from repody_idp.app.extract_document import UnconfirmedReportError, extract_source_document
 from repody_idp.extraction import client as inference_client
 from repody_idp.extraction.errors import (
     ModelRequestError,
@@ -68,9 +68,16 @@ class DocumentRefusedError(NonRetryableError):
     """
 
 
+class ReportWriteError(NonRetryableError):
+    """A full task retry could repeat paid inference for a storage failure."""
+
+
 async def _run_extraction(input: IdpExtractDocumentInput) -> IdpExtractDocumentOutput:
     try:
         return await extract_source_document(input, storage=get_s3_storage())
+    except UnconfirmedReportError as exc:
+        log.exception("extraction_report_unconfirmed")
+        raise ReportWriteError("The extraction report could not be verified.") from exc
     except UnreadableDocumentError as exc:
         raise DocumentRefusedError(exc.detail) from exc
     except PermanentExtractionError as exc:

@@ -1,5 +1,6 @@
 """Unit tests for stateless IDP document extraction use case, error mapping, and Hatchet worker."""
 
+import asyncio
 import hashlib
 import io
 from unittest.mock import AsyncMock, Mock
@@ -13,13 +14,14 @@ from structlog.testing import capture_logs
 from repody_common.contracts import (
     IDP_DOCUMENT_REFUSED_ERROR,
     IDP_EXTRACT_DOCUMENT_TASK,
+    IDP_REPORT_WRITE_ERROR,
     ArtifactRef,
     ExtractionMeta,
     IdpDocumentExtraction,
     IdpExtractDocumentInput,
 )
 from repody_common.document_templates import DocumentDef, SchemaField
-from repody_common.storage import ObjectNotFoundError
+from repody_common.storage import ObjectNotFoundError, StorageUnavailableError
 from repody_idp import worker
 from repody_idp.app.extract_document import extract_source_document
 from repody_idp.extraction.errors import (
@@ -117,6 +119,65 @@ async def test_extract_source_document_persists_immutable_report_and_respects_pa
     assert out.report.source_artifact_id == src.artifact_id
     stored = IdpDocumentExtraction.model_validate_json(storage.objects[out.report.storage_key])
     assert stored.fields == {"total": 120.5}
+
+
+@pytest.mark.parametrize(
+    "outcome", ["accepted", "missing", "mismatch", "oversized", "outage", "cancelled"]
+)
+async def test_report_write_failure_never_restarts_paid_inference(
+    monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    storage = InMemoryReportStorage(bucket="reports")
+    raw = _png_bytes()
+    payload = IdpExtractDocumentInput(
+        source=_source(raw), template=DocumentDef(id="md", markdown_extraction=True)
+    )
+    storage.objects[payload.source.storage_key] = raw
+    infer = AsyncMock(return_value=([], ExtractionMeta(pages_sent=1, pages_rendered=1)))
+    monkeypatch.setattr("repody_idp.app.extract_document.extract", infer)
+    monkeypatch.setattr(worker, "get_s3_storage", lambda: storage)
+    read = AsyncMock(wraps=storage.get_bytes)
+    monkeypatch.setattr(storage, "get_bytes", read)
+
+    async def uncertain_write(key: str, data: bytes, content_type: str) -> str:
+        if outcome == "cancelled":
+            raise asyncio.CancelledError
+        if outcome == "outage":
+            read.side_effect = StorageUnavailableError()
+        if outcome == "accepted":
+            storage.objects[key] = data
+        if outcome == "mismatch":
+            storage.objects[key] = b"!" + data[1:]
+        if outcome == "oversized":
+            storage.objects[key] = data + b"!"
+        raise TimeoutError("private storage details")
+
+    write = AsyncMock(side_effect=uncertain_write)
+    monkeypatch.setattr(storage, "put_bytes", write)
+    if outcome == "accepted":
+        result = await worker._run_extraction(payload)
+        assert result.pages_processed == 1
+        assert result.report.bucket == storage.bucket
+        assert (
+            result.report.sha256
+            == hashlib.sha256(storage.objects[result.report.storage_key]).hexdigest()
+        )
+    elif outcome == "cancelled":
+        with pytest.raises(asyncio.CancelledError):
+            await worker._run_extraction(payload)
+    else:
+        with pytest.raises(worker.ReportWriteError) as caught:
+            await worker._run_extraction(payload)
+        assert isinstance(caught.value, NonRetryableError)
+        assert type(caught.value).__name__ == IDP_REPORT_WRITE_ERROR
+        assert "private" not in str(caught.value)
+    infer.assert_awaited_once()
+    write.assert_awaited_once()
+    assert read.await_count == (1 if outcome == "cancelled" else 2)
+    if outcome != "cancelled":
+        assert write.await_args is not None
+        key, data, _ = write.await_args.args
+        read.assert_awaited_with(key, bucket=storage.bucket, max_bytes=len(data))
 
 
 async def test_extract_source_document_sends_to_review_when_pages_were_left_out(
