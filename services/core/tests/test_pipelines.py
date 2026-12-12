@@ -952,7 +952,12 @@ def test_the_client_sees_one_line_never_the_child_traceback() -> None:
     assert client_error(failure) == "The PDF requires a password to open."
     assert client_error(DocumentsRefusedError("Unreadable.")) == "Unreadable."
     assert client_error(RuntimeError("")) == "Pipeline stage failed."
-    assert client_error(RuntimeError("first line\n  detail")) == "first line"
+    private = "http://storage.internal/private-key"
+    assert client_error(RuntimeError(private)) == "Pipeline stage failed."
+    assert client_error(_child_failure("RuntimeError", private)) == "Pipeline stage failed."
+    assert client_error(_child_failure("StorageUnavailableError", private)) == (
+        "Document storage is temporarily unavailable."
+    )
 
 
 def test_only_unexpected_failures_are_reported_to_bugsink() -> None:

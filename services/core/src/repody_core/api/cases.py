@@ -17,6 +17,15 @@ from repody_core.schemas.cases import (
 )
 
 router = APIRouter(prefix="/cases", tags=["cases"])
+STORAGE_UNAVAILABLE = {
+    "description": "Document storage is temporarily unavailable.",
+    "headers": {
+        "Retry-After": {
+            "description": "Seconds to wait before retrying.",
+            "schema": {"type": "integer", "minimum": 1},
+        }
+    },
+}
 MAX_CASE_BYTES = 25 * 1024 * 1024
 MAX_CASE_FILES = 20
 MAX_MULTIPART_BODY_BYTES = MAX_CASE_BYTES + MAX_INPUT_PAYLOAD_BYTES + 128 * 1024
@@ -99,7 +108,7 @@ async def get_case(
     return await app_cases.get_case(store, case_id=case_id, account_id=user.account)
 
 
-@router.get("/{case_id}/artifacts/{artifact_id}")
+@router.get("/{case_id}/artifacts/{artifact_id}", responses={503: STORAGE_UNAVAILABLE})
 async def download_case_artifact(
     case_id: ResourceId,
     artifact_id: ResourceId,
@@ -131,6 +140,7 @@ async def download_case_artifact(
     "/with-files",
     status_code=201,
     responses={
+        503: STORAGE_UNAVAILABLE,
         413: {"description": "Case documents or multipart body exceed the size limit."},
         415: {"description": "A document type is unsupported."},
         422: {"description": "Case metadata or the multipart fields are invalid."},

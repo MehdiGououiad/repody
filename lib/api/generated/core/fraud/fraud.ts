@@ -538,7 +538,7 @@ export const getDownloadFraudArtifactQueryKey = (analysisId: string,
     }
 
 
-export const getDownloadFraudArtifactQueryOptions = <TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError>>(analysisId: string,
+export const getDownloadFraudArtifactQueryOptions = <TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(analysisId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
@@ -558,14 +558,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type DownloadFraudArtifactQueryResult = NonNullable<Awaited<ReturnType<typeof downloadFraudArtifact>>>
-export type DownloadFraudArtifactQueryError = ErrorType<HTTPValidationError>
+export type DownloadFraudArtifactQueryError = ErrorType<HTTPValidationError | void>
 
 
 /**
  * Download a forensic heatmap, revision diff, or page preview artifact.
  * @summary Download Fraud Artifact
  */
-export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError>>(
+export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
  analysisId: string,
     artifactId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -580,7 +580,7 @@ export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downl
  * Download a forensic heatmap, revision diff, or page preview artifact.
  * @summary Download Fraud Artifact
  */
-export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError>>(
+export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
  analysisId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -595,7 +595,7 @@ export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downl
  * Download a forensic heatmap, revision diff, or page preview artifact.
  * @summary Download Fraud Artifact
  */
-export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError>>(
+export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
  analysisId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
@@ -604,7 +604,7 @@ export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downl
  * Download a forensic heatmap, revision diff, or page preview artifact.
  * @summary Download Fraud Artifact
  */
-export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError>>(
+export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
  analysisId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient

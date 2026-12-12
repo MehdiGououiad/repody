@@ -19,6 +19,7 @@ from repody_common.contracts import FraudSeverity
 from repody_core.api.cases import (
     MAX_CASE_FILES,
     MAX_MULTIPART_BODY_BYTES,
+    STORAGE_UNAVAILABLE,
     read_case_uploads,
 )
 from repody_core.api.deps import DispatcherDep, EntitlementDep, StorageDep, StoreDep, require
@@ -63,6 +64,7 @@ def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
     "/scans",
     status_code=202,
     responses={
+        503: STORAGE_UNAVAILABLE,
         429: FRAUD_LIMIT_RESPONSE,
         409: {"description": "The original submission predates request verification."},
         413: {"description": "Uploaded files exceed the size limit."},
@@ -153,7 +155,7 @@ async def get_fraud_analysis(
     )
 
 
-@router.get("/analyses/{analysis_id}/artifacts/{artifact_id}")
+@router.get("/analyses/{analysis_id}/artifacts/{artifact_id}", responses={503: STORAGE_UNAVAILABLE})
 async def download_fraud_artifact(
     analysis_id: ResourceId,
     artifact_id: ResourceId,

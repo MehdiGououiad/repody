@@ -420,7 +420,7 @@ export const getDownloadCaseArtifactQueryKey = (caseId: string,
     }
 
 
-export const getDownloadCaseArtifactQueryOptions = <TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(caseId: string,
+export const getDownloadCaseArtifactQueryOptions = <TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError | void>>(caseId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
@@ -440,14 +440,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type DownloadCaseArtifactQueryResult = NonNullable<Awaited<ReturnType<typeof downloadCaseArtifact>>>
-export type DownloadCaseArtifactQueryError = ErrorType<HTTPValidationError>
+export type DownloadCaseArtifactQueryError = ErrorType<HTTPValidationError | void>
 
 
 /**
  * Download a source or module-generated artifact attached to a case.
  * @summary Download Case Artifact
  */
-export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(
+export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
  caseId: string,
     artifactId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -462,7 +462,7 @@ export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downlo
  * Download a source or module-generated artifact attached to a case.
  * @summary Download Case Artifact
  */
-export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(
+export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
  caseId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -477,7 +477,7 @@ export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downlo
  * Download a source or module-generated artifact attached to a case.
  * @summary Download Case Artifact
  */
-export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(
+export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
  caseId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
@@ -486,7 +486,7 @@ export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downlo
  * Download a source or module-generated artifact attached to a case.
  * @summary Download Case Artifact
  */
-export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError>>(
+export function useDownloadCaseArtifact<TData = Awaited<ReturnType<typeof downloadCaseArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
  caseId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadCaseArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
