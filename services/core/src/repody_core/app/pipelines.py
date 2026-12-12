@@ -1,6 +1,5 @@
 """Multi-module durable pipeline use cases and stage orchestration."""
 
-import hashlib
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -8,14 +7,10 @@ from typing import Any
 import structlog
 
 from repody_common.contracts import (
-    CONTRACT_VERSION,
     MAX_TASK_PAYLOAD_BYTES,
     ArtifactRef,
     CaseRef,
-    FraudFinding,
-    FraudInspectFileInput,
     FraudInspectFileOutput,
-    FraudSeverity,
     IdpDocumentContext,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
@@ -29,6 +24,7 @@ from repody_core.app.document_rules import (
     read_extraction_report,
     validate_documents_stage,
 )
+from repody_core.app.fraud_stage import fraud_stage_record, inspect_sources
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher, StageInvoker
 from repody_core.app.workflows import resolve_workflow_stage
 from repody_core.domain.errors import (
@@ -68,13 +64,6 @@ STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
     "fraud_pre_check": "fraud",
     "fraud_post_verify": "fraud",
     "fraud_scan": "fraud",
-}
-_SEVERITY_RANK: dict[FraudSeverity, int] = {
-    "clean": 0,
-    "low": 1,
-    "medium": 2,
-    "high": 3,
-    "critical": 4,
 }
 log = structlog.get_logger(__name__)
 
@@ -386,7 +375,7 @@ async def execute_pipeline_stages(
     extracted_data: dict[str, Any] = initial_fields if isinstance(initial_fields, dict) else {}
     artifacts = [artifact for artifact in case.artifacts if artifact.kind == "source_document"]
     idp_report_ids: list[str] = []
-    inspected_files: dict[str, FraudInspectFileOutput] = {}
+    inspected_files: list[FraudInspectFileOutput] | None = None
     reviewed_analyses: set[str] = set()
 
     def finish(status: str) -> dict[str, Any]:
@@ -425,15 +414,18 @@ async def execute_pipeline_stages(
         fraud_analysis_id = None
         stage_id = f"{pipeline_id}:{position}"
         if isinstance(stage, (FraudPreCheckStage, FraudPostVerifyStage, FraudScanStage)):
-            record = await _run_fraud_stage(
+            # All fraud stages in a run inspect the same immutable case sources.
+            if inspected_files is None:
+                inspected_files = await inspect_sources(
+                    artifacts, case.account_id, stage.document_type, invoker, stage_id=stage_id
+                )
+            record = fraud_stage_record(
                 case=case,
                 artifacts=artifacts,
                 stage=stage,
                 pipeline_id=pipeline_id,
                 stage_index=position,
-                stage_id=stage_id,
-                invoker=invoker,
-                inspected_files=inspected_files,
+                ordered=inspected_files,
             )
             await record_stage(record)
             if record.requires_four_eyes and record.analysis_id not in reviewed_analyses:
@@ -503,105 +495,6 @@ async def execute_pipeline_stages(
                     extracted_data = reviewed_fields
 
     return finish("completed")
-
-
-def _fraud_analysis_id(
-    account_id: str | None, policy_version: str, artifacts: list[ArtifactRef]
-) -> str:
-    files = sorted(f"{ref.artifact_id}:{ref.sha256.lower()}" for ref in artifacts)
-    key = "\n".join([policy_version, account_id or "", *files])
-    return "frd_" + hashlib.sha256(key.encode()).hexdigest()[:40]
-
-
-async def _run_fraud_stage(
-    *,
-    case: CaseRef,
-    artifacts: list[ArtifactRef],
-    stage: FraudPreCheckStage | FraudPostVerifyStage | FraudScanStage,
-    pipeline_id: str,
-    stage_index: int,
-    stage_id: str,
-    invoker: StageInvoker,
-    inspected_files: dict[str, FraudInspectFileOutput],
-) -> PipelineStageRecord:
-    """Fan out ``fraud.inspect_file.v1`` for uncached files and merge into one stage record."""
-    uncached = [ref for ref in artifacts if ref.artifact_id not in inspected_files]
-    if uncached:
-        batch = await invoker.inspect_files(
-            [
-                FraudInspectFileInput(
-                    account_id=case.account_id,
-                    source=ref,
-                    document_type=stage.document_type,
-                )
-                for ref in uncached
-            ],
-            stage_id=stage_id,
-        )
-        for item in batch:
-            inspected_files[item.source_artifact_id] = item
-
-    ordered = [
-        inspected_files[ref.artifact_id] for ref in artifacts if ref.artifact_id in inspected_files
-    ]
-    policy_version = ordered[0].policy_version if ordered else "unknown"
-    resolved_doc_type = ordered[0].document_type if ordered else stage.document_type
-    analysis_id = _fraud_analysis_id(case.account_id, policy_version, artifacts)
-
-    findings: list[FraudFinding] = []
-    previews: list[ArtifactRef] = []
-    review_codes: set[str] = set()
-    severity: FraudSeverity = "clean"
-    risk_score = 0
-    requires_four_eyes = False
-    incomplete_coverage = False
-
-    for item in ordered:
-        findings.extend(item.findings)
-        previews.extend(item.previews)
-        review_codes.update(item.review_codes)
-        if _SEVERITY_RANK[item.severity] > _SEVERITY_RANK[severity]:
-            severity = item.severity
-        risk_score = max(risk_score, item.risk_score)
-        requires_four_eyes = requires_four_eyes or item.requires_review
-        incomplete_coverage = incomplete_coverage or item.incomplete_page_coverage
-
-    decision_band = "four_eyes_review" if requires_four_eyes else "auto_pass"
-    score_breakdown = {
-        "policy_version": policy_version,
-        "document_type": resolved_doc_type,
-        "decision_band": decision_band,
-        "review_codes": sorted(review_codes),
-        "final_score": risk_score,
-    }
-    output: dict[str, Any] = {
-        "contract_version": CONTRACT_VERSION,
-        "analysis_id": analysis_id,
-        "risk_score": risk_score,
-        "severity": severity,
-        "requires_four_eyes": requires_four_eyes,
-        "incomplete_page_coverage": incomplete_coverage,
-        "document_type": resolved_doc_type,
-        "policy_version": policy_version,
-        "decision_band": decision_band,
-        "score_breakdown": score_breakdown,
-        "source_filenames": [ref.storage_key.rsplit("/", 1)[-1] for ref in artifacts],
-        "findings": [f.model_dump(mode="json") for f in findings],
-        "generated_artifacts": [p.model_dump(mode="json") for p in previews],
-    }
-    return PipelineStageRecord(
-        pipeline_id=pipeline_id,
-        case_id=case.case_id,
-        account_id=case.account_id,
-        stage_index=stage_index,
-        stage_kind=stage.kind,
-        analysis_id=analysis_id,
-        risk_score=risk_score,
-        severity=severity,
-        requires_four_eyes=requires_four_eyes,
-        output=output,
-        generated_artifacts=previews,
-    )
 
 
 def _check_extracted_fields_size(
