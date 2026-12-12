@@ -5,14 +5,16 @@ files, and documents exceeding ``IDP_INFERENCE_CONTEXT_TOKENS`` fail fast as per
 """
 
 import asyncio
-import collections
 import contextlib
 import io
 import json
 import math
 import time
-from collections.abc import AsyncGenerator, Sequence
-from functools import cache
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from functools import partial
+from threading import Event
 from typing import Any
 
 import openai
@@ -40,7 +42,8 @@ TOKEN_PIXELS = 32 * 32
 IMAGE_MIN_PIXELS = 1024 * 1024
 IMAGE_MAX_PIXELS = 16_777_216
 CHARS_PER_TOKEN = 3
-PAGES_IN_FLIGHT = 40
+# A cancelled coroutine cannot release a native renderer that is still working.
+_RENDER_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="idp-render")
 _TRANSIENT_4XX = frozenset({408, 429})
 
 
@@ -98,49 +101,19 @@ def _with_pages(request: dict[str, Any], parts: list[dict[str, Any]]) -> dict[st
     return {**request, "messages": [*request["messages"][:-1], {"role": "user", "content": parts}]}
 
 
-class _PageBudget:
-    """FIFO semaphore counted in pages to bound total rendered PNG memory across tasks."""
-
-    def __init__(self, pages: int) -> None:
-        self.size = self.free = pages
-        self._waiting: collections.deque[tuple[int, asyncio.Future[None]]] = collections.deque()
-
-    def _wake(self) -> None:
-        while self._waiting and self._waiting[0][0] <= self.free:
-            pages, waiter = self._waiting.popleft()
-            if not waiter.done():
-                self.free -= pages
-                waiter.set_result(None)
-
-    @contextlib.asynccontextmanager
-    async def hold(self, pages: int) -> AsyncGenerator[None]:
-        pages = min(max(pages, 1), self.size)
-        if not self._waiting and pages <= self.free:
-            self.free -= pages
-        else:
-            waiter = asyncio.get_running_loop().create_future()
-            self._waiting.append((pages, waiter))
-            try:
-                await waiter
-            except asyncio.CancelledError:
-                if waiter.done() and not waiter.cancelled():
-                    self.free += pages
-                    self._wake()
-                else:
-                    with contextlib.suppress(ValueError):
-                        self._waiting.remove((pages, waiter))
-                    self._wake()
-                raise
-        try:
-            yield
-        finally:
-            self.free += pages
-            self._wake()
-
-
-@cache
-def _page_budget() -> _PageBudget:
-    return _PageBudget(PAGES_IN_FLIGHT)
+async def _render_parts(
+    data: bytes, mime: str, max_pages: int, *, area: float = 1.0
+) -> tuple[list[dict[str, Any]], int]:
+    stopped = Event()
+    render_pages = partial(
+        nuextract.page_parts, data, mime, max_pages=max_pages, area=area, stopped=stopped
+    )
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            _RENDER_POOL, copy_context().run, render_pages
+        )
+    finally:
+        stopped.set()
 
 
 def _inspect_and_validate(
@@ -149,7 +122,7 @@ def _inspect_and_validate(
     *,
     page_limit: int | None,
     cfg: IdpWorkerSettings,
-) -> tuple[str, int, int]:
+) -> tuple[str, int]:
     """Validate source bytes, page limit, and context token budget before invoking the model."""
     effective_max = cfg.max_pages_per_document
     if page_limit is not None:
@@ -170,7 +143,7 @@ def _inspect_and_validate(
                 f"Document requires ~{estimated} tokens, exceeding the configured "
                 f"{cfg.inference_context_tokens}-token model context limit."
             )
-    return info.mime, pages_to_send, effective_max
+    return info.mime, pages_to_send
 
 
 async def _check_read(
@@ -181,9 +154,7 @@ async def _check_read(
 ) -> client.Reply | None:
     """The second read's reply, or None when it failed (the first read stands, unconfirmed)."""
     try:
-        parts, _ = await asyncio.to_thread(
-            nuextract.page_parts, data, mime, max_pages=max_pages, area=SECOND_READ_AREA
-        )
+        parts, _ = await _render_parts(data, mime, max_pages, area=SECOND_READ_AREA)
         return await client.chat(_with_pages(request, parts))
     except Exception:
         log.warning("second_read_failed", exc_info=True)
@@ -200,9 +171,7 @@ async def _render_and_ask(
     twice: bool,
 ) -> _Answer:
     try:
-        parts, total = await asyncio.to_thread(
-            nuextract.page_parts, data, mime, max_pages=max_pages
-        )
+        parts, total = await _render_parts(data, mime, max_pages)
     except (OSError, SyntaxError, pdfium.PdfiumError) as error:
         raise UnreadableDocumentError(
             f"The document could not be decoded or rendered: {error}"
@@ -250,13 +219,12 @@ async def extract(
     """
     cfg = get_settings()
     started = time.perf_counter()
-    mime, pages_to_send, effective_max = await asyncio.to_thread(
+    mime, pages_to_send = await asyncio.to_thread(
         _inspect_and_validate, doc, data, page_limit=page_limit, cfg=cfg
     )
     twice = _reads_twice(doc, mime, cfg)
     request = _request(doc, cfg)
-    async with _page_budget().hold(pages_to_send * (2 if twice else 1)):
-        answer = await _render_and_ask(doc, data, mime, request, effective_max, twice=twice)
+    answer = await _render_and_ask(doc, data, mime, request, pages_to_send, twice=twice)
     elapsed = int((time.perf_counter() - started) * 1000)
 
     fields: list[FieldValue] = []

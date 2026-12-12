@@ -144,7 +144,9 @@ IDP_INFERENCE_CONTEXT_TOKENS=131072
 ```
 
 A request takes at most 99 images (the card's `--limit-mm-per-prompt`), so
-`IDP_MAX_PAGES_PER_DOCUMENT=99` cuts a longer PDF to its first 99 pages instead of failing.
+`IDP_MAX_PAGES_PER_DOCUMENT=99` caps a longer PDF at its first 99 pages. The worker
+also enforces a [24 MiB image budget per read](../ENV.md#idp-render-memory).
+Image-heavy documents can exceed that budget even when their page count fits.
 
 The tighter limit is the context, 131,072 tokens (`--max-model-len`). One token covers 32 × 32
 pixels, so the page sizes are:
