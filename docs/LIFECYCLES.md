@@ -41,6 +41,12 @@ stateDiagram-v2
 - Core Spine runs every cross-module workflow, IDP workflow run, and standalone Fraud scan as a
   durable Hatchet `Workflow` (`pipeline-execute`, `pool=core`) with `@pipeline.durable_task` and
   `@pipeline.on_failure_task`.
+- Core checks complete task messages against its 256 KiB budget. A Fraud worker can move
+  large findings and preview metadata to a tenant-scoped, content-addressed object when
+  Core opts in. The regular `core.finalize_fraud_stage` task reads up to 2 MiB per object
+  and 8 MiB of stored evidence per stage,
+  checks its SHA-256 and source IDs, and restores evidence in case order before persistence.
+  Keep these objects available through retries and replay. Older callers use inline results.
 - Each stage's outcome is persisted in `pipeline_stage_results`
   (`services/core/src/repody_core/infra/models.py`).
 - `done`, `rejected`, `failed`, and `cancelled` are terminal; credits reserved on enqueue are

@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, HTTPException, Path, Query, Response, UploadFile
 from pydantic import ValidationError
 
+from repody_common.contracts import MAX_CASE_FILES
 from repody_core.api.deps import StorageDep, StoreDep, require
 from repody_core.app import cases as app_cases
 from repody_core.domain.identity import CoreUser
@@ -27,7 +28,6 @@ STORAGE_UNAVAILABLE = {
     },
 }
 MAX_CASE_BYTES = 25 * 1024 * 1024
-MAX_CASE_FILES = 20
 MAX_MULTIPART_BODY_BYTES = MAX_CASE_BYTES + MAX_INPUT_PAYLOAD_BYTES + 128 * 1024
 ResourceId = Annotated[str, Path(min_length=1, max_length=128)]
 

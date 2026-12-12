@@ -15,9 +15,8 @@ from fastapi import (
     UploadFile,
 )
 
-from repody_common.contracts import FraudSeverity
+from repody_common.contracts import MAX_CASE_FILES, FraudSeverity
 from repody_core.api.cases import (
-    MAX_CASE_FILES,
     MAX_MULTIPART_BODY_BYTES,
     STORAGE_UNAVAILABLE,
     read_case_uploads,

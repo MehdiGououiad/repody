@@ -1,5 +1,6 @@
 """Versioned cross-service and Hatchet orchestration contracts."""
 
+import hashlib
 from datetime import datetime
 from typing import Any, Literal, Self
 
@@ -15,7 +16,9 @@ IDP_EXTRACT_DOCUMENT_TASK = "idp.extract_document.v1"
 # The error type an IDP task fails with when it refused a document before sending any page to the
 # model (unreadable, locked, too large): Core settles that stage at 0 credits.
 IDP_DOCUMENT_REFUSED_ERROR = "DocumentRefusedError"
+MAX_CASE_FILES = 20
 MAX_TASK_PAYLOAD_BYTES = 256 * 1024
+MAX_FRAUD_EVIDENCE_BYTES = 2 * 1024 * 1024
 MAX_IDP_REPORT_BYTES = 2 * 1024 * 1024
 FRAUD_INSPECT_FILE_TASK = "fraud.inspect_file.v1"
 
@@ -84,6 +87,7 @@ class FraudInspectFileInput(ApiModel):
     contract_version: str = CONTRACT_VERSION
     account_id: str | None = None
     source: ArtifactRef
+    accept_evidence_ref: bool = False
     document_type: str = "generic"
 
     @model_validator(mode="after")
@@ -95,7 +99,21 @@ class FraudInspectFileInput(ApiModel):
         return self
 
 
-class FraudInspectFileOutput(ApiModel):
+class FraudEvidence(ApiModel):
+    findings: list[FraudFinding] = Field(default_factory=list)
+    previews: list[ArtifactRef] = Field(default_factory=list)
+
+
+class FraudEvidenceRef(ApiModel):
+    bucket: str = Field(min_length=1)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def storage_key(self, account_id: str | None) -> str:
+        scope = hashlib.sha256((account_id or "__default__").encode()).hexdigest()
+        return f"fraud/evidence/{scope}/{self.sha256}.json"
+
+
+class FraudInspectFileOutput(FraudEvidence):
     """Single-file forensic report returned by ``fraud.inspect_file.v1``."""
 
     contract_version: str = CONTRACT_VERSION
@@ -109,8 +127,7 @@ class FraudInspectFileOutput(ApiModel):
     review_codes: list[str] = Field(default_factory=list)
     risk_score: int = Field(default=0, ge=0, le=100)
     severity: FraudSeverity = "clean"
-    findings: list[FraudFinding] = Field(default_factory=list)
-    previews: list[ArtifactRef] = Field(default_factory=list)
+    evidence_ref: FraudEvidenceRef | None = None
 
 
 SecondRead = Literal["agreed", "disagreed", "failed"]

@@ -1,10 +1,10 @@
 """Multi-module durable pipeline use cases and stage orchestration."""
 
-import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import structlog
+from pydantic import BaseModel
 
 from repody_common.contracts import (
     MAX_TASK_PAYLOAD_BYTES,
@@ -227,8 +227,7 @@ async def prepare_pipeline(
         approval_sla_hours=settings.approval_sla_hours,
         idp_page_limit=settings.credit_page_limit if credit_holds else None,
     )
-    if len(task_input.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
-        raise CoreError(422, "The complete pipeline input exceeds the 256 KiB task payload limit.")
+    check_task_payload(task_input)
     run = await store.create_pipeline_run(
         pipeline_id=pipeline_id,
         case_id=case.id,
@@ -490,17 +489,10 @@ async def execute_pipeline_stages(
     return finish("completed")
 
 
-def _check_extracted_fields_size(
-    fields: dict[str, Any], contexts: dict[str, IdpDocumentContext]
-) -> None:
-    handoff = json.dumps(
-        {
-            "fields": fields,
-            "context": {key: value.model_dump(mode="json") for key, value in contexts.items()},
-        }
-    ).encode()
-    if len(handoff) > MAX_TASK_PAYLOAD_BYTES:
-        raise CoreError(422, "The extracted fields exceed the 256 KiB task payload limit.")
+def check_task_payload(payload: BaseModel) -> None:
+    """Measure the entire UTF-8 envelope, including metadata and nested documents."""
+    if len(payload.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
+        raise CoreError(422, "The complete task payload exceeds the 256 KiB limit.")
 
 
 async def _run_idp_extractions(
@@ -603,8 +595,6 @@ async def build_idp_stage_record(
         payload, reports, storage=storage, initial_status=initial_status, output=output
     )
     handoff_fields = extracted if payload.carry_fields or status == "warning" else None
-    if handoff_fields is not None:
-        _check_extracted_fields_size(handoff_fields, contexts)
     record = PipelineStageRecord(
         pipeline_id=payload.pipeline_id,
         case_id=payload.case_id,
@@ -624,4 +614,5 @@ async def build_idp_stage_record(
         extracted_data=handoff_fields,
         document_context=contexts if handoff_fields is not None else {},
     )
+    check_task_payload(summary)
     return record, summary

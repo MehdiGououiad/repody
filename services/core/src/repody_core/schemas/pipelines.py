@@ -6,8 +6,10 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import ConfigDict, Field, model_validator
 
 from repody_common.contracts import (
+    MAX_CASE_FILES,
     ArtifactRef,
     CaseRef,
+    FraudInspectFileOutput,
     FraudSeverity,
     IdpDocumentContext,
     IdpExtractDocumentOutput,
@@ -259,6 +261,10 @@ class PipelineStageRecord(ApiModel):
     requires_four_eyes: bool = False
     output: dict[str, Any] = Field(default_factory=dict)
     generated_artifacts: list[ArtifactRef] = Field(default_factory=list)
+    # Only the evidence-aware child accepts records with deferred files.
+    fraud_files: list[FraudInspectFileOutput] = Field(
+        default_factory=list, max_length=MAX_CASE_FILES
+    )
     # The pages an IDP stage charges; other stages are not metered.
     metered_pages: int = Field(default=0, ge=0, le=2**31 - 1)
 

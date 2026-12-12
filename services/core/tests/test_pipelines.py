@@ -16,9 +16,12 @@ from repody_common.contracts import (
     FRAUD_INSPECT_FILE_TASK,
     IDP_DOCUMENT_REFUSED_ERROR,
     IDP_EXTRACT_DOCUMENT_TASK,
+    MAX_TASK_PAYLOAD_BYTES,
     ArtifactRef,
     CaseRef,
     ExtractionMeta,
+    FraudEvidence,
+    FraudEvidenceRef,
     FraudFinding,
     FraudInspectFileInput,
     FraudInspectFileOutput,
@@ -28,10 +31,14 @@ from repody_common.contracts import (
 )
 from repody_common.document_templates import DocumentDef
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
-from repody_core.app.fraud_stage import inspect_sources
-from repody_core.app.pipelines import build_idp_stage_record, execute_pipeline_stages
+from repody_core.app.fraud_stage import fraud_stage_record, inspect_sources, restore_fraud_evidence
+from repody_core.app.pipelines import (
+    build_idp_stage_record,
+    check_task_payload,
+    execute_pipeline_stages,
+)
 from repody_core.app.ports import CaseArtifactStorage, StageInvoker
-from repody_core.domain.errors import DocumentsRefusedError, IncompleteExtractionError
+from repody_core.domain.errors import CoreError, DocumentsRefusedError, IncompleteExtractionError
 from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import APPROVAL_DECIDED_EVENT, HatchetStageInvoker, _run_each
 from repody_core.main import create_app
@@ -654,6 +661,84 @@ _PREVIEW = _SOURCE.model_copy(
 )
 _OTHER_SOURCE = _SOURCE.model_copy(update={"artifact_id": "other"})
 _OTHER_RESULT = _CRITICAL.model_copy(update={"source_artifact_id": "other"})
+
+
+def test_review_budget_includes_the_complete_utf8_envelope() -> None:
+    request = PipelineApprovalRequest(
+        approval_id="review", case_id="case", account_id=None, initial_payload={"data": ""}
+    )
+    room = MAX_TASK_PAYLOAD_BYTES - len(request.model_dump_json().encode())
+    request.initial_payload = {"data": "a" * room}
+    check_task_payload(request)
+    request.initial_payload = {"data": "a" * (room - 1) + chr(233)}
+    with pytest.raises(CoreError, match="256 KiB"):
+        check_task_payload(request)
+
+
+async def test_large_fraud_batch_restores_verified_evidence_in_order(
+    core_storage: CaseArtifactStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = [_SOURCE.model_copy(update={"artifact_id": f"file-{i}"}) for i in range(20)]
+    case = CaseRef(case_id="case", account_id="account", artifacts=sources)
+    files: list[FraudInspectFileOutput] = []
+    for i, source in enumerate(sources):
+        finding = _FINDING.model_copy(
+            update={
+                "source_artifact_id": source.artifact_id,
+                "detail": "x" * (1 if i == 0 else 16000),
+            }
+        )
+        preview = _PREVIEW.model_copy(
+            update={"source_artifact_id": source.artifact_id, "artifact_id": f"p-{i}"}
+        )
+        item = _CRITICAL.model_copy(update={"source_artifact_id": source.artifact_id})
+        if i == 0:
+            item.findings = [finding]
+            item.previews = [preview]
+        else:
+            data = FraudEvidence(findings=[finding], previews=[preview]).model_dump_json().encode()
+            ref = FraudEvidenceRef(
+                bucket="audit-documents", sha256=hashlib.sha256(data).hexdigest()
+            )
+            await core_storage.put(ref.storage_key(case.account_id), data, "application/json")
+            item.evidence_ref = ref
+        files.append(item)
+    record = fraud_stage_record(
+        case=case,
+        artifacts=sources,
+        stage=FraudPreCheckStage(),
+        pipeline_id="p",
+        stage_index=0,
+        ordered=files,
+    )
+    check_task_payload(record)
+    restored = await restore_fraud_evidence(
+        PipelineStageRecord.model_validate_json(record.model_dump_json()), core_storage
+    )
+    assert not restored.fraud_files
+    assert [f["source_artifact_id"] for f in restored.output["findings"]] == [
+        s.artifact_id for s in sources
+    ]
+    assert restored.output["generated_artifacts"] == [
+        a.model_dump(mode="json") for a in restored.generated_artifacts
+    ]
+    assert len(restored.generated_artifacts) == 20
+    assert len(restored.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES
+    first = files[1].evidence_ref
+    assert first is not None
+    with monkeypatch.context() as limits:
+        # Each object fits independently. The second read must honor the remaining budget.
+        limits.setattr("repody_core.app.fraud_stage._MAX_STORED_EVIDENCE_PER_STAGE", 25000)
+        with pytest.raises(ValueError, match="read limit"):
+            await restore_fraud_evidence(record, core_storage)
+    wrong_file = files[2].model_copy(update={"evidence_ref": first})
+    with pytest.raises(ValueError, match="different source"):
+        await restore_fraud_evidence(
+            record.model_copy(update={"fraud_files": [wrong_file]}), core_storage
+        )
+    await core_storage.put(first.storage_key(case.account_id), b"{}", "application/json")
+    with pytest.raises(ValueError, match="digest mismatch"):
+        await restore_fraud_evidence(record, core_storage)
 
 
 async def test_fraud_matches_identical_files_by_id_and_preserves_case_order() -> None:

@@ -5,10 +5,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, Header, Path, Query, Response, UploadFile
 from pydantic import Field
 
-from repody_common.contracts import MAX_TASK_PAYLOAD_BYTES
+from repody_common.contracts import MAX_CASE_FILES, MAX_TASK_PAYLOAD_BYTES
 from repody_core.api.cases import (
     MAX_CASE_BYTES,
-    MAX_CASE_FILES,
     STORAGE_UNAVAILABLE,
     read_case_uploads,
 )
