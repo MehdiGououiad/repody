@@ -67,6 +67,14 @@ class DuplicatePipelineSubmissionError(Exception):
         self.existing = existing
 
 
+class IncompleteExtractionError(CoreError):
+    """At least one child failed with unknown usage. Only validated pages are billable."""
+
+    def __init__(self, pages_processed: int) -> None:
+        super().__init__(502, "One or more document extractions failed.")
+        self.pages_processed = pages_processed
+
+
 class DocumentsRefusedError(CoreError):
     """Every failed extraction was refused before reading. Other documents may have been read."""
 

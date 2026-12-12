@@ -31,6 +31,7 @@ from repody_core.domain.errors import (
     CoreError,
     DocumentsRefusedError,
     ForbiddenError,
+    IncompleteExtractionError,
     NotFoundError,
 )
 from repody_core.domain.lifecycle import REVIEW_EVIDENCE_FIELDS
@@ -223,6 +224,7 @@ async def prepare_pipeline(
         pipeline_run_id=pipeline_id,
         case=case_ref,
         stages=stages,
+        approval_sla_hours=settings.approval_sla_hours,
         idp_page_limit=settings.credit_page_limit if credit_holds else None,
     )
     if len(task_input.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
@@ -432,7 +434,7 @@ async def execute_pipeline_stages(
                 extractions = await _run_idp_extractions(
                     task_input, stage, artifacts, invoker, stage_id=stage_id
                 )
-            except DocumentsRefusedError as refused:
+            except (DocumentsRefusedError, IncompleteExtractionError) as failure:
                 # Settle the successful documents before failing the stage.
                 await record_stage(
                     PipelineStageRecord(
@@ -443,10 +445,10 @@ async def execute_pipeline_stages(
                         stage_kind=stage.kind,
                         status="failed",
                         output={
-                            "error": refused.detail,
-                            "pages_processed": refused.pages_processed,
+                            "error": failure.detail,
+                            "pages_processed": failure.pages_processed,
                         },
-                        metered_pages=refused.pages_processed,
+                        metered_pages=failure.pages_processed,
                     )
                 )
                 raise

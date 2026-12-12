@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,9 +58,7 @@ class CreditsRepo:
         await self._session.commit()
         return True
 
-    def _record_extraction_debit(
-        self, run: PipelineRun, stage_index: int, pages: int, *, note: str = ""
-    ) -> None:
+    def _record_extraction_debit(self, run: PipelineRun, stage_index: int, pages: int) -> None:
         if pages > 0:
             self._session.add(
                 CreditEntry(
@@ -71,7 +69,7 @@ class CreditsRepo:
                     pipeline_id=run.id,
                     stage_index=stage_index,
                     actor_sub="system:pipeline",
-                    note=note,
+                    note="",
                     created_at=datetime.now(UTC),
                 )
             )
@@ -87,15 +85,11 @@ class CreditsRepo:
         self._record_extraction_debit(run, stage_index, pages)
 
     async def finish_credit_reservations(self, run: PipelineRun) -> None:
-        holds = await self._session.scalars(
-            select(CreditReservation).where(CreditReservation.pipeline_id == run.id)
+        # A start authorizes work but proves no usage. Only a validated stage receipt
+        # can debit the ledger. The terminal transition holds the pipeline row lock.
+        await self._session.execute(
+            delete(CreditReservation).where(CreditReservation.pipeline_id == run.id)
         )
-        for hold in holds:
-            if hold.started:
-                self._record_extraction_debit(
-                    run, hold.stage_index, hold.amount, note="Estimate for unfinished extraction"
-                )
-            await self._session.delete(hold)
 
     async def grant_credits(
         self, grant: CreditGrantRequest, *, request_key: str, actor_sub: str

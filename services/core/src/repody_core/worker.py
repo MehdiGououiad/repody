@@ -124,20 +124,20 @@ class DeadlineInvoker:
         self._ctx = ctx
         self._deadline = deadline
 
-    async def _check(self) -> None:
+    async def check_deadline(self) -> None:
         if await self._ctx.aio_now() >= self._deadline:
             raise PipelineDeadlineExceededError("The pipeline passed its deadline.")
 
     async def extract_documents(
         self, documents: list[IdpExtractDocumentInput], *, stage_id: str
     ) -> list[IdpExtractDocumentOutput]:
-        await self._check()
+        await self.check_deadline()
         return await self._invoker.extract_documents(documents, stage_id=stage_id)
 
     async def inspect_files(
         self, files: list[FraudInspectFileInput], *, stage_id: str
     ) -> list[FraudInspectFileOutput]:
-        await self._check()
+        await self.check_deadline()
         return await self._invoker.inspect_files(files, stage_id=stage_id)
 
 
@@ -412,8 +412,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         ),
     )
 
-    approval_sla = timedelta(hours=settings.approval_sla_hours)
-    run_budget = approval_sla + timedelta(hours=1)
+    run_budget = timedelta(hours=settings.approval_sla_hours + 1)
 
     @pipeline.durable_task(
         name="execute",
@@ -431,7 +430,9 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         status_step = 0
         # One deadline for the whole run, recorded in the durable log: execution_timeout restarts
         # when Hatchet reassigns the task, and each gate would otherwise get a full SLA.
-        deadline = await ctx.aio_now() + run_budget
+        approval_sla = timedelta(hours=input.approval_sla_hours or settings.approval_sla_hours)
+        deadline = await ctx.aio_now() + approval_sla + timedelta(hours=1)
+        agents = DeadlineInvoker(invoker, ctx, deadline)
 
         pipeline_id = input.pipeline_run_id
         account_id = input.case.account_id
@@ -463,6 +464,9 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
             )
 
         async def begin_extraction(stage_index: int) -> bool:
+            # Keep the dispatch-time check too. The credit child can itself queue.
+            if input.approval_sla_hours is not None:
+                await agents.check_deadline()
             receipt = await begin_credit_stage.aio_run(
                 ExtractionCreditStart(
                     pipeline_id=pipeline_id, account_id=account_id, stage_index=stage_index
@@ -510,7 +514,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         try:
             result = await execute_pipeline_stages(
                 input,
-                invoker=DeadlineInvoker(invoker, ctx, deadline),
+                invoker=agents,
                 wait_for_approval=wait_for_approval,
                 record_stage=save_stage,
                 begin_extraction=begin_extraction,

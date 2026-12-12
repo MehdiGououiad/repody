@@ -27,6 +27,9 @@ Chosen option: 2.
   without enough credits is refused.
 - Each stage is charged once, for the pages it read, when its result is recorded; the hold is
   released.
+- On failure or cancellation, only validated page counts committed before termination
+  are charged. Release any outstanding reservation. A start alone proves no consumption.
+  Repody absorbs unreported usage, including work lost to cancellation or a missing receipt.
 - Fraud scans are not charged in credits; they are capped per hour per account.
 
 ### Consequences

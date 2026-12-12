@@ -258,12 +258,8 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
         cancel_path = f"/v1/pipelines/{interrupted}/cancel"
         assert (await client.post(cancel_path)).status_code == 200
         assert (await client.post(cancel_path)).status_code == 200
-        assert await wallet() == (0, 0, 0)
-        assert (
-            await client.post(
-                "/v1/credits/grants", json=grant, headers={"Idempotency-Key": "second"}
-            )
-        ).status_code == 201
+        # Starting a stage is not a page receipt. Repeated cancellation releases it once.
+        assert await wallet() == (2, 0, 2)
 
         completed = (await client.post(submit, json=stages)).json()["id"]
         assert (

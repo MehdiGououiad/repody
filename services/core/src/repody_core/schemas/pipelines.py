@@ -193,6 +193,8 @@ class PipelineTaskInput(ApiModel):
     pipeline_run_id: str
     case: CaseRef
     stages: list[PipelineStage] = Field(default_factory=list)
+    # Absent on older durable histories, which have no pre-credit clock read.
+    approval_sla_hours: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     idp_page_limit: int | None = Field(default=None, ge=1, le=200)
 
 
