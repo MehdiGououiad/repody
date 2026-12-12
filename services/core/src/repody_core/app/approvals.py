@@ -93,26 +93,15 @@ async def resolve_pipeline_approval(
     store: ApprovalCheckpointStore, request: PipelineApprovalRequest
 ) -> PipelineApprovalState:
     """Open a checkpoint on first delivery and verify the persisted decision on every read."""
-    approval = await store.get_approval(request.approval_id)
-    if approval is None and request.initial_payload is not None and request.stage_name:
-        case = await store.get_case(request.case_id, account=request.account_id)
-        if case is None:
-            return PipelineApprovalState(status="invalid")
-        try:
-            approval = await store.create_approval(
-                approval_id=request.approval_id,
-                case_id=case.id,
-                stage_name=request.stage_name,
-                payload_snapshot=request.initial_payload,
-                payload_sha256=canonical_sha256(request.initial_payload),
-                actor_sub="system:pipeline",
-                account_id=case.account_id,
-            )
-        except ConflictError:
-            # A concurrent delivery opened this checkpoint first.
-            approval = await store.get_approval(request.approval_id)
+    if request.initial_payload is not None:
+        approval = await store.open_pipeline_approval(
+            request, payload_sha256=canonical_sha256(request.initial_payload)
+        )
+    else:
+        approval = await store.get_approval(request.approval_id)
     if (
         approval is None
+        or approval.status == "cancelled"
         or approval.case_id != request.case_id
         or (request.stage_name is not None and approval.stage_name != request.stage_name)
     ):
@@ -126,6 +115,7 @@ async def resolve_pipeline_approval(
         return PipelineApprovalState(status="invalid")
     return PipelineApprovalState(
         status=approval.status,
+        linked=request.initial_payload is not None,
         payload_snapshot=approval.payload_snapshot if approval.status == "approved" else None,
         checker_decided_at=approval.checker_decided_at,
     )

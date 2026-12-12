@@ -34,6 +34,7 @@ from repody_core.schemas.cases import (
 from repody_core.schemas.credits import AccountUsage, CreditGrant, CreditGrantRequest
 from repody_core.schemas.fraud import FraudAnalysisDetail, FraudAnalysisListResponse
 from repody_core.schemas.pipelines import (
+    PipelineApprovalRequest,
     PipelineKind,
     PipelineRunResponse,
     PipelineStageRecord,
@@ -99,8 +100,20 @@ class CreditStore(Protocol):
     ) -> list[AccountUsage]: ...
 
 
-class ApprovalCheckpointStore(Protocol):
-    """The case and approval operations needed to resume a pipeline."""
+class ApprovalReader(Protocol):
+    async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None: ...
+
+
+class ApprovalCheckpointStore(ApprovalReader, Protocol):
+    """Atomic opening and read-only resumption of a pipeline review."""
+
+    async def open_pipeline_approval(
+        self, request: PipelineApprovalRequest, *, payload_sha256: str
+    ) -> ApprovalTaskResponse | None: ...
+
+
+class ApprovalStore(ApprovalReader, Protocol):
+    """Manual reviews and case lookup."""
 
     async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None: ...
 
@@ -116,8 +129,6 @@ class ApprovalCheckpointStore(Protocol):
         account_id: str | None,
     ) -> ApprovalTaskResponse: ...
 
-    async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None: ...
-
 
 class SubmissionLookup(Protocol):
     async def find_pipeline_by_idempotency_key(
@@ -129,7 +140,7 @@ class SubmissionLookup(Protocol):
     ) -> PipelineRunResponse | None: ...
 
 
-class CoreStore(CreditStore, WorkflowStore, ApprovalCheckpointStore, SubmissionLookup, Protocol):
+class CoreStore(CreditStore, WorkflowStore, ApprovalStore, SubmissionLookup, Protocol):
     async def consume_access_request_quota(
         self, *, network_key: str, hourly_limit: int
     ) -> int | None: ...

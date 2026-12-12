@@ -26,8 +26,10 @@ from repody_core.infra.models import (
     PipelineRun,
     PipelineStageResult,
 )
+from repody_core.infra.repos.approvals import ApprovalsRepo
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.infra.repos.credits import CreditsRepo
+from repody_core.schemas.approvals import ApprovalTaskResponse
 from repody_core.schemas.cases import CaseStatus, PipelineStatus
 from repody_core.schemas.fraud import (
     SEVERITY_KEYS,
@@ -37,6 +39,7 @@ from repody_core.schemas.fraud import (
     FraudAnalysisSummary,
 )
 from repody_core.schemas.pipelines import (
+    PipelineApprovalRequest,
     PipelineKind,
     PipelineRunResponse,
     PipelineStageRecord,
@@ -103,10 +106,17 @@ def _stage_row_to_fraud_detail(row: PipelineStageResult) -> FraudAnalysisDetail:
 
 
 class PipelinesRepo:
-    def __init__(self, session: AsyncSession, audit: AuditRepo, credits: CreditsRepo) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        audit: AuditRepo,
+        credits: CreditsRepo,
+        approvals: ApprovalsRepo,
+    ) -> None:
         self._session = session
         self._audit = audit
         self._credits = credits
+        self._approvals = approvals
 
     async def _admit_run(
         self, pipeline_id: str, account: str, fraud_limit: int, holds: dict[int, int] | None
@@ -275,6 +285,44 @@ class PipelinesRepo:
             run.dispatch_input = None
         await self._session.commit()
         return PipelineRunResponse.model_validate(run)
+
+    async def open_pipeline_approval(
+        self, request: PipelineApprovalRequest, *, payload_sha256: str
+    ) -> ApprovalTaskResponse | None:
+        """Serialize opening with cancellation. Never reattach a stale checkpoint on replay."""
+        pipeline_id = request.checkpoint_pipeline_id
+        if not pipeline_id or not request.stage_name or request.initial_payload is None:
+            return None
+        run = await self._session.get(
+            PipelineRun, pipeline_id, with_for_update=True, populate_existing=True
+        )
+        if (
+            run is None
+            or run.case_id != request.case_id
+            or run.account_id != request.account_id
+            or run.finished_at is not None
+        ):
+            return None
+        if run.status == "waiting_approval" and run.latest_approval_id == request.approval_id:
+            return await self._approvals.get_approval(request.approval_id)
+        if run.status != "running":
+            return None
+        approval = await self._approvals.get_approval(request.approval_id)
+        if approval is not None:
+            return None
+        approval = await self._approvals.create_approval(
+            approval_id=request.approval_id,
+            case_id=run.case_id,
+            stage_name=request.stage_name,
+            payload_snapshot=request.initial_payload,
+            payload_sha256=payload_sha256,
+            actor_sub="system:pipeline",
+            account_id=run.account_id,
+            commit=False,
+        )
+        await self._update_pipeline_status(run, "waiting_approval", latest_approval_id=approval.id)
+        await self._session.commit()
+        return approval
 
     async def set_pipeline_status(
         self,
