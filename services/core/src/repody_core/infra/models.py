@@ -184,6 +184,7 @@ class PipelineRun(Base):
         String(32), default="pipeline", server_default="pipeline"
     )
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     stages: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     status: Mapped[PipelineStatus] = mapped_column(default="queued")
     hatchet_run_id: Mapped[str | None]

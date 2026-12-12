@@ -10,8 +10,9 @@ Platform administrators bypass the check.
 
 When the limit is reached, Core returns HTTP 429 with a `Retry-After` header in seconds.
 Wait that long before trying again. Another submission can take the next available slot.
-Repeating a standalone scan with its original `Idempotency-Key` returns the existing job
-even when the account is at its limit.
+Repeating a standalone scan with its original `Idempotency-Key` and the same inputs
+returns the existing job even when the account is at its limit. See the
+[submission retry rules](./LIFECYCLES.md#submission-retries).
 
 ## What runs today
 

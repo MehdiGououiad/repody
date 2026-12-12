@@ -134,3 +134,20 @@ recommends reviewing a test before publishing. A test result is optional.
 3. Run `bun run codegen:core`, then `bun check` to update every frontend `Record<Status, …>` and
    discriminated union.
 4. Update this page and tests in `services/core/tests/`.
+
+## Submission retries
+
+Use one `Idempotency-Key` per standalone fraud scan or published workflow submission.
+Retry with the same ordered files, filenames and options. Core checks the request
+digest before returning an existing run, including when two submissions race.
+Reordering keys inside a JSON object is safe. Changing file order, template assignments,
+locale, external reference or requested version changes the request.
+
+If you omit the workflow version, omit it again on retry. A new publication does not
+switch a repeat submission to the new version. An unchanged retry returns the original
+run without creating another case, dispatching work or reserving more credits.
+
+- HTTP 422 for a reused key with changed inputs means the new request was rejected.
+  Use a new key only for intentionally new work.
+- HTTP 409 for a key recorded before request verification means Core cannot verify the
+  original inputs. Check the original run before deciding whether to submit again.

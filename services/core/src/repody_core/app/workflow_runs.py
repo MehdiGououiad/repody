@@ -6,6 +6,7 @@ import json
 from repody_common.ports import EntitlementProvider
 from repody_core.app import cases, pipelines, workflows
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
+from repody_core.app.submissions import find_pipeline_submission, submission_identity
 from repody_core.domain.errors import CoreError, DuplicatePipelineSubmissionError, ForbiddenError
 from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.pipelines import (
@@ -46,8 +47,17 @@ async def submit_workflow_run(
         if key
         else None
     )
-    existing = await pipelines.find_pipeline_submission(
-        store, kind="pipeline", account=snapshot.account_id, idempotency_key=stored_key
+    # An unpinned retry still identifies the original request after a new publish.
+    submission = submission_identity(
+        stored_key,
+        uploads,
+        workflow_id=workflow_id,
+        workflow_version=workflow_version,
+        template_ids=template_ids,
+        external_ref=external_ref,
+    )
+    existing = await find_pipeline_submission(
+        store, kind="pipeline", account=snapshot.account_id, submission=submission
     )
     if existing is not None:
         return existing
@@ -85,7 +95,7 @@ async def submit_workflow_run(
                     )
                 ]
             ),
-            idempotency_key=stored_key,
+            submission=submission,
             is_platform_admin=is_platform_admin,
             record_case_created_audit=True,
             case_artifact_count=len(case.artifacts),
