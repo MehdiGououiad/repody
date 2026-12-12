@@ -732,10 +732,9 @@ async def test_large_fraud_batch_restores_verified_evidence_in_order(
         with pytest.raises(ValueError, match="read limit"):
             await restore_fraud_evidence(record, core_storage)
     wrong_file = files[2].model_copy(update={"evidence_ref": first})
+    mismatched = record.model_copy(update={"fraud_files": [wrong_file]})
     with pytest.raises(ValueError, match="different source"):
-        await restore_fraud_evidence(
-            record.model_copy(update={"fraud_files": [wrong_file]}), core_storage
-        )
+        await restore_fraud_evidence(mismatched, core_storage)
     await core_storage.put(first.storage_key(case.account_id), b"{}", "application/json")
     with pytest.raises(ValueError, match="digest mismatch"):
         await restore_fraud_evidence(record, core_storage)

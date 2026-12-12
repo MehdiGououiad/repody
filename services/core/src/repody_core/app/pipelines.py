@@ -492,7 +492,12 @@ async def execute_pipeline_stages(
 def check_task_payload(payload: BaseModel) -> None:
     """Measure the entire UTF-8 envelope, including metadata and nested documents."""
     if len(payload.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
-        raise CoreError(422, "The complete task payload exceeds the 256 KiB limit.")
+        subject = (
+            "The complete pipeline input"
+            if isinstance(payload, PipelineTaskInput)
+            else "The message"
+        )
+        raise CoreError(422, f"{subject} exceeds the 256 KiB task payload limit.")
 
 
 async def _run_idp_extractions(
