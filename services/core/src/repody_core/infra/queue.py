@@ -2,6 +2,7 @@
 
 import asyncio
 from functools import cache
+from typing import Never
 
 import structlog
 from hatchet_sdk import Hatchet, IdempotencyCollisionError, Standalone
@@ -140,17 +141,23 @@ async def _run_each[I: (IdpExtractDocumentInput, FraudInspectFileInput), O: Base
         )
         if not isinstance(items[0], IdpExtractDocumentInput):
             raise failed[0][1]
-        # A refusal must not hide a technical error for another document.
-        for _, error in failed:
-            if refusal_reason(error) is None:
-                if results:
-                    raise IncompleteExtractionError(pages_processed) from error
-                raise error
-        raise DocumentsRefusedError(
-            refusal_reason(failed[0][1]) or "The document was refused.",
-            pages_processed=pages_processed,
-        )
+        _raise_extraction_failure(failed, pages_processed, has_results=bool(results))
     return results
+
+
+def _raise_extraction_failure(
+    failed: list[tuple[str, BaseException]], pages_processed: int, *, has_results: bool
+) -> Never:
+    """A pre-read refusal must not hide a technical error for another document."""
+    for _, error in failed:
+        if refusal_reason(error) is None:
+            if has_results:
+                raise IncompleteExtractionError(pages_processed) from error
+            raise error
+    raise DocumentsRefusedError(
+        refusal_reason(failed[0][1]) or "The document was refused.",
+        pages_processed=pages_processed,
+    )
 
 
 def _validated_pages(item: IdpExtractDocumentInput, result: BaseModel) -> int:
