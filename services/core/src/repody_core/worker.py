@@ -34,9 +34,11 @@ from repody_common.contracts import (
 from repody_common.observability import setup_observability
 from repody_common.storage import StorageUnavailableError
 from repody_core.app.approvals import resolve_pipeline_approval
+from repody_core.app.fraud_stage import restore_fraud_evidence
 from repody_core.app.pipelines import (
     acknowledge_dispatch,
     build_idp_stage_record,
+    check_task_payload,
     execute_pipeline_stages,
 )
 from repody_core.app.ports import PipelineDispatcher, StageInvoker
@@ -209,8 +211,11 @@ async def _redispatch(
 async def read_pipeline_approval(
     input: PipelineApprovalRequest, _ctx: Context
 ) -> PipelineApprovalState:
-    async with db.account_session(input.account_id) as session:
-        return await resolve_pipeline_approval(SqlCoreStore(session), input)
+    with _fail_fast_on_permanent_errors():
+        async with db.account_session(input.account_id) as session:
+            state = await resolve_pipeline_approval(SqlCoreStore(session), input)
+        check_task_payload(state)
+        return state
 
 
 async def record_pipeline_status(
@@ -251,8 +256,11 @@ async def begin_extraction_credit(
 
 async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Context) -> None:
     with _fail_fast_on_permanent_errors():
+        record = (
+            await restore_fraud_evidence(input, get_case_storage()) if input.fraud_files else input
+        )
         async with db.account_session(input.account_id) as session:
-            await SqlCoreStore(session).record_stage_result(input)
+            await SqlCoreStore(session).record_stage_result(record)
 
 
 async def finalize_idp_stage_task(
@@ -384,6 +392,14 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         desired_worker_labels=_CORE_POOL,
         retries=2,
     )(record_pipeline_stage_result)
+    # Older workers would silently discard the deferred evidence field.
+    record_fraud = client.task(
+        name="core.finalize_fraud_stage",
+        input_validator=PipelineStageRecord,
+        execution_timeout=timedelta(seconds=60),
+        desired_worker_labels=_CORE_POOL,
+        retries=2,
+    )(record_pipeline_stage_result)
     begin_credit_stage = client.task(
         name="core.begin_extraction_credit",
         input_validator=ExtractionCreditStart,
@@ -459,7 +475,9 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
             return receipt.accepted
 
         async def save_stage(record: PipelineStageRecord) -> None:
-            await record_stage.aio_run(
+            check_task_payload(record)
+            persist = record_fraud if record.fraud_files else record_stage
+            await persist.aio_run(
                 record, child_key=f"stage_result:{pipeline_id}:{record.stage_index}"
             )
 
@@ -476,12 +494,14 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
             return receipt.accepted
 
         async def finalize_idp_stage(payload: FinalizeIdpStageInput) -> FinalizeIdpStageOutput:
+            check_task_payload(payload)
             return await finalize_idp.aio_run(
                 payload, child_key=f"finalize_idp:{pipeline_id}:{payload.stage_index}"
             )
 
         async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
             # Run-owned checkpoints link atomically. A supplied manual review still needs linking.
+            check_task_payload(request)
             initial_read_at = await ctx.aio_now()
             initial_state = await read_approval.aio_run(
                 request, child_key=f"approval:{request.approval_id}:init"
@@ -567,6 +587,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         read_approval,
         record_status,
         record_stage,
+        record_fraud,
         begin_credit_stage,
         finalize_idp,
         upkeep,

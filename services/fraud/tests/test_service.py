@@ -1,9 +1,14 @@
 """Fraud single-file use cases: nothing is rejected automatically; edits and images go to review."""
 
+import hashlib
+from unittest.mock import AsyncMock
+
+import pytest
 from conftest import InMemoryStorage, png_bytes, source, subset_pdf, tampered_pdf, text_pdf
 
-from repody_common.contracts import FraudInspectFileInput
+from repody_common.contracts import FraudEvidence, FraudFinding, FraudInspectFileInput
 from repody_fraud.app.service import FraudService
+from repody_fraud.schemas.analyses import FileInspection
 
 
 def _input(
@@ -21,6 +26,39 @@ def _input(
         source=ref,
         document_type=document_type,
     )
+
+
+async def test_large_evidence_is_content_addressed_only_for_capable_callers(
+    service: FraudService, storage: InMemoryStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = _input(storage, b"synthetic")
+    finding = FraudFinding(
+        source_artifact_id=payload.source.artifact_id,
+        detector="pdf",
+        code="test",
+        severity="low",
+        title="Test",
+        detail="x" * 16000,
+    )
+    monkeypatch.setattr(
+        service,
+        "_inspect",
+        AsyncMock(return_value=FileInspection(page_count=1, findings=[finding])),
+    )
+    inline = await service.inspect(payload)
+    assert inline.findings == [finding]
+    assert inline.evidence_ref is None
+    payload.accept_evidence_ref = True
+    compact = await service.inspect(payload)
+    ref = compact.evidence_ref
+    assert ref is not None
+    assert not compact.findings
+    assert compact.risk_score == inline.risk_score
+    data = storage.objects[ref.storage_key(payload.account_id)]
+    assert hashlib.sha256(data).hexdigest() == ref.sha256
+    assert FraudEvidence.model_validate_json(data).findings == [finding]
+    assert ref.storage_key("other") not in storage.objects
+    assert await service.inspect(payload) == compact
 
 
 async def test_a_genuine_pdf_passes_with_its_webp_preview(

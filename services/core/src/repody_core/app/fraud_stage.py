@@ -5,14 +5,16 @@ from typing import Any
 
 from repody_common.contracts import (
     CONTRACT_VERSION,
+    MAX_FRAUD_EVIDENCE_BYTES,
     ArtifactRef,
     CaseRef,
+    FraudEvidence,
     FraudFinding,
     FraudInspectFileInput,
     FraudInspectFileOutput,
     FraudSeverity,
 )
-from repody_core.app.ports import StageInvoker
+from repody_core.app.ports import CaseArtifactStorage, StageInvoker
 from repody_core.schemas.pipelines import (
     FraudPostVerifyStage,
     FraudPreCheckStage,
@@ -20,6 +22,7 @@ from repody_core.schemas.pipelines import (
     PipelineStageRecord,
 )
 
+_MAX_STORED_EVIDENCE_PER_STAGE = 8 * 1024 * 1024
 _SEVERITY_RANK: dict[FraudSeverity, int] = {
     "clean": 0,
     "low": 1,
@@ -34,12 +37,16 @@ def _validate_source(source: ArtifactRef, result: FraudInspectFileOutput) -> Non
         raise ValueError("Fraud returned an unsupported contract version.")
     if result.file_sha256.lower() != source.sha256.lower():
         raise ValueError("Fraud returned a different document digest.")
-    if any(f.source_artifact_id != source.artifact_id for f in result.findings):
+    if result.evidence_ref and (result.findings or result.previews):
+        raise ValueError("Fraud returned both inline and stored evidence.")
+    _validate_evidence(source.artifact_id, result)
+
+
+def _validate_evidence(source_id: str, result: FraudEvidence) -> None:
+    if any(f.source_artifact_id != source_id for f in result.findings):
         raise ValueError("Fraud returned a finding for a different source.")
     if any(
-        ref.source_artifact_id != source.artifact_id
-        or ref.module != "fraud"
-        or ref.kind != "page_preview"
+        ref.source_artifact_id != source_id or ref.module != "fraud" or ref.kind != "page_preview"
         for ref in result.previews
     ):
         raise ValueError("Fraud returned an invalid preview.")
@@ -59,7 +66,12 @@ async def inspect_sources(
         raise ValueError("Fraud requires distinct source document IDs.")
     batch = await invoker.inspect_files(
         [
-            FraudInspectFileInput(account_id=account_id, source=ref, document_type=document_type)
+            FraudInspectFileInput(
+                account_id=account_id,
+                source=ref,
+                document_type=document_type,
+                accept_evidence_ref=True,
+            )
             for ref in artifacts
         ],
         stage_id=stage_id,
@@ -105,9 +117,11 @@ def fraud_stage_record(
     requires_four_eyes = False
     incomplete_coverage = False
 
+    deferred = any(item.evidence_ref for item in ordered)
     for item in ordered:
-        findings.extend(item.findings)
-        previews.extend(item.previews)
+        if not deferred:
+            findings.extend(item.findings)
+            previews.extend(item.previews)
         review_codes.update(item.review_codes)
         if _SEVERITY_RANK[item.severity] > _SEVERITY_RANK[severity]:
             severity = item.severity
@@ -150,4 +164,37 @@ def fraud_stage_record(
         requires_four_eyes=requires_four_eyes,
         output=output,
         generated_artifacts=previews,
+        fraud_files=ordered if deferred else [],
+    )
+
+
+async def restore_fraud_evidence(
+    record: PipelineStageRecord, storage: CaseArtifactStorage
+) -> PipelineStageRecord:
+    """Restore evidence in case order only in the regular persistence task."""
+    remaining = _MAX_STORED_EVIDENCE_PER_STAGE
+    findings: list[dict[str, Any]] = []
+    previews: list[ArtifactRef] = []
+    for item in record.fraud_files:
+        evidence: FraudEvidence = item
+        if ref := item.evidence_ref:
+            data = await storage.get(
+                ref.storage_key(record.account_id),
+                bucket=ref.bucket,
+                max_bytes=min(remaining, MAX_FRAUD_EVIDENCE_BYTES),
+            )
+            remaining -= len(data)
+            if hashlib.sha256(data).hexdigest() != ref.sha256:
+                raise ValueError("Fraud evidence digest mismatch.")
+            evidence = FraudEvidence.model_validate_json(data)
+        _validate_evidence(item.source_artifact_id, evidence)
+        findings.extend(f.model_dump(mode="json") for f in evidence.findings)
+        previews.extend(evidence.previews)
+    output = {
+        **record.output,
+        "findings": findings,
+        "generated_artifacts": [p.model_dump(mode="json") for p in previews],
+    }
+    return record.model_copy(
+        update={"output": output, "generated_artifacts": previews, "fraud_files": []}
     )

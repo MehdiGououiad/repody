@@ -27,7 +27,12 @@ import structlog
 from PIL import Image
 
 from repody_common.contracts import (
+    MAX_CASE_FILES,
+    MAX_FRAUD_EVIDENCE_BYTES,
+    MAX_TASK_PAYLOAD_BYTES,
     ArtifactRef,
+    FraudEvidence,
+    FraudEvidenceRef,
     FraudFinding,
     FraudInspectFileInput,
     FraudInspectFileOutput,
@@ -56,6 +61,9 @@ from repody_fraud.schemas.policy import POLICY_VERSION, resolve_document_type
 from repody_fraud.settings import get_settings
 
 log = structlog.get_logger(__name__)
+
+# The stage includes preview metadata twice and needs room for routing and case metadata.
+_INLINE_REPORT_BYTES = MAX_TASK_PAYLOAD_BYTES // (3 * MAX_CASE_FILES)
 
 
 def preview_storage_prefix(account_id: str | None, file_sha256: str) -> str:
@@ -309,7 +317,7 @@ class FraudService:
         )
         doc_type = resolve_document_type(payload.document_type)
         score, severity, review_codes = score_findings(findings)
-        return FraudInspectFileOutput(
+        result = FraudInspectFileOutput(
             source_artifact_id=ref.artifact_id,
             file_sha256=ref.sha256.lower(),
             policy_version=POLICY_VERSION,
@@ -323,3 +331,30 @@ class FraudService:
             findings=findings,
             previews=previews,
         )
+        return await self._handoff(payload, result)
+
+    async def _handoff(
+        self, payload: FraudInspectFileInput, result: FraudInspectFileOutput
+    ) -> FraudInspectFileOutput:
+        # Older callers need inline data.
+        if (
+            payload.accept_evidence_ref
+            and len(result.model_dump_json().encode()) > _INLINE_REPORT_BYTES
+        ):
+            data = (
+                FraudEvidence(findings=result.findings, previews=result.previews)
+                .model_dump_json()
+                .encode()
+            )
+            if len(data) > MAX_FRAUD_EVIDENCE_BYTES:
+                raise ValidationError("Fraud evidence exceeds the per-document storage limit.")
+            ref = FraudEvidenceRef(
+                bucket=get_settings().s3_bucket, sha256=hashlib.sha256(data).hexdigest()
+            )
+            await self._storage.put_bytes(
+                ref.storage_key(payload.account_id), data, "application/json"
+            )
+            result = result.model_copy(update={"findings": [], "previews": [], "evidence_ref": ref})
+        if len(result.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:
+            raise ValidationError("Fraud inspection exceeds the task payload limit.")
+        return result
