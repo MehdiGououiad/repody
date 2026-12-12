@@ -28,12 +28,12 @@ from repody_core.app.fraud_stage import fraud_stage_record, inspect_sources
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher, StageInvoker
 from repody_core.app.workflows import resolve_workflow_stage
 from repody_core.domain.errors import (
-    ConflictError,
     CoreError,
     DocumentsRefusedError,
     ForbiddenError,
     NotFoundError,
 )
+from repody_core.domain.lifecycle import REVIEW_EVIDENCE_FIELDS
 from repody_core.domain.submission import SubmissionIdentity
 from repody_core.schemas.cases import CaseResponse
 from repody_core.schemas.pipelines import (
@@ -76,7 +76,6 @@ async def _validate_stages(
     state: EntitlementState,
 ) -> None:
     source_ids = {artifact.id for artifact in case.artifacts if artifact.kind == "source_document"}
-    approval_ids: set[str] = set()
     for stage in stages:
         required = STAGE_REQUIRED_MODULE.get(stage.kind)
         if required is not None and not state.has_module(required):
@@ -97,9 +96,6 @@ async def _validate_stages(
                 or approval.stage_name != stage.stage_name
             ):
                 raise NotFoundError("Approval was not found for this case and stage.")
-            if stage.approval_id in approval_ids:
-                raise ConflictError("Each pipeline gate needs its own approval.")
-            approval_ids.add(stage.approval_id)
     if not source_ids and any(isinstance(stage, FraudPreCheckStage) for stage in stages):
         raise CoreError(422, "Fraud pre-check requires a source document.")
     if not source_ids and any(
@@ -365,16 +361,18 @@ async def execute_pipeline_stages(
     extracted_data: dict[str, Any] = initial_fields if isinstance(initial_fields, dict) else {}
     artifacts = [artifact for artifact in case.artifacts if artifact.kind == "source_document"]
     idp_report_ids: list[str] = []
+    latest_analysis_id: str | None = None
     inspected_files: list[FraudInspectFileOutput] | None = None
     reviewed_analyses: set[str] = set()
 
     def finish(status: str) -> dict[str, Any]:
         return {"case_id": case.case_id, "pipeline_run_id": pipeline_id, "status": status}
 
-    async def review(
-        position: int, stage: FourEyesGateStage, fraud_analysis_id: str | None
-    ) -> PipelineApprovalState:
+    async def review(position: int, stage: FourEyesGateStage) -> PipelineApprovalState:
         if stage.approval_id is not None:
+            # Already queued tasks may predate StartPipelineRequest validation.
+            if position != 0:
+                return PipelineApprovalState(status="invalid")
             request = PipelineApprovalRequest(
                 approval_id=stage.approval_id,
                 case_id=case.case_id,
@@ -382,11 +380,15 @@ async def execute_pipeline_stages(
                 stage_name=stage.stage_name,
             )
             return await wait_for_approval(request)
-        initial_payload = dict(case.input_payload)
+        initial_payload = {
+            key: value
+            for key, value in case.input_payload.items()
+            if key not in REVIEW_EVIDENCE_FIELDS
+        }
         if extracted_data:
             initial_payload["extracted_data"] = extracted_data
-        if fraud_analysis_id is not None:
-            initial_payload["fraud_analysis_id"] = fraud_analysis_id
+        if latest_analysis_id is not None:
+            initial_payload["fraud_analysis_id"] = latest_analysis_id
         if idp_report_ids:
             initial_payload["idp_report_ids"] = list(idp_report_ids)
         return await wait_for_approval(
@@ -401,7 +403,6 @@ async def execute_pipeline_stages(
 
     for position, stage in enumerate(task_input.stages):
         gate: FourEyesGateStage | None = None
-        fraud_analysis_id = None
         stage_id = f"{pipeline_id}:{position}"
         if isinstance(stage, (FraudPreCheckStage, FraudPostVerifyStage, FraudScanStage)):
             # All fraud stages in a run inspect the same immutable case sources.
@@ -418,9 +419,11 @@ async def execute_pipeline_stages(
                 ordered=inspected_files,
             )
             await record_stage(record)
+            latest_analysis_id = record.analysis_id
             if record.requires_four_eyes and record.analysis_id not in reviewed_analyses:
                 gate = FourEyesGateStage(stage_name=stage.kind)
-                fraud_analysis_id = record.analysis_id
+                if record.analysis_id is not None:
+                    reviewed_analyses.add(record.analysis_id)
         elif isinstance(stage, (IdpDocumentsStage, PublishedWorkflowStage)):
             if task_input.idp_page_limit is not None and not await begin_extraction(position):
                 return finish("cancelled")
@@ -473,9 +476,7 @@ async def execute_pipeline_stages(
             gate = stage
 
         if gate is not None:
-            if fraud_analysis_id is not None:
-                reviewed_analyses.add(fraud_analysis_id)
-            decision = await review(position, gate, fraud_analysis_id)
+            decision = await review(position, gate)
             if decision.status != "approved":
                 return finish(decision.status)
             if decision.payload_snapshot is not None:

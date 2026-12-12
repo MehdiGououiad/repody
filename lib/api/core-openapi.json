@@ -6545,13 +6545,15 @@
           "approval_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Approval Id"
+            "title": "Approval Id",
+            "description": "Existing review of the original case. Only valid at the first stage. Omit to open a review for this run."
           },
           "stage_name": {
             "type": "string",
@@ -6574,13 +6576,15 @@
           "approval_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Approval Id"
+            "title": "Approval Id",
+            "description": "Existing review of the original case. Only valid at the first stage. Omit to open a review for this run."
           },
           "stage_name": {
             "type": "string",

@@ -8,7 +8,7 @@ from pydantic import ConfigDict, Field, field_validator
 
 from repody_common.contracts import ArtifactKind, ModuleSource
 from repody_common.models import ApiModel
-from repody_core.schemas.approvals import ApprovalStatus
+from repody_core.domain.lifecycle import ApprovalState
 
 # A case payload is copied into each agent task; Hatchet messages stop at 4 MB.
 MAX_INPUT_PAYLOAD_BYTES = 256 * 1024
@@ -111,7 +111,7 @@ class CaseSummaryOut(ApiModel):
     updated_at: datetime
     artifact_count: int = 0
     approval_id: str | None = None
-    approval_status: ApprovalStatus | None = None
+    approval_status: ApprovalState | None = None
 
 
 class CaseListResponse(ApiModel):

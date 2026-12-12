@@ -8,6 +8,7 @@ from pydantic import ConfigDict, Field, field_validator
 
 from repody_common.contracts import FourEyesDecision
 from repody_common.models import ApiModel
+from repody_core.domain.lifecycle import REVIEW_EVIDENCE_FIELDS
 from repody_core.domain.lifecycle import ApprovalState as ApprovalStatus
 from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES
 
@@ -29,7 +30,9 @@ class CreateApprovalRequest(ApiModel):
 
     @field_validator("payload_snapshot")
     @classmethod
-    def _bound_payload_snapshot(cls, value: dict[str, Any]) -> dict[str, Any]:
+    def _validate_payload_snapshot(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if not REVIEW_EVIDENCE_FIELDS.isdisjoint(value):
+            raise ValueError("Only Core can attach review evidence references.")
         encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         if len(encoded) > MAX_INPUT_PAYLOAD_BYTES:
             raise ValueError(

@@ -10,6 +10,7 @@
  */
 export interface FourEyesGateStageInput {
   kind?: 'four_eyes_gate';
+  /** Existing review of the original case. Only valid at the first stage. Omit to open a review for this run. */
   approval_id?: string | null;
   stage_name?: string;
 }
