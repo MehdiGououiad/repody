@@ -9,6 +9,10 @@ Each admitted run counts once, regardless of file count or number of fraud stage
 Platform administrators bypass the check.
 
 When the limit is reached, Core returns HTTP 429 with a `Retry-After` header in seconds.
+If document storage is temporarily unavailable during submission, Core returns HTTP 503.
+Wait for the number of seconds in `Retry-After`, then resend the same files and options
+with the original `Idempotency-Key`. A scan already accepted with HTTP 202 should be
+tracked through its status endpoint.
 Wait that long before trying again. Another submission can take the next available slot.
 Repeating a standalone scan with its original `Idempotency-Key` and the same inputs
 returns the existing job even when the account is at its limit. See the

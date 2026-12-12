@@ -1,13 +1,21 @@
 """Shared async S3-compatible object storage adapter for Repody services."""
 
 import asyncio
-from collections.abc import Iterable
-from contextlib import closing
+from collections.abc import Generator, Iterable
+from contextlib import closing, contextmanager
 from typing import Any, Self
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import (
+    ClientError,
+    ConnectionClosedError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+    IncompleteReadError,
+    ReadTimeoutError,
+    ResponseStreamingError,
+)
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings
 
@@ -20,6 +28,34 @@ S3_CLIENT_CONFIG = Config(
     retries={"mode": "standard", "max_attempts": 3},
     max_pool_connections=32,
 )
+
+
+class StorageUnavailableError(RuntimeError):
+    """A transient storage failure after the SDK's own retries."""
+
+    def __init__(self) -> None:
+        super().__init__("Document storage is temporarily unavailable.")
+
+
+@contextmanager
+def _translate_outage() -> Generator[None]:
+    try:
+        yield
+    except (
+        ConnectionClosedError,
+        ConnectTimeoutError,
+        EndpointConnectionError,
+        IncompleteReadError,
+        ReadTimeoutError,
+        ResponseStreamingError,
+    ) as exc:
+        raise StorageUnavailableError from exc
+    except ClientError as exc:
+        status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        code = exc.response.get("Error", {}).get("Code")
+        if status in {408, 429, 500, 502, 503, 504} or code in {"SlowDown", "RequestTimeout"}:
+            raise StorageUnavailableError from exc
+        raise
 
 
 class ObjectTooLargeError(ValueError):
@@ -127,7 +163,8 @@ class S3ObjectStore:
 
     async def ensure_bucket(self) -> None:
         """Create the configured bucket if it does not yet exist."""
-        await asyncio.to_thread(self._ensure_bucket_sync)
+        with _translate_outage():
+            await asyncio.to_thread(self._ensure_bucket_sync)
 
     async def put_bytes(
         self,
@@ -155,7 +192,8 @@ class S3ObjectStore:
                     Bucket=self._bucket, Key=key, Body=data, ContentType=content_type
                 )
 
-        await asyncio.to_thread(_put)
+        with _translate_outage():
+            await asyncio.to_thread(_put)
         return self._bucket
 
     async def get_bytes(
@@ -186,12 +224,14 @@ class S3ObjectStore:
                 raise
             return _read_limited_body(response, max_bytes)
 
-        return await asyncio.to_thread(_get)
+        with _translate_outage():
+            return await asyncio.to_thread(_get)
 
     async def delete_key(self, key: str, *, ignore_missing_bucket: bool = True) -> None:
         """Delete one object from the configured bucket."""
         try:
-            await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=key)
+            with _translate_outage():
+                await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=key)
         except ClientError as exc:
             if (
                 not ignore_missing_bucket

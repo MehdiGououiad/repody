@@ -32,6 +32,7 @@ from repody_common.contracts import (
     IdpExtractDocumentOutput,
 )
 from repody_common.observability import setup_observability
+from repody_common.storage import StorageUnavailableError
 from repody_core.app.approvals import resolve_pipeline_approval
 from repody_core.app.pipelines import (
     acknowledge_dispatch,
@@ -46,6 +47,7 @@ from repody_core.infra.queue import (
     HatchetEventPublisher,
     HatchetStageInvoker,
     hatchet,
+    refusal_reason,
     task_errors,
 )
 from repody_core.infra.repository import SqlCoreStore
@@ -87,9 +89,18 @@ def _is_expected_failure(exc: Exception) -> bool:
 
 
 def client_error(exc: BaseException) -> str:
-    """The failure as the client sees it: one line, never a child task's traceback (kept in logs)."""
-    child_errors = task_errors(exc)
-    text = child_errors[0].exc if child_errors else str(exc)
+    """Only known public errors can enter a client-visible run record."""
+    if isinstance(exc, StorageUnavailableError) or any(
+        error.exc_type == StorageUnavailableError.__name__ for error in task_errors(exc)
+    ):
+        return str(StorageUnavailableError())
+    text = (
+        str(exc)
+        if isinstance(exc, (CoreError, PipelineDeadlineExceededError))
+        else refusal_reason(exc)
+    )
+    if not text:
+        return "Pipeline stage failed."
     first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
     return first_line[:500] or "Pipeline stage failed."
 

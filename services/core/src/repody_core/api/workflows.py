@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends, File, Form, Header, Path, Query, Respons
 from pydantic import Field
 
 from repody_common.contracts import MAX_TASK_PAYLOAD_BYTES
-from repody_core.api.cases import MAX_CASE_BYTES, MAX_CASE_FILES, read_case_uploads
+from repody_core.api.cases import (
+    MAX_CASE_BYTES,
+    MAX_CASE_FILES,
+    STORAGE_UNAVAILABLE,
+    read_case_uploads,
+)
 from repody_core.api.deps import DispatcherDep, EntitlementDep, StorageDep, StoreDep, require
 from repody_core.app import workflow_runs
 from repody_core.app import workflows as app_workflows
@@ -131,6 +136,7 @@ async def publish_workflow(
     "/{workflow_id}/runs",
     status_code=202,
     responses={
+        503: STORAGE_UNAVAILABLE,
         202: {"headers": {"Location": {"schema": {"type": "string"}}}},
         402: {"description": "The account cannot reserve credits for extraction."},
         409: {

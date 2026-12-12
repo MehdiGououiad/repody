@@ -7,6 +7,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from repody_common.contracts import ArtifactRef, FraudFinding
+from repody_common.storage import StorageUnavailableError
 from repody_core.api.deps import (
     get_case_storage,
     get_dispatcher,
@@ -184,6 +185,46 @@ async def test_pipeline_cancel_and_case_pipeline_list(
         assert cancelled.status_code == 200
         assert cancelled.json()["status"] == "cancelled"
         assert core_gateway.cancelled == ["hatchet-1"]
+
+
+@pytest.mark.parametrize("path", ["/v1/cases/with-files", "/v1/fraud/scans"])
+async def test_storage_outage_cleans_partial_upload_and_allows_retry(
+    path: str,
+    core_store: Any,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _build_client_app(core_store, core_gateway, entitlement_factory(("fraud",)), core_storage)
+    put = core_storage.put
+
+    async def fail_second(key: str, data: bytes, mime_type: str) -> str:
+        if core_storage.objects:
+            raise StorageUnavailableError from RuntimeError("http://storage.internal/private-key")
+        return await put(key, data, mime_type)
+
+    files = [
+        ("files", (name, b"%PDF-1.7\n%%EOF", "application/pdf")) for name in ("a.pdf", "b.pdf")
+    ]
+    scan = path.endswith("/scans")
+    data = {} if scan else {"case": "{}"}
+    headers = {"Idempotency-Key": "storage-retry"} if scan else {}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(core_storage, "put", fail_second)
+            response = await client.post(path, data=data, files=files, headers=headers)
+        assert response.status_code == 503
+        assert int(response.headers["Retry-After"]) > 0
+        assert response.json()["detail"] == "Document storage is temporarily unavailable."
+        assert "storage.internal" not in response.text
+        assert len(core_storage.deleted_keys) == 1
+        assert not core_storage.objects
+        assert not core_gateway.dispatched
+        assert (await client.get("/v1/cases")).json()["total"] == 0
+        retry = await client.post(path, data=data, files=files, headers=headers)
+        assert retry.status_code == (202 if scan else 201)
+        assert len(core_gateway.dispatched) == int(scan)
 
 
 async def test_upload_rejects_tiff_and_cleans_s3_on_db_error(

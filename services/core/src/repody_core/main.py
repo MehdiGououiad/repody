@@ -15,6 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from repody_common.keycloak_admin import KeycloakAdmin, KeycloakError
 from repody_common.observability import RequestIdMiddleware, setup_observability
+from repody_common.storage import StorageUnavailableError
 from repody_core import bootstrap
 from repody_core.api import (
     access,
@@ -119,6 +120,10 @@ def create_app() -> FastAPI:
             {"Retry-After": str(exc.retry_after)} if isinstance(exc, FraudRateLimitError) else None
         )
         return _problem_response(exc.status_code, exc.detail, headers=headers)
+
+    @app.exception_handler(StorageUnavailableError)
+    async def storage_unavailable(_request: Request, exc: StorageUnavailableError) -> JSONResponse:
+        return _problem_response(503, str(exc), headers={"Retry-After": "5"})
 
     @app.exception_handler(KeycloakError)
     async def keycloak_error(_request: Request, exc: KeycloakError) -> JSONResponse:

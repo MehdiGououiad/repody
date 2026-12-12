@@ -4,7 +4,7 @@ import io
 from typing import Any
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError, ReadTimeoutError
 
 from repody_common import storage as storage_mod
 
@@ -85,6 +85,43 @@ def _make_store(
         source_buckets=source_buckets,
     )
     return store, fake
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        EndpointConnectionError(endpoint_url="http://storage.internal/private-key"),
+        ClientError({"ResponseMetadata": {"HTTPStatusCode": 503}}, "PutObject"),
+        ClientError({"Error": {"Code": "SlowDown"}}, "PutObject"),
+    ],
+)
+async def test_upload_outage_preserves_cause_only_for_operators(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    store, fake = _make_store(monkeypatch)
+
+    def fail(**_kwargs: Any) -> None:
+        raise error
+
+    monkeypatch.setattr(fake, "put_object", fail)
+    with pytest.raises(storage_mod.StorageUnavailableError) as caught:
+        await store.put_bytes("private-key", b"data", "application/pdf")
+    assert caught.value.__cause__ is error
+    assert "private-key" not in str(caught.value)
+
+
+async def test_timeout_during_download_closes_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    store, fake = _make_store(monkeypatch)
+    await store.put_bytes("doc", b"data", "application/pdf")
+
+    def timeout(*_args: Any) -> bytes:
+        raise ReadTimeoutError(endpoint_url="http://storage.internal/doc")
+
+    monkeypatch.setattr(_FakeBody, "read", timeout)
+    with pytest.raises(storage_mod.StorageUnavailableError):
+        await store.get_bytes("doc")
+    assert fake.last_body is not None
+    assert fake.last_body.closed_flag
 
 
 async def test_ensure_bucket_passes_location_constraint_and_handles_race(
