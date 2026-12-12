@@ -38,7 +38,7 @@ from repody_core.app.pipelines import (
     build_idp_stage_record,
     execute_pipeline_stages,
 )
-from repody_core.app.ports import ApprovalCheckpointStore, PipelineDispatcher, StageInvoker
+from repody_core.app.ports import PipelineDispatcher, StageInvoker
 from repody_core.domain.errors import ConflictError, CoreError, NotFoundError
 from repody_core.infra import db
 from repody_core.infra.queue import (
@@ -199,8 +199,7 @@ async def read_pipeline_approval(
     input: PipelineApprovalRequest, _ctx: Context
 ) -> PipelineApprovalState:
     async with db.account_session(input.account_id) as session:
-        store: ApprovalCheckpointStore = SqlCoreStore(session)
-        return await resolve_pipeline_approval(store, input)
+        return await resolve_pipeline_approval(SqlCoreStore(session), input)
 
 
 async def record_pipeline_status(
