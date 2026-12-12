@@ -1,21 +1,24 @@
-"""The recovery cron starts queued runs one by one; a run that can't start fails, not blocks."""
+"""Dispatch recovery, cancellation redelivery and reconciliation of acknowledged runs."""
 
 import asyncio
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from hatchet_sdk import Context
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.contracts import CaseRef
 from repody_core import worker
-from repody_core.app.pipelines import acknowledge_dispatch
+from repody_core.app.pipelines import acknowledge_dispatch, cancel_pipeline
 from repody_core.infra import db
+from repody_core.infra.repos.pipelines import RunCheck
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.pipelines import (
     FraudScanStage,
+    PipelineApprovalRequest,
     PipelineStageRecord,
     PipelineStatusUpdate,
     PipelineTaskInput,
@@ -102,6 +105,147 @@ async def test_another_dispatch_does_not_replace_the_first(core_store: SqlCoreSt
     run = await acknowledge_dispatch(core_store, dispatcher, "pipe-repeat", "hatchet-repeat")
     assert run.hatchet_run_id == "hatchet-first"
     assert dispatcher.cancelled == ["hatchet-repeat"]
+
+
+@pytest.fixture
+def engine(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    client = MagicMock()
+    client.runs = AsyncMock()
+    monkeypatch.setattr(worker, "hatchet", lambda: client)
+    return client.runs
+
+
+async def _make_due(session: AsyncSession) -> None:
+    await session.execute(text("UPDATE pipeline_runs SET hatchet_check_at = NULL"))
+    await session.commit()
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_unavailable_status_only_retries_explicit_cancellations(
+    engine: AsyncMock, cancel: bool
+) -> None:
+    engine.aio_get_status.side_effect = ConnectionError()
+    check = RunCheck("p", None, "target", cancel)
+    with pytest.raises(ConnectionError):
+        await worker._reconcile_run(check)
+    if cancel:
+        engine.aio_cancel.assert_awaited_once_with("target")
+    else:
+        engine.aio_cancel.assert_not_awaited()
+
+
+async def test_cancel_is_retried_until_terminal_even_after_a_lost_reply(
+    core_store: SqlCoreStore, db_session: AsyncSession, engine: AsyncMock
+) -> None:
+    await _queued(core_store, "p")
+    dispatcher = AsyncMock()
+    dispatcher.cancel_pipeline.side_effect = ConnectionError()
+    await acknowledge_dispatch(core_store, dispatcher, "p", "owner")
+    await cancel_pipeline(
+        core_store, dispatcher, pipeline_id="p", account_id=None, actor_sub="maker"
+    )
+    dispatcher.cancel_pipeline.assert_awaited_once_with("owner")
+    engine.aio_get_status.side_effect = ["RUNNING", "QUEUED", "CANCELLED"]
+    engine.aio_cancel.side_effect = [TimeoutError(), None]
+    for _ in range(3):
+        await worker.reconcile_runs(None, TASK_CONTEXT)
+        await _make_due(db_session)
+    assert engine.aio_cancel.await_count == 2
+    assert await core_store.pipelines.claim_run_checks(10) == []
+    assert await _status(db_session, "p") == ("cancelled", 0, "owner")
+
+
+async def test_duplicate_and_late_targets_are_independent_of_the_owner(
+    core_store: SqlCoreStore, db_session: AsyncSession
+) -> None:
+    await _queued(core_store, "p")
+    dispatcher = _Dispatcher()
+    for target in ("owner", "duplicate", "duplicate"):
+        await acknowledge_dispatch(core_store, dispatcher, "p", target)
+    repo = core_store.pipelines
+    assert await repo.claim_run_checks(1) == [
+        RunCheck("p", None, "duplicate", True),
+        RunCheck("p", None, "owner", False),
+    ]
+    assert await repo.claim_run_checks(1) == []
+    await core_store.cancel_pipeline_run("p", account=None, actor_sub="maker")
+    await acknowledge_dispatch(core_store, dispatcher, "p", "late")
+    await repo.confirm_cancellation("p", "duplicate")
+    assert await repo.claim_run_checks(1) == [RunCheck("p", None, "owner", True)]
+    await _make_due(db_session)
+    assert await repo.claim_run_checks(1) == [RunCheck("p", None, "late", True)]
+
+
+@pytest.mark.parametrize(
+    ("remote", "expected"),
+    [
+        ("QUEUED", "running"),
+        ("RUNNING", "running"),
+        ("FAILED", "failed"),
+        ("CANCELLED", "cancelled"),
+        ("COMPLETED", "failed"),
+    ],
+)
+async def test_reconciliation_never_invents_a_success(
+    core_store: SqlCoreStore,
+    db_session: AsyncSession,
+    engine: AsyncMock,
+    remote: str,
+    expected: str,
+) -> None:
+    await _queued(core_store, "p")
+    await core_store.set_pipeline_status("p", "running", hatchet_run_id="owner")
+    await _make_due(db_session)
+    engine.aio_get_status.return_value = remote
+    await worker.reconcile_runs(None, TASK_CONTEXT)
+    engine.aio_get_status.assert_awaited_once_with("owner")
+    engine.aio_cancel.assert_not_awaited()
+    assert await _status(db_session, "p") == (expected, 0, "owner")
+
+
+async def test_failed_owner_closes_a_parked_review_once(
+    core_store: SqlCoreStore, db_session: AsyncSession, engine: AsyncMock
+) -> None:
+    await _queued(core_store, "parked")
+    await core_store.set_pipeline_status("parked", "running", hatchet_run_id="owner")
+    request = PipelineApprovalRequest(
+        approval_id="parked:review:0",
+        case_id="case-parked",
+        account_id=None,
+        stage_name="four_eyes",
+        initial_payload={"amount": 7},
+    )
+    assert (await worker.read_pipeline_approval(request, TASK_CONTEXT)).linked
+    engine.aio_get_status.return_value = "FAILED"
+    for _ in range(2):
+        await _make_due(db_session)
+        await worker.reconcile_runs(None, TASK_CONTEXT)
+    engine.aio_get_status.assert_awaited_once_with("owner")
+    assert await _status(db_session, "parked") == ("failed", 0, "owner")
+    approval = await core_store.get_approval(request.approval_id)
+    assert approval is not None
+    assert approval.status == "cancelled"
+
+
+async def test_failed_lookup_is_isolated_and_concurrent_completion_wins(
+    core_store: SqlCoreStore, db_session: AsyncSession, engine: AsyncMock
+) -> None:
+    for name in ("unreachable", "completed", "failed"):
+        await _queued(core_store, name)
+        await core_store.set_pipeline_status(name, "running", hatchet_run_id=name)
+    await _make_due(db_session)
+
+    async def lookup(run_id: str) -> str:
+        if run_id == "unreachable":
+            raise ConnectionError()
+        if run_id == "completed":
+            await core_store.set_pipeline_status(run_id, "done", hatchet_run_id=run_id)
+        return "FAILED"
+
+    engine.aio_get_status.side_effect = lookup
+    await worker.reconcile_runs(None, TASK_CONTEXT)
+    for name, expected in (("unreachable", "running"), ("completed", "done"), ("failed", "failed")):
+        assert await _status(db_session, name) == (expected, 0, name)
 
 
 async def test_worker_claims_pipeline_before_dispatch_acknowledgement(

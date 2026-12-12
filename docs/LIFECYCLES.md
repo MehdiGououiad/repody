@@ -52,7 +52,18 @@ stateDiagram-v2
 - `done`, `rejected`, `failed`, and `cancelled` are terminal; credits reserved on enqueue are
   settled once when the pipeline finishes or released on failure/cancellation.
 - `POST /v1/pipelines/{id}/cancel` cancels queued, running, or waiting pipelines and forwards
-  cancellation to Hatchet.
+  cancellation to Hatchet. Core commits the target run ID under the pipeline lock before
+  signaling. Late and duplicate dispatches add their own targets without replacing the owner.
+- Every minute, `core.pipeline_reconciliation` checks up to ten pipelines with pending
+  cancellations and ten other active pipelines. It rotates targets and releases row locks
+  before contacting Hatchet. Only a terminal engine status retires a cancellation target.
+  A failed status lookup leaves the outcome unknown and still permits a cancellation retry.
+- The first owner check is due after two minutes. Subsequent checks are due after four
+  minutes, or 45 seconds if cancellation is pending. An engine failure or cancellation
+  closes a stranded owner through Core's ordinary terminal transition. Engine completion
+  without a committed Core outcome fails the pipeline because it cannot prove approval or
+  usage. A concurrent terminal write always wins. This repairs new cancellation requests
+  and already acknowledged active runs. Earlier lost cancellation targets are not backfilled.
 
 ## Four-Eyes approval
 
