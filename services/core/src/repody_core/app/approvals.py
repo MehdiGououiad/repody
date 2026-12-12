@@ -8,7 +8,7 @@ import structlog
 
 from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
-from repody_core.app.ports import CoreStore, EventPublisher
+from repody_core.app.ports import ApprovalCheckpointStore, CoreStore, EventPublisher
 from repody_core.domain.errors import (
     ConflictError,
     FourEyesViolationError,
@@ -21,7 +21,7 @@ from repody_core.domain.hashing import (
     canonical_sha256,
     verify_audit_chain,
 )
-from repody_core.domain.lifecycle import assert_approval_transition
+from repody_core.domain.lifecycle import approval_is_intact, assert_approval_transition
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
     ApprovalStatus,
@@ -32,6 +32,7 @@ from repody_core.schemas.approvals import (
 )
 from repody_core.schemas.audit import AuditChainVerificationResponse, AuditEventResponse
 from repody_core.schemas.cases import CaseResponse, CaseStatus
+from repody_core.schemas.pipelines import PipelineApprovalRequest, PipelineApprovalState
 
 log = structlog.get_logger(__name__)
 
@@ -80,6 +81,48 @@ def apply_field_override(target: dict[str, Any], field_path: str, after_value: A
         else:
             raise InvalidInputError(f"Override path {where!r} goes inside a single value.")
     raise AssertionError("unreachable: the loop returns on the last segment")
+
+
+async def resolve_pipeline_approval(
+    store: ApprovalCheckpointStore, request: PipelineApprovalRequest
+) -> PipelineApprovalState:
+    """Open a checkpoint on first delivery and verify the persisted decision on every read."""
+    approval = await store.get_approval(request.approval_id)
+    if approval is None and request.initial_payload is not None and request.stage_name:
+        case = await store.get_case(request.case_id, account=request.account_id)
+        if case is None:
+            return PipelineApprovalState(status="invalid")
+        try:
+            approval = await store.create_approval(
+                approval_id=request.approval_id,
+                case_id=case.id,
+                stage_name=request.stage_name,
+                payload_snapshot=request.initial_payload,
+                payload_sha256=canonical_sha256(request.initial_payload),
+                actor_sub="system:pipeline",
+                account_id=case.account_id,
+            )
+        except ConflictError:
+            # A concurrent delivery opened this checkpoint first.
+            approval = await store.get_approval(request.approval_id)
+    if (
+        approval is None
+        or approval.case_id != request.case_id
+        or (request.stage_name is not None and approval.stage_name != request.stage_name)
+    ):
+        return PipelineApprovalState(status="invalid")
+    if approval.status == "approved" and not approval_is_intact(
+        maker_sub=approval.maker_sub,
+        checker_sub=approval.checker_sub,
+        payload=approval.payload_snapshot,
+        digest=approval.payload_sha256,
+    ):
+        return PipelineApprovalState(status="invalid")
+    return PipelineApprovalState(
+        status=approval.status,
+        payload_snapshot=approval.payload_snapshot if approval.status == "approved" else None,
+        checker_decided_at=approval.checker_decided_at,
+    )
 
 
 async def create_approval(

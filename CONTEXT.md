@@ -28,6 +28,11 @@ Decisions: [docs/adr/](./docs/adr/README.md). Engineering principles, with their
 
 ## Request & Pipeline Lifecycle
 
+Core owns the decision to advance a case. Hatchet delivers work and resumes waits.
+IDP and Fraud each process one source at a time and return evidence to Core. A pipeline
+can use either pool alone. The example below uses both and shows the optional review
+after a fraud pre-check. An IDP warning can also require review.
+
 ```mermaid
 sequenceDiagram
   participant UI as Next.js 16 Web Shell
@@ -41,25 +46,49 @@ sequenceDiagram
   participant VLM as NuExtract3 (Modal / llama.cpp)
 
   UI->>API: POST /api/core/v1/cases/with-files (Bearer JWT + X-Request-ID)
-  API->>S3: Stream source files (outside DB transaction)
+  API->>S3: Store size-limited source uploads
   API->>PG: Commit case + artifacts + audit event (app.tenant_id RLS)
   UI->>API: POST /api/core/v1/cases/{id}/pipelines
   API->>PG: Reserve credits + persist PipelineRun + outbox
   API->>HT: Trigger durable pipeline-execute
   HT->>CW: Run durable orchestrator (zero direct DB/S3/rules I/O in durable body)
-  CW->>FW: Spawn fraud.inspect_file.v1 (isolated child RSS sandbox)
-  FW->>S3: Read source + write WebP previews & forensic report
-  CW->>IW: Spawn idp.extract_document (bounded page/token budget)
+  CW->>HT: Spawn fraud.inspect_file.v1 per source
+  HT->>FW: Assign file inspection
+  FW->>S3: Read source and write WebP previews
+  FW-->>HT: Findings and preview references
+  HT-->>CW: Return inspection results
+  opt Review required
+    CW->>HT: Open or reload the approval through a Core child task
+    CW->>HT: Wait for a decision or deadline
+    UI->>API: Maker submits and a different Checker decides
+    API->>PG: Commit decision and audit event
+    API->>HT: Publish decision event
+    HT-->>CW: Resume and reread the stored approval through a Core child task
+    break Decision invalid, rejected or expired
+      CW->>HT: Record terminal state through a Core child task
+    end
+  end
+  CW->>HT: Spawn idp.extract_document.v1 per source
+  HT->>IW: Assign extraction with page and token limits
   IW->>S3: Read source
   IW->>VLM: OpenAI-compatible vision chat completion
   VLM-->>IW: Structured JSON fields
   IW->>S3: Write extraction report
-  CW->>CW: Spawn core.finalize_idp_stage (read reports, run repody-rules, settle credits)
-  CW->>PG: Persist StageResult + audit hash chain
+  IW-->>HT: Report reference and page count
+  HT-->>CW: Return extraction results
+  CW->>HT: Spawn core.finalize_idp_stage
+  HT->>CW: Run the Core child task
+  CW->>S3: Read reports when rules or downstream work require fields
+  CW->>PG: Persist stage result, settle credits and append audit event
   UI->>API: Poll GET /api/core/v1/pipelines/{id}
 ```
 
 ## Clean Architecture & Layer Contracts (`import-linter`)
+
+For example, the approval worker binds the tenant session. The application use case
+in `app/approvals.py` opens or reloads the checkpoint through `ApprovalCheckpointStore`.
+The domain checks reviewer separation and the payload hash. Only the repository handles
+concurrent inserts. A repeated delivery must not create a second approval or audit entry.
 
 Every Python service and package enforces unidirectional dependencies via `bun run architecture:check`:
 

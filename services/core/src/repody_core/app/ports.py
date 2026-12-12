@@ -98,7 +98,27 @@ class CreditStore(Protocol):
     ) -> list[AccountUsage]: ...
 
 
-class CoreStore(CreditStore, WorkflowStore, Protocol):
+class ApprovalCheckpointStore(Protocol):
+    """The case and approval operations needed to resume a pipeline."""
+
+    async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None: ...
+
+    async def create_approval(
+        self,
+        *,
+        approval_id: str,
+        case_id: str,
+        stage_name: str,
+        payload_snapshot: dict[str, Any],
+        payload_sha256: str,
+        actor_sub: str,
+        account_id: str | None,
+    ) -> ApprovalTaskResponse: ...
+
+    async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None: ...
+
+
+class CoreStore(CreditStore, WorkflowStore, ApprovalCheckpointStore, Protocol):
     async def consume_access_request_quota(
         self, *, network_key: str, hourly_limit: int
     ) -> int | None: ...
@@ -144,8 +164,6 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         commit: bool = True,
         record_audit: bool = True,
     ) -> CaseResponse: ...
-
-    async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None: ...
 
     async def get_artifact(
         self,
@@ -259,20 +277,6 @@ class CoreStore(CreditStore, WorkflowStore, Protocol):
         *,
         account: str | None,
     ) -> FraudAnalysisDetail | None: ...
-
-    async def create_approval(
-        self,
-        *,
-        approval_id: str,
-        case_id: str,
-        stage_name: str,
-        payload_snapshot: dict[str, Any],
-        payload_sha256: str,
-        actor_sub: str,
-        account_id: str | None,
-    ) -> ApprovalTaskResponse: ...
-
-    async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None: ...
 
     async def list_approvals(
         self,

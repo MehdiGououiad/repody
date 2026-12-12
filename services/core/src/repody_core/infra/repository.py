@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from repody_core.app.ports import ApprovalCheckpointStore
 from repody_core.infra.repos.access import AccessRepo
 from repody_core.infra.repos.approvals import ApprovalsRepo
 from repody_core.infra.repos.audit import AuditRepo
@@ -15,7 +16,7 @@ from repody_core.infra.repos.pipelines import PipelinesRepo
 from repody_core.infra.repos.workflows import WorkflowsRepo
 
 
-class SqlCoreStore:
+class SqlCoreStore(ApprovalCheckpointStore):
     """Postgres-backed ``CoreStore`` built by explicit repository composition (no mixin diamond)."""
 
     def __init__(self, session: AsyncSession) -> None:

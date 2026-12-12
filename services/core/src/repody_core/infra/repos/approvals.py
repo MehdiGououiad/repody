@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -39,18 +40,25 @@ class ApprovalsRepo:
         account_id: str | None,
     ) -> ApprovalTaskResponse:
         now = datetime.now(UTC)
-        task = ApprovalTask(
-            id=approval_id,
-            case_id=case_id,
-            stage_name=stage_name,
-            status="waiting_maker",
-            payload_snapshot=payload_snapshot,
-            payload_sha256=payload_sha256,
-            created_at=now,
-            updated_at=now,
-            overrides=[],
+        stmt = (
+            insert(ApprovalTask)
+            .values(
+                id=approval_id,
+                case_id=case_id,
+                stage_name=stage_name,
+                status="waiting_maker",
+                payload_snapshot=payload_snapshot,
+                payload_sha256=payload_sha256,
+                created_at=now,
+                updated_at=now,
+            )
+            .on_conflict_do_nothing(index_elements=[ApprovalTask.id])
+            .returning(ApprovalTask)
+            .options(selectinload(ApprovalTask.overrides))
         )
-        self._session.add(task)
+        task = await self._session.scalar(stmt)
+        if task is None:
+            raise ConflictError("Approval already exists.")
         await self._audit.append(
             actor_sub=actor_sub,
             account_id=account_id,
