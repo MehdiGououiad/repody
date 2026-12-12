@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from hatchet_sdk.exceptions import FailedTaskRunExceptionGroup, TaskRunError
 from httpx import ASGITransport, AsyncClient
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from repody_common.contracts import (
     FRAUD_INSPECT_FILE_TASK,
@@ -46,6 +46,7 @@ from repody_core.schemas.pipelines import (
     PipelineApprovalState,
     PipelineStageRecord,
     PipelineTaskInput,
+    StartPipelineRequest,
 )
 from repody_core.settings import get_settings
 from repody_core.worker import (
@@ -116,6 +117,19 @@ async def test_pipeline_api_enforces_entitlements_and_audits(
             json={"stages": [{"kind": "idp", "workflow_id": "wf-invoices"}]},
         )
         assert retired.status_code == 422
+        assert core_gateway.dispatched == []
+
+        stale = await client.post(
+            f"/v1/cases/{case_id}/pipelines",
+            json={
+                "stages": [
+                    {"kind": "four_eyes_gate"},
+                    {"kind": "four_eyes_gate", "approval_id": "old"},
+                ]
+            },
+        )
+        assert stale.status_code == 422
+        assert "first stage" in stale.text
         assert core_gateway.dispatched == []
 
         # Licensed IDP stage dispatches cleanly and records hash-chained audit event.
@@ -373,7 +387,7 @@ async def test_pre_check_routes_critical_fraud_to_four_eyes_never_auto_rejects()
                 FraudPreCheckStage(),
                 _EXTRACTION_STAGE,
                 FraudPostVerifyStage(),
-                FourEyesGateStage(approval_id="apr-1"),
+                FourEyesGateStage(),
             ],
         ),
         invoker=invoker,
@@ -389,30 +403,37 @@ async def test_execute_pipeline_chains_stages_and_caches_fraud_inspection(
 ) -> None:
     invoker = _FakeStageInvoker(extraction=await _stored_extraction(core_storage))
     waits: list[str] = []
+    records: list[PipelineStageRecord] = []
 
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
         waits.append(request.approval_id)
+        assert request.initial_payload is not None
+        assert request.initial_payload["fraud_analysis_id"] == records[-1].analysis_id
+        assert request.initial_payload["idp_report_ids"] == ["report"]
         return PipelineApprovalState(status="approved")
 
     result = await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-2",
-            case=CaseRef(case_id="case-2", artifacts=[_SOURCE]),
+            case=CaseRef(
+                case_id="case-2", artifacts=[_SOURCE], input_payload={"fraud_analysis_id": "old"}
+            ),
             stages=[
                 FraudPreCheckStage(),
                 _EXTRACTION_STAGE,
                 FraudPostVerifyStage(),
-                FourEyesGateStage(approval_id="apr-2"),
+                FourEyesGateStage(),
             ],
         ),
         invoker=invoker,
         wait_for_approval=wait_for_approval,
         storage=core_storage,
+        records=records,
     )
     assert result["status"] == "completed"
     # Fraud inspection ran once in pre-check and was cached for post-verify on the same file.
     assert invoker.calls == ["fraud_inspect", "idp_documents"]
-    assert waits == ["apr-2"]
+    assert waits == ["pipe-2:review:3"]
 
 
 @pytest.mark.parametrize("status", ["rejected", "returned_to_maker", "timed_out", "invalid"])
@@ -804,6 +825,40 @@ async def test_an_idp_warning_is_reviewed_before_the_run_can_finish(
     assert result["status"] == "completed"
 
 
+def test_only_the_initial_gate_can_reference_an_existing_review() -> None:
+    existing = FourEyesGateStage(approval_id="previous")
+    StartPipelineRequest(stages=[existing, _EXTRACTION_STAGE, FourEyesGateStage()])
+    for previous in (_EXTRACTION_STAGE, FraudPreCheckStage(), FourEyesGateStage()):
+        with pytest.raises(ValidationError, match="first stage"):
+            StartPipelineRequest(stages=[previous, existing])
+
+
+async def test_queued_warning_cannot_resume_from_a_previous_approval(
+    core_storage: CaseArtifactStorage,
+) -> None:
+    # A previously accepted task bypasses today's HTTP request validation.
+    invoker = _FakeStageInvoker(
+        extraction=await _stored_extraction(core_storage, requires_review=True),
+    )
+    previous = AsyncMock(
+        return_value=PipelineApprovalState(
+            status="approved", payload_snapshot={"extracted_data": {"total": 1}}
+        )
+    )
+    result = await _run_stages(
+        PipelineTaskInput(
+            pipeline_run_id="new",
+            case=CaseRef(case_id="same", artifacts=[_SOURCE]),
+            stages=[_EXTRACTION_STAGE, FourEyesGateStage(approval_id="old")],
+        ),
+        invoker=invoker,
+        wait_for_approval=previous,
+        storage=core_storage,
+    )
+    assert result["status"] == "invalid"
+    previous.assert_not_awaited()
+
+
 async def test_an_idp_warning_is_reviewed_once_at_a_later_explicit_gate(
     core_storage: CaseArtifactStorage,
 ) -> None:
@@ -814,19 +869,27 @@ async def test_an_idp_warning_is_reviewed_once_at_a_later_explicit_gate(
 
     async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
         waits.append(request.approval_id)
+        assert request.initial_payload is not None
+        assert request.initial_payload["idp_report_ids"] == ["report"]
+        assert request.initial_payload["extracted_data"] == {"invoice_1": {"total": 100}}
+        assert "fraud_analysis_id" not in request.initial_payload
         return PipelineApprovalState(status="approved")
 
     await _run_stages(
         PipelineTaskInput(
             pipeline_run_id="pipe-warn2",
-            case=CaseRef(case_id="case-warn2", artifacts=[_SOURCE]),
-            stages=[_EXTRACTION_STAGE, FourEyesGateStage(approval_id="apr-9")],
+            case=CaseRef(
+                case_id="case-warn2",
+                artifacts=[_SOURCE],
+                input_payload={"fraud_analysis_id": "old"},
+            ),
+            stages=[_EXTRACTION_STAGE, FourEyesGateStage()],
         ),
         invoker=invoker,
         wait_for_approval=wait_for_approval,
         storage=core_storage,
     )
-    assert waits == ["apr-9"]
+    assert waits == ["pipe-warn2:review:1"]
 
 
 async def test_a_rejected_idp_warning_ends_the_run_rejected(

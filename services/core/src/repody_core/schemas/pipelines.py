@@ -104,7 +104,11 @@ class FourEyesGateStage(ApiModel):
     """Pause the durable pipeline until Checker approval resolves."""
 
     kind: Literal["four_eyes_gate"] = "four_eyes_gate"
-    approval_id: str | None = None
+    approval_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Existing review of the original case. Only valid at the first stage. Omit to open a review for this run.",
+    )
     stage_name: str = "four_eyes_gate"
 
 
@@ -135,6 +139,17 @@ class StartPipelineRequest(ApiModel):
 
     # A pipeline chains a few agents; more stages than this is a malformed request.
     stages: list[RequestedPipelineStage] = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def review_current_evidence(self) -> Self:
+        if any(
+            isinstance(stage, FourEyesGateStage) and stage.approval_id is not None
+            for stage in self.stages[1:]
+        ):
+            raise ValueError(
+                "Only the first stage can reference an existing approval. Omit approval_id for subsequent reviews."
+            )
+        return self
 
 
 class StageResultResponse(ApiModel):

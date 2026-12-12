@@ -4,9 +4,11 @@ from copy import deepcopy
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from repody_core.app.approvals import apply_field_override
 from repody_core.domain.errors import InvalidInputError
+from repody_core.schemas.approvals import CreateApprovalRequest
 
 _DATA = {
     "invoice": {"total": "120.00", "line_items": [{"amount": "100.00"}, {"amount": "20.00"}]},
@@ -22,6 +24,20 @@ def test_a_nested_field_is_replaced() -> None:
     data = _data()
     before = apply_field_override(data, "invoice.total", "125.00")
     assert (before, data["invoice"]["total"]) == ("120.00", "125.00")
+
+
+@pytest.mark.parametrize("path", ["idp_report_ids", "idp_report_ids.0", "fraud_analysis_id"])
+def test_a_correction_cannot_swap_review_evidence(path: str) -> None:
+    snapshot = {"idp_report_ids": ["report"], "fraud_analysis_id": "analysis"}
+    with pytest.raises(InvalidInputError, match="evidence"):
+        apply_field_override(snapshot, path, "unrelated")
+    assert snapshot == {"idp_report_ids": ["report"], "fraud_analysis_id": "analysis"}
+
+
+@pytest.mark.parametrize("key", ["idp_report_ids", "fraud_analysis_id"])
+def test_manual_review_cannot_claim_pipeline_evidence(key: str) -> None:
+    with pytest.raises(ValidationError, match="evidence"):
+        CreateApprovalRequest(case_id="case", stage_name="manual", payload_snapshot={key: "old"})
 
 
 def test_an_item_inside_a_list_is_replaced_and_the_list_kept() -> None:

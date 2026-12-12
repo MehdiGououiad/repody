@@ -21,7 +21,11 @@ from repody_core.domain.hashing import (
     canonical_sha256,
     verify_audit_chain,
 )
-from repody_core.domain.lifecycle import approval_is_intact, assert_approval_transition
+from repody_core.domain.lifecycle import (
+    REVIEW_EVIDENCE_FIELDS,
+    approval_is_intact,
+    assert_approval_transition,
+)
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
     ApprovalStatus,
@@ -52,6 +56,8 @@ def apply_field_override(target: dict[str, Any], field_path: str, after_value: A
     field the extraction missed).
     """
     parts = field_path.split(".")
+    if parts[0] in REVIEW_EVIDENCE_FIELDS:
+        raise InvalidInputError("Review evidence references cannot be changed.")
     if not field_path or any(not part for part in parts):
         raise InvalidInputError(f"Override path {field_path!r} has an empty segment.")
 

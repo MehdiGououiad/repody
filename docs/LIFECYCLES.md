@@ -66,7 +66,12 @@ stateDiagram-v2
   (`app/approvals.py`) and the database CHECK constraint
   (`ck_approval_tasks_four_eyes_distinct_actors`), with optimistic concurrency via
   `expected_updated_at`.
-- Proposed field overrides are re-evaluated live through `packages/repody-rules` before saving.
+- Only the first stage may supply an existing `approval_id` for the original case.
+  Later gates omit it so Core opens a checkpoint for that run and stage. Core rejects
+  requests that reuse an earlier decision after processing (HTTP 422). A previously
+  queued task that reaches such a gate fails without applying the old decision.
+- Makers can correct document fields. The top-level `idp_report_ids` and
+  `fraud_analysis_id` references are reserved for Core and cannot be edited.
 
 ## Workflow
 

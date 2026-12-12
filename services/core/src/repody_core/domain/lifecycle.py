@@ -4,6 +4,9 @@ from typing import Any, Literal
 
 from repody_core.domain.hashing import canonical_sha256
 
+# These top-level references come only from recorded pipeline results.
+REVIEW_EVIDENCE_FIELDS = frozenset({"idp_report_ids", "fraud_analysis_id"})
+
 ApprovalState = Literal[
     "waiting_maker",
     "waiting_checker",
