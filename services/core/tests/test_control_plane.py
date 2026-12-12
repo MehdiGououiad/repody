@@ -64,11 +64,20 @@ async def test_fraud_scan_submission_is_idempotent_and_serves_stage_results_and_
         second = await client.post(
             "/v1/fraud/scans",
             headers={"X-Dev-User": "alice", "Idempotency-Key": "idem-scan-1"},
-            data={"document_type": "invoice"},
+            data={"document_type": "invoice", "locale": "de-DE"},
             files=[("files", ("invoice.pdf", pdf_bytes, "application/pdf"))],
         )
         assert second.status_code == 202
         assert second.json()["id"] == job["id"]
+        for locale, content in [("fr-FR", pdf_bytes), ("de-DE", pdf_bytes + b"changed")]:
+            changed = await client.post(
+                "/v1/fraud/scans",
+                headers={"X-Dev-User": "alice", "Idempotency-Key": "idem-scan-1"},
+                data={"document_type": "invoice", "locale": locale},
+                files=[("files", ("invoice.pdf", content, "application/pdf"))],
+            )
+            assert changed.status_code == 422
+            assert "Idempotency-Key" in changed.json()["detail"]
         assert len(core_gateway.dispatched) == 1
 
         # Simulate the Fraud worker returning stage output + generated preview artifact in another bucket.

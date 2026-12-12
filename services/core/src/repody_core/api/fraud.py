@@ -52,7 +52,7 @@ def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
         raise HTTPException(422, f"extracted_data is larger than {MAX_INPUT_PAYLOAD_BYTES} bytes.")
     try:
         parsed = json.loads(raw)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise HTTPException(422, "extracted_data must be valid JSON.") from exc
     if not isinstance(parsed, dict):
         raise HTTPException(422, "extracted_data must be a JSON object.")
@@ -64,9 +64,10 @@ def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
     status_code=202,
     responses={
         429: FRAUD_LIMIT_RESPONSE,
+        409: {"description": "The original submission predates request verification."},
         413: {"description": "Uploaded files exceed the size limit."},
         415: {"description": "An uploaded file type is unsupported."},
-        422: {"description": "A source document is required, or the scan input is invalid."},
+        422: {"description": "Invalid scan input or Idempotency-Key reused with different inputs."},
     },
     max_body_size=MAX_MULTIPART_BODY_BYTES,  # NOSONAR(S930)
 )

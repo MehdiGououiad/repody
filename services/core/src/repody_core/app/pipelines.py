@@ -34,6 +34,7 @@ from repody_core.domain.errors import (
     ForbiddenError,
     NotFoundError,
 )
+from repody_core.domain.submission import SubmissionIdentity
 from repody_core.schemas.cases import CaseResponse
 from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
@@ -107,17 +108,6 @@ async def _validate_stages(
         raise CoreError(422, "Fraud inspection requires a source document.")
 
 
-async def find_pipeline_submission(
-    store: CoreStore, *, kind: PipelineKind, account: str | None, idempotency_key: str | None
-) -> PipelineRunResponse | None:
-    """Lock-free fast-path lookup for an already-committed idempotent submission."""
-    if idempotency_key is None:
-        return None
-    return await store.find_pipeline_by_idempotency_key(
-        kind=kind, account=account, idempotency_key=idempotency_key
-    )
-
-
 async def start_pipeline(
     store: CoreStore,
     dispatcher: PipelineDispatcher,
@@ -183,7 +173,7 @@ async def prepare_pipeline(
     account_id: str | None,
     request: StartPipelineRequest,
     kind: PipelineKind = "pipeline",
-    idempotency_key: str | None = None,
+    submission: SubmissionIdentity | None = None,
     is_platform_admin: bool = False,
     record_case_created_audit: bool = False,
     case_artifact_count: int = 0,
@@ -249,7 +239,7 @@ async def prepare_pipeline(
         account_id=case.account_id,
         dispatch_input=task_input,
         kind=kind,
-        idempotency_key=idempotency_key,
+        submission=submission,
         fraud_hourly_limit=settings.fraud_scans_per_hour
         if has_fraud_stage and not is_platform_admin
         else 0,

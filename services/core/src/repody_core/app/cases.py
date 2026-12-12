@@ -3,6 +3,7 @@
 import hashlib
 import re
 from dataclasses import dataclass
+from functools import cached_property
 
 import structlog
 
@@ -30,6 +31,10 @@ class SourceUpload:
     data: bytes
     mime_type: str
 
+    @cached_property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.data).hexdigest()
+
 
 async def _cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys: list[str]) -> None:
     for key in keys:
@@ -56,7 +61,7 @@ async def _store_source_uploads(
                 ArtifactCreate(
                     storage_key=key,
                     bucket=bucket,
-                    sha256=hashlib.sha256(upload.data).hexdigest(),
+                    sha256=upload.sha256,
                     mime_type=upload.mime_type,
                     byte_size=len(upload.data),
                 )

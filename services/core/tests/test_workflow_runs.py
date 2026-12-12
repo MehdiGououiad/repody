@@ -109,6 +109,15 @@ async def test_direct_workflow_submission_is_tenant_scoped_atomic_and_idempotent
         run = first.json()
         assert retry.json()["id"] == run["id"]
         assert retry.json()["case_id"] == run["case_id"]
+        for options, documents in [
+            (assignment, files[::-1]),
+            (assignment | {"documents": ["invoice", "receipt"]}, files),
+            (assignment | {"external_ref": "batch-11"}, files),
+            (assignment | {"workflow_version": "1"}, files),
+        ]:
+            changed = await client.post(url, data=options, files=documents, headers=headers)
+            assert changed.status_code == 422
+            assert "Idempotency-Key" in changed.json()["detail"]
         assert len(core_storage.objects) == 2
         assert len(core_gateway.dispatched) == 1
         assert (await client.get("/v1/cases")).json()["total"] == 1
@@ -116,6 +125,24 @@ async def test_direct_workflow_submission_is_tenant_scoped_atomic_and_idempotent
         stage = (await client.get(status_url)).json()["stages"][0]
         assert stage["workflow_version"] == 1
         assert [entry["template"]["id"] for entry in stage["documents"]] == ["receipt", "invoice"]
+
+        # "Latest" is resolved for a new submission only, never for an exact replay.
+        edited = await client.put(
+            f"{workflow}/draft",
+            json={
+                "name": "Revised statements",
+                "expected_revision": 1,
+                "definition": {"documents": [{"id": "new", "markdownExtraction": True}]},
+            },
+        )
+        assert edited.status_code == 200
+        published = await client.post(f"{workflow}/publish", json={"expected_revision": 2})
+        assert published.status_code == 200
+        replay = await client.post(url, data=assignment, files=files, headers=headers)
+        assert replay.status_code == 202
+        assert replay.json()["id"] == run["id"]
+        assert replay.json()["stages"][0]["workflow_version"] == 1
+        assert len(core_gateway.dispatched) == 1
 
         case = (await client.get(f"/v1/cases/{run['case_id']}")).json()
         assert case["external_ref"] == "batch-10"

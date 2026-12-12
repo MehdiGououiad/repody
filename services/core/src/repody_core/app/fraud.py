@@ -8,6 +8,7 @@ from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_core.app import cases as app_cases
 from repody_core.app import pipelines as app_pipelines
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
+from repody_core.app.submissions import find_pipeline_submission, submission_identity
 from repody_core.domain.errors import (
     CoreError,
     DuplicatePipelineSubmissionError,
@@ -97,7 +98,14 @@ async def submit_fraud_scan(
         if case_id is not None and not uploads
         else None
     )
-    clean_idem = (idempotency_key or "").strip() or None
+    submission = submission_identity(
+        idempotency_key,
+        uploads,
+        case_id=case_id,
+        document_type=document_type,
+        locale=locale,
+        extracted_data=extracted_data,
+    )
     scan_account = case.account_id if case is not None else account_id
     # Avoid storing uploads we already know will be refused. Look up replays after
     # the preflight so a concurrent winner at the limit still returns its job.
@@ -105,8 +113,8 @@ async def submit_fraud_scan(
     retry_after = None
     if uploads and scan_account is not None and not is_platform_admin and limit:
         retry_after = await store.fraud_retry_after(account=scan_account, limit=limit)
-    existing = await app_pipelines.find_pipeline_submission(
-        store, kind="fraud_scan", account=scan_account, idempotency_key=clean_idem
+    existing = await find_pipeline_submission(
+        store, kind="fraud_scan", account=scan_account, submission=submission
     )
     if existing is not None:
         return _pipeline_to_scan_job(existing)
@@ -137,7 +145,7 @@ async def submit_fraud_scan(
                 stages=[FraudScanStage(document_type=document_type, locale=locale)]
             ),
             kind="fraud_scan",
-            idempotency_key=clean_idem,
+            submission=submission,
             is_platform_admin=is_platform_admin,
             record_case_created_audit=created_new_case,
             case_artifact_count=len(case.artifacts),

@@ -133,10 +133,14 @@ async def publish_workflow(
     responses={
         202: {"headers": {"Location": {"schema": {"type": "string"}}}},
         402: {"description": "The account cannot reserve credits for extraction."},
-        409: {"description": "The workflow has no published version."},
+        409: {
+            "description": "No published version or the original submission predates request verification."
+        },
         413: {"description": "Uploaded files exceed the size limit."},
         415: {"description": "An uploaded file type is unsupported."},
-        422: {"description": "Uploads do not match the workflow's document templates."},
+        422: {
+            "description": "Invalid template assignments or Idempotency-Key reused with different inputs."
+        },
     },
     max_body_size=MAX_CASE_BYTES + 64 * 1024,  # NOSONAR(S930)
 )

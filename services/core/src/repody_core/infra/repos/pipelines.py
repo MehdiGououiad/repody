@@ -18,6 +18,7 @@ from repody_core.domain.errors import (
     NotFoundError,
 )
 from repody_core.domain.lifecycle import OPEN_APPROVAL_STATES
+from repody_core.domain.submission import SubmissionIdentity
 from repody_core.infra.models import (
     ApprovalTask,
     Artifact,
@@ -135,7 +136,7 @@ class PipelinesRepo:
         account_id: str | None,
         dispatch_input: PipelineTaskInput,
         kind: PipelineKind = "pipeline",
-        idempotency_key: str | None = None,
+        submission: SubmissionIdentity | None = None,
         fraud_hourly_limit: int = 0,
         credit_holds: dict[int, int] | None = None,
         record_case_created_audit: bool = False,
@@ -147,7 +148,8 @@ class PipelinesRepo:
             case_id=case_id,
             account_id=account_id,
             kind=kind,
-            idempotency_key=idempotency_key,
+            idempotency_key=submission.key if submission else None,
+            request_sha256=submission.request_sha256 if submission else None,
             stages=stages,
             status="queued",
             hatchet_run_id=None,
@@ -184,9 +186,9 @@ class PipelinesRepo:
             await self._session.commit()
         except IntegrityError:
             await self._session.rollback()
-            if idempotency_key is not None:
+            if submission is not None:
                 existing = await self.find_pipeline_by_idempotency_key(
-                    kind=kind, account=account_id, idempotency_key=idempotency_key
+                    kind=kind, account=account_id, submission=submission
                 )
                 if existing is not None:
                     raise DuplicatePipelineSubmissionError(existing) from None
@@ -201,14 +203,14 @@ class PipelinesRepo:
         *,
         kind: PipelineKind,
         account: str | None,
-        idempotency_key: str,
+        submission: SubmissionIdentity,
     ) -> PipelineRunResponse | None:
         stmt = (
             select(PipelineRun)
             .options(selectinload(PipelineRun.stage_results))
             .where(
                 PipelineRun.kind == kind,
-                PipelineRun.idempotency_key == idempotency_key,
+                PipelineRun.idempotency_key == submission.key,
                 PipelineRun.account_id == account
                 if account is not None
                 else PipelineRun.account_id.is_(None),
@@ -216,7 +218,10 @@ class PipelinesRepo:
             .limit(1)
         )
         run = await self._session.scalar(stmt)
-        return PipelineRunResponse.model_validate(run) if run else None
+        if run is None:
+            return None
+        submission.verify_retry(run.request_sha256)
+        return PipelineRunResponse.model_validate(run)
 
     async def pending_pipeline_dispatches(self, limit: int) -> list[tuple[str, dict[str, Any]]]:
         """Queued runs Hatchet never acknowledged, oldest first, with their raw task input: the

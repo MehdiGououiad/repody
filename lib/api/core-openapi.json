@@ -1277,7 +1277,7 @@
             "description": "The account cannot reserve credits for extraction."
           },
           "409": {
-            "description": "The workflow has no published version."
+            "description": "No published version or the original submission predates request verification."
           },
           "413": {
             "description": "Uploaded files exceed the size limit."
@@ -1286,7 +1286,7 @@
             "description": "An uploaded file type is unsupported."
           },
           "422": {
-            "description": "Uploads do not match the workflow's document templates."
+            "description": "Invalid template assignments or Idempotency-Key reused with different inputs."
           }
         }
       }
@@ -2308,6 +2308,9 @@
               }
             }
           },
+          "409": {
+            "description": "The original submission predates request verification."
+          },
           "413": {
             "description": "Uploaded files exceed the size limit."
           },
@@ -2315,7 +2318,7 @@
             "description": "An uploaded file type is unsupported."
           },
           "422": {
-            "description": "A source document is required, or the scan input is invalid."
+            "description": "Invalid scan input or Idempotency-Key reused with different inputs."
           }
         }
       }

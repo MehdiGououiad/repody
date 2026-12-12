@@ -14,6 +14,7 @@ from repody_common.contracts import (
     IdpExtractDocumentOutput,
 )
 from repody_core.domain.identity import CoreUser
+from repody_core.domain.submission import SubmissionIdentity
 from repody_core.schemas.access import AccessRequestInput, AccessRequestView, AccessStatus
 from repody_core.schemas.approvals import (
     ApprovalListResponse,
@@ -118,7 +119,17 @@ class ApprovalCheckpointStore(Protocol):
     async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None: ...
 
 
-class CoreStore(CreditStore, WorkflowStore, ApprovalCheckpointStore, Protocol):
+class SubmissionLookup(Protocol):
+    async def find_pipeline_by_idempotency_key(
+        self,
+        *,
+        kind: PipelineKind,
+        account: str | None,
+        submission: SubmissionIdentity,
+    ) -> PipelineRunResponse | None: ...
+
+
+class CoreStore(CreditStore, WorkflowStore, ApprovalCheckpointStore, SubmissionLookup, Protocol):
     async def consume_access_request_quota(
         self, *, network_key: str, hourly_limit: int
     ) -> int | None: ...
@@ -193,20 +204,12 @@ class CoreStore(CreditStore, WorkflowStore, ApprovalCheckpointStore, Protocol):
         account_id: str | None,
         dispatch_input: PipelineTaskInput,
         kind: PipelineKind = "pipeline",
-        idempotency_key: str | None = None,
+        submission: SubmissionIdentity | None = None,
         fraud_hourly_limit: int = 0,
         credit_holds: dict[int, int] | None = None,
         record_case_created_audit: bool = False,
         case_artifact_count: int = 0,
     ) -> PipelineRunResponse: ...
-
-    async def find_pipeline_by_idempotency_key(
-        self,
-        *,
-        kind: PipelineKind,
-        account: str | None,
-        idempotency_key: str,
-    ) -> PipelineRunResponse | None: ...
 
     async def pending_pipeline_dispatches(self, limit: int) -> list[tuple[str, dict[str, Any]]]: ...
 

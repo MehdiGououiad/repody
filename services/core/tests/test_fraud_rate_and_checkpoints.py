@@ -103,14 +103,23 @@ async def test_fraud_scan_hourly_rate_guard_and_idempotency(
         assert admin_scan.status_code == 202
 
 
-@pytest.mark.parametrize("same_key", [False, True])
+@pytest.mark.parametrize(
+    ("second_key", "second_pdf", "expected_status"),
+    [
+        ("second", b"%PDF-1.4 sample", 429),
+        ("first", b"%PDF-1.4 sample", 202),
+        ("first", b"%PDF-1.4 changed", 422),
+    ],
+)
 async def test_concurrent_fraud_admission(
     db_session: Any,
     core_gateway: Any,
     core_storage: Any,
     entitlement_factory: Any,
     monkeypatch: pytest.MonkeyPatch,
-    same_key: bool,
+    second_key: str,
+    second_pdf: bytes,
+    expected_status: int,
 ) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "fraud_scans_per_hour", 1)
@@ -139,12 +148,12 @@ async def test_concurrent_fraud_admission(
                 client.post(
                     "/v1/fraud/scans",
                     headers={"Idempotency-Key": key},
-                    files={"files": ("doc.pdf", b"%PDF-1.4 sample", "application/pdf")},
+                    files={"files": ("doc.pdf", content, "application/pdf")},
                 )
-                for key in ("first", "first" if same_key else "second")
+                for key, content in (("first", b"%PDF-1.4 sample"), (second_key, second_pdf))
             )
         )
-        assert sorted(r.status_code for r in replies) == ([202, 202] if same_key else [202, 429])
+        assert sorted(r.status_code for r in replies) == [202, expected_status]
         assert len({r.json()["id"] for r in replies if r.status_code == 202}) == 1
         assert len(core_gateway.dispatched) == len(core_storage.objects) == 1
         case_id = core_gateway.dispatched[0].case.case_id
