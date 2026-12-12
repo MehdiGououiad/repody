@@ -18,6 +18,7 @@ from repody_common.contracts import (
     ArtifactRef,
     CaseRef,
     ExtractionMeta,
+    FraudFinding,
     FraudInspectFileInput,
     FraudInspectFileOutput,
     IdpDocumentExtraction,
@@ -26,6 +27,7 @@ from repody_common.contracts import (
 )
 from repody_common.document_templates import DocumentDef
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
+from repody_core.app.fraud_stage import inspect_sources
 from repody_core.app.pipelines import build_idp_stage_record, execute_pipeline_stages
 from repody_core.app.ports import CaseArtifactStorage, StageInvoker
 from repody_core.domain.errors import DocumentsRefusedError
@@ -176,12 +178,14 @@ class _FakeStageInvoker:
         *,
         critical_fraud: bool = False,
         fraud_needs_review: bool = False,
+        fraud_batch: list[FraudInspectFileOutput] | None = None,
         extraction: IdpExtractDocumentOutput | None = None,
     ) -> None:
         self.calls: list[str] = []
         self.inspect_inputs: list[list[FraudInspectFileInput]] = []
         self._critical = critical_fraud
         self._fraud_review = fraud_needs_review
+        self._fraud_batch = fraud_batch
         self._extraction = extraction
 
     async def extract_documents(
@@ -196,6 +200,8 @@ class _FakeStageInvoker:
     ) -> list[FraudInspectFileOutput]:
         self.calls.append("fraud_inspect")
         self.inspect_inputs.append(files)
+        if self._fraud_batch is not None:
+            return self._fraud_batch
         return [
             FraudInspectFileOutput(
                 source_artifact_id=item.source.artifact_id,
@@ -597,6 +603,120 @@ async def test_approval_wait_times_out_at_the_deadline() -> None:
     assert [condition.conditions[0].duration for _, condition in ctx.waits] == [
         timedelta(minutes=40)
     ]
+
+
+_CRITICAL = FraudInspectFileOutput(
+    source_artifact_id=_SOURCE.artifact_id,
+    file_sha256=_SOURCE.sha256,
+    policy_version="v1",
+    severity="critical",
+    risk_score=95,
+    requires_review=True,
+)
+_FINDING = FraudFinding(
+    detector="pdf",
+    code="test",
+    title="Test",
+    detail="Test",
+    severity="critical",
+    source_artifact_id=_SOURCE.artifact_id,
+)
+_PREVIEW = _SOURCE.model_copy(
+    update={
+        "artifact_id": "preview",
+        "module": "fraud",
+        "kind": "page_preview",
+        "source_artifact_id": _SOURCE.artifact_id,
+    }
+)
+_OTHER_SOURCE = _SOURCE.model_copy(update={"artifact_id": "other"})
+_OTHER_RESULT = _CRITICAL.model_copy(update={"source_artifact_id": "other"})
+
+
+async def test_fraud_matches_identical_files_by_id_and_preserves_case_order() -> None:
+    first = _CRITICAL.model_copy(update={"findings": [_FINDING], "previews": [_PREVIEW]})
+    invoker = _FakeStageInvoker(fraud_batch=[_OTHER_RESULT, first])
+    results = await inspect_sources(
+        [_SOURCE, _OTHER_SOURCE], None, "generic", invoker, stage_id="p:0"
+    )
+    assert results == [first, _OTHER_RESULT]
+
+
+@pytest.mark.parametrize(
+    "batch",
+    [
+        pytest.param([_CRITICAL], id="partial"),
+        pytest.param([_CRITICAL, _CRITICAL], id="duplicate-instead-of-second"),
+        pytest.param(
+            [_CRITICAL, _OTHER_RESULT.model_copy(update={"policy_version": "v2"})],
+            id="mixed-policy",
+        ),
+    ],
+)
+async def test_fraud_rejects_inconsistent_multi_file_batches(
+    batch: list[FraudInspectFileOutput],
+) -> None:
+    invoker = _FakeStageInvoker(fraud_batch=batch)
+    with pytest.raises(ValueError, match="Fraud"):
+        await inspect_sources([_SOURCE, _OTHER_SOURCE], None, "generic", invoker, stage_id="p:0")
+
+
+@pytest.mark.parametrize(
+    "batch",
+    [
+        pytest.param([], id="missing"),
+        pytest.param([_OTHER_RESULT], id="wrong-source"),
+        pytest.param([_CRITICAL, _CRITICAL], id="duplicate"),
+        pytest.param([_CRITICAL, _OTHER_RESULT], id="unexpected-extra"),
+        pytest.param([_CRITICAL.model_copy(update={"file_sha256": "b" * 64})], id="wrong-hash"),
+        pytest.param(
+            [_CRITICAL.model_copy(update={"contract_version": "99"})], id="wrong-contract"
+        ),
+        pytest.param([_CRITICAL.model_copy(update={"policy_version": ""})], id="missing-policy"),
+        pytest.param([_CRITICAL.model_copy(update={"previews": [_SOURCE]})], id="invalid-preview"),
+        pytest.param(
+            [
+                _CRITICAL.model_copy(
+                    update={
+                        "findings": [_FINDING.model_copy(update={"source_artifact_id": "other"})]
+                    }
+                )
+            ],
+            id="foreign-finding",
+        ),
+        pytest.param(
+            [
+                _CRITICAL.model_copy(
+                    update={
+                        "previews": [_PREVIEW.model_copy(update={"source_artifact_id": "other"})]
+                    }
+                )
+            ],
+            id="foreign-preview",
+        ),
+    ],
+)
+async def test_invalid_fraud_batch_stops_before_recording_or_extraction(
+    batch: list[FraudInspectFileOutput],
+) -> None:
+    invoker = _FakeStageInvoker(fraud_batch=batch)
+    records: list[PipelineStageRecord] = []
+    review = AsyncMock(side_effect=AssertionError("Invalid results cannot be reviewed"))
+    task_input = PipelineTaskInput(
+        pipeline_run_id="pipe-invalid",
+        case=CaseRef(case_id="case-invalid", artifacts=[_SOURCE]),
+        stages=[FraudPreCheckStage(), _EXTRACTION_STAGE],
+    )
+    with pytest.raises(ValueError, match="Fraud"):
+        await _run_stages(
+            task_input,
+            invoker=invoker,
+            wait_for_approval=review,
+            records=records,
+        )
+    assert not records
+    assert invoker.calls == ["fraud_inspect"]
+    review.assert_not_awaited()
 
 
 async def test_a_pre_check_that_needs_review_opens_a_gate_before_extraction(
