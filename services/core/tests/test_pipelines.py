@@ -4,9 +4,10 @@ import hashlib
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from hatchet_sdk import NonRetryableError
 from hatchet_sdk.exceptions import FailedTaskRunExceptionGroup, TaskRunError
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr, ValidationError
@@ -30,7 +31,7 @@ from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_s
 from repody_core.app.fraud_stage import inspect_sources
 from repody_core.app.pipelines import build_idp_stage_record, execute_pipeline_stages
 from repody_core.app.ports import CaseArtifactStorage, StageInvoker
-from repody_core.domain.errors import DocumentsRefusedError
+from repody_core.domain.errors import DocumentsRefusedError, IncompleteExtractionError
 from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import APPROVAL_DECIDED_EVENT, HatchetStageInvoker, _run_each
 from repody_core.main import create_app
@@ -53,6 +54,7 @@ from repody_core.worker import (
     PipelineDeadlineExceededError,
     _is_expected_failure,  # pyright: ignore[reportPrivateUsage]
     _is_permanent_error,  # pyright: ignore[reportPrivateUsage]
+    build_workflows,
     client_error,
     wait_for_pipeline_approval,
 )
@@ -949,8 +951,9 @@ async def test_only_known_pre_read_failures_count_as_refusals() -> None:
         await _run_each(_FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [other]), items, stage_id="p:0")  # type: ignore[arg-type]
 
     mixed = _FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [refused, other])
-    with pytest.raises(FailedTaskRunExceptionGroup):
+    with pytest.raises(FailedTaskRunExceptionGroup) as caught:
         await _run_each(mixed, items * 2, stage_id="p:0")  # type: ignore[arg-type]
+    assert caught.value is other
 
 
 async def test_refusal_cannot_hide_a_mismatched_or_over_limit_result() -> None:
@@ -966,6 +969,42 @@ async def test_refusal_cannot_hide_a_mismatched_or_over_limit_result() -> None:
     stub.outcomes = [refused, read.model_copy(update={"pages_processed": 2})]
     with pytest.raises(ValueError, match="page limit"):
         await _run_each(stub, [other, item], stage_id="p:0")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("sla_hours", "clock_hours", "starts"),
+    [(1, [0, 2], 0), (1, [0, 1, 2], 1), (None, [0, 100], 1)],
+)
+async def test_credit_and_dispatch_deadlines_preserve_older_history(
+    sla_hours: int | None, clock_hours: list[int], starts: int
+) -> None:
+    client = MagicMock()
+    children: dict[str, AsyncMock] = {}
+
+    def register(*, name: str, **_kwargs: Any) -> Any:
+        children[name] = AsyncMock()
+        children[name].aio_run.return_value.accepted = True
+        return lambda _fn: children[name]
+
+    client.task.side_effect = register
+    build_workflows(client)
+    execute = client.workflow.return_value.durable_task.return_value.call_args.args[0]
+    ctx = MagicMock(workflow_run_id="hatchet-id")
+    now = datetime(2026, 12, 10, tzinfo=UTC)
+    ctx.aio_now = AsyncMock(side_effect=[now + timedelta(hours=h) for h in clock_hours])
+    task = PipelineTaskInput(
+        pipeline_run_id="metered",
+        case=CaseRef(case_id="case", artifacts=[_SOURCE]),
+        stages=[_EXTRACTION_STAGE],
+        idp_page_limit=10,
+        approval_sla_hours=sla_hours,
+    )
+    with pytest.raises(NonRetryableError, match="deadline"):
+        await execute(task, ctx)
+    assert children["core.begin_extraction_credit"].aio_run.await_count == starts
+    client.stubs.task.return_value.aio_run_many.assert_not_called()
+    assert ctx.aio_now.await_count == len(clock_hours)
+    assert children["core.pipeline_status"].aio_run.call_args.args[0].status == "failed"
 
 
 @pytest.mark.parametrize("read_count", [0, 1, 2])
@@ -1008,6 +1047,43 @@ async def test_refusals_fail_the_run_but_only_read_pages_are_metered(read_count:
     assert (record.status, record.metered_pages) == ("failed", read_count)
     assert record.output["pages_processed"] == read_count
     assert record.output["error"] == "The PDF requires a password to open."
+
+
+async def test_technical_failure_preserves_confirmed_pages_without_exposing_worker_errors() -> None:
+    item = IdpExtractDocumentInput(source=_SOURCE, template=_TEMPLATE)
+    [read] = await _FakeStub(IDP_EXTRACT_DOCUMENT_TASK).aio_run_many(
+        [(item, None)], return_exceptions=True
+    )
+    failed = _child_failure("RuntimeError", "private infrastructure failure")
+    stub = _FailingStub(IDP_EXTRACT_DOCUMENT_TASK, [read, failed])
+    invoker = HatchetStageInvoker(_FakeHatchet())  # type: ignore[arg-type]
+    invoker._extract_stub = stub  # type: ignore[assignment]
+    records: list[PipelineStageRecord] = []
+    sources = [_SOURCE, _OTHER_SOURCE]
+    stage = IdpDocumentsStage(
+        documents=[
+            IdpDocumentAssignment(artifact_id=s.artifact_id, template=_TEMPLATE) for s in sources
+        ],
+        locale="en-GB",
+    )
+    with pytest.raises(IncompleteExtractionError) as caught:
+        await _run_stages(
+            PipelineTaskInput(
+                pipeline_run_id="p",
+                case=CaseRef(case_id="case", artifacts=sources),
+                stages=[stage],
+                idp_page_limit=10,
+            ),
+            invoker=invoker,
+            wait_for_approval=AsyncMock(),
+            records=records,
+        )
+    [record] = records
+    assert (record.status, record.metered_pages) == ("failed", 1)
+    assert "private" not in record.model_dump_json()
+    assert caught.value.pages_processed == 1
+    assert caught.value.__cause__ is failed
+    assert "private" not in client_error(caught.value)
 
 
 def test_the_client_sees_one_line_never_the_child_traceback() -> None:

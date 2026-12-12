@@ -3,7 +3,7 @@
 
 1. Credits: a fresh account holds exactly 5 credits (CREDITS=5 tops it up to 5, never down). 20 pipelines on one-page images (1 credit hold each)
    start at the same instant. Expected: 5 accepted (202), 15 refused (402), never a negative balance.
-   The accepted runs are cancelled at once; a run whose extraction had begun is charged its hold.
+   The accepted runs are cancelled at once; only settled pages are charged.
 2. Four-Eyes: approval tasks in account B, decided at the same instant by
    - the same Checker twice (a double click), with and without expected_updated_at;
    - two Checkers, one approving and one rejecting;

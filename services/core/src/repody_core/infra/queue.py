@@ -19,7 +19,7 @@ from repody_common.contracts import (
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
-from repody_core.domain.errors import DocumentsRefusedError
+from repody_core.domain.errors import DocumentsRefusedError, IncompleteExtractionError
 from repody_core.schemas.pipelines import PipelineTaskInput
 from repody_core.settings import get_settings
 
@@ -138,14 +138,18 @@ async def _run_each[I: (IdpExtractDocumentInput, FraudInspectFileInput), O: Base
             failed_artifacts=[artifact_id for artifact_id, _ in failed],
             succeeded=len(results),
         )
-        refusals = [refusal_reason(error) for _, error in failed]
-        if isinstance(items[0], IdpExtractDocumentInput) and all(
-            reason is not None for reason in refusals
-        ):
-            raise DocumentsRefusedError(
-                refusals[0] or "The document was refused.", pages_processed=pages_processed
-            )
-        raise failed[0][1]
+        if not isinstance(items[0], IdpExtractDocumentInput):
+            raise failed[0][1]
+        # A refusal must not hide a technical error for another document.
+        for _, error in failed:
+            if refusal_reason(error) is None:
+                if results:
+                    raise IncompleteExtractionError(pages_processed) from error
+                raise error
+        raise DocumentsRefusedError(
+            refusal_reason(failed[0][1]) or "The document was refused.",
+            pages_processed=pages_processed,
+        )
     return results
 
 
