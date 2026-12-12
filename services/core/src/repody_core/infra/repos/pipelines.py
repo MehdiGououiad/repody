@@ -2,12 +2,12 @@
 
 from datetime import UTC, datetime, timedelta
 from math import ceil
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import Text, case, cast, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
@@ -55,6 +55,27 @@ _STAGE_KIND_TO_MODE: dict[str, FraudAnalysisMode] = {
     "fraud_pre_check": "pre_check",
     "fraud_post_verify": "post_verify",
 }
+
+
+class RunCheck(NamedTuple):
+    pipeline_id: str
+    account_id: str | None
+    run_id: str
+    cancel: bool
+
+
+def _bind_run(run: PipelineRun, run_id: str) -> None:
+    run.hatchet_run_id = run_id
+    run.dispatch_input = None
+    if run.hatchet_check_at is None:
+        run.hatchet_check_at = datetime.now(UTC) + timedelta(minutes=2)
+
+
+def _request_cancellation(run: PipelineRun, run_id: str) -> None:
+    pending = run.pending_cancellations or []
+    if run_id not in pending:
+        run.pending_cancellations = [*pending, run_id]
+        run.hatchet_check_at = datetime.now(UTC)
 
 
 def _stage_row_to_fraud_summary(row: PipelineStageResult) -> FraudAnalysisSummary:
@@ -281,10 +302,63 @@ class PipelinesRepo:
         if run is None:
             raise NotFoundError(f"Pipeline {pipeline_id} was not found.")
         if run.status not in ("failed", "cancelled") and run.hatchet_run_id is None:
-            run.hatchet_run_id = hatchet_run_id
-            run.dispatch_input = None
+            _bind_run(run, hatchet_run_id)
+        if run.status == "cancelled" or run.hatchet_run_id != hatchet_run_id:
+            _request_cancellation(run, hatchet_run_id)
         await self._session.commit()
         return PipelineRunResponse.model_validate(run)
+
+    async def claim_run_checks(self, limit: int) -> list[RunCheck]:
+        """Reserve separate capacity for cancellations and owners. Release locks before RPCs."""
+        now = datetime.now(UTC)
+        due = (
+            select(PipelineRun)
+            .options(
+                load_only(
+                    PipelineRun.account_id,
+                    PipelineRun.pending_cancellations,
+                    PipelineRun.hatchet_run_id,
+                    PipelineRun.finished_at,
+                )
+            )
+            .where(or_(PipelineRun.hatchet_check_at.is_(None), PipelineRun.hatchet_check_at <= now))
+            .order_by(PipelineRun.hatchet_check_at.asc().nulls_first(), PipelineRun.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        cancellations = await self._session.scalars(
+            due.where(PipelineRun.pending_cancellations.is_not(None))
+        )
+        owners = await self._session.scalars(
+            due.where(
+                PipelineRun.pending_cancellations.is_(None),
+                PipelineRun.hatchet_run_id.is_not(None),
+                PipelineRun.finished_at.is_(None),
+            )
+        )
+        checks: list[RunCheck] = []
+        for run in [*cancellations, *owners]:
+            pending = run.pending_cancellations
+            if pending:
+                checks.append(RunCheck(run.id, run.account_id, pending[0], True))
+                # A missing duplicate must not block later cancellation targets.
+                run.pending_cancellations = pending[1:] + pending[:1]
+            if run.finished_at is None and run.hatchet_run_id:
+                checks.append(RunCheck(run.id, run.account_id, run.hatchet_run_id, False))
+            run.hatchet_check_at = now + timedelta(seconds=45 if pending else 240)
+        await self._session.commit()
+        return checks
+
+    async def confirm_cancellation(self, pipeline_id: str, run_id: str) -> None:
+        """Forget only the confirmed target, preserving concurrent late acknowledgements."""
+        run = await self._session.get(
+            PipelineRun, pipeline_id, with_for_update=True, populate_existing=True
+        )
+        if run and run.pending_cancellations:
+            run.pending_cancellations = [
+                key for key in run.pending_cancellations if key != run_id
+            ] or None
+        await self._session.commit()
 
     async def open_pipeline_approval(
         self, request: PipelineApprovalRequest, *, payload_sha256: str
@@ -346,8 +420,7 @@ class PipelinesRepo:
         if hatchet_run_id:
             if run.hatchet_run_id not in (None, hatchet_run_id):
                 raise ConflictError("Another Hatchet run owns this pipeline.")
-            run.hatchet_run_id = hatchet_run_id
-            run.dispatch_input = None
+            _bind_run(run, hatchet_run_id)
         await self._update_pipeline_status(
             run, status, error=error, latest_approval_id=latest_approval_id
         )
@@ -519,6 +592,8 @@ class PipelinesRepo:
                 await self._session.commit()
                 return PipelineRunResponse.model_validate(run)
             raise ConflictError(_TERMINAL_STATE_ERROR)
+        if run.hatchet_run_id:
+            _request_cancellation(run, run.hatchet_run_id)
         await self._update_pipeline_status(run, "cancelled")
         await self._audit.append(
             actor_sub=actor_sub,

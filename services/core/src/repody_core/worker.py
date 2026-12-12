@@ -1,5 +1,6 @@
 """Hatchet durable orchestrator worker for ``repody_core`` (``pool=core``)."""
 
+import asyncio
 from collections.abc import AsyncGenerator, Generator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -52,6 +53,7 @@ from repody_core.infra.queue import (
     refusal_reason,
     task_errors,
 )
+from repody_core.infra.repos.pipelines import RunCheck
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.infra.storage import get_case_storage
 from repody_core.schemas.cases import PipelineStatus
@@ -325,6 +327,70 @@ async def wait_for_pipeline_approval(
         attempt += 1
 
 
+async def reconcile_runs(_input: None, _ctx: Context) -> None:
+    """Repair missed terminal writes and redeliver cancellation outside the dispatch cron."""
+    async with db.system_session() as session:
+        checks = await SqlCoreStore(session).pipelines.claim_run_checks(limit=10)
+    slots = asyncio.Semaphore(4)
+
+    async def check_one(check: RunCheck) -> None:
+        async with slots:
+            try:
+                async with asyncio.timeout(5):
+                    await _reconcile_run(check)
+            except (ConflictError, NotFoundError):
+                # A concurrent terminal write or deletion won the row lock.
+                log.info("pipeline_recovery_superseded", pipeline_id=check.pipeline_id)
+            except Exception as exc:  # noqa: BLE001 - isolate each SDK/DB failure without logging payloads
+                # Missing engine history and transport failures prove no business outcome.
+                log.warning(
+                    "pipeline_recovery_deferred",
+                    pipeline_id=check.pipeline_id,
+                    hatchet_run_id=check.run_id,
+                    reason=type(exc).__name__,
+                )
+
+    async with asyncio.TaskGroup() as group:
+        for check in checks:
+            group.create_task(check_one(check))
+
+
+async def _reconcile_run(check: RunCheck) -> None:
+    runs = hatchet().runs
+    try:
+        async with asyncio.timeout(2):
+            status = await runs.aio_get_status(check.run_id)
+    except Exception:
+        # Status reads use gRPC. The REST cancellation endpoint may still be healthy.
+        if check.cancel:
+            await runs.aio_cancel(check.run_id)
+        raise
+    if status not in ("FAILED", "CANCELLED", "COMPLETED"):
+        if check.cancel:
+            # Acknowledgement only means accepted. Keep the intent until a terminal read.
+            await runs.aio_cancel(check.run_id)
+        return
+
+    async with db.account_session(check.account_id) as session:
+        repo = SqlCoreStore(session).pipelines
+        if check.cancel:
+            await repo.confirm_cancellation(check.pipeline_id, check.run_id)
+            return
+        # The durable parent commits Core's result before it returns. Engine completion
+        # alone cannot reconstruct a missing decision, stage receipt or debit.
+        error = None
+        if status == "FAILED":
+            error = "Pipeline execution terminated unexpectedly."
+        elif status == "COMPLETED":
+            error = "Workflow ended without a recorded pipeline outcome."
+        await repo.set_pipeline_status(
+            check.pipeline_id,
+            "cancelled" if status == "CANCELLED" else "failed",
+            hatchet_run_id=check.run_id,
+            error=error,
+        )
+
+
 async def prune_access_requests(_input: None, _ctx: Context) -> None:
     async with db.system_session() as session:
         await SqlCoreStore(session).prune_access_requests(
@@ -357,6 +423,13 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         concurrency=_single_run("core-pipeline-dispatch"),
         desired_worker_labels=_CORE_POOL,
     )(recover_dispatches)
+    reconcile = client.task(
+        name="core.pipeline_reconciliation",
+        on_crons=["* * * * *"],
+        execution_timeout=timedelta(seconds=50),
+        concurrency=_single_run("core-pipeline-reconciliation"),
+        desired_worker_labels=_CORE_POOL,
+    )(reconcile_runs)
     prune = client.task(
         name="core.prune_access_requests",
         on_crons=["13 3 * * *"],
@@ -591,6 +664,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         begin_credit_stage,
         finalize_idp,
         upkeep,
+        reconcile,
         prune,
         anchor,
     ]

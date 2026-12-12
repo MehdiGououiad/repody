@@ -15,7 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from repody_common.contracts import ArtifactKind, FraudSeverity, ModuleSource
@@ -168,6 +168,13 @@ class PipelineRun(Base):
         ),
         Index("ix_pipeline_runs_account_kind_created", "account_id", "kind", "created_at"),
         Index(
+            "ix_pipeline_runs_hatchet_check",
+            "hatchet_check_at",
+            postgresql_where=text(
+                "pending_cancellations IS NOT NULL OR (hatchet_run_id IS NOT NULL AND finished_at IS NULL)"
+            ),
+        ),
+        Index(
             "ix_pipeline_runs_pending_dispatch",
             "dispatch_attempts",
             "created_at",
@@ -188,6 +195,8 @@ class PipelineRun(Base):
     stages: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     status: Mapped[PipelineStatus] = mapped_column(default="queued")
     hatchet_run_id: Mapped[str | None]
+    pending_cancellations: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    hatchet_check_at: Mapped[UtcDateTime | None]
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     latest_approval_id: Mapped[str | None] = mapped_column(nullable=True)
     dispatch_input: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
