@@ -7,11 +7,12 @@ from functools import cached_property
 
 import structlog
 
+from repody_common.contracts import ArtifactRef
 from repody_common.entitlements import LicenseStatus
 from repody_common.ids import new_id
 from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_core.app.ports import CaseArtifactStorage, CoreStore
-from repody_core.domain.errors import CoreError, ForbiddenError, NotFoundError
+from repody_core.domain.errors import ConflictError, CoreError, ForbiddenError, NotFoundError
 from repody_core.schemas.audit import PlatformSummaryResponse
 from repody_core.schemas.cases import (
     ArtifactCreate,
@@ -141,6 +142,13 @@ async def get_case_artifact_bytes(
     artifact = await store.get_artifact(case_id, artifact_id, account=account_id)
     if artifact is None:
         raise NotFoundError(f"Artifact {artifact_id} was not found.")
+    return await read_verified_artifact(storage, artifact)
+
+
+async def read_verified_artifact(
+    storage: CaseArtifactStorage, artifact: ArtifactCreate | ArtifactRef
+) -> tuple[bytes, str]:
+    """Read an already authorized object and verify it against its recorded receipt."""
     try:
         data = await storage.get(
             artifact.storage_key,
@@ -148,11 +156,16 @@ async def get_case_artifact_bytes(
             max_bytes=MAX_ARTIFACT_READ_BYTES,
         )
     except ObjectNotFoundError as exc:
-        raise NotFoundError(f"Artifact {artifact_id} was not found in storage.") from exc
+        raise NotFoundError("Artifact was not found in storage.") from exc
     except ObjectAccessDeniedError as exc:
         raise ForbiddenError("Artifact storage access denied.") from exc
     except ValueError as exc:
         raise CoreError(400, str(exc)) from exc
+    if (
+        len(data) != artifact.byte_size
+        or hashlib.sha256(data).hexdigest() != artifact.sha256.lower()
+    ):
+        raise ConflictError("Stored artifact does not match the recorded evidence.")
     return data, artifact.mime_type
 
 

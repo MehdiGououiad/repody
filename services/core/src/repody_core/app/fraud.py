@@ -4,7 +4,6 @@ from typing import Any
 
 from repody_common.contracts import FraudSeverity
 from repody_common.ports import EntitlementProvider
-from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_core.app import cases as app_cases
 from repody_core.app import pipelines as app_pipelines
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
@@ -216,19 +215,7 @@ async def get_fraud_artifact_bytes(
     detail = await get_fraud_analysis(store, analysis_id=analysis_id, account_id=account_id)
     target = next((a for a in detail.generated_artifacts if a.artifact_id == artifact_id), None)
     if target is not None:
-        try:
-            data = await storage.get(
-                target.storage_key,
-                bucket=target.bucket,
-                max_bytes=app_cases.MAX_ARTIFACT_READ_BYTES,
-            )
-        except ObjectNotFoundError as exc:
-            raise NotFoundError(f"Artifact {artifact_id} was not found in storage.") from exc
-        except ObjectAccessDeniedError as exc:
-            raise ForbiddenError("Artifact storage access denied.") from exc
-        except ValueError as exc:
-            raise CoreError(400, str(exc)) from exc
-        return data, target.mime_type
+        return await app_cases.read_verified_artifact(storage, target)
     return await app_cases.get_case_artifact_bytes(
         store,
         storage,
