@@ -79,6 +79,23 @@ Stateless Hatchet worker (`pool=idp`: zero database credentials, zero HTTP API).
 | `IDP_RUNS_PER_MINUTE_PER_CLIENT`    | `0`                                   | Optional per-client Hatchet rate limit (`0` = disabled)                                                          |
 | `IDP_RUNS_IN_PROGRESS_PER_CLIENT`   | `2`                                   | Per-client concurrent extraction slots (Hatchet round-robin)                                                     |
 
+### IDP render memory
+
+Each model read accepts at most 24 MiB of image data URLs, including Base64 padding and
+prefixes. The worker refuses an oversized primary read before contacting the model.
+The page limit and model context check still apply. A second read that cannot fit
+leaves the first result unconfirmed for review.
+
+Budget up to 48 MiB of retained image URLs per active document with two reads, or
+192 MiB across the four default VPS slots. Also allow for the source documents,
+the current decoded image, native buffers, HTTP serialization copies and the runtime.
+The 1,536 MiB VPS container limit covers the entire process. Recheck peak memory
+and latency under load before increasing the slot count.
+
+One native thread renders documents per worker process. Cancellation stops a PDF
+between pages. An in-progress native operation can finish before the next render
+starts. Inference requests can still overlap.
+
 ## Fraud Shield Worker (`FRAUD_*`)
 
 Stateless Hatchet worker (`pool=fraud`: zero database credentials, zero HTTP API).

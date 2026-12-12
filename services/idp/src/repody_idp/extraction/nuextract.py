@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Iterator
+from threading import Event
 from typing import Any
 
 from repody_common.document_templates import DocumentDef, SchemaField, scalar_type
@@ -12,11 +13,11 @@ TOKENS_PER_FIELD = 256
 
 
 def page_parts(
-    data: bytes, mime: str, *, max_pages: int, area: float = 1.0
+    data: bytes, mime: str, *, max_pages: int, area: float = 1.0, stopped: Event | None = None
 ) -> tuple[list[dict[str, Any]], int]:
     """Render PDF pages or a single image to PNG ``image_url`` parts."""
     if mime == render.PDF:
-        return render.pdf_page_parts(data, max_pages=max_pages, area=area)
+        return render.pdf_page_parts(data, max_pages=max_pages, area=area, stopped=stopped)
     with render.open_image(data) as img:
         resized = render.model_image(img, area)
         try:

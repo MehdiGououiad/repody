@@ -13,6 +13,7 @@ import base64
 import io
 import math
 import threading
+from concurrent.futures import CancelledError
 from contextlib import closing
 from dataclasses import dataclass
 from typing import Any, BinaryIO
@@ -20,6 +21,8 @@ from typing import Any, BinaryIO
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from PIL import Image, ImageOps
+
+from repody_idp.extraction.errors import UnreadableDocumentError
 
 PDF_DPI = 170  # NuExtract3's documented rendering resolution
 MIN_MODEL_PIXELS = 3_000_000
@@ -29,7 +32,9 @@ MAX_RENDER_DIM = 8192
 Image.MAX_IMAGE_PIXELS = 32_000_000
 IMAGE_FORMATS = ("PNG", "JPEG", "WEBP")
 PDF = "application/pdf"
-_RENDER_CHUNK_PAGES = 4
+# Four Hatchet slots with two reads each retain at most 192 MiB of image URLs.
+MAX_ENCODED_BYTES = 24 * 1024 * 1024
+_PNG_PREFIX = "data:image/png;base64,"
 
 _PDFIUM = threading.Lock()
 
@@ -95,25 +100,25 @@ def _render_page_pil(page: pdfium.PdfPage, area: float) -> Image.Image:
 
 
 def pdf_page_parts(
-    data: bytes, *, max_pages: int, area: float = 1.0
+    data: bytes, *, max_pages: int, area: float = 1.0, stopped: threading.Event | None = None
 ) -> tuple[list[dict[str, Any]], int]:
-    """Open the PDF once and render pages in chunks, releasing ``_PDFIUM`` before PNG encoding."""
+    """Keep one decoded page at a time. Never send a partial request on overflow."""
     parts: list[dict[str, Any]] = []
+    remaining = MAX_ENCODED_BYTES
     with _PDFIUM:
         pdf = pdfium.PdfDocument(data)
-        total = len(pdf)
-    count = min(total, max_pages)
     try:
-        for start in range(0, count, _RENDER_CHUNK_PAGES):
-            stop = min(count, start + _RENDER_CHUNK_PAGES)
-            chunk_images: list[Image.Image] = []
-            with _PDFIUM:
-                for index in range(start, stop):
-                    with closing(pdf[index]) as page:
-                        chunk_images.append(_render_page_pil(page, area))
-            for img in chunk_images:
-                with img:
-                    parts.append(image_part(img))
+        with _PDFIUM:
+            total = len(pdf)
+        for index in range(min(total, max_pages)):
+            if stopped is not None and stopped.is_set():
+                raise CancelledError
+            with _PDFIUM, closing(pdf[index]) as page:
+                image = _render_page_pil(page, area)
+            with image:
+                part = image_part(image, remaining=remaining)
+            remaining -= len(part["image_url"]["url"])
+            parts.append(part)
     finally:
         with _PDFIUM:
             pdf.close()
@@ -144,9 +149,14 @@ def model_image(image: Image.Image, area: float = 1.0) -> Image.Image:
     return image if size == image.size else image.resize(size, Image.Resampling.BICUBIC)
 
 
-def image_part(image: Image.Image) -> dict[str, Any]:
+def image_part(image: Image.Image, *, remaining: int = MAX_ENCODED_BYTES) -> dict[str, Any]:
     """Encode a Pillow image as an OpenAI PNG ``image_url`` data URL (fast compress_level=1)."""
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", compress_level=1)
-    url = f"data:image/png;base64,{base64.b64encode(buffer.getvalue()).decode()}"
+    # Base64 represents every three bytes as four ASCII characters, including padding.
+    if len(_PNG_PREFIX) + 4 * ((buffer.tell() + 2) // 3) > remaining:
+        raise UnreadableDocumentError(
+            "Rendered images exceed the 24 MiB model request image limit."
+        )
+    url = _PNG_PREFIX + base64.b64encode(buffer.getbuffer()).decode("ascii")
     return {"type": "image_url", "image_url": {"url": url}}

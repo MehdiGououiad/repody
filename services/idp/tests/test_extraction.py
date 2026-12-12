@@ -2,7 +2,9 @@
 
 import asyncio
 import io
+import threading
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import openai
@@ -12,7 +14,11 @@ from PIL import Image
 from repody_common.document_templates import DocumentDef, SchemaField
 from repody_idp.extraction import client as inference_client
 from repody_idp.extraction import nuextract, pipeline, render
-from repody_idp.extraction.errors import ModelRequestError, PermanentExtractionError
+from repody_idp.extraction.errors import (
+    ModelRequestError,
+    PermanentExtractionError,
+    UnreadableDocumentError,
+)
 from repody_idp.settings import get_settings
 
 
@@ -53,15 +59,74 @@ def test_pdfium_lock_is_released_before_png_encoding(monkeypatch: pytest.MonkeyP
     lock_states: list[bool] = []
     real_image_part = render.image_part
 
-    def spy_image_part(image: Image.Image) -> dict[str, Any]:
+    def spy_image_part(image: Image.Image, *, remaining: int) -> dict[str, Any]:
         lock_states.append(render._PDFIUM.locked())
-        return real_image_part(image)
+        return real_image_part(image, remaining=remaining)
 
     monkeypatch.setattr(render, "image_part", spy_image_part)
     parts, total = render.pdf_page_parts(_pdf_bytes(pages=2), max_pages=2)
     assert total == 2
     assert len(parts) == 2
     assert lock_states == [False, False]
+
+
+def test_encoded_budget_counts_png_prefix_and_base64_padding() -> None:
+    with Image.effect_noise((256, 256), 100) as noise:
+        encoded = render.image_part(noise)
+        size = len(encoded["image_url"]["url"])
+        assert render.image_part(noise, remaining=size) == encoded
+        with pytest.raises(UnreadableDocumentError, match="image limit"):
+            render.image_part(noise, remaining=size - 1)
+
+
+async def test_cumulative_pdf_overflow_sends_no_partial_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = _pdf_bytes(pages=2)
+    parts, _ = render.pdf_page_parts(data, max_pages=1)
+    monkeypatch.setattr(render, "MAX_ENCODED_BYTES", len(parts[0]["image_url"]["url"]))
+    chat = AsyncMock()
+    monkeypatch.setattr(inference_client, "chat", chat)
+    doc = DocumentDef(id="md", markdown_extraction=True)
+    with pytest.raises(UnreadableDocumentError, match="image limit"):
+        await pipeline.extract(doc, data)
+    chat.assert_not_awaited()
+
+
+async def test_cancelled_pdf_stops_between_pages_and_keeps_native_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    order: list[str] = []
+    encode = render.image_part
+
+    def paused(image: Image.Image, *, remaining: int) -> dict[str, Any]:
+        if not entered.is_set():
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError
+            order.append("first released")
+        order.append("encoded")
+        return encode(image, remaining=remaining)
+
+    monkeypatch.setattr(render, "image_part", paused)
+    data = _pdf_bytes(pages=3)
+    first = asyncio.create_task(pipeline._render_parts(data, render.PDF, 3))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        next_read = asyncio.create_task(pipeline._render_parts(data, render.PDF, 1))
+        await asyncio.sleep(0)
+        assert not next_read.done()
+    finally:
+        release.set()
+    parts, total = await asyncio.wait_for(next_read, timeout=10)
+    assert len(parts) == 1
+    assert total == 3
+    assert order == ["first released", "encoded", "encoded"]
 
 
 async def test_extract_structured_with_second_read_agreement_and_disagreement(
