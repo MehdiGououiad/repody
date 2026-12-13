@@ -15,7 +15,12 @@ them from that directory (`/opt/repody`, or `/home/deploy/repody-staging` for st
 | `tools/backup.sh`                   | Encrypted nightly off-site backup (`restic`), repository check, and isolated `restore-test`                                                                                                                                                                                                                                                                                |
 | `tools/recreate_changed_configs.py` | Recreates services whose inline Compose `configs:` SHA-256 changed on deploy                                                                                                                                                                                                                                                                                               |
 
-Each deploy runs the smoke test by itself once the stack has the tester account. To run it by hand:
+Automatic deployments check for the tester before changing the stack. A manual deployment
+can bootstrap a stack without a tester but produces no promotion evidence. A failed SSH
+connection or unreadable configuration stops the deployment. Provision the account with
+`sh tools/setup-tester-client.sh` and rerun master CI to qualify a build for release.
+
+To run the smoke test by hand:
 
 ```bash
 export TESTER_CLIENT_SECRET=$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-)
@@ -37,10 +42,17 @@ Build once, deploy twice: production runs exactly the images staging tested.
    git tag v1.7.0 <commit> && git push origin v1.7.0
    ```
 
-   `release.yml` checks that the commit is on `master` and that its images carry `master`'s
-   build signature. It tags those images `1.7.0` by digest, without rebuilding, and deploys them
-   to production. Tagging a commit CI has not built yet fails with a message: re-run it once
-   staging has that commit.
+   A successful smoke command must also print its completion line. Only a master push
+   that passes staging publishes `staged-images-<attempt>`, a GitHub Actions artifact
+   containing the five signed image references by digest. It contains no credentials.
+   Retention is 90 days. For missing or expired evidence, rerun all jobs of the original
+   master CI run and verify the new staging result before retrying the release.
+
+   `release.yml` checks master ancestry and downloads the receipt from the successful
+   master CI attempt for the tagged commit. It verifies every reference and master
+   signature before creating any version tags. Automatic production deployment compares
+   the resolved image list with the receipt checksum before connecting to the VPS.
+   A mismatch stops deployment. Investigate changed registry tags before retrying.
 
 3. **To try a branch on staging before merging**, tag it as a pre-release:
    `git tag v1.7.0-rc.1 && git push origin v1.7.0-rc.1`. CI tests and builds it, and deploys it
@@ -48,6 +60,8 @@ Build once, deploy twice: production runs exactly the images staging tested.
 
 **Rolling back:** run **Actions → Deploy** from the older release's tag (_Use workflow from →
 Tags → v1.6.2_) with that version and the target `production`.
+This manual path verifies signed version tags independently of staging artifact retention.
+It does not repeat the automatic promotion checksum comparison.
 
 ## Staging
 

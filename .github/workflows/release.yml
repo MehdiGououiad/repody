@@ -24,6 +24,7 @@ jobs:
       packages: write # tag the images with the version
     outputs:
       version: ${{ steps.release.outputs.version }}
+      staged_images_sha256: ${{ steps.staging.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,21 +39,22 @@ jobs:
           git merge-base --is-ancestor "${GITHUB_SHA}" origin/master \
             || { echo "::error::v${version} is not on master: tag a commit staging ran"; exit 1; }
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          echo "build=${GITHUB_SHA::12}" >> "${GITHUB_OUTPUT}"
 
       # Signed images are not enough: a commit whose staging deploy failed (its migrations, its
       # smoke test) has them too. The tagged commit's CI run on master must have deployed staging.
-      - name: Check that staging ran the commit
+      - name: Fetch the successful staging attempt's image list
+        id: staging
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          staged=false
-          for run in $(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&branch=master" --jq '.workflow_runs[].id'); do
-            if gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/jobs?filter=latest&per_page=100" --jq '.jobs[] | select((.name | startswith("deploy-staging")) and .conclusion == "success") | .id' | grep -q .; then
-              staged=true
-            fi
-          done
-          [[ "${staged}" == true ]] || { echo "::error::staging has no successful deploy of ${GITHUB_SHA::12}: tag a master commit staging ran"; exit 1; }
+          result=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&branch=master&status=success" \
+            --jq '.workflow_runs[0] | select(.) | [.id, .run_attempt] | @tsv')
+          read -r run attempt <<< "$result"
+          [[ -n "$run" && -n "$attempt" ]] || { echo "::error::No successful master CI for $GITHUB_SHA"; exit 1; }
+          gh run download "$run" --name "staged-images-$attempt" --dir "$RUNNER_TEMP/staging"
+          checksum=$(sha256sum "$RUNNER_TEMP/staging/staged-images.txt")
+          echo "sha256=${checksum%% *}" >> "$GITHUB_OUTPUT"
 
       - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -67,26 +69,35 @@ jobs:
       # Each image of the commit must carry master's build signature; its verified digest gets
       # the version tag. The signature belongs to the digest, so the new tag is signed too.
       - name: Promote master's signed images
+        id: promote
         env:
           VERSION: ${{ steps.release.outputs.version }}
-          BUILD: ${{ steps.release.outputs.build }}
+        shell: bash
         run: |
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/images-ghcr.yml@refs/heads/master"
+          mapfile -t staged < "$RUNNER_TEMP/staging/staged-images.txt"
+          targets=(core idp fraud web keycloak)
+          [[ ${#staged[@]} -eq ${#targets[@]} ]] || { echo "::error::Incomplete staging image list"; exit 1; }
+          # Validate the entire set before changing any version tag.
+          for i in "${!targets[@]}"; do
+            image="${registry}/repody-${targets[i]}"
+            ref="${staged[i]}"
+            [[ "${ref%@*}" == "$image" && "${ref##*@}" =~ ^sha256:[a-f0-9]{64}$ ]] \
+              || { echo "::error::Invalid staged reference for $image"; exit 1; }
+            cosign verify "$ref" --certificate-identity "$identity" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          done
           mkdir -p dist
           echo "images:" > dist/helm-images.yaml
-          for target in core idp fraud web keycloak; do
+          for i in "${!targets[@]}"; do
+            target="${targets[i]}"
             image="${registry}/repody-${target}"
-            if ! verified="$(cosign verify "${image}:${BUILD}" --certificate-identity "${identity}" \
-                --certificate-oidc-issuer https://token.actions.githubusercontent.com --output json)"; then
-              echo "::error::${image}:${BUILD} is not a signed master build: wait until CI deployed this commit to staging, then re-run this workflow"
-              exit 1
-            fi
-            digest="$(jq -r '.[0].critical.image["docker-manifest-digest"]' <<<"${verified}")"
+            digest="${staged[i]##*@}"
             docker buildx imagetools create --tag "${image}:${VERSION}" "${image}@${digest}"
             tagged="$(docker buildx imagetools inspect "${image}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
             [ "${tagged}" = "${digest}" ] || { echo "::error::${image}:${VERSION} is ${tagged}, not ${digest}"; exit 1; }
-            echo "promoted: ${image}:${VERSION} = ${image}@${digest} (built as ${BUILD})"
+            echo "promoted: ${image}:${VERSION} = ${image}@${digest}"
             printf '  %s:\n    repository: %s\n    tag: "%s"\n    digest: %s\n' \
               "${target}" "${image}" "${VERSION}" "${digest}" >> dist/helm-images.yaml
           done
@@ -109,4 +120,5 @@ jobs:
     with:
       version: ${{ needs.promote.outputs.version }}
       target: production
+      staged_images_sha256: ${{ needs.promote.outputs.staged_images_sha256 }}
     secrets: inherit
