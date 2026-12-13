@@ -13,11 +13,11 @@
     "deploy": "bun run build && wrangler deploy"
   },
   "dependencies": {
-    "@marsidev/react-turnstile": "1.6.4",
+    "@marsidev/react-turnstile": "1.7.0",
     "culori": "^4.0.2",
-    "lucide-react": "^1.88.0",
+    "lucide-react": "^1.89.0",
     "motion": "^14.14.0",
-    "next": "16.5.0",
+    "next": "16.5.1",
     "next-themes": "^0.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -25,13 +25,13 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@types/culori": "^4.0.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "knip": "6.52.0",
+    "knip": "6.55.0",
     "tailwindcss": "^4.3.5",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.173.0"
   },
   "packageManager": "bun@1.4.4"
 }
