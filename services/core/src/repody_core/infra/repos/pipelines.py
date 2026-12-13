@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from math import ceil
 from typing import Any, NamedTuple
 
+import structlog
 from sqlalchemy import Text, case, cast, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +48,7 @@ from repody_core.schemas.pipelines import (
     StageResultResponse,
 )
 
+log = structlog.get_logger(__name__)
 _FRAUD_STAGE_KINDS = ("fraud_scan", "fraud_pre_check", "fraud_post_verify")
 _TERMINAL_PIPELINE_STATUSES = frozenset({"done", "rejected", "failed", "cancelled"})
 _TERMINAL_STATE_ERROR = "Pipeline already reached a terminal state."
@@ -255,10 +257,9 @@ class PipelinesRepo:
         return PipelineRunResponse.model_validate(run)
 
     async def pending_pipeline_dispatches(self, limit: int) -> list[tuple[str, dict[str, Any]]]:
-        """Queued runs Hatchet never acknowledged, oldest first, with their raw task input: the
-        caller validates each one, so one bad row cannot stop the others."""
+        """Prioritize fewer attempts, then age. Validate each raw input in the worker."""
         rows = await self._session.execute(
-            select(PipelineRun.id, PipelineRun.dispatch_input)
+            select(PipelineRun.id, PipelineRun.dispatch_input, PipelineRun.created_at)
             .where(
                 PipelineRun.hatchet_run_id.is_(None),
                 PipelineRun.dispatch_input.is_not(None),
@@ -267,7 +268,15 @@ class PipelinesRepo:
             .order_by(PipelineRun.dispatch_attempts, PipelineRun.created_at)
             .limit(limit)
         )
-        return [(pipeline_id, payload) for pipeline_id, payload in rows if payload is not None]
+        batch = rows.all()
+        if batch:
+            oldest = min(row.created_at for row in batch)
+            log.info(
+                "pipeline_recovery_batch",
+                count=len(batch),
+                oldest_seconds=(datetime.now(UTC) - oldest).total_seconds(),
+            )
+        return [(row.id, row.dispatch_input) for row in batch if row.dispatch_input is not None]
 
     async def record_dispatch_failure(self, pipeline_id: str, *, max_attempts: int) -> int:
         """Count a failed dispatch; at ``max_attempts`` the run fails. Returns the attempts."""

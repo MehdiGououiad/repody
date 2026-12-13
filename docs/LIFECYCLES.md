@@ -102,6 +102,11 @@ stateDiagram-v2
   event, the link to the run and the waiting status together. Cancellation takes the
   same lock. It either prevents creation or closes the linked review. Hatchet waits
   for a decision after the transaction ends. Repeated delivery reads the same review.
+- Core acknowledges a decision event only after Hatchet accepts it. Disabled or
+  interrupted delivery leaves it pending. Once a minute the recovery job retries
+  approvals and queued pipelines in parallel, one item at a time per queue.
+  Each engine call has five seconds. The batch stops after 40 seconds, leaving
+  ten seconds for cancellation and cleanup before the Hatchet task deadline.
 
 ## Workflow
 

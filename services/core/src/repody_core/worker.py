@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncGenerator, Generator
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -28,6 +28,7 @@ from pydantic import ValidationError
 from repody_common.contracts import (
     IDP_REPORT_WRITE_ERROR,
     PIPELINE_WORKFLOW,
+    FourEyesApprovalEvent,
     FraudInspectFileInput,
     FraudInspectFileOutput,
     IdpExtractDocumentInput,
@@ -43,7 +44,7 @@ from repody_core.app.pipelines import (
     check_task_payload,
     execute_pipeline_stages,
 )
-from repody_core.app.ports import PipelineDispatcher, StageInvoker
+from repody_core.app.ports import EventPublisher, PipelineDispatcher, StageInvoker
 from repody_core.domain.errors import ConflictError, CoreError, NotFoundError
 from repody_core.infra import db
 from repody_core.infra.queue import (
@@ -157,23 +158,48 @@ async def lifespan() -> AsyncGenerator[None]:
 
 
 async def recover_dispatches(_input: None, _ctx: Context) -> None:
-    """Every minute: start the pipelines whose dispatch failed, and push the Checker decisions
-    whose event failed (the waiting pipeline wakes only on that event or its deadline)."""
+    """Run both queues independently, leaving time for cleanup before Hatchet's 50s limit."""
+    if not get_settings().hatchet_enabled:
+        return
+    dispatcher = HatchetEventPublisher()
+    try:
+        async with asyncio.timeout(40), asyncio.TaskGroup() as group:
+            group.create_task(_recover_decisions(dispatcher))
+            await _recover_pipelines(dispatcher)
+    except TimeoutError:
+        log.warning("dispatch_recovery_budget_exhausted")
+
+
+async def _recover_decisions(dispatcher: EventPublisher) -> None:
+    async with db.system_session() as session:
+        decisions = await SqlCoreStore(session).pending_decision_events(50)
+    if decisions:
+        log.info(
+            "approval_recovery_batch",
+            count=len(decisions),
+            oldest_seconds=(datetime.now(UTC) - decisions[0].decided_at).total_seconds(),
+        )
+    for event in decisions:
+        await _deliver_decision(dispatcher, event)
+
+
+async def _deliver_decision(dispatcher: EventPublisher, event: FourEyesApprovalEvent) -> None:
+    try:
+        async with asyncio.timeout(5):
+            await dispatcher.publish_approval_decision(event)
+        async with db.system_session() as session:
+            await SqlCoreStore(session).mark_decision_event_pushed(
+                event.approval_id, event.decided_at
+            )
+    except Exception as exc:  # noqa: BLE001 - leave unconfirmed deliveries pending without logging payloads
+        log.warning(
+            "approval_event_still_pending", approval_id=event.approval_id, reason=type(exc).__name__
+        )
+
+
+async def _recover_pipelines(dispatcher: PipelineDispatcher) -> None:
     async with db.system_session() as session:
         pending = await SqlCoreStore(session).pending_pipeline_dispatches(20)
-        decisions = await SqlCoreStore(session).pending_decision_events(50)
-    dispatcher = HatchetEventPublisher()
-    for event in decisions:
-        try:
-            await dispatcher.publish_approval_decision(event)
-            async with db.system_session() as session:
-                await SqlCoreStore(session).mark_decision_event_pushed(
-                    event.approval_id, event.decided_at
-                )
-        except Exception:  # retried on the next upkeep run
-            log.warning(
-                "approval_event_still_pending", approval_id=event.approval_id, exc_info=True
-            )
     for pipeline_id, payload in pending:
         await _redispatch(dispatcher, pipeline_id, payload)
 
@@ -196,7 +222,8 @@ async def _redispatch(
             await SqlCoreStore(session).record_dispatch_failure(pipeline_id, max_attempts=1)
         return
     try:
-        run_id = await dispatcher.dispatch_pipeline(item)
+        async with asyncio.timeout(5):
+            run_id = await dispatcher.dispatch_pipeline(item)
     except Exception as exc:  # retried by the recovery cron up to MAX_DISPATCH_ATTEMPTS
         async with db.system_session() as session:
             attempts = await SqlCoreStore(session).record_dispatch_failure(
