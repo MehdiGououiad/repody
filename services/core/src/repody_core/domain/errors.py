@@ -12,6 +12,16 @@ class CoreError(Exception):
         self.detail = detail
 
 
+class CommitUnconfirmedError(CoreError):
+    """The transaction may have committed. Its source files must be retained."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "Could not confirm the commit. Check the case or retry with the same Idempotency-Key.",
+        )
+
+
 class FraudRateLimitError(CoreError):
     def __init__(self, retry_after: int) -> None:
         super().__init__(

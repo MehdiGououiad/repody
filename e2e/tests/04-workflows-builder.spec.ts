@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { loseNextResponse } from "../helpers/ui";
 import { API, apiAuthHeaders } from "../helpers/api";
 import {
   createWorkflow,
@@ -108,21 +109,7 @@ test.describe("Core Workflows", () => {
       .getByRole("button", { name: /Test & deploy/ })
       .click();
 
-    // Let Chromium send the file bytes. Drop only the first accepted response at the app boundary.
-    await page.evaluate(() => {
-      const send = window.fetch;
-      window.fetch = async (input, init) => {
-        const response = await send.call(window, input, init);
-        if (new URL(response.url).pathname === "/api/core/v1/pipelines") {
-          window.fetch = send;
-          if (response.status === 202) {
-            await response.arrayBuffer();
-            throw new TypeError("Simulated lost preview response");
-          }
-        }
-        return response;
-      };
-    });
+    await loseNextResponse(page, "/api/core/v1/pipelines");
     const [response] = await Promise.all([
       page.waitForResponse("**/api/core/v1/pipelines"),
       page.getByRole("button", { name: "Run draft test" }).click(),

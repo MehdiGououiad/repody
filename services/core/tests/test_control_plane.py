@@ -208,6 +208,7 @@ async def test_storage_outage_cleans_partial_upload_and_allows_retry(
 
     async def fail_second(key: str, data: bytes, mime_type: str) -> str:
         if core_storage.objects:
+            await put(key, data, mime_type)
             raise StorageUnavailableError from RuntimeError("http://storage.internal/private-key")
         return await put(key, data, mime_type)
 
@@ -225,7 +226,7 @@ async def test_storage_outage_cleans_partial_upload_and_allows_retry(
         assert int(response.headers["Retry-After"]) > 0
         assert response.json()["detail"] == "Document storage is temporarily unavailable."
         assert "storage.internal" not in response.text
-        assert len(core_storage.deleted_keys) == 1
+        assert len(core_storage.deleted_keys) == 2
         assert not core_storage.objects
         assert not core_gateway.dispatched
         assert (await client.get("/v1/cases")).json()["total"] == 0

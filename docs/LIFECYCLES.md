@@ -172,6 +172,13 @@ recommends reviewing a test before publishing. A test result is optional.
 
 ## Submission retries
 
+Standalone case creation (`POST /v1/cases` and `POST /v1/cases/with-files`) accepts
+an optional `Idempotency-Key`. The drawer supplies one automatically. Reuse it
+with the same metadata and ordered files to recover the case after a lost response.
+The key is scoped to the effective account and caller. Changed content returns 422. Omitting the header creates a new case each time. Concurrent uploads can
+write temporary copies. Core removes the losing copy on a best-effort basis and
+retains files if it cannot confirm whether the database committed.
+
 For a new case with a pipeline, send one multipart `POST /v1/pipelines` with a
 required `Idempotency-Key` scoped to the account and caller. Send `launch` as a JSON
 text field with `external_ref`, `input_payload` and ordered `stages`. Repeat the

@@ -23,10 +23,15 @@ export async function fetchPublishedWorkflows(signal?: AbortSignal) {
 }
 
 /** A case with its source documents (multipart), or without (JSON). */
-export function createCaseWithFiles(payload: CreateCaseRequest, files: readonly File[]) {
+export function createCaseWithFiles(
+  payload: CreateCaseRequest,
+  files: readonly File[],
+  key: string,
+) {
+  const options = { headers: { "Idempotency-Key": key } };
   return files.length
-    ? uploadCase({ case: JSON.stringify(payload), files: [...files] })
-    : createCase(payload);
+    ? uploadCase({ case: JSON.stringify(payload), files: [...files] }, options)
+    : createCase(payload, options);
 }
 
 /** A case's pipeline run and its latest checkpoint, refused if either belongs to another case. */

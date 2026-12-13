@@ -113,11 +113,19 @@ class Case(Base):
     __table_args__ = (
         Index("ix_cases_account_status", "account_id", "status"),
         Index("ix_cases_account_created_id", "account_id", "created_at", "id"),
+        Index(
+            "uq_cases_submission_key",
+            "submission_key",
+            unique=True,
+            postgresql_where=text("submission_key IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)
     account_id: Mapped[str | None]
     external_ref: Mapped[str | None] = mapped_column(index=True)
+    submission_key: Mapped[str | None] = mapped_column(String(64))
+    request_sha256: Mapped[str | None] = mapped_column(String(64))
     input_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     status: Mapped[CaseStatus] = mapped_column(default="open")
     created_by: Mapped[str] = mapped_column(default="")

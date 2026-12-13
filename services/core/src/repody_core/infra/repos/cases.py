@@ -4,10 +4,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from repody_common.ids import new_id
+from repody_core.domain.errors import CommitUnconfirmedError
+from repody_core.domain.submission import SubmissionIdentity
 from repody_core.infra.models import ApprovalTask, Artifact, Case
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.approvals import ApprovalStatus
@@ -26,12 +29,30 @@ class CasesRepo:
         self._session = session
         self._audit = audit
 
+    async def find_case_submission(
+        self, *, account: str | None, actor_sub: str, submission: SubmissionIdentity
+    ) -> CaseResponse | None:
+        case = await self._session.scalar(
+            select(Case)
+            .options(selectinload(Case.artifacts))
+            .where(
+                Case.account_id == account,
+                Case.created_by == actor_sub,
+                Case.submission_key == submission.key,
+            )
+        )
+        if case is None:
+            return None
+        submission.verify_retry(case.request_sha256)
+        return CaseResponse.model_validate(case)
+
     async def create_case(
         self,
         *,
         case_id: str,
         actor_sub: str,
         request: CreateCaseRequest,
+        submission: SubmissionIdentity | None = None,
         commit: bool = True,
         record_audit: bool = True,
     ) -> CaseResponse:
@@ -39,6 +60,8 @@ class CasesRepo:
         case = Case(
             id=case_id,
             account_id=request.account_id,
+            submission_key=submission.key if submission else None,
+            request_sha256=submission.request_sha256 if submission else None,
             external_ref=request.external_ref,
             input_payload=request.input_payload,
             status="open",
@@ -65,6 +88,18 @@ class CasesRepo:
             ],
         )
         self._session.add(case)
+        # Resolve concurrent submissions before taking the tenant audit lock.
+        try:
+            await self._session.flush()
+        except IntegrityError:
+            await self._session.rollback()
+            if submission is not None:
+                existing = await self.find_case_submission(
+                    account=request.account_id, actor_sub=actor_sub, submission=submission
+                )
+                if existing is not None:
+                    return existing
+            raise
         if record_audit:
             await self._audit.append(
                 actor_sub=actor_sub,
@@ -74,11 +109,14 @@ class CasesRepo:
                 resource_id=case_id,
                 detail={"artifact_count": len(request.artifacts)},
             )
+        response = CaseResponse.model_validate(case)
         if commit:
-            await self._session.commit()
-        else:
             await self._session.flush()
-        return CaseResponse.model_validate(case)
+            try:
+                await self._session.commit()
+            except Exception as exc:
+                raise CommitUnconfirmedError from exc
+        return response
 
     async def get_case(self, case_id: str, *, account: str | None) -> CaseResponse | None:
         stmt = select(Case).options(selectinload(Case.artifacts)).where(Case.id == case_id)
