@@ -54,9 +54,13 @@ async def _cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys:
 
 
 async def _store_source_uploads(
-    storage: CaseArtifactStorage, case_id: str, uploads: tuple[SourceUpload, ...]
+    storage: CaseArtifactStorage | None, case_id: str, uploads: tuple[SourceUpload, ...]
 ) -> tuple[list[ArtifactCreate], list[str]]:
     """Return verified artifact metadata and uploaded keys, cleaning up on write error."""
+    if not uploads:
+        return [], []
+    if storage is None:
+        raise RuntimeError("Source document storage is not configured.")
     artifacts: list[ArtifactCreate] = []
     stored: list[str] = []
     try:
@@ -113,17 +117,11 @@ async def create_case(
         if existing is not None:
             return existing
     case_id = new_id("case")
-    artifacts = list(request.artifacts)
-    uploaded_keys: list[str] = []
-    if uploads:
-        if storage is None:
-            raise RuntimeError("Source document storage is not configured.")
-        uploaded_artifacts, uploaded_keys = await _store_source_uploads(storage, case_id, uploads)
-        artifacts.extend(uploaded_artifacts)
+    uploaded_artifacts, uploaded_keys = await _store_source_uploads(storage, case_id, uploads)
     scoped_request = request.model_copy(
         update={
             "account_id": account,
-            "artifacts": artifacts,
+            "artifacts": [*request.artifacts, *uploaded_artifacts],
         }
     )
     try:

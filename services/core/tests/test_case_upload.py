@@ -236,15 +236,17 @@ async def test_cancelled_upload_removes_attempted_sources(
         return bucket
 
     monkeypatch.setattr(core_storage, "put", cancel_after_write)
+    request = CreateCaseRequest()
+    uploads = tuple(
+        cases.SourceUpload(name, b"%PDF-", "application/pdf") for name in ("a.pdf", "b.pdf")
+    )
     with pytest.raises(asyncio.CancelledError):
         await cases.create_case(
             core_store,
             actor_sub="maker",
             account_id="a",
-            request=CreateCaseRequest(),
-            uploads=tuple(
-                cases.SourceUpload(name, b"%PDF-", "application/pdf") for name in ("a.pdf", "b.pdf")
-            ),
+            request=request,
+            uploads=uploads,
             storage=core_storage,
         )
     assert len(core_storage.deleted_keys) == 2
