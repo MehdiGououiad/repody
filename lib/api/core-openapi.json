@@ -6340,6 +6340,60 @@
         ],
         "title": "DocumentDef"
       },
+      "DraftWorkflowStage": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentDef-Input"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Documents"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule-Input"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Rules"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 35
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "kind": {
+            "type": "string",
+            "const": "idp_draft",
+            "title": "Kind",
+            "default": "idp_draft"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DraftWorkflowStage",
+        "description": "Preview an unpublished definition with one sample per template, in order."
+      },
       "DuplicateWorkflowRequest": {
         "properties": {
           "name": {
@@ -7663,6 +7717,9 @@
                   "$ref": "#/components/schemas/UploadedWorkflowStage"
                 },
                 {
+                  "$ref": "#/components/schemas/DraftWorkflowStage"
+                },
+                {
                   "$ref": "#/components/schemas/FraudPreCheckStage-Input"
                 },
                 {
@@ -7678,6 +7735,7 @@
                   "four_eyes_gate": "#/components/schemas/FourEyesGateStage-Input",
                   "fraud_post_verify": "#/components/schemas/FraudPostVerifyStage-Input",
                   "fraud_pre_check": "#/components/schemas/FraudPreCheckStage-Input",
+                  "idp_draft": "#/components/schemas/DraftWorkflowStage",
                   "idp_workflow": "#/components/schemas/UploadedWorkflowStage"
                 }
               }

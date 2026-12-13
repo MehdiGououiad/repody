@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { API, apiAuthHeaders } from "../helpers/api";
@@ -75,7 +77,7 @@ test.describe("Core Workflows", () => {
 
     await page
       .getByRole("toolbar", { name: "Steps" })
-      .getByRole("button", { name: /Test & deploy|Preview & publish/ })
+      .getByRole("button", { name: /Test & deploy/ })
       .click();
     const publish = page.getByRole("button", { name: "Publish version" });
     await expect(publish).toHaveAccessibleDescription(/You can publish without a test/);
@@ -85,6 +87,73 @@ test.describe("Core Workflows", () => {
     expect(saved.published_version).toBe(1);
     expect(saved.revision).toBe(draft.revision);
     watch.expectNoErrors();
+  });
+
+  test("retry opens the original unpublished preview after losing its response", async ({
+    page,
+  }) => {
+    test.skip(
+      !process.env.CI && !process.env.E2E_COMPOSE_WEB_URL,
+      "Requires an isolated launch environment.",
+    );
+    await openBuilder(page, workflow.id);
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name: /Drop a sample of this document/ }).click(),
+    ]);
+    const sample = join("e2e", "fixtures", "documents", "commercial-invoice.png");
+    await picker.setFiles(sample);
+    await page
+      .getByRole("toolbar", { name: "Steps" })
+      .getByRole("button", { name: /Test & deploy/ })
+      .click();
+
+    // Let Chromium send the file bytes. Drop only the first accepted response at the app boundary.
+    await page.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await send.call(window, input, init);
+        if (new URL(response.url).pathname === "/api/core/v1/pipelines") {
+          window.fetch = send;
+          if (response.status === 202) {
+            await response.arrayBuffer();
+            throw new TypeError("Simulated lost preview response");
+          }
+        }
+        return response;
+      };
+    });
+    const [response] = await Promise.all([
+      page.waitForResponse("**/api/core/v1/pipelines"),
+      page.getByRole("button", { name: "Run draft test" }).click(),
+    ]);
+    expect(response.status()).toBe(202);
+    const original = await response.json();
+    const retry = page.getByRole("button", { name: "Retry draft test" });
+    await expect(retry).toBeVisible();
+    await retry.click();
+    const link = page.getByRole("link", { name: "Open test case" });
+    await expect(link).toHaveAttribute(
+      "href",
+      `/cases/${original.case_id}?pipelineId=${original.id}`,
+    );
+    const [opened] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
+    await expect(opened).toHaveTitle(/Workflow test/);
+    await expect(
+      opened.getByRole("heading", { name: `Workflow test — ${workflow.name}` }),
+    ).toBeVisible();
+    await opened.close();
+    const dossier = await page.request.get(`/api/core/v1/cases/${original.case_id}`);
+    await expect(dossier).toBeOK();
+    const bytes = await readFile(sample);
+    expect((await dossier.json()).artifacts).toContainEqual(
+      expect.objectContaining({
+        kind: "source_document",
+        byte_size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      }),
+    );
+    expect((await fetchWorkflow(page, workflow.id)).published_version).toBeNull();
   });
 
   test("builder reuses samples and explains disabled draft actions", async ({ page }) => {
@@ -97,7 +166,7 @@ test.describe("Core Workflows", () => {
       }
     });
     const steps = page.getByRole("toolbar", { name: "Steps" });
-    const testStep = steps.getByRole("button", { name: /Test & deploy|Preview & publish/ });
+    const testStep = steps.getByRole("button", { name: /Test & deploy/ });
     const runTest = page.getByRole("button", { name: "Run draft test" });
 
     await testStep.click();

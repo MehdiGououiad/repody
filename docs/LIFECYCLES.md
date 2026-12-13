@@ -179,6 +179,11 @@ text field with `external_ref`, `input_payload` and ordered `stages`. Repeat the
 `workflow_version`, `workflow_id` and one `template_ids` entry per file in order.
 A `four_eyes_gate` opens a new review when reached. It cannot reuse an approval.
 
+An `idp_draft` preview sends the draft definition with one sample per template in
+document order. Core binds each template to the uploaded artifact at that position
+and runs the existing `idp_documents` stage. This does not publish the draft.
+Retrying with changed templates, rules or files under the same key returns 422.
+
 Core commits the case, run and credit holds together before dispatch. A 202 response
 identifies the run and case. If the response is lost, repeat the same request with
 the same key. Object storage is separate from Postgres. Cleanup of failed or losing

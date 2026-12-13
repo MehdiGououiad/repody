@@ -89,6 +89,7 @@ export * from './dateShiftOutput';
 export * from './declineAccessRequest';
 export * from './documentDefInput';
 export * from './documentDefOutput';
+export * from './draftWorkflowStage';
 export * from './duplicateWorkflowRequest';
 export * from './entitlementState';
 export * from './entitlementStateModulesItem';

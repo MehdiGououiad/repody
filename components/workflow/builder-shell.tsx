@@ -24,6 +24,7 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
   const router = useRouter();
   const [naming, setNaming] = useState(mode === "new");
   const {
+    workflowId,
     step,
     setStep,
     name,
@@ -137,6 +138,7 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
                     </fieldset>
                   ) : (
                     <CorePublishStep
+                      workflowId={workflowId}
                       name={name || workflow.name}
                       documents={documents}
                       rules={rules}

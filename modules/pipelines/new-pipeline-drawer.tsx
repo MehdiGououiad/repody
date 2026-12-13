@@ -38,15 +38,13 @@ import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { cn, shortId } from "@/lib/utils";
 import { useHasModule } from "@/modules/core/entitlement-context";
 import type { LaunchPipelineRequest } from "@/lib/api/generated/core/model";
-import { launchPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
+import { LaunchRecovery, useLaunchIntent } from "./launch-intent";
 import { getGetWorkflowVersionQueryOptions } from "@/lib/api/generated/core/workflows/workflows";
 import { createCaseWithFiles, fetchPublishedWorkflows } from "./api";
 import { parseOverrideValue } from "./helpers";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
 type CaseUpload = { id: string; file: File; templateId: string | null };
-
-const PENDING_LAUNCH = "repody.pendingPipelineLaunch";
 
 type KeyValueRow = {
   id: string;
@@ -143,7 +141,7 @@ export function NewPipelineDrawer({
   const [enableFourEyes, setEnableFourEyes] = useState(true);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
-  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const intent = useLaunchIntent();
   const [error, setError] = useState<string | null>(null);
 
   const needsWorkflow = hasIdp && enableIdp;
@@ -212,7 +210,7 @@ export function NewPipelineDrawer({
   );
 
   const activeStages = stageSteps.filter((step) => step.enabled);
-  const submitLabel = pendingKey ? t("retryLaunch") : t("launchCase");
+  const submitLabel = intent.pending ? t("retryLaunch") : t("launchCase");
 
   function workflowHint() {
     if (publishedQuery.isError || (chosen && versionQuery.isError)) {
@@ -358,24 +356,13 @@ export function NewPipelineDrawer({
 
       let caseId: string;
       const query = new URLSearchParams();
-      const saved = sessionStorage.getItem(PENDING_LAUNCH);
-      if (saved && saved !== pendingKey) {
-        setPendingKey(saved);
-        return;
-      }
       if (stages.length) {
-        const key = saved ?? pendingKey ?? crypto.randomUUID();
-        sessionStorage.setItem(PENDING_LAUNCH, key);
-        setPendingKey(key);
-        const run = await launchPipeline(
-          { launch: JSON.stringify({ ...metadata, stages }), files },
-          { headers: { "Idempotency-Key": key } },
-        );
-        sessionStorage.removeItem(PENDING_LAUNCH);
-        setPendingKey(null);
+        const run = await intent.submit({ ...metadata, stages }, files);
+        if (!run) return;
         caseId = run.case_id;
         query.set("pipelineId", run.id);
       } else {
+        if (intent.needsConfirmation()) return;
         caseId = (await createCaseWithFiles(metadata, files)).id;
       }
 
@@ -660,22 +647,13 @@ export function NewPipelineDrawer({
               </Collapsible>
             </section>
 
-            {pendingKey && !busy ? (
-              <div className="flex flex-col items-start gap-2 text-sm">
-                <output>{t("pendingLaunch")}</output>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    sessionStorage.removeItem(PENDING_LAUNCH);
-                    setPendingKey(null);
-                    setError(null);
-                  }}
-                >
-                  {t("separateLaunch")}
-                </Button>
-              </div>
+            {intent.pending && !busy ? (
+              <LaunchRecovery
+                onSeparate={() => {
+                  intent.clear();
+                  setError(null);
+                }}
+              />
             ) : null}
             {error ? (
               <p
@@ -695,7 +673,7 @@ export function NewPipelineDrawer({
               type="submit"
               variant="primary"
               size="sm"
-              disabled={busy || Boolean(jsonError) || (Boolean(pendingKey) && !activeStages.length)}
+              disabled={busy || Boolean(jsonError) || (intent.pending && !activeStages.length)}
             >
               <span>{busy ? t("launching") : submitLabel}</span>
               <ArrowRight className="size-3.5" aria-hidden />

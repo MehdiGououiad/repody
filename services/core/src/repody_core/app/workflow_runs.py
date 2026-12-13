@@ -11,6 +11,9 @@ from repody_core.domain.errors import CoreError, DuplicatePipelineSubmissionErro
 from repody_core.domain.submission import SubmissionIdentity
 from repody_core.schemas.cases import CaseResponse, CreateCaseRequest
 from repody_core.schemas.pipelines import (
+    DraftWorkflowStage,
+    IdpDocumentAssignment,
+    IdpDocumentsStage,
     IdpWorkflowStageRequest,
     LaunchPipelineRequest,
     PipelineRunResponse,
@@ -113,6 +116,8 @@ async def launch_pipeline(
     if existing is not None:
         return existing
     for stage in request.stages:
+        if isinstance(stage, DraftWorkflowStage) and len(stage.documents) != len(uploads):
+            raise CoreError(422, "Provide one sample per draft template, in template order.")
         if isinstance(stage, UploadedWorkflowStage) and len(stage.template_ids) != len(uploads):
             raise CoreError(422, "Provide one workflow template ID for each file, in upload order.")
     return await _create_and_dispatch(
@@ -132,7 +137,21 @@ async def launch_pipeline(
 def _bind_sources(request: LaunchPipelineRequest, case: CaseResponse) -> StartPipelineRequest:
     stages: list[RequestedPipelineStage] = []
     for stage in request.stages:
-        if isinstance(stage, UploadedWorkflowStage):
+        if isinstance(stage, DraftWorkflowStage):
+            stages.append(
+                IdpDocumentsStage(
+                    documents=[
+                        IdpDocumentAssignment(
+                            artifact_id=artifact.id, template=stage.documents[artifact.position]
+                        )
+                        for artifact in case.artifacts
+                    ],
+                    rules=stage.rules,
+                    locale=stage.locale,
+                    timezone=stage.timezone,
+                )
+            )
+        elif isinstance(stage, UploadedWorkflowStage):
             stages.append(
                 IdpWorkflowStageRequest(
                     workflow_id=stage.workflow_id,
