@@ -93,20 +93,12 @@ export async function loginViaKeycloak(
   callbackPath = "/workflows",
   user = { name: KEYCLOAK_USER, password: KEYCLOAK_PASSWORD },
 ): Promise<void> {
-  const signIn = await page.request.post("/api/auth/sign-in/social", {
-    data: { provider: "keycloak", callbackURL: callbackPath },
-    headers: { origin: new URL(WEB_URL).origin },
+  await page.goto(`/login?callbackUrl=${encodeURIComponent(callbackPath)}`);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.waitForURL((url) => url.origin === new URL(AUTH_URL).origin, {
+    waitUntil: "commit",
+    timeout: 30_000,
   });
-  const { url } = signIn.ok() ? ((await signIn.json()) as { url?: string }) : {};
-  if (url) {
-    await page.goto(url);
-  } else {
-    await page.goto(`/login?callbackUrl=${encodeURIComponent(callbackPath)}`);
-    const keycloakBtn = page.getByRole("button", { name: /^Continue$/ });
-    await keycloakBtn.click();
-    const authHost = new URL(AUTH_URL).hostname.replace(/\./g, "\\.");
-    await page.waitForURL(new RegExp(authHost), { timeout: 30_000 });
-  }
 
   const username = page.locator("#username, input[name='username']").first();
   await username.waitFor({ state: "visible", timeout: 30_000 });
