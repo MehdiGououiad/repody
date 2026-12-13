@@ -533,6 +533,86 @@
         ]
       }
     },
+    "/v1/pipelines": {
+      "post": {
+        "tags": [
+          "pipelines"
+        ],
+        "summary": "Launch Pipeline",
+        "description": "Create a case and its run together. Retry the same launch with the same key.",
+        "operationId": "launch_pipeline",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_launch_pipeline"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRunResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The account cannot reserve credits for extraction."
+          },
+          "422": {
+            "description": "Invalid launch or Idempotency-Key reused with different inputs."
+          },
+          "429": {
+            "description": "Hourly fraud scan limit reached for this account.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until capacity is available.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Document storage is temporarily unavailable.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/cases/{case_id}/pipelines": {
       "get": {
         "tags": [
@@ -4486,6 +4566,32 @@
         "title": "AuditEventResponse",
         "description": "One entry in the SHA-256 hash-chained audit ledger."
       },
+      "Body_launch_pipeline": {
+        "properties": {
+          "launch": {
+            "type": "string",
+            "contentSchema": {
+              "$ref": "#/components/schemas/LaunchPipelineRequest"
+            },
+            "title": "Launch"
+          },
+          "files": {
+            "items": {
+              "type": "string",
+              "format": "binary",
+              "contentMediaType": "application/octet-stream"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch"
+        ],
+        "title": "Body_launch_pipeline"
+      },
       "Body_start_workflow_run": {
         "properties": {
           "files": {
@@ -5550,18 +5656,6 @@
       },
       "CreateCaseRequest": {
         "properties": {
-          "account_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Id"
-          },
           "external_ref": {
             "anyOf": [
               {
@@ -5578,6 +5672,18 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Input Payload"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
           },
           "artifacts": {
             "items": {
@@ -7531,6 +7637,65 @@
         "title": "IdpWorkflowStageRequest",
         "description": "Start the selected version of a saved workflow with explicit source assignments."
       },
+      "LaunchPipelineRequest": {
+        "properties": {
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "input_payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input Payload"
+          },
+          "stages": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/UploadedWorkflowStage"
+                },
+                {
+                  "$ref": "#/components/schemas/FraudPreCheckStage-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/FraudPostVerifyStage-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/FourEyesGateStage-Input"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "four_eyes_gate": "#/components/schemas/FourEyesGateStage-Input",
+                  "fraud_post_verify": "#/components/schemas/FraudPostVerifyStage-Input",
+                  "fraud_pre_check": "#/components/schemas/FraudPreCheckStage-Input",
+                  "idp_workflow": "#/components/schemas/UploadedWorkflowStage"
+                }
+              }
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Stages"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stages"
+        ],
+        "title": "LaunchPipelineRequest",
+        "description": "Start a pipeline with fresh sources and reviews owned by the new case."
+      },
       "LiteralValue": {
         "properties": {
           "kind": {
@@ -9198,6 +9363,46 @@
           "expected_revision"
         ],
         "title": "UpdateWorkflowDraft"
+      },
+      "UploadedWorkflowStage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "idp_workflow",
+            "title": "Kind",
+            "default": "idp_workflow"
+          },
+          "workflow_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Workflow Id"
+          },
+          "workflow_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Workflow Version"
+          },
+          "template_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Template Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workflow_id",
+          "workflow_version",
+          "template_ids"
+        ],
+        "title": "UploadedWorkflowStage",
+        "description": "One published template per file, in upload order."
       },
       "ValidationError": {
         "properties": {

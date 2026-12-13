@@ -61,13 +61,11 @@ class ArtifactResponse(ArtifactCreate):
     created_at: datetime
 
 
-class CreateCaseRequest(ApiModel):
-    """Create a domain-agnostic case (artifacts, JSON input_payload, or both)."""
+class CaseMetadata(ApiModel):
+    """Caller-supplied fields shared by standalone cases and new pipeline runs."""
 
-    account_id: str | None = Field(default=None, max_length=128)
     external_ref: str | None = Field(default=None, max_length=255)
     input_payload: dict[str, Any] = Field(default_factory=dict)
-    artifacts: list[ArtifactCreate] = Field(default_factory=list)
 
     @field_validator("input_payload")
     @classmethod
@@ -81,6 +79,13 @@ class CreateCaseRequest(ApiModel):
                 "Upload large data as an artifact."
             )
         return value
+
+
+class CreateCaseRequest(CaseMetadata):
+    """Create a domain-agnostic case (artifacts, JSON input_payload, or both)."""
+
+    account_id: str | None = Field(default=None, max_length=128)
+    artifacts: list[ArtifactCreate] = Field(default_factory=list)
 
 
 class CaseResponse(ApiModel):

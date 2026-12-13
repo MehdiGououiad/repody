@@ -24,6 +24,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BodyLaunchPipeline,
   HTTPValidationError,
   ListCasePipelinesParams,
   PipelineRunResponse,
@@ -73,7 +74,87 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export const getListCasePipelinesUrl = (caseId: string,
+export const getLaunchPipelineUrl = () => {
+
+
+
+
+  return `/v1/pipelines`
+}
+
+/**
+ * Create a case and its run together. Retry the same launch with the same key.
+ * @summary Launch Pipeline
+ */
+export const launchPipeline = async (bodyLaunchPipeline: BodyLaunchPipeline, options?: Parameters<typeof coreFetch>[1]): Promise<PipelineRunResponse> => {
+    const formData = new FormData();
+formData.append(`launch`, bodyLaunchPipeline.launch);
+if(bodyLaunchPipeline.files !== undefined) {
+ bodyLaunchPipeline.files.forEach(value => formData.append(`files`, value));
+ }
+
+  return coreFetch<PipelineRunResponse>(getLaunchPipelineUrl(),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+);}
+
+
+
+
+
+export const getLaunchPipelineMutationKey = () => ['launchPipeline'] as const;
+
+export const getLaunchPipelineMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof launchPipeline>>, TError,LaunchPipelineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof launchPipeline>>, TError,LaunchPipelineMutationVariables, TContext> => {
+
+const mutationKey = getLaunchPipelineMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof launchPipeline>>, LaunchPipelineMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  launchPipeline(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LaunchPipelineMutationResult = NonNullable<Awaited<ReturnType<typeof launchPipeline>>>
+    export type LaunchPipelineMutationBody = BodyLaunchPipeline
+    export type LaunchPipelineMutationError = ErrorType<void>
+    export type LaunchPipelineMutationVariables = {data: BodyLaunchPipeline}
+
+    /**
+ * Create a case and its run together. Retry the same launch with the same key.
+ * @summary Launch Pipeline
+ */
+export const useLaunchPipeline = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof launchPipeline>>, TError,LaunchPipelineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof launchPipeline>>,
+        TError,
+        LaunchPipelineMutationVariables,
+        TContext
+      > => {
+      return useMutation(getLaunchPipelineMutationOptions(options), queryClient);
+    }
+    export const getListCasePipelinesUrl = (caseId: string,
     params?: ListCasePipelinesParams,) => {
   const normalizedParams = new URLSearchParams();
 

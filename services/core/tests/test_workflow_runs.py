@@ -1,8 +1,11 @@
 """Direct integration runs use the same tenant-scoped case and pipeline stores."""
 
 import asyncio
+import json
 from typing import Any
 
+import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from repody_core.api.deps import (
@@ -13,18 +16,136 @@ from repody_core.api.deps import (
 )
 from repody_core.infra.auth import CoreUser
 from repody_core.main import create_app
+from repody_core.settings import get_settings
+
+
+def _submission_app(gateway: Any, storage: Any, entitlements: Any) -> FastAPI:
+    app = create_app()
+    app.dependency_overrides[get_dispatcher] = lambda: gateway
+    app.dependency_overrides[get_case_storage] = lambda: storage
+    app.dependency_overrides[get_entitlement_provider] = lambda: entitlements
+    return app
+
+
+async def test_launch_retries_share_case_sources_run_and_reservation(
+    db_session: Any,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "credits_enforced", True)
+    monkeypatch.setattr(get_settings(), "credit_page_limit", 2)
+    app = _submission_app(core_gateway, core_storage, entitlement_factory(("idp", "fraud")))
+    operator = CoreUser("maker", frozenset({"operator"}), "tenant-a")
+    actor = operator
+    app.dependency_overrides[optional_user] = lambda: actor
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        created = await client.post(
+            "/v1/workflows",
+            json={
+                "name": "Receipts",
+                "definition": {"documents": [{"id": "receipt", "markdownExtraction": True}]},
+            },
+        )
+        workflow_id = created.json()["id"]
+        published = await client.post(
+            f"/v1/workflows/{workflow_id}/publish", json={"expected_revision": 1}
+        )
+        assert published.status_code == 200
+        launch = {
+            "external_ref": "batch-1",
+            "input_payload": {"total": 37},
+            "stages": [
+                {"kind": "fraud_pre_check"},
+                {
+                    "kind": "idp_workflow",
+                    "workflow_id": workflow_id,
+                    "workflow_version": 1,
+                    "template_ids": ["receipt"],
+                },
+                {"kind": "four_eyes_gate"},
+            ],
+        }
+
+        async def submit(content: bytes = b"%PDF-receipt", **changes: object) -> Any:
+            return await client.post(
+                "/v1/pipelines",
+                headers={"Idempotency-Key": "launch-1"},
+                data={"launch": json.dumps(launch | changes)},
+                files={"files": ("receipt.pdf", content, "application/pdf")},
+            )
+
+        assert (await submit()).status_code == 402
+        assert not core_storage.objects
+        assert not core_gateway.dispatched
+        assert (await client.get("/v1/cases")).json()["total"] == 0
+
+        actor = CoreUser("admin", frozenset({"platform_admin"}))
+        grant = await client.post(
+            "/v1/credits/grants",
+            headers={"Idempotency-Key": "grant-1"},
+            json={"account_id": "tenant-a", "amount": 2, "note": "Launch test"},
+        )
+        assert grant.status_code == 201
+        actor = operator
+        first, concurrent = await asyncio.gather(submit(), submit())
+        replay = await submit()
+        for response in (first, concurrent, replay):
+            assert response.status_code == 202, response.text
+            assert response.json()["id"] == first.json()["id"]
+            assert response.json()["case_id"] == first.json()["case_id"]
+        assert (await submit(input_payload={"total": 38})).status_code == 422
+        assert (await submit(b"%PDF-changed")).status_code == 422
+        assert (await submit(stages=[{"kind": "four_eyes_gate"}])).status_code == 422
+        assert len(core_gateway.dispatched) == len(core_storage.objects) == 1
+        assert (await client.get("/v1/cases")).json()["total"] == 1
+        actor = CoreUser("admin", frozenset({"platform_admin"}))
+        usage = await client.get("/v1/credits/usage", params={"account_id": "tenant-a"})
+        assert usage.json()["accounts"][0]["held"] == 2
+
+
+async def test_review_launch_requires_a_scoped_key_and_new_approval(
+    db_session: Any, core_gateway: Any, core_storage: Any, entitlement_factory: Any
+) -> None:
+    app = _submission_app(core_gateway, core_storage, entitlement_factory(("fraud",)))
+    actor = CoreUser("maker", frozenset({"operator"}), "tenant-a")
+    app.dependency_overrides[optional_user] = lambda: actor
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+        async def submit(key: str, **gate: str) -> Any:
+            return await client.post(
+                "/v1/pipelines",
+                headers={"Idempotency-Key": key},
+                data={"launch": json.dumps({"stages": [{"kind": "four_eyes_gate", **gate}]})},
+            )
+
+        assert (await submit(" ")).status_code == 422
+        assert (await submit("review", approval_id="apr-foreign")).status_code == 422
+        first = await submit("review")
+        assert first.status_code == 202
+        assert (await submit("review")).json()["id"] == first.json()["id"]
+        actor = CoreUser("viewer", frozenset({"viewer"}), "tenant-a")
+        assert (await submit("review")).status_code == 403
+        actor = CoreUser("other", frozenset({"operator"}), "tenant-a")
+        other = await submit("review")
+        assert other.status_code == 202
+        actor = CoreUser("maker", frozenset({"operator"}), "tenant-b")
+        tenant = await submit("review")
+        assert tenant.status_code == 202
+        assert len({r.json()["case_id"] for r in (first, other, tenant)}) == 3
+        assert len(core_gateway.dispatched) == 3
+        assert not core_storage.objects
 
 
 async def test_direct_workflow_submission_is_tenant_scoped_atomic_and_idempotent(
     db_session: Any, core_gateway: Any, core_storage: Any, entitlement_factory: Any
 ) -> None:
-    app = create_app()
+    app = _submission_app(core_gateway, core_storage, entitlement_factory(("idp",)))
     actor = CoreUser(subject="integration", roles=frozenset({"operator"}), client="tenant-a")
-    entitlements = entitlement_factory(("idp",))
     app.dependency_overrides[optional_user] = lambda: actor
-    app.dependency_overrides[get_dispatcher] = lambda: core_gateway
-    app.dependency_overrides[get_case_storage] = lambda: core_storage
-    app.dependency_overrides[get_entitlement_provider] = lambda: entitlements
     operator = actor
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -154,5 +275,5 @@ async def test_direct_workflow_submission_is_tenant_scoped_atomic_and_idempotent
         actor = CoreUser("other", frozenset({"operator"}), "tenant-b")
         assert (await client.get(status_url)).status_code == 404
         actor = operator
-        entitlements = entitlement_factory(("fraud",))
+        app.dependency_overrides[get_entitlement_provider] = lambda: entitlement_factory(("fraud",))
         assert (await client.post(url, data=assignment, files=files)).status_code == 403

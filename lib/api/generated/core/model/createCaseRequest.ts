@@ -11,8 +11,8 @@ import type { CreateCaseRequestInputPayload } from './createCaseRequestInputPayl
  * Create a domain-agnostic case (artifacts, JSON input_payload, or both).
  */
 export interface CreateCaseRequest {
-  account_id?: string | null;
   external_ref?: string | null;
   input_payload?: CreateCaseRequestInputPayload;
+  account_id?: string | null;
   artifacts?: ArtifactCreate[];
 }

@@ -2,19 +2,69 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, File, Form, Header, Path, Query, UploadFile
+from pydantic import Json, StringConstraints
 
-from repody_core.api.deps import DispatcherDep, EntitlementDep, StoreDep, require
+from repody_common.contracts import MAX_CASE_FILES
+from repody_core.api.cases import MAX_MULTIPART_BODY_BYTES, STORAGE_UNAVAILABLE, read_case_uploads
+from repody_core.api.deps import DispatcherDep, EntitlementDep, StorageDep, StoreDep, require
 from repody_core.api.fraud import FRAUD_LIMIT_RESPONSE
 from repody_core.app import pipelines as app_pipelines
+from repody_core.app import workflow_runs
 from repody_core.domain.identity import CoreUser
 from repody_core.schemas.pipelines import (
+    LaunchPipelineRequest,
     PipelineRunResponse,
     StartPipelineRequest,
 )
 
 router = APIRouter(tags=["pipelines"])
 ResourceId = Annotated[str, Path(min_length=1, max_length=128)]
+
+
+def _text_form_field(schema: dict[str, object]) -> None:
+    # Orval sends application/json parts as files. FastAPI expects JSON text here.
+    schema.pop("contentMediaType", None)
+
+
+@router.post(
+    "/pipelines",
+    status_code=202,
+    responses={
+        402: {"description": "The account cannot reserve credits for extraction."},
+        422: {"description": "Invalid launch or Idempotency-Key reused with different inputs."},
+        429: FRAUD_LIMIT_RESPONSE,
+        503: STORAGE_UNAVAILABLE,
+    },
+    max_body_size=MAX_MULTIPART_BODY_BYTES,  # NOSONAR(S930)
+)
+async def launch_pipeline(
+    launch: Annotated[Json[LaunchPipelineRequest], Form(json_schema_extra=_text_form_field)],
+    idempotency_key: Annotated[
+        str,
+        Header(alias="Idempotency-Key"),
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=128),
+    ],
+    store: StoreDep,
+    dispatcher: DispatcherDep,
+    entitlements: EntitlementDep,
+    storage: StorageDep,
+    user: Annotated[CoreUser, require("case:write")],
+    files: Annotated[list[UploadFile], File(default_factory=list, max_length=MAX_CASE_FILES)],
+) -> PipelineRunResponse:
+    """Create a case and its run together. Retry the same launch with the same key."""
+    return await workflow_runs.launch_pipeline(
+        store,
+        dispatcher,
+        entitlements,
+        storage,
+        actor_sub=user.subject,
+        account_id=user.account,
+        is_platform_admin=user.is_platform_admin,
+        request=launch,
+        uploads=await read_case_uploads(files),
+        idempotency_key=idempotency_key,
+    )
 
 
 @router.get("/cases/{case_id}/pipelines")

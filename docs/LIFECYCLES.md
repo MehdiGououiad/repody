@@ -172,6 +172,19 @@ recommends reviewing a test before publishing. A test result is optional.
 
 ## Submission retries
 
+For a new case with a pipeline, send one multipart `POST /v1/pipelines` with a
+required `Idempotency-Key` scoped to the account and caller. Send `launch` as a JSON
+text field with `external_ref`, `input_payload` and ordered `stages`. Repeat the
+`files` field for each source. An `idp_workflow` stage requires a pinned
+`workflow_version`, `workflow_id` and one `template_ids` entry per file in order.
+A `four_eyes_gate` opens a new review when reached. It cannot reuse an approval.
+
+Core commits the case, run and credit holds together before dispatch. A 202 response
+identifies the run and case. If the response is lost, repeat the same request with
+the same key. Object storage is separate from Postgres. Cleanup of failed or losing
+uploads is best effort. Separate calls to create a case and then start a pipeline
+do not share this guarantee.
+
 Use one `Idempotency-Key` per standalone fraud scan or published workflow submission.
 Retry with the same ordered files, filenames and options. Core checks the request
 digest before returning an existing run, including when two submissions race.

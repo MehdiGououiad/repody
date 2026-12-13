@@ -1,4 +1,4 @@
-"""Submit published document workflows using Core's case and pipeline stores."""
+"""Submit a new case and its pipeline in the same database transaction."""
 
 import hashlib
 import json
@@ -8,11 +8,15 @@ from repody_core.app import cases, pipelines, workflows
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
 from repody_core.app.submissions import find_pipeline_submission, submission_identity
 from repody_core.domain.errors import CoreError, DuplicatePipelineSubmissionError, ForbiddenError
-from repody_core.schemas.cases import CreateCaseRequest
+from repody_core.domain.submission import SubmissionIdentity
+from repody_core.schemas.cases import CaseResponse, CreateCaseRequest
 from repody_core.schemas.pipelines import (
     IdpWorkflowStageRequest,
+    LaunchPipelineRequest,
     PipelineRunResponse,
+    RequestedPipelineStage,
     StartPipelineRequest,
+    UploadedWorkflowStage,
     WorkflowSourceAssignment,
 )
 
@@ -63,11 +67,112 @@ async def submit_workflow_run(
         return existing
     workflows.assigned_workflow_templates(snapshot.definition, template_ids)
 
+    return await _create_and_dispatch(
+        store,
+        dispatcher,
+        entitlements,
+        storage,
+        actor_sub=actor_sub,
+        account_id=snapshot.account_id,
+        is_platform_admin=is_platform_admin,
+        uploads=uploads,
+        submission=submission,
+        request=LaunchPipelineRequest(
+            external_ref=external_ref,
+            stages=[
+                UploadedWorkflowStage(
+                    workflow_id=workflow_id,
+                    workflow_version=snapshot.version,
+                    template_ids=template_ids,
+                )
+            ],
+        ),
+    )
+
+
+async def launch_pipeline(
+    store: CoreStore,
+    dispatcher: PipelineDispatcher,
+    entitlements: EntitlementProvider,
+    storage: CaseArtifactStorage,
+    *,
+    actor_sub: str,
+    account_id: str | None,
+    is_platform_admin: bool,
+    uploads: tuple[cases.SourceUpload, ...],
+    request: LaunchPipelineRequest,
+    idempotency_key: str,
+) -> PipelineRunResponse:
+    key = hashlib.sha256(
+        json.dumps(["case-launch", account_id, actor_sub, idempotency_key]).encode()
+    ).hexdigest()
+    submission = submission_identity(key, uploads, launch=request.model_dump(mode="json"))
+    existing = await find_pipeline_submission(
+        store, kind="pipeline", account=account_id, submission=submission
+    )
+    if existing is not None:
+        return existing
+    for stage in request.stages:
+        if isinstance(stage, UploadedWorkflowStage) and len(stage.template_ids) != len(uploads):
+            raise CoreError(422, "Provide one workflow template ID for each file, in upload order.")
+    return await _create_and_dispatch(
+        store,
+        dispatcher,
+        entitlements,
+        storage,
+        actor_sub=actor_sub,
+        account_id=account_id,
+        is_platform_admin=is_platform_admin,
+        uploads=uploads,
+        submission=submission,
+        request=request,
+    )
+
+
+def _bind_sources(request: LaunchPipelineRequest, case: CaseResponse) -> StartPipelineRequest:
+    stages: list[RequestedPipelineStage] = []
+    for stage in request.stages:
+        if isinstance(stage, UploadedWorkflowStage):
+            stages.append(
+                IdpWorkflowStageRequest(
+                    workflow_id=stage.workflow_id,
+                    workflow_version=stage.workflow_version,
+                    documents=[
+                        WorkflowSourceAssignment(
+                            artifact_id=artifact.id,
+                            template_id=stage.template_ids[artifact.position],
+                        )
+                        for artifact in case.artifacts
+                    ],
+                )
+            )
+        else:
+            stages.append(stage)
+    return StartPipelineRequest(stages=stages)
+
+
+async def _create_and_dispatch(
+    store: CoreStore,
+    dispatcher: PipelineDispatcher,
+    entitlements: EntitlementProvider,
+    storage: CaseArtifactStorage,
+    *,
+    actor_sub: str,
+    account_id: str | None,
+    is_platform_admin: bool,
+    uploads: tuple[cases.SourceUpload, ...],
+    request: LaunchPipelineRequest,
+    submission: SubmissionIdentity | None,
+) -> PipelineRunResponse:
     case = await cases.create_case(
         store,
         actor_sub=actor_sub,
-        account_id=snapshot.account_id,
-        request=CreateCaseRequest(account_id=snapshot.account_id, external_ref=external_ref),
+        account_id=account_id,
+        request=CreateCaseRequest(
+            account_id=account_id,
+            external_ref=request.external_ref,
+            input_payload=request.input_payload,
+        ),
         uploads=uploads,
         storage=storage,
         is_platform_admin=is_platform_admin,
@@ -81,20 +186,7 @@ async def submit_workflow_run(
             case_id=case.id,
             actor_sub=actor_sub,
             account_id=account_id,
-            request=StartPipelineRequest(
-                stages=[
-                    IdpWorkflowStageRequest(
-                        workflow_id=workflow_id,
-                        workflow_version=snapshot.version,
-                        documents=[
-                            WorkflowSourceAssignment(
-                                artifact_id=artifact.id, template_id=template_ids[artifact.position]
-                            )
-                            for artifact in case.artifacts
-                        ],
-                    )
-                ]
-            ),
+            request=_bind_sources(request, case),
             submission=submission,
             is_platform_admin=is_platform_admin,
             record_case_created_audit=True,
