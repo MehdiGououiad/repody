@@ -17,7 +17,7 @@ from repody_common.contracts import (
 from repody_common.document_templates import DocumentDef
 from repody_common.models import ApiModel
 from repody_core.schemas.approvals import ApprovalStatus
-from repody_core.schemas.cases import PipelineStatus
+from repody_core.schemas.cases import CaseMetadata, PipelineStatus
 from repody_rules import Rule
 
 PipelineKind = Literal["pipeline", "fraud_scan"]
@@ -151,6 +151,35 @@ class StartPipelineRequest(ApiModel):
             raise ValueError(
                 "Only the first stage can reference an existing approval. Omit approval_id for subsequent reviews."
             )
+        return self
+
+
+class UploadedWorkflowStage(ApiModel):
+    """One published template per file, in upload order."""
+
+    kind: Literal["idp_workflow"] = "idp_workflow"
+    workflow_id: str = Field(min_length=1, max_length=64)
+    workflow_version: int = Field(ge=1)
+    template_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(
+        min_length=1, max_length=MAX_CASE_FILES
+    )
+
+
+class LaunchPipelineRequest(CaseMetadata):
+    """Start a pipeline with fresh sources and reviews owned by the new case."""
+
+    model_config = ConfigDict(extra="forbid")
+    stages: list[
+        Annotated[
+            UploadedWorkflowStage | FraudPreCheckStage | FraudPostVerifyStage | FourEyesGateStage,
+            Field(discriminator="kind"),
+        ]
+    ] = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def require_new_reviews(self) -> Self:
+        if any(isinstance(s, FourEyesGateStage) and s.approval_id for s in self.stages):
+            raise ValueError("A new case cannot use an existing approval.")
         return self
 
 
