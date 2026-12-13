@@ -6,6 +6,10 @@ name: Deploy
 on:
   workflow_call:
     inputs:
+      staged_images_sha256:
+        description: SHA-256 of the smoke-tested image list for automatic promotion
+        type: string
+        required: false
       version:
         description: Release to deploy (2.0.0 from tag v2.0.0, or a master build's 12-char commit)
         required: true
@@ -92,6 +96,8 @@ jobs:
 
       - name: Verify signatures and pin digests
         id: images
+        env:
+          EXPECTED_IMAGES: ${{ inputs.staged_images_sha256 }}
         run: |
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           workflow="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/images-ghcr.yml"
@@ -101,16 +107,22 @@ jobs:
             signer="^${workflow//./\\.}@refs/(heads/master|tags/v[0-9][^@]*)$"
           fi
           : > release.env
+          : > staged-images.txt
           printf 'REPODY_VERSION=%s\n' "${VERSION}" >> release.env
           for target in core idp fraud web keycloak; do
             image="${registry}/repody-${target}"
             verified="$(cosign verify "${image}:${VERSION}" --certificate-identity-regexp "${signer}" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com --output json)"
             digest="$(jq -r '.[0].critical.image["docker-manifest-digest"]' <<<"${verified}")"
-            [[ "${digest}" == sha256:* ]] || { echo "::error::no digest for ${image}:${VERSION}"; exit 1; }
+            [[ "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::no digest for ${image}:${VERSION}"; exit 1; }
+            printf '%s@%s\n' "${image}" "${digest}" >> staged-images.txt
             printf 'REPODY_%s_IMAGE=%s:%s@%s\n' "${target^^}" "${image}" "${VERSION}" "${digest}" >> release.env
             echo "signed: ${image}:${VERSION}@${digest}"
           done
+          if [[ "$TARGET" == production && "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$EXPECTED_IMAGES" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Missing staging receipt"; exit 1; }
+            printf '%s  staged-images.txt\n' "$EXPECTED_IMAGES" | sha256sum --check
+          fi
 
       - name: Check Compose manifest for stack isolation
         run: |
@@ -129,10 +141,20 @@ jobs:
           ping: ${{ vars.DEPLOY_HOST }}
 
       - name: Check stack on the server
+        id: stack
         run: |
           remote() { tailscale ssh "deploy@${HOST}" "$@"; }
           remote "test -s ${DIR}/.env" || { echo "::error::${DIR}/.env is missing on the server"; exit 1; }
-          named="$(remote "grep '^COMPOSE_PROJECT_NAME=' ${DIR}/.env | cut -d= -f2-" || true)"
+          # An SSH or read error must never look like a first-time stack.
+          tester=$(remote "awk '/^TESTER_CLIENT_SECRET=./ { ready=1 } END { print ready ? \"ready\" : \"missing\" }' ${DIR}/.env")
+          if [[ "$tester" == missing && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "::notice::Manual bootstrap without a tester. No staging receipt will be issued."
+          elif [[ "$tester" != ready ]]; then
+            echo "::error::Configure the smoke tester before deploying ${TARGET}."
+            exit 1
+          fi
+          echo "tester=$tester" >> "$GITHUB_OUTPUT"
+          named="$(remote "grep '^COMPOSE_PROJECT_NAME=' ${DIR}/.env | cut -d= -f2-")"
           [ "${named:-repody}" = "${PROJECT}" ] || { echo "::error::${DIR}/.env is project '${named:-repody}', not ${PROJECT}"; exit 1; }
           echo "${TARGET}: ${DIR}, project ${PROJECT}"
 
@@ -274,18 +296,26 @@ jobs:
           echo "release ${VERSION} on ${TARGET}: running, migrated, answering, signing in, headers and CORS in place"
 
       - name: Smoke test
+        id: smoke
+        if: steps.stack.outputs.tester == 'ready'
         timeout-minutes: 20
         run: |
           remote() { tailscale ssh "deploy@${HOST}" "$@"; }
-          if ! remote "grep -q '^TESTER_CLIENT_SECRET=.' ${DIR}/.env"; then
-            echo "::notice::${TARGET} has no tester account: no smoke test (deploy/vps/README.md, \"Tools\")"
-            exit 0
-          fi
-          # Idempotent: (re)creates repody-tester with the .env secret, e.g. after a fresh realm import.
-          remote "cd ${DIR} && sh tools/setup-tester-client.sh" | grep -v '^{' || true
+          # The bootstrap admin can be retired. An existing tester must still pass real sign-in.
+          remote "cd ${DIR} && sh tools/setup-tester-client.sh" > /dev/null \
+            || echo "::warning::Tester provisioning failed. Checking the existing account."
           remote "cd ${DIR} && export TESTER_CLIENT_SECRET=\$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-) \
             && docker compose -p ${PROJECT} --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET core-api python - < tools/smoke_test.py" \
-            | grep -v '^{'
+            | awk '!/^{/ { print } /^smoke test passed in [0-9]+ s$/ { passed=1 } END { exit !passed }'
+
+      - name: Record smoke-tested staging images
+        if: inputs.target == 'staging' && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.smoke.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staged-images-${{ github.run_attempt }}
+          path: staged-images.txt
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Remove unused images
         run: |

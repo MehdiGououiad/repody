@@ -38,7 +38,8 @@ It does the following:
    release as `.prev`, and promotes `release.env` atomically.
 4. Pulls with that run's short-lived token, then logs the server out of the registry.
 5. Runs `docker compose up -d --wait`, then checks that the public app answers.
-6. Runs the [smoke test](OPERATIONS.md#tools) when the stack has a tester account.
+6. Runs the [smoke test](OPERATIONS.md#tools). Automatic deployments require a configured
+   tester. A successful master staging run records the five image digests for promotion.
 
 Secrets never leave the server.
 

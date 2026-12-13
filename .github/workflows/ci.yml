@@ -70,7 +70,11 @@ jobs:
               - '**/*.md'
               - '**/*.{js,mjs,cjs,ts,tsx,json,jsonc,css}'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/deploy.yml'
+              - '.github/workflows/release.yml'
             deploy:
+              - '.github/workflows/deploy.yml'
+              - '.github/workflows/release.yml'
               - 'deploy/**'
               - 'docker-bake.hcl'
               - 'Dockerfile*'
