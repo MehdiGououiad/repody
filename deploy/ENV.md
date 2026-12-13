@@ -86,6 +86,10 @@ prefixes. The worker refuses an oversized primary read before contacting the mod
 The page limit and model context check still apply. A second read that cannot fit
 leaves the first result unconfirmed for review.
 
+The worker stores an RGB page as single-channel PNG only when all three channels
+match at every pixel. This saves space on grayscale scans without changing the
+decoded RGB values. A colored stamp or annotation keeps the page in RGB.
+
 Budget up to 48 MiB of retained image URLs per active document with two reads, or
 192 MiB across the four default VPS slots. Also allow for the source documents,
 the current decoded image, native buffers, HTTP serialization copies and the runtime.

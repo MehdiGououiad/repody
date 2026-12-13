@@ -20,7 +20,7 @@ from typing import Any, BinaryIO
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps
 
 from repody_idp.extraction.errors import UnreadableDocumentError
 
@@ -149,10 +149,23 @@ def model_image(image: Image.Image, area: float = 1.0) -> Image.Image:
     return image if size == image.size else image.resize(size, Image.Resampling.BICUBIC)
 
 
-def image_part(image: Image.Image, *, remaining: int = MAX_ENCODED_BYTES) -> dict[str, Any]:
-    """Encode a Pillow image as an OpenAI PNG ``image_url`` data URL (fast compress_level=1)."""
-    buffer = io.BytesIO()
+def _save_png(image: Image.Image, buffer: io.BytesIO) -> None:
+    # A single channel is lossless only when every RGB pixel is neutral, including annotations.
+    if image.mode == "RGB":
+        with closing(image.getchannel("R")) as red:
+            if all(
+                ImageChops.difference(red, image.getchannel(band)).getbbox() is None
+                for band in ("G", "B")
+            ):
+                red.save(buffer, format="PNG")
+                return
     image.save(buffer, format="PNG", compress_level=1)
+
+
+def image_part(image: Image.Image, *, remaining: int = MAX_ENCODED_BYTES) -> dict[str, Any]:
+    """Encode a Pillow image as an OpenAI PNG ``image_url`` data URL."""
+    buffer = io.BytesIO()
+    _save_png(image, buffer)
     # Base64 represents every three bytes as four ASCII characters, including padding.
     if len(_PNG_PREFIX) + 4 * ((buffer.tell() + 2) // 3) > remaining:
         raise UnreadableDocumentError(
