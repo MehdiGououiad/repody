@@ -72,24 +72,24 @@ test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are 
   await launch.getByLabel("Field value").last().fill("1000.00");
   await launch.getByRole("button", { name: "Launch pipeline" }).click();
 
-  await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?approvalId=apr-[^&]+$/);
+  await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-[^&]+$/);
   await expect(page).toHaveTitle(/^Browser Four-Eyes review/);
   const caseUrl = new URL(page.url());
   const caseId = caseUrl.pathname.split("/").at(-1);
-  const approvalId = caseUrl.searchParams.get("approvalId");
-  const approvalUrl = `${core}/approvals/${approvalId}`;
+  const pipelineUrl = `${core}/pipelines/${caseUrl.searchParams.get("pipelineId")}`;
+  const readRun = async () => {
+    const response = await request.get(pipelineUrl);
+    await expect(response).toBeOK();
+    return response.json();
+  };
+  const status = async () => (await readRun()).status;
+  await expect.poll(status).toBe("waiting_approval");
+  const run = await readRun();
+  expect(run.case_id).toBe(caseId);
+  const approvalUrl = `${core}/approvals/${encodeURIComponent(run.latest_approval_id)}`;
   const pending = await request.get(approvalUrl);
   await expect(pending).toBeOK();
   expect(await pending.json()).toMatchObject({ payload_snapshot: { fraudAnalysisId: analysisId } });
-
-  const pipelinesUrl = `${core}/cases/${caseId}/pipelines`;
-  const status = async () => {
-    const response = await request.get(pipelinesUrl);
-    await expect(response).toBeOK();
-    const [run] = await response.json();
-    return run?.status;
-  };
-  await expect.poll(status).toBe("waiting_approval");
 
   await selectReviewActor(page, maker);
   const total = page.getByRole("row", { name: /invoice\.total/ }).first();

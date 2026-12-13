@@ -6,7 +6,7 @@ import { ArrowRight, ChevronDown, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -37,15 +37,16 @@ import {
 import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { cn, shortId } from "@/lib/utils";
 import { useHasModule } from "@/modules/core/entitlement-context";
-import { createApproval } from "@/lib/api/generated/core/approvals/approvals";
-import { startPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
+import type { LaunchPipelineRequest } from "@/lib/api/generated/core/model";
+import { launchPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 import { getGetWorkflowVersionQueryOptions } from "@/lib/api/generated/core/workflows/workflows";
 import { createCaseWithFiles, fetchPublishedWorkflows } from "./api";
-import { parseOverrideValue, workflowSourceAssignments } from "./helpers";
-import type { PipelineStageInput } from "./types";
+import { parseOverrideValue } from "./helpers";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
 type CaseUpload = { id: string; file: File; templateId: string | null };
+
+const PENDING_LAUNCH = "repody.pendingPipelineLaunch";
 
 type KeyValueRow = {
   id: string;
@@ -141,6 +142,8 @@ export function NewPipelineDrawer({
   const [enableFraudPost, setEnableFraudPost] = useState(hasFraud && !fraudAnalysisId && !auditId);
   const [enableFourEyes, setEnableFourEyes] = useState(true);
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const needsWorkflow = hasIdp && enableIdp;
@@ -209,6 +212,7 @@ export function NewPipelineDrawer({
   );
 
   const activeStages = stageSteps.filter((step) => step.enabled);
+  const submitLabel = pendingKey ? t("retryLaunch") : t("launchCase");
 
   function workflowHint() {
     if (publishedQuery.isError || (chosen && versionQuery.isError)) {
@@ -268,6 +272,7 @@ export function NewPipelineDrawer({
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (submitting.current) return;
     setError(null);
     if ((needsWorkflow || (hasFraud && (enableFraudPre || enableFraudPost))) && !files.length) {
       setFileError(t("sourceDocumentsRequired"));
@@ -288,9 +293,10 @@ export function NewPipelineDrawer({
       setError(t(!chosen && workflowKey ? "workflowChanged" : "idpWorkflowRequired"));
       return;
     }
+    const assigned = assignments.filter((id) => id !== null);
     if (
       needsWorkflow &&
-      (assignments.some((id) => id === null) || new Set(assignments).size !== templateIds.size)
+      (assigned.length !== files.length || new Set(assigned).size !== templateIds.size)
     ) {
       setError(t("workflowAssignmentsRequired"));
       return;
@@ -311,6 +317,7 @@ export function NewPipelineDrawer({
       }
     }
 
+    submitting.current = true;
     setBusy(true);
     try {
       if (needsWorkflow) {
@@ -325,69 +332,67 @@ export function NewPipelineDrawer({
           return;
         }
       }
-      const createdCase = await createCaseWithFiles(
-        { external_ref: externalRef.trim() || null, input_payload: parsedPayload },
-        files,
-      );
-
-      const stages: PipelineStageInput[] = [];
+      const metadata = { external_ref: externalRef.trim() || null, input_payload: parsedPayload };
+      const stages: LaunchPipelineRequest["stages"] = [];
       if (hasFraud && enableFraudPre) {
         stages.push({
           kind: "fraud_pre_check",
           document_type: "generic",
         });
       }
-      if (needsWorkflow && chosenId) {
-        const documents = workflowSourceAssignments(createdCase.artifacts ?? [], assignments);
-        if (!documents) throw new Error(t("workflowAssignmentsFailed"));
+      if (needsWorkflow && chosen) {
         stages.push({
           kind: "idp_workflow",
-          workflow_id: chosenId,
-          workflow_version: publishedVersion,
-          documents,
+          workflow_id: chosen.id,
+          workflow_version: chosen.version,
+          template_ids: assigned,
         });
       }
       if (hasFraud && enableFraudPost) {
         stages.push({ kind: "fraud_post_verify", document_type: "generic" });
       }
 
-      let approvalId: string | undefined;
-      const automated = stages.length > 0;
-      if (enableFourEyes && !automated) {
-        const apr = await createApproval({
-          case_id: createdCase.id,
-          stage_name: "four_eyes_gate",
-          payload_snapshot: parsedPayload,
-        });
-        approvalId = apr.id;
-      }
-
       if (enableFourEyes) {
-        stages.push({
-          kind: "four_eyes_gate",
-          stage_name: "four_eyes_gate",
-          approval_id: approvalId,
-        });
+        stages.push({ kind: "four_eyes_gate" });
       }
 
-      const run = stages.length > 0 ? await startPipeline(createdCase.id, { stages }) : null;
+      let caseId: string;
+      const query = new URLSearchParams();
+      const saved = sessionStorage.getItem(PENDING_LAUNCH);
+      if (saved && saved !== pendingKey) {
+        setPendingKey(saved);
+        return;
+      }
+      if (stages.length) {
+        const key = saved ?? pendingKey ?? crypto.randomUUID();
+        sessionStorage.setItem(PENDING_LAUNCH, key);
+        setPendingKey(key);
+        const run = await launchPipeline(
+          { launch: JSON.stringify({ ...metadata, stages }), files },
+          { headers: { "Idempotency-Key": key } },
+        );
+        sessionStorage.removeItem(PENDING_LAUNCH);
+        setPendingKey(null);
+        caseId = run.case_id;
+        query.set("pipelineId", run.id);
+      } else {
+        caseId = (await createCaseWithFiles(metadata, files)).id;
+      }
 
       toast.success(t("pipelineCreated"), {
-        description: createdCase.external_ref || createdCase.id,
+        description: metadata.external_ref || caseId,
       });
       onOpenChange(false);
       setWorkflowKey(null);
       setUploads([]);
       setFileError(null);
       onCreated?.();
-      const query = new URLSearchParams();
-      if (approvalId) query.set("approvalId", approvalId);
-      if (automated && run) query.set("pipelineId", run.id);
-      const path = `/cases/${encodeURIComponent(createdCase.id)}`;
+      const path = `/cases/${encodeURIComponent(caseId)}`;
       router.push(query.size ? `${path}?${query.toString()}` : path);
     } catch (err) {
       setError(errorMessage(err, t("createFailed")));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -655,6 +660,23 @@ export function NewPipelineDrawer({
               </Collapsible>
             </section>
 
+            {pendingKey && !busy ? (
+              <div className="flex flex-col items-start gap-2 text-sm">
+                <output>{t("pendingLaunch")}</output>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    sessionStorage.removeItem(PENDING_LAUNCH);
+                    setPendingKey(null);
+                    setError(null);
+                  }}
+                >
+                  {t("separateLaunch")}
+                </Button>
+              </div>
+            ) : null}
             {error ? (
               <p
                 role="alert"
@@ -669,8 +691,13 @@ export function NewPipelineDrawer({
             <DrawerClose render={<Button type="button" variant="ghost" size="sm" />}>
               {tCommon("cancel")}
             </DrawerClose>
-            <Button type="submit" variant="primary" size="sm" disabled={busy || Boolean(jsonError)}>
-              <span>{busy ? t("launching") : t("launchCase")}</span>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={busy || Boolean(jsonError) || (Boolean(pendingKey) && !activeStages.length)}
+            >
+              <span>{busy ? t("launching") : submitLabel}</span>
               <ArrowRight className="size-3.5" aria-hidden />
             </Button>
           </DrawerFooter>
