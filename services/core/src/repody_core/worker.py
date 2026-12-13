@@ -165,7 +165,7 @@ async def recover_dispatches(_input: None, _ctx: Context) -> None:
     try:
         async with asyncio.timeout(40), asyncio.TaskGroup() as group:
             group.create_task(_recover_decisions(dispatcher))
-            group.create_task(_recover_pipelines(dispatcher))
+            await _recover_pipelines(dispatcher)
     except TimeoutError:
         log.warning("dispatch_recovery_budget_exhausted")
 
