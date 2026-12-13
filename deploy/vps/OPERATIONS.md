@@ -20,6 +20,10 @@ can bootstrap a stack without a tester but produces no promotion evidence. A fai
 connection or unreadable configuration stops the deployment. Provision the account with
 `sh tools/setup-tester-client.sh` and rerun master CI to qualify a build for release.
 
+The staging browser tester receives `UI_TESTER_PASSWORD` only at creation. Rerunning
+setup preserves the existing password and required actions. Rotate the credential
+separately in Keycloak and staging configuration.
+
 To run the smoke test by hand:
 
 ```bash
