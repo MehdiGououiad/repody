@@ -75,7 +75,7 @@ test.describe("Core Workflows", () => {
 
     await page
       .getByRole("toolbar", { name: "Steps" })
-      .getByRole("button", { name: /Test & deploy|Preview & publish/ })
+      .getByRole("button", { name: /Test & deploy/ })
       .click();
     const publish = page.getByRole("button", { name: "Publish version" });
     await expect(publish).toHaveAccessibleDescription(/You can publish without a test/);
@@ -85,6 +85,54 @@ test.describe("Core Workflows", () => {
     expect(saved.published_version).toBe(1);
     expect(saved.revision).toBe(draft.revision);
     watch.expectNoErrors();
+  });
+
+  test("retry opens the original unpublished preview after losing its response", async ({
+    page,
+  }) => {
+    test.skip(
+      !process.env.CI && !process.env.E2E_COMPOSE_WEB_URL,
+      "Requires an isolated launch environment.",
+    );
+    await openBuilder(page, workflow.id);
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name: /Drop a sample of this document/ }).click(),
+    ]);
+    await picker.setFiles(join("e2e", "fixtures", "documents", "commercial-invoice.png"));
+    await page
+      .getByRole("toolbar", { name: "Steps" })
+      .getByRole("button", { name: /Test & deploy/ })
+      .click();
+
+    let original: { id: string; case_id: string } | undefined;
+    await page.route(
+      "**/api/core/v1/pipelines",
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(202);
+        original = await response.json();
+        await route.abort("connectionreset");
+      },
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "Run draft test" }).click();
+    const retry = page.getByRole("button", { name: "Retry draft test" });
+    await expect(retry).toBeVisible();
+    expect(original).toBeDefined();
+    await retry.click();
+    const link = page.getByRole("link", { name: "Open test case" });
+    await expect(link).toHaveAttribute(
+      "href",
+      `/cases/${original?.case_id}?pipelineId=${original?.id}`,
+    );
+    const [opened] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
+    await expect(opened).toHaveTitle(/Workflow test/);
+    await expect(
+      opened.getByRole("heading", { name: `Workflow test — ${workflow.name}` }),
+    ).toBeVisible();
+    await opened.close();
+    expect((await fetchWorkflow(page, workflow.id)).published_version).toBeNull();
   });
 
   test("builder reuses samples and explains disabled draft actions", async ({ page }) => {
@@ -97,7 +145,7 @@ test.describe("Core Workflows", () => {
       }
     });
     const steps = page.getByRole("toolbar", { name: "Steps" });
-    const testStep = steps.getByRole("button", { name: /Test & deploy|Preview & publish/ });
+    const testStep = steps.getByRole("button", { name: /Test & deploy/ });
     const runTest = page.getByRole("button", { name: "Run draft test" });
 
     await testStep.click();

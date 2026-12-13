@@ -220,11 +220,11 @@ test("authors, previews and publishes on the standalone IDP stack", async ({ pag
     },
   });
 
-  await page.getByRole("button", { name: /Preview & publish/ }).click();
+  await page.getByRole("button", { name: /Test & deploy/ }).click();
   const runTest = page.getByRole("button", { name: "Run draft test" });
   await expect(runTest).toBeDisabled();
   await page
-    .locator('section[aria-label="Preview & publish"] input[type="file"]')
+    .locator('section[aria-label="Test & deploy"] input[type="file"]')
     .setInputFiles(path.join(process.cwd(), "e2e", "fixtures", "documents", "Facture.pdf"));
   await runTest.click();
   const caseLink = page.getByRole("link", { name: "Open test case" });

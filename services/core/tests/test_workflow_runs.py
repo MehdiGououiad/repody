@@ -27,6 +27,54 @@ def _submission_app(gateway: Any, storage: Any, entitlements: Any) -> FastAPI:
     return app
 
 
+async def test_draft_preview_binds_samples_once_and_rejects_changed_templates(
+    db_session: Any, core_gateway: Any, core_storage: Any, entitlement_factory: Any
+) -> None:
+    app = _submission_app(core_gateway, core_storage, entitlement_factory(("idp",)))
+    app.dependency_overrides[optional_user] = lambda: CoreUser(
+        "maker", frozenset({"operator"}), "tenant-a"
+    )
+    samples = [
+        ("files", ("second.pdf", b"%PDF-receipt", "application/pdf")),
+        ("files", ("first.pdf", b"%PDF-invoice", "application/pdf")),
+    ]
+    templates = [
+        {"id": "receipt", "markdownExtraction": True},
+        {"id": "invoice", "markdownExtraction": True},
+    ]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+        async def preview(documents: list[dict[str, Any]]) -> Any:
+            stage = {"kind": "idp_draft", "documents": documents, "locale": "fr", "timezone": "UTC"}
+            return await client.post(
+                "/v1/pipelines",
+                headers={"Idempotency-Key": "preview"},
+                data={"launch": json.dumps({"stages": [stage]})},
+                files=samples,
+            )
+
+        for invalid in ([], templates[:1], [templates[0]] * 2, [templates[0], {"id": "empty"}]):
+            assert (await preview(invalid)).status_code == 422
+        assert not core_storage.objects
+        assert not core_storage.deleted_keys
+        first = await preview(templates)
+        assert first.status_code == 202, first.text
+        run = first.json()
+        assert (await preview(templates)).json()["id"] == run["id"]
+        assert (await preview(templates[::-1])).status_code == 422
+        assert len(core_gateway.dispatched) == 1
+        assert len(core_storage.objects) == 2
+        assert (await client.get("/v1/cases")).json()["total"] == 1
+        [stage] = run["stages"]
+        assert (stage["kind"], stage["locale"], stage["timezone"]) == ("idp_documents", "fr", "UTC")
+        case = (await client.get(f"/v1/cases/{run['case_id']}")).json()
+        by_position = {a["position"]: a["id"] for a in case["artifacts"]}
+        assert {d["template"]["id"]: d["artifact_id"] for d in stage["documents"]} == {
+            "receipt": by_position[0],
+            "invoice": by_position[1],
+        }
+
+
 async def test_launch_retries_share_case_sources_run_and_reservation(
     db_session: Any,
     core_gateway: Any,

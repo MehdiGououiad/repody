@@ -87,7 +87,7 @@
         "previewNeedsFields": "Name each document type and add at least one named field.",
         "previewNeedsSamples": "Add a sample for each document type to run the test.",
         "openPreview": "Open test case",
-        "previewFilesMissing": "Core did not return the uploaded samples for this test.",
+        "retryPreview": "Retry draft test",
         "advancedRules": "This workflow uses rules that the browser editor cannot represent. Edit the definition through the Core API.",
         "copyName": "{name} (copy)",
         "duplicated": "Duplicated as {name}",

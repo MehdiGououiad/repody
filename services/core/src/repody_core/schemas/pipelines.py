@@ -18,6 +18,7 @@ from repody_common.document_templates import DocumentDef
 from repody_common.models import ApiModel
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import CaseMetadata, PipelineStatus
+from repody_core.schemas.workflows import WorkflowDefinition
 from repody_rules import Rule
 
 PipelineKind = Literal["pipeline", "fraud_scan"]
@@ -165,13 +166,30 @@ class UploadedWorkflowStage(ApiModel):
     )
 
 
+class DraftWorkflowStage(WorkflowDefinition):
+    """Preview an unpublished definition with one sample per template, in order."""
+
+    kind: Literal["idp_draft"] = "idp_draft"
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def require_extraction(self) -> Self:
+        if not self.documents or not all(doc.wants_extraction for doc in self.documents):
+            raise ValueError("Each draft template must request fields or Markdown.")
+        return self
+
+
 class LaunchPipelineRequest(CaseMetadata):
     """Start a pipeline with fresh sources and reviews owned by the new case."""
 
     model_config = ConfigDict(extra="forbid")
     stages: list[
         Annotated[
-            UploadedWorkflowStage | FraudPreCheckStage | FraudPostVerifyStage | FourEyesGateStage,
+            UploadedWorkflowStage
+            | DraftWorkflowStage
+            | FraudPreCheckStage
+            | FraudPostVerifyStage
+            | FourEyesGateStage,
             Field(discriminator="kind"),
         ]
     ] = Field(min_length=1, max_length=20)

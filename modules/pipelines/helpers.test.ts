@@ -8,7 +8,6 @@ import {
   matchesWorklistFilter,
   parseOverrideValue,
   statusToneClass,
-  workflowSourceAssignments,
 } from "./helpers";
 
 describe("four-eyes guard", () => {
@@ -148,31 +147,5 @@ describe("status mapping and worklist filtering", () => {
         artifacts: [],
       }),
     ).toEqual([{ kind: "fraud", id: "frd_123", href: "/fraud/frd_123" }]);
-  });
-});
-
-describe("workflow source assignments", () => {
-  test("matches each template to the uploaded position even if artifact order changes", () => {
-    expect(
-      workflowSourceAssignments(
-        [
-          { id: "receipt", kind: "source_document", position: 1 },
-          { id: "preview", kind: "page_preview", position: 0 },
-          { id: "invoice", kind: "source_document", position: 0 },
-        ],
-        ["invoice-template", "receipt-template"],
-      ),
-    ).toEqual([
-      { artifact_id: "invoice", template_id: "invoice-template" },
-      { artifact_id: "receipt", template_id: "receipt-template" },
-    ]);
-  });
-
-  test("rejects missing assignments and upload positions", () => {
-    const artifacts = [{ id: "invoice", kind: "source_document", position: 0 }] as const;
-    expect(workflowSourceAssignments(artifacts, [null])).toBeNull();
-    expect(
-      workflowSourceAssignments(artifacts, ["invoice-template", "receipt-template"]),
-    ).toBeNull();
   });
 });

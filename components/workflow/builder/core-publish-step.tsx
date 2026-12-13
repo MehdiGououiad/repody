@@ -9,12 +9,11 @@ import { Button } from "@/components/ui/button";
 import { IngestionSection } from "@/components/workflow/ingestion-section";
 import { hasCompleteConditions } from "@/lib/rules/conditions";
 import type { DocumentDef, WorkflowRule } from "@/lib/types";
-import { startPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
-import { createCaseWithFiles } from "@/modules/pipelines/api";
-import { workflowSourceAssignments } from "@/modules/pipelines/helpers";
+import { LaunchRecovery, useLaunchIntent } from "@/modules/pipelines/launch-intent";
 import type { BuilderSync } from "./use-builder-workflow";
 
 type DraftTestProps = {
+  workflowId: string;
   name: string;
   documents: DocumentDef[];
   rules: WorkflowRule[];
@@ -25,6 +24,7 @@ type DraftTestProps = {
 };
 
 function DraftTestSection({
+  workflowId,
   name,
   documents,
   rules,
@@ -34,6 +34,8 @@ function DraftTestSection({
   onFilesChange,
 }: Readonly<DraftTestProps>) {
   const t = useTranslations("workflows.builder.core");
+  const intent = useLaunchIntent(workflowId);
+  const action = intent.pending ? t("retryPreview") : t("previewAction");
   const helpId = useId();
   const hasTemplates =
     documents.length > 0 &&
@@ -50,30 +52,23 @@ function DraftTestSection({
   }
   const preview = useMutation({
     mutationFn: async () => {
-      const dossier = await createCaseWithFiles(
-        { external_ref: t("previewName", { name }), input_payload: {} },
+      const run = await intent.submit(
+        {
+          external_ref: t("previewName", { name }),
+          stages: [
+            {
+              kind: "idp_draft",
+              documents,
+              rules: rules.filter((rule) => hasCompleteConditions(rule.conditions)),
+              locale,
+              timezone,
+            },
+          ],
+        },
         documents.map((doc) => files[doc.id]),
       );
-      const sources = workflowSourceAssignments(
-        dossier.artifacts ?? [],
-        documents.map((doc) => doc.id),
-      );
-      if (!sources) throw new Error(t("previewFilesMissing"));
-      const run = await startPipeline(dossier.id, {
-        stages: [
-          {
-            kind: "idp_documents",
-            documents: sources.map((source, index) => ({
-              artifact_id: source.artifact_id,
-              template: documents[index],
-            })),
-            rules: rules.filter((rule) => hasCompleteConditions(rule.conditions)),
-            locale,
-            timezone,
-          },
-        ],
-      });
-      return `/cases/${encodeURIComponent(dossier.id)}?pipelineId=${encodeURIComponent(run.id)}`;
+      if (!run) return null;
+      return `/cases/${encodeURIComponent(run.case_id)}?pipelineId=${encodeURIComponent(run.id)}`;
     },
   });
 
@@ -87,7 +82,7 @@ function DraftTestSection({
           focusableWhenDisabled
           aria-describedby={help ? helpId : undefined}
         >
-          {preview.isPending ? t("previewStarting") : t("previewAction")}
+          {preview.isPending ? t("previewStarting") : action}
         </Button>
         {preview.data ? (
           <Button
@@ -102,6 +97,14 @@ function DraftTestSection({
         <p id={helpId} className="text-xs text-ink-3">
           {help}
         </p>
+      ) : null}
+      {intent.pending && !preview.isPending ? (
+        <LaunchRecovery
+          onSeparate={() => {
+            intent.clear();
+            preview.reset();
+          }}
+        />
       ) : null}
       {preview.error ? (
         <p role="alert" className="text-sm text-fail-ink">
@@ -137,7 +140,9 @@ export function CorePublishStep({
 
   return (
     <div className="grid items-start gap-6 xl:grid-cols-2">
-      {canEdit ? <DraftTestSection {...testProps} rules={rules} /> : null}
+      {canEdit ? (
+        <DraftTestSection key={testProps.workflowId} {...testProps} rules={rules} />
+      ) : null}
       <Section title={t("publishTitle")} hint={t(deployed ? "publishedHint" : "publishHint")}>
         {canEdit ? (
           <>

@@ -5,7 +5,6 @@ import type {
 } from "@/lib/api/generated/core/model";
 
 export type {
-  ArtifactResponse as CaseArtifact,
   AuditChainVerificationResponse as AuditChainVerification,
   AuditEventResponse as AuditEventRecord,
   CaseResponse as CaseRecord,

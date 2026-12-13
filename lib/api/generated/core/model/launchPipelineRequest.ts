@@ -4,6 +4,7 @@
  * Repody Core
  * OpenAPI spec version: 0.1.0
  */
+import type { DraftWorkflowStage } from './draftWorkflowStage';
 import type { FourEyesGateStageInput } from './fourEyesGateStageInput';
 import type { FraudPostVerifyStageInput } from './fraudPostVerifyStageInput';
 import type { FraudPreCheckStageInput } from './fraudPreCheckStageInput';
@@ -20,5 +21,5 @@ export interface LaunchPipelineRequest {
      * @minItems 1
      * @maxItems 20
      */
-  stages: (UploadedWorkflowStage | FraudPreCheckStageInput | FraudPostVerifyStageInput | FourEyesGateStageInput)[];
+  stages: (UploadedWorkflowStage | DraftWorkflowStage | FraudPreCheckStageInput | FraudPostVerifyStageInput | FourEyesGateStageInput)[];
 }
