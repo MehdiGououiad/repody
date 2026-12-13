@@ -64,6 +64,52 @@ test("only a manual bootstrap can proceed without a tester, never an SSH error",
   );
 });
 
+// Run the shipped provisioning script with a fake container and Keycloak CLI.
+const tester = readFileSync("deploy/keycloak/setup-tester-client.sh", "utf8").replace(
+  "kc=/opt/keycloak/bin/kcadm.sh",
+  "kc=fake_kcadm",
+);
+const provision = `
+printf '%s\\n' TESTER_CLIENT_SECRET=fixture DEPLOYMENT_ENVIRONMENT=staging APP_HOST=example.test UI_TESTER_PASSWORD=fixture > .env
+fake_kcadm() {
+  case "$1 $2" in
+    "get clients") echo client-id ;;
+    "get clients/client-id/service-account-user") printf '%s\\n' "$account" ;;
+    "get roles/operator") echo role-id,operator ;;
+    "get groups") echo group-id,client-repody-test ;;
+    "get users") [[ "$*" == *email=tester@example.test* ]] || return 1; echo browser-id ;;
+    "add-roles "*) echo "$*" ;;
+    "update users/"*) echo "$2" ;;
+    "config credentials"|"update clients/client-id"|"create clients/client-id/scope-mappings/realm") ;;
+    *) return 1 ;;
+  esac
+}
+docker() {
+  [[ "$*" != *fixture* ]] || return 1
+  export -f fake_kcadm
+  export account KC_BOOTSTRAP_ADMIN_USERNAME=admin KC_BOOTSTRAP_ADMIN_PASSWORD=fixture
+  "$BASH" -euc "\${!#}"
+}
+${tester}`;
+
+test("provisioning binds each tester's role and group to the same Keycloak ID", () => {
+  const result = run(`account=service-id\n${provision}`);
+  expect(result.code).toBe(0);
+  for (const id of ["service-id", "browser-id"]) {
+    expect(result.output).toContain(`--uid ${id} --rolename operator`);
+    expect(result.output).toContain(`users/${id}/groups/group-id`);
+  }
+});
+
+test("an absent or ambiguous service account stops provisioning before role assignment", () => {
+  for (const account of ["", "first\nsecond"]) {
+    const result = run(`account='${account}'\n${provision}`);
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("Expected one Keycloak ID for tester service account");
+    expect(result.output).not.toContain("add-roles");
+  }
+});
+
 test("smoke needs both the completion marker and a successful remote command", () => {
   const success = "echo 'smoke test passed in 33 s'";
   expect(run(`tailscale() { echo partial; }\n${smoke}`).code).toBe(1);
