@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { API, apiAuthHeaders } from "../helpers/api";
@@ -99,32 +101,41 @@ test.describe("Core Workflows", () => {
       page.waitForEvent("filechooser"),
       page.getByRole("button", { name: /Drop a sample of this document/ }).click(),
     ]);
-    await picker.setFiles(join("e2e", "fixtures", "documents", "commercial-invoice.png"));
+    const sample = join("e2e", "fixtures", "documents", "commercial-invoice.png");
+    await picker.setFiles(sample);
     await page
       .getByRole("toolbar", { name: "Steps" })
       .getByRole("button", { name: /Test & deploy/ })
       .click();
 
-    let original: { id: string; case_id: string } | undefined;
-    await page.route(
-      "**/api/core/v1/pipelines",
-      async (route) => {
-        const response = await route.fetch();
-        expect(response.status()).toBe(202);
-        original = await response.json();
-        await route.abort("connectionreset");
-      },
-      { times: 1 },
-    );
-    await page.getByRole("button", { name: "Run draft test" }).click();
+    // Let Chromium send the file bytes. Drop only the first accepted response at the app boundary.
+    await page.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await send.call(window, input, init);
+        if (new URL(response.url).pathname === "/api/core/v1/pipelines") {
+          window.fetch = send;
+          if (response.status === 202) {
+            await response.arrayBuffer();
+            throw new TypeError("Simulated lost preview response");
+          }
+        }
+        return response;
+      };
+    });
+    const [response] = await Promise.all([
+      page.waitForResponse("**/api/core/v1/pipelines"),
+      page.getByRole("button", { name: "Run draft test" }).click(),
+    ]);
+    expect(response.status()).toBe(202);
+    const original = await response.json();
     const retry = page.getByRole("button", { name: "Retry draft test" });
     await expect(retry).toBeVisible();
-    expect(original).toBeDefined();
     await retry.click();
     const link = page.getByRole("link", { name: "Open test case" });
     await expect(link).toHaveAttribute(
       "href",
-      `/cases/${original?.case_id}?pipelineId=${original?.id}`,
+      `/cases/${original.case_id}?pipelineId=${original.id}`,
     );
     const [opened] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
     await expect(opened).toHaveTitle(/Workflow test/);
@@ -132,6 +143,16 @@ test.describe("Core Workflows", () => {
       opened.getByRole("heading", { name: `Workflow test — ${workflow.name}` }),
     ).toBeVisible();
     await opened.close();
+    const dossier = await page.request.get(`/api/core/v1/cases/${original.case_id}`);
+    await expect(dossier).toBeOK();
+    const bytes = await readFile(sample);
+    expect((await dossier.json()).artifacts).toContainEqual(
+      expect.objectContaining({
+        kind: "source_document",
+        byte_size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      }),
+    );
     expect((await fetchWorkflow(page, workflow.id)).published_version).toBeNull();
   });
 
