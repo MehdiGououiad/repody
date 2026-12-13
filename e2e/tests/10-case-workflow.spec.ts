@@ -7,6 +7,51 @@ test.skip(process.env.E2E_COMPOSE_MODE === "fraud", "Requires the IDP module.");
 
 const api = (relative: string) => `${base}/api/core/v1${relative}`;
 
+test("recovers a committed review launch after a lost response and reload", async ({ page }) => {
+  const name = `Interrupted review ${crypto.randomUUID()}`;
+  const drawer = page.getByRole("dialog", { name: "New pipeline" });
+  const launch = drawer.getByRole("button", { name: "Launch pipeline" });
+  const reference = drawer.getByLabel("External reference");
+  const url = `${base}/cases?new=1`;
+  async function prepareReview() {
+    await page.goto(url);
+    await reference.fill(name);
+    for (const stage of ["Fraud Pre-Check", "IDP Extract", "Fraud Post-Verify"]) {
+      const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
+      if (await toggle.isChecked()) await toggle.press("Space");
+    }
+  }
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().startsWith(api("/"))) {
+      calls.push(new URL(request.url()).pathname);
+    }
+  });
+  await prepareReview();
+  let committed: { case_id: string; id: string } | undefined;
+  await page.route(
+    api("/pipelines"),
+    async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(202);
+      committed = await response.json();
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
+  await launch.click();
+  const retry = drawer.getByRole("button", { name: "Retry launch" });
+  await expect(retry).toBeVisible();
+  expect(committed).toBeDefined();
+  await prepareReview();
+  await launch.click();
+  await expect(retry).toBeVisible();
+  expect(calls).toEqual(["/api/core/v1/pipelines"]);
+  await retry.click();
+  await expect(page).toHaveURL(`${base}/cases/${committed?.case_id}?pipelineId=${committed?.id}`);
+  expect(calls).toEqual(["/api/core/v1/pipelines", "/api/core/v1/pipelines"]);
+});
+
 async function prepareLaunch(page: Page, request: APIRequestContext, scenario: string) {
   const name = `${scenario} ${crypto.randomUUID().slice(0, 8)}`;
   const headers = { Origin: new URL(base).origin };
@@ -33,7 +78,10 @@ async function prepareLaunch(page: Page, request: APIRequestContext, scenario: s
   const legacyRequests: string[] = [];
   const caseWrites: string[] = [];
   page.on("request", (event) => {
-    if (event.method() === "POST" && event.url().startsWith(api("/cases")))
+    if (
+      event.method() === "POST" &&
+      (event.url().startsWith(api("/cases")) || event.url() === api("/pipelines"))
+    )
       caseWrites.push(event.url());
     if (new URL(event.url()).pathname === "/api/v1/workflows") legacyRequests.push(event.url());
   });
@@ -106,7 +154,7 @@ test("launches a published Core workflow with a template for each uploaded file"
   );
   await drawer.getByRole("button", { name: "Launch pipeline" }).click();
   await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-/);
-  expect(caseWrites.filter((url) => url === api("/cases/with-files"))).toHaveLength(1);
+  expect(caseWrites).toEqual([api("/pipelines")]);
 
   const url = new URL(page.url());
   const caseId = url.pathname.split("/").at(-1);
