@@ -77,9 +77,15 @@ fake_kcadm() {
     "get clients/client-id/service-account-user") printf '%s\\n' "$account" ;;
     "get roles/operator") echo role-id,operator ;;
     "get groups") echo group-id,client-repody-test ;;
-    "get users") [[ "$*" == *email=tester@example.test* ]] || return 1; echo browser-id ;;
+    "get users")
+      [[ "$*" == *email=tester@example.test* ]] || return 1
+      if [[ ! -f new-tester ]]; then echo browser-id; fi ;;
+    "create users")
+      [[ -f new-tester && "$*" == *"-i -f -"* && "$*" != *fixture* ]] || return 1
+      grep -Fxq '{"credentials":[{"type":"password","value":"fixture","temporary":false}]}' || return 1
+      echo new-browser-id ;;
     "add-roles "*) echo "$*" ;;
-    "update users/"*) echo "$2" ;;
+    "update users/"*/groups/*) echo "$2" ;;
     "config credentials"|"update clients/client-id"|"create clients/client-id/scope-mappings/realm") ;;
     *) return 1 ;;
   esac
@@ -99,6 +105,13 @@ test("provisioning binds each tester's role and group to the same Keycloak ID", 
     expect(result.output).toContain(`--uid ${id} --rolename operator`);
     expect(result.output).toContain(`users/${id}/groups/group-id`);
   }
+});
+
+test("a new browser tester gets an initial password on stdin during creation", () => {
+  const result = run(`account=service-id\ntouch new-tester\n${provision}`);
+  expect(result.code).toBe(0);
+  expect(result.output).toContain("--uid new-browser-id --rolename operator");
+  expect(result.output).toContain("users/new-browser-id/groups/group-id");
 });
 
 test("an absent or ambiguous service account stops provisioning before role assignment", () => {

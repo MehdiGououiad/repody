@@ -109,16 +109,15 @@ echo "repody-tester: operator in client-repody-test."
 if [ -n "$UI_EMAIL" ]; then
   uid=$($kc get users -r repody -q "email=$UI_EMAIL" -q exact=true --fields id --format csv --noquotes)
   if [ -z "$uid" ]; then
-    $kc create users -r repody -s "username=$UI_EMAIL" -s "email=$UI_EMAIL" -s emailVerified=true \
-      -s enabled=true -s firstName=UI -s lastName=Tester >/dev/null
-    uid=$($kc get users -r repody -q "email=$UI_EMAIL" -q exact=true --fields id --format csv --noquotes)
+    # Set the initial credential atomically. Reapplying it on every deploy
+    # violates password history and can interrupt a tester's active session.
+    uid=$($kc create users -r repody -i -f - -s "username=$UI_EMAIL" -s "email=$UI_EMAIL" \
+      -s emailVerified=true -s enabled=true -s firstName=UI -s lastName=Tester <<JSON
+{"credentials":[{"type":"password","value":"$UI_PASSWORD","temporary":false}]}
+JSON
+    )
   fi
   require_id "$uid" "UI tester"
-  $kc update "users/$uid" -r repody -s 'requiredActions=[]'
-  # Set password via REST JSON on stdin (never --new-password on argv).
-  $kc update "users/$uid/reset-password" -r repody -f - <<JSON
-{"type": "password", "value": "$UI_PASSWORD", "temporary": false}
-JSON
   $kc add-roles -r repody --uid "$uid" --rolename operator
   $kc update "users/$uid/groups/$gid" -r repody -n
   echo "$UI_EMAIL: operator in client-repody-test (password: UI_TESTER_PASSWORD in .env)."
