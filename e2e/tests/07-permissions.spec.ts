@@ -90,7 +90,7 @@ test.describe("independent review", () => {
       expect((await viewer.request.post(`${approval}/make`, { headers, data: {} })).status()).toBe(
         403,
       );
-      await submit.click();
+      await submit.click({ timeout: 10_000 });
       await expect(page.getByText(/Segregation of duties enforced/i).first()).toBeVisible();
       await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
       const submitted = await (await page.request.get(approval)).json();
