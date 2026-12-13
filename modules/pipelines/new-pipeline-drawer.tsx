@@ -135,7 +135,7 @@ export function NewPipelineDrawer({
   const [jsonDirty, setJsonDirty] = useState(false);
   const [jsonError, setJsonError] = useState<string | null>(null);
 
-  const [workflowId, setWorkflowId] = useState<string | null>(null);
+  const [workflowKey, setWorkflowKey] = useState<string | null>(null);
   const [enableFraudPre, setEnableFraudPre] = useState(hasFraud && !fraudAnalysisId && !auditId);
   const [enableIdp, setEnableIdp] = useState(hasIdp && !fraudAnalysisId && !auditId);
   const [enableFraudPost, setEnableFraudPost] = useState(hasFraud && !fraudAnalysisId && !auditId);
@@ -150,8 +150,8 @@ export function NewPipelineDrawer({
     enabled: open && needsWorkflow,
   });
   const workflows = publishedQuery.data ?? [];
-  const chosen = workflows.find((workflow) => workflow.id === workflowId) ?? workflows[0];
-  const publishedVersion = chosen?.published_version ?? null;
+  const chosen = workflows.find((workflow) => workflow.key === workflowKey);
+  const publishedVersion = chosen?.version ?? null;
   const chosenId = chosen?.id;
   const versionQuery = useQuery({
     ...getGetWorkflowVersionQueryOptions(chosenId ?? "", publishedVersion ?? 0),
@@ -210,6 +210,28 @@ export function NewPipelineDrawer({
 
   const activeStages = stageSteps.filter((step) => step.enabled);
 
+  function workflowHint() {
+    if (publishedQuery.isError || (chosen && versionQuery.isError)) {
+      return t("workflowsOfflineHint");
+    }
+    if (publishedQuery.isPending || (chosen && versionQuery.isPending)) {
+      return t("loadingWorkflows");
+    }
+    if (workflowKey && !chosen) return t("workflowChanged");
+    if (workflows.length) return t("idpWorkflowHint");
+    return (
+      <span className="flex items-center gap-1.5">
+        <span>{t("noWorkflowsHint")}</span>
+        <Link
+          href="/workflows/new"
+          className="font-medium text-accent-ink underline-offset-2 hover:underline"
+        >
+          {t("createWorkflowLink")}
+        </Link>
+      </span>
+    );
+  }
+
   function handleJsonChange(next: string) {
     setRawJson(next);
     setJsonDirty(true);
@@ -256,8 +278,14 @@ export function NewPipelineDrawer({
       return;
     }
 
-    if (needsWorkflow && (!chosenId || !versionQuery.data)) {
-      setError(t("idpWorkflowRequired"));
+    if (
+      needsWorkflow &&
+      (!chosen ||
+        versionQuery.isError ||
+        versionQuery.data?.workflow_id !== chosen.id ||
+        versionQuery.data.version !== chosen.version)
+    ) {
+      setError(t(!chosen && workflowKey ? "workflowChanged" : "idpWorkflowRequired"));
       return;
     }
     if (
@@ -285,6 +313,18 @@ export function NewPipelineDrawer({
 
     setBusy(true);
     try {
+      if (needsWorkflow) {
+        const latest = await publishedQuery.refetch();
+        if (!latest.isSuccess) {
+          setError(t("workflowsOfflineHint"));
+          return;
+        }
+        if (!latest.data.some((workflow) => workflow.key === workflowKey)) {
+          setWorkflowKey(null);
+          setError(t("workflowChanged"));
+          return;
+        }
+      }
       const createdCase = await createCaseWithFiles(
         { external_ref: externalRef.trim() || null, input_payload: parsedPayload },
         files,
@@ -336,6 +376,7 @@ export function NewPipelineDrawer({
         description: createdCase.external_ref || createdCase.id,
       });
       onOpenChange(false);
+      setWorkflowKey(null);
       setUploads([]);
       setFileError(null);
       onCreated?.();
@@ -469,10 +510,10 @@ export function NewPipelineDrawer({
                 <Field name="workflow_id">
                   <FieldLabel>{t("idpWorkflowLabel")}</FieldLabel>
                   <Select
-                    value={chosenId ?? null}
+                    value={chosen?.key ?? null}
                     disabled={busy || workflows.length === 0}
                     onValueChange={(next) => {
-                      setWorkflowId(next);
+                      setWorkflowKey(next);
                       setUploads((current) =>
                         current.map((upload) => ({ ...upload, templateId: null })),
                       );
@@ -484,33 +525,15 @@ export function NewPipelineDrawer({
                     </SelectTrigger>
                     <SelectContent>
                       {workflows.map((workflow) => (
-                        <SelectItem key={workflow.id} value={workflow.id}>
-                          <span className="truncate">{workflow.name}</span>
+                        <SelectItem key={workflow.key} value={workflow.key}>
+                          <span className="truncate">
+                            {workflow.name} · v{workflow.version}
+                          </span>
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                  <FieldDescription>
-                    {publishedQuery.isError ||
-                    (publishedVersion !== null && versionQuery.isError) ? (
-                      t("workflowsOfflineHint")
-                    ) : publishedQuery.isPending ||
-                      (publishedVersion !== null && versionQuery.isPending) ? (
-                      t("loadingWorkflows")
-                    ) : workflows.length === 0 ? (
-                      <span className="flex items-center gap-1.5">
-                        <span>{t("noWorkflowsHint")}</span>
-                        <Link
-                          href="/workflows/new"
-                          className="font-medium text-accent-ink underline-offset-2 hover:underline"
-                        >
-                          {t("createWorkflowLink")}
-                        </Link>
-                      </span>
-                    ) : (
-                      t("idpWorkflowHint")
-                    )}
-                  </FieldDescription>
+                  <FieldDescription>{workflowHint()}</FieldDescription>
                 </Field>
                 {templates.length
                   ? uploads.map(({ id, file }, index) => (

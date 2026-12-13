@@ -1,17 +1,19 @@
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { WEB_URL } from "../helpers/env";
 
-const base = process.env.E2E_COMPOSE_WEB_URL;
-test.skip(!base || process.env.E2E_COMPOSE_MODE === "fraud", "Requires the IDP Compose worker.");
+const base = process.env.E2E_COMPOSE_WEB_URL ?? WEB_URL;
+test.skip(process.env.E2E_COMPOSE_MODE === "fraud", "Requires the IDP module.");
 
-test("launches a published Core workflow with a template for each uploaded file", async ({
-  page,
-  request,
-}) => {
-  const api = (relative: string) => `${base}/api/core/v1${relative}`;
+const api = (relative: string) => `${base}/api/core/v1${relative}`;
+
+async function prepareLaunch(page: Page, request: APIRequestContext, scenario: string) {
+  const name = `${scenario} ${crypto.randomUUID().slice(0, 8)}`;
+  const headers = { Origin: new URL(base).origin };
   const workflow = await request.post(api("/workflows"), {
+    headers,
     data: {
-      name: "Document assignment test",
+      name,
       definition: {
         documents: [
           { id: "invoice", documentType: "Invoice", markdownExtraction: true },
@@ -20,15 +22,19 @@ test("launches a published Core workflow with a template for each uploaded file"
       },
     },
   });
-  expect(await workflow.status()).toBe(201);
+  expect(workflow.status()).toBe(201);
   const { id: workflowId } = await workflow.json();
   const published = await request.post(api(`/workflows/${workflowId}/publish`), {
+    headers,
     data: { expected_revision: 1 },
   });
   expect(published.status()).toBe(200);
 
   const legacyRequests: string[] = [];
+  const caseWrites: string[] = [];
   page.on("request", (event) => {
+    if (event.method() === "POST" && event.url().startsWith(api("/cases")))
+      caseWrites.push(event.url());
     if (new URL(event.url()).pathname === "/api/v1/workflows") legacyRequests.push(event.url());
   });
   await page.goto(`${base}/cases?new=1`);
@@ -45,6 +51,13 @@ test("launches a published Core workflow with a template for each uploaded file"
     .setInputFiles([path.join(fixtures, "bank-statement.pdf"), path.join(fixtures, "Facture.pdf")]);
   const chooseStatement = drawer.getByLabel(/Template for file 1.*bank-statement.pdf/);
   const chooseInvoice = drawer.getByLabel(/Template for file 2.*Facture.pdf/);
+  const selector = drawer.getByLabel("IDP workflow", { exact: true });
+  await expect(selector).toBeEnabled();
+  await expect(chooseStatement).toHaveCount(0);
+  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await expect(drawer.getByRole("alert")).toHaveText(/Select an IDP workflow/);
+  await selector.press("Space");
+  await page.getByRole("option", { name: `${name} · v1`, exact: true }).click();
   await expect(chooseStatement).toBeVisible();
   await drawer.getByRole("button", { name: "Launch pipeline" }).click();
   await expect(drawer.getByRole("alert")).toHaveText(/Assign a template to each file/);
@@ -58,8 +71,42 @@ test("launches a published Core workflow with a template for each uploaded file"
     .getByRole("listbox", { name: /Template for file 2/ })
     .getByRole("option", { name: "Invoice", exact: true })
     .click();
+  expect(caseWrites).toEqual([]);
+  return { drawer, workflowId, name, legacyRequests, caseWrites };
+}
+
+for (const change of ["removed", "republished"]) {
+  test(`stops before upload when the selected workflow is ${change}`, async ({ page, request }) => {
+    const { drawer, workflowId, name, caseWrites } = await prepareLaunch(
+      page,
+      request,
+      `Selection ${change}`,
+    );
+    await page.route("**/api/core/v1/workflows?**", (route) =>
+      route.fulfill({
+        json: change === "removed" ? [] : [{ id: workflowId, name, published_version: 2 }],
+      }),
+    );
+    await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+    await expect(drawer.getByRole("alert")).toHaveText(/selected version is no longer available/);
+    await expect(drawer.getByLabel(/Template for file 1/)).toHaveCount(0);
+    expect(caseWrites).toEqual([]);
+  });
+}
+
+test("launches a published Core workflow with a template for each uploaded file", async ({
+  page,
+  request,
+}) => {
+  test.skip(!process.env.E2E_COMPOSE_WEB_URL, "Requires a running extraction model.");
+  const { drawer, workflowId, legacyRequests, caseWrites } = await prepareLaunch(
+    page,
+    request,
+    "Document assignment test",
+  );
   await drawer.getByRole("button", { name: "Launch pipeline" }).click();
   await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-/);
+  expect(caseWrites.filter((url) => url === api("/cases/with-files"))).toHaveLength(1);
 
   const url = new URL(page.url());
   const caseId = url.pathname.split("/").at(-1);
@@ -91,6 +138,7 @@ test("launches a published Core workflow with a template for each uploaded file"
 });
 
 test("authors, previews and publishes on the standalone IDP stack", async ({ page, request }) => {
+  test.skip(!process.env.E2E_COMPOSE_WEB_URL, "Requires a running extraction model.");
   const legacyRequests: string[] = [];
   page.on("request", (event) => {
     if (/^\/api\/(idp\/)?v1\//.test(new URL(event.url()).pathname)) {
