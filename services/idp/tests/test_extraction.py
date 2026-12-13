@@ -1,6 +1,7 @@
 """Unit tests for stateless IDP rendering, NuExtract prompt shaping, and all extraction P0 fixes."""
 
 import asyncio
+import base64
 import io
 import threading
 from typing import Any
@@ -68,6 +69,17 @@ def test_pdfium_lock_is_released_before_png_encoding(monkeypatch: pytest.MonkeyP
     assert total == 2
     assert len(parts) == 2
     assert lock_states == [False, False]
+
+
+@pytest.mark.parametrize("pixel", [(128, 128, 128), (128, 129, 128), (128, 128, 127)])
+def test_image_part_preserves_even_one_colored_pixel(pixel: tuple[int, int, int]) -> None:
+    with Image.new("RGB", (64, 64), "white") as original:
+        original.putpixel((63, 63), pixel)
+        url = render.image_part(original)["image_url"]["url"]
+        png = base64.b64decode(url.split(",", 1)[1], validate=True)
+        with Image.open(io.BytesIO(png)) as decoded:
+            assert decoded.mode == ("L" if len(set(pixel)) == 1 else "RGB")
+            assert decoded.convert("RGB").tobytes() == original.tobytes()
 
 
 def test_encoded_budget_counts_png_prefix_and_base64_padding() -> None:
