@@ -3,6 +3,9 @@ import { fetchOidcEnabled, loginViaKeycloak } from "../helpers/auth";
 import { KEYCLOAK_ADMIN, KEYCLOAK_VIEWER, WEB_URL } from "../helpers/env";
 import { watchErrors } from "../helpers/ui";
 
+// Both journeys enter credentials in fresh Keycloak sessions.
+test.use({ trace: "off", screenshot: "off", video: "off" });
+
 test("a viewer reads Core pages without write or admin controls", async ({ browser }) => {
   test.skip(!(await fetchOidcEnabled()), "OIDC disabled on this stack");
   const context = await browser.newContext({
@@ -31,7 +34,6 @@ test("a viewer reads Core pages without write or admin controls", async ({ brows
 });
 
 test.describe("independent review", () => {
-  test.use({ trace: "off", screenshot: "off", video: "off" });
   test("a single retried upload reaches a different reviewer while viewers stay read-only", async ({
     page,
     browser,
