@@ -41,7 +41,7 @@ export function useLaunchIntent(draftId?: string) {
   return { pending: Boolean(pendingKey), needsConfirmation, submit, clear };
 }
 
-export function LaunchRecovery({ onSeparate }: { onSeparate: () => void }) {
+export function LaunchRecovery({ onSeparate }: Readonly<{ onSeparate: () => void }>) {
   const t = useTranslations("cases");
   return (
     <div className="flex flex-col items-start gap-2 text-sm">
