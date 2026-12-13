@@ -1,3 +1,4 @@
+import type { Access } from "@/lib/types";
 import type {
   ApprovalStatus,
   ApprovalTask,
@@ -35,15 +36,17 @@ export type PipelineGlyphStatus =
 
 export function evaluateFourEyesGuard(
   approval: Pick<ApprovalTask, "status" | "maker_sub">,
-  currentActorSub: string | null | undefined,
+  { subject, permissions }: Pick<Access, "subject" | "permissions">,
 ): FourEyesGuard {
-  const canMake = approval.status === "waiting_maker" || approval.status === "returned_to_maker";
-  const isWaitingChecker = approval.status === "waiting_checker";
-  const actor = currentActorSub?.trim() || "";
-  const selfApprovalBlocked = Boolean(
-    isWaitingChecker && approval.maker_sub && actor && approval.maker_sub === actor,
-  );
-  const canCheck = isWaitingChecker && !selfApprovalBlocked;
+  const actor = subject?.trim();
+  const maker = approval.maker_sub?.trim();
+  const canMake =
+    Boolean(actor) &&
+    permissions.includes("approval:make") &&
+    (approval.status === "waiting_maker" || approval.status === "returned_to_maker");
+  const waiting = approval.status === "waiting_checker" && Boolean(actor && maker);
+  const selfApprovalBlocked = waiting && actor === maker;
+  const canCheck = waiting && !selfApprovalBlocked && permissions.includes("approval:check");
   return { canMake, canCheck, selfApprovalBlocked };
 }
 

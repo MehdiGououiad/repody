@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { cache } from "react";
-import { coreServerRequest, fetchCoreActor, readOrNull } from "@/lib/api/core-server";
+import { coreServerRequest, readOrNull } from "@/lib/api/core-server";
 import { getApproval } from "@/lib/api/generated/core/approvals/approvals";
 import { getCase, listCases } from "@/lib/api/generated/core/cases/cases";
 import { oidcEnabled } from "@/lib/auth/server";
@@ -35,10 +35,9 @@ export default async function CaseDetailPage({
   const caseRecord = await getCaseForPage(id);
   const request = await coreServerRequest();
 
-  const [directApproval, caseLookup, actor] = await Promise.all([
+  const [directApproval, caseLookup] = await Promise.all([
     approvalId ? readOrNull(getApproval(approvalId, request)) : null,
     approvalId ? null : readOrNull(listCases({ q: id, limit: 10 }, request)),
-    fetchCoreActor(),
   ]);
 
   let approval = directApproval?.case_id === caseRecord.id ? directApproval : null;
@@ -54,7 +53,6 @@ export default async function CaseDetailPage({
       initialCase={caseRecord}
       initialApproval={approval}
       pipelineId={pipelineId}
-      currentActorSub={actor?.subject ?? null}
       oidcEnabled={oidcEnabled}
     />
   );

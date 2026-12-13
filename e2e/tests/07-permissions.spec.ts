@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { fetchOidcEnabled, loginViaKeycloak } from "../helpers/auth";
-import { KEYCLOAK_VIEWER, WEB_URL } from "../helpers/env";
+import { KEYCLOAK_ADMIN, KEYCLOAK_VIEWER, WEB_URL } from "../helpers/env";
 import { watchErrors } from "../helpers/ui";
 
 test("a viewer reads Core pages without write or admin controls", async ({ browser }) => {
@@ -28,4 +28,94 @@ test("a viewer reads Core pages without write or admin controls", async ({ brows
   } finally {
     await context.close();
   }
+});
+
+test.describe("independent review", () => {
+  test.use({ trace: "off", screenshot: "off", video: "off" });
+  test("a single retried upload reaches a different reviewer while viewers stay read-only", async ({
+    page,
+    browser,
+  }) => {
+    const name = `Retry review ${crypto.randomUUID()}`;
+    const drawer = page.getByRole("dialog", { name: "New pipeline" });
+    await page.goto("/cases?new=1");
+    await drawer.getByLabel("External reference").fill(name);
+    for (const stage of ["Fraud Pre-Check", "IDP Extract", "Fraud Post-Verify"]) {
+      const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
+      if (await toggle.isChecked()) await toggle.press("Space");
+    }
+    await drawer
+      .locator('input[type="file"]')
+      .setInputFiles("e2e/fixtures/documents/commercial-invoice.png");
+    const endpoint = `${WEB_URL}/api/core/v1/pipelines`;
+    const keys: (string | undefined)[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url() === endpoint)
+        keys.push(request.headers()["idempotency-key"]);
+    });
+    // Interrupt before Core receives the body. The committed-response case is covered separately.
+    await page.route(endpoint, (route) => route.abort("connectionreset"), { times: 1 });
+    await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+    const retry = drawer.getByRole("button", { name: "Retry launch" });
+    await expect(retry).toBeEnabled();
+    const [accepted] = await Promise.all([page.waitForResponse(endpoint), retry.dblclick()]);
+    expect(accepted.status()).toBe(202);
+    const run = await accepted.json();
+    const path = `/cases/${run.case_id}?pipelineId=${run.id}`;
+    await expect(page).toHaveURL(`${WEB_URL}${path}`);
+    expect(keys[0]).toBeTruthy();
+    expect(keys).toEqual([keys[0], keys[0]]);
+    const submit = page.getByRole("button", { name: "Submit to Checker" });
+    await expect(submit).toBeEnabled();
+    const readRun = async () => (await page.request.get(`${endpoint}/${run.id}`)).json();
+    const approvalId = (await readRun()).latest_approval_id;
+    const approval = `${WEB_URL}/api/core/v1/approvals/${approvalId}`;
+    const headers = { Origin: new URL(WEB_URL).origin };
+    const viewer = await browser.newContext({
+      baseURL: WEB_URL,
+      storageState: { cookies: [], origins: [] },
+    });
+    const checker = await browser.newContext({
+      baseURL: WEB_URL,
+      storageState: { cookies: [], origins: [] },
+    });
+    try {
+      const reader = await viewer.newPage();
+      await loginViaKeycloak(reader, "/cases", KEYCLOAK_VIEWER);
+      await reader.goto(path);
+      await expect(reader.getByRole("button", { name: "Submit to Checker" })).toBeDisabled();
+      await expect(reader.getByRole("button", { name: "Override", exact: true })).toHaveCount(0);
+      expect((await viewer.request.post(`${approval}/make`, { headers, data: {} })).status()).toBe(
+        403,
+      );
+      await submit.click();
+      await expect(page.getByText(/Segregation of duties enforced/i).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
+      const submitted = await (await page.request.get(approval)).json();
+      expect(submitted.status).toBe("waiting_checker");
+      const data = { decision: "approved", expected_updated_at: submitted.updated_at };
+      for (const client of [viewer.request, page.request]) {
+        expect((await client.post(`${approval}/check`, { headers, data })).status()).toBe(403);
+      }
+      const reviewer = await checker.newPage();
+      await loginViaKeycloak(reviewer, "/cases", KEYCLOAK_ADMIN);
+      await reviewer.goto(path);
+      await reviewer.getByLabel("Checker decision note").fill("Reviewed the uploaded sample");
+      await reviewer.getByRole("button", { name: "Approve", exact: true }).click();
+      await reviewer
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Approve", exact: true })
+        .click();
+      await expect(reviewer.getByText("Immutable decision receipt")).toBeVisible();
+      await expect.poll(async () => (await readRun()).status).toBe("done");
+      const decided = await (await page.request.get(approval)).json();
+      expect(decided.status).toBe("approved");
+      expect(decided.maker_sub).toBe(submitted.maker_sub);
+      expect(decided.checker_sub).toBeTruthy();
+      expect(decided.checker_sub).not.toBe(submitted.maker_sub);
+      await expect(page.getByText("Immutable decision receipt")).toBeVisible();
+    } finally {
+      await Promise.all([viewer.close(), checker.close()]);
+    }
+  });
 });
