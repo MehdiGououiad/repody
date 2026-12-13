@@ -7,7 +7,7 @@ import type { CreateCaseRequest, WorkflowSummary } from "@/lib/api/generated/cor
 const WORKFLOW_PAGE = 100;
 
 /** Every published workflow a new case can use, page after page. */
-export async function fetchPublishedWorkflows(signal?: AbortSignal): Promise<WorkflowSummary[]> {
+export async function fetchPublishedWorkflows(signal?: AbortSignal) {
   const workflows: WorkflowSummary[] = [];
   for (let offset = 0; ; offset += WORKFLOW_PAGE) {
     const batch = await listWorkflows(
@@ -15,8 +15,11 @@ export async function fetchPublishedWorkflows(signal?: AbortSignal): Promise<Wor
       { signal },
     );
     workflows.push(...batch);
-    if (batch.length < WORKFLOW_PAGE) return workflows;
+    if (batch.length < WORKFLOW_PAGE) break;
   }
+  return workflows.flatMap(({ id, name, published_version: version }) =>
+    version === null ? [] : [{ id, name, version, key: `${id}:${version}` }],
+  );
 }
 
 /** A case with its source documents (multipart), or without (JSON). */

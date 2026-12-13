@@ -835,6 +835,7 @@
     "sourceDocumentsLimit": "Case documents must total 25 MB or less.",
     "sourceDocumentsInvalid": "Choose PDF, PNG, JPEG, or WebP documents.",
     "idpWorkflowRequired": "Select an IDP workflow before launching.",
+    "workflowChanged": "The selected version is no longer available. Choose a workflow again.",
     "idpWorkflowLabel": "IDP workflow",
     "selectWorkflowPlaceholder": "Select a workflow…",
     "idpWorkflowHint": "Choose the document extraction and validation workflow to run.",
