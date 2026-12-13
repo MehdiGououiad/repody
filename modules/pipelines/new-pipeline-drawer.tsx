@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "@ui-sdk/react/toast";
 import { ArrowRight, ChevronDown, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -367,9 +366,6 @@ export function NewPipelineDrawer({
         caseId = created.id;
       }
 
-      toast.success(t("pipelineCreated"), {
-        description: metadata.external_ref || caseId,
-      });
       onOpenChange(false);
       setWorkflowKey(null);
       setUploads([]);

@@ -13,8 +13,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
-import { useCan } from "@/components/auth/access-context";
+import { use, useMemo, useState } from "react";
+import { AccessProvider, useCan } from "@/components/auth/access-context";
 import { Crumb, Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -179,13 +179,11 @@ export function CaseInspector({
   initialCase,
   initialApproval,
   pipelineId,
-  currentActorSub,
   oidcEnabled,
 }: {
   initialCase: CaseRecord;
   initialApproval: ApprovalTask | null;
   pipelineId?: string;
-  currentActorSub: string | null;
   oidcEnabled: boolean;
 }) {
   const t = useTranslations("cases");
@@ -198,7 +196,8 @@ export function CaseInspector({
   const [leftTab, setLeftTab] = useState<"payload" | "audit">("payload");
   const [rawJsonOpen, setRawJsonOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const canOpenCheckpoint = useCan("approval:make");
+  const access = use(AccessProvider);
+  const canOpenCheckpoint = Boolean(access.subject) && access.permissions.includes("approval:make");
   const canVerifyChain = useCan("audit:verify");
   const [verifying, setVerifying] = useState(false);
   const [chainStatus, setChainStatus] = useState<AuditChainVerification | null>(null);
@@ -242,10 +241,7 @@ export function CaseInspector({
     return map;
   }, [approval?.overrides]);
 
-  const canOfferMakerOverride = useMemo(() => {
-    if (!approval) return false;
-    return evaluateFourEyesGuard(approval, currentActorSub).canMake;
-  }, [approval, currentActorSub]);
+  const canOfferMakerOverride = approval && evaluateFourEyesGuard(approval, access).canMake;
 
   function handleApprovalUpdated(next: ApprovalTask) {
     setLocalApproval(next);
@@ -462,7 +458,6 @@ export function CaseInspector({
         key={approval.id}
         caseRef={caseDisplayTitle}
         approval={approval}
-        currentActorSub={currentActorSub}
         oidcEnabled={oidcEnabled}
         selectedOverrideField={selectedOverrideField}
         onUpdated={handleApprovalUpdated}

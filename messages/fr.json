@@ -870,7 +870,6 @@
     "stageFourEyes": "Porte d'approbation Quatre-Yeux",
     "launchCase": "Lancer le pipeline",
     "launching": "Lancement…",
-    "pipelineCreated": "Pipeline créé",
     "createFailed": "Impossible de créer le pipeline.",
     "verifyFailed": "Impossible de vérifier la chaîne d'audit.",
     "filterStatusLabel": "Filtrer les pipelines par étape de gouvernance",

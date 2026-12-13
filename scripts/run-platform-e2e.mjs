@@ -11,7 +11,6 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const apiURL = (process.env.E2E_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
 const webURL = process.env.E2E_WEB_URL ?? "http://localhost:3000";
-const authURL = process.env.E2E_AUTH_URL ?? "http://127.0.0.1:8080";
 
 async function waitForOk(url, label, attempts = 90) {
   for (let i = 0; i < attempts; i++) {
@@ -57,7 +56,6 @@ const sharedEnv = {
   E2E_API_URL: apiURL,
   E2E_CORE_URL: apiURL,
   E2E_WEB_URL: webURL,
-  E2E_AUTH_URL: authURL,
 };
 
 // The Bun that started this (`bun run test:platform`), by its absolute path: no PATH lookup.

@@ -1,3 +1,4 @@
+import type { Permission } from "@/lib/types";
 import { describe, expect, test } from "bun:test";
 import {
   caseStatusToGlyph,
@@ -11,34 +12,49 @@ import {
 } from "./helpers";
 
 describe("four-eyes guard", () => {
-  test("blocks Checker approval when actor equals Maker", () => {
-    expect(evaluateFourEyesGuard({ status: "waiting_maker", maker_sub: null }, "alice")).toEqual({
-      canMake: true,
-      canCheck: false,
-      selfApprovalBlocked: false,
-    });
+  const review = { status: "waiting_checker", maker_sub: "alice" } as const;
+  const maker = { status: "waiting_maker", maker_sub: null } as const;
 
+  test("requires the capability for the active step", () => {
     expect(
-      evaluateFourEyesGuard({ status: "waiting_checker", maker_sub: "alice" }, "alice"),
-    ).toEqual({
+      evaluateFourEyesGuard(maker, { subject: "alice", permissions: ["approval:make"] }).canMake,
+    ).toBe(true);
+    expect(
+      evaluateFourEyesGuard(
+        { ...maker, status: "returned_to_maker" },
+        { subject: "alice", permissions: ["approval:make"] },
+      ).canMake,
+    ).toBe(true);
+    expect(
+      evaluateFourEyesGuard(maker, { subject: "bob", permissions: ["approval:check"] }).canMake,
+    ).toBe(false);
+    expect(
+      evaluateFourEyesGuard(review, { subject: "bob", permissions: ["approval:make"] }).canCheck,
+    ).toBe(false);
+    expect(
+      evaluateFourEyesGuard(review, { subject: "bob", permissions: ["approval:check"] }).canCheck,
+    ).toBe(true);
+  });
+
+  test("denies viewers, missing identities, self-review and terminal decisions", () => {
+    for (const subject of [null, " ", "alice", "bob"]) {
+      const viewer = { subject, permissions: [] };
+      expect(evaluateFourEyesGuard(maker, viewer).canMake).toBe(false);
+      expect(evaluateFourEyesGuard(review, viewer).canCheck).toBe(false);
+    }
+    const permissions: Permission[] = ["approval:make", "approval:check"];
+    for (const subject of [null, " "]) {
+      expect(evaluateFourEyesGuard(maker, { subject, permissions }).canMake).toBe(false);
+      expect(evaluateFourEyesGuard(review, { subject, permissions }).canCheck).toBe(false);
+    }
+    expect(evaluateFourEyesGuard(review, { subject: "alice", permissions })).toEqual({
       canMake: false,
       canCheck: false,
       selfApprovalBlocked: true,
     });
-
-    expect(evaluateFourEyesGuard({ status: "waiting_checker", maker_sub: "alice" }, "bob")).toEqual(
-      {
-        canMake: false,
-        canCheck: true,
-        selfApprovalBlocked: false,
-      },
-    );
-
-    expect(evaluateFourEyesGuard({ status: "approved", maker_sub: "alice" }, "bob")).toEqual({
-      canMake: false,
-      canCheck: false,
-      selfApprovalBlocked: false,
-    });
+    const other = { subject: "bob", permissions };
+    expect(evaluateFourEyesGuard({ ...review, maker_sub: null }, other).canCheck).toBe(false);
+    expect(evaluateFourEyesGuard({ ...review, status: "approved" }, other).canCheck).toBe(false);
   });
 });
 

@@ -14,7 +14,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useId, useMemo, useState } from "react";
+import { use, useId, useMemo, useState } from "react";
+import { AccessProvider } from "@/components/auth/access-context";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -60,14 +61,12 @@ const CUSTOM_FIELD_SENTINEL = "__custom__";
 export function FourEyesDrawer({
   caseRef,
   approval,
-  currentActorSub,
   oidcEnabled,
   selectedOverrideField,
   onUpdated,
 }: {
   caseRef: string;
   approval: ApprovalTask;
-  currentActorSub: string | null;
   oidcEnabled: boolean;
   selectedOverrideField?: { path: string; value: unknown; seq: number } | null;
   onUpdated: (next: ApprovalTask) => void;
@@ -120,8 +119,9 @@ export function FourEyesDrawer({
     setOverrideReasonError(null);
   }
 
-  const effectiveActor = (!oidcEnabled && actorOverride.trim()) || currentActorSub || "";
-  const guard = evaluateFourEyesGuard(approval, effectiveActor);
+  const access = use(AccessProvider);
+  const effectiveActor = (!oidcEnabled && actorOverride.trim()) || access.subject;
+  const guard = evaluateFourEyesGuard(approval, { ...access, subject: effectiveActor });
   const selfApprovalHintId = useId();
   const devHeaders =
     !oidcEnabled && actorOverride.trim() ? { "X-Dev-User": actorOverride.trim() } : undefined;
@@ -140,6 +140,7 @@ export function FourEyesDrawer({
   }
 
   function handleStageOverride() {
+    if (!guard.canMake || busy) return;
     setOverrideReasonError(null);
     if (!activeFieldPath) {
       setOverrideReasonError(t("overrideFieldRequired"));
@@ -170,6 +171,7 @@ export function FourEyesDrawer({
 
   async function handleMakerSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (!guard.canMake || busy) return;
     setError(null);
     setOverrideReasonError(null);
 
@@ -219,6 +221,7 @@ export function FourEyesDrawer({
   }
 
   async function handleCheckerDecision(decision: FourEyesDecision) {
+    if (!guard.canCheck || busy) return;
     setError(null);
     setCheckerNoteError(null);
 
@@ -430,7 +433,7 @@ export function FourEyesDrawer({
                 compact
                 value={actorOverride}
                 onChange={(e) => setActorOverride(e.target.value)}
-                placeholder={currentActorSub || "checker@local"}
+                placeholder={access.subject || "checker@local"}
                 autoComplete="off"
               />
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
