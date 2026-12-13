@@ -26,10 +26,17 @@ if grep -qx 'DEPLOYMENT_ENVIRONMENT=staging' .env; then
   ui_password=$(secret_in_env UI_TESTER_PASSWORD)
 fi
 
-docker compose --env-file .env --env-file release.env exec -T -e SECRET="${secret}" \
-  -e UI_EMAIL="${ui_email}" -e UI_PASSWORD="${ui_password}" keycloak \
+SECRET="$secret" UI_EMAIL="$ui_email" UI_PASSWORD="$ui_password" \
+  docker compose --env-file .env --env-file release.env exec -T \
+  -e SECRET -e UI_EMAIL -e UI_PASSWORD keycloak \
   sh -eu -c "$(cat <<'KCADM'
 kc=/opt/keycloak/bin/kcadm.sh
+# A CSV lookup must resolve to one local Keycloak ID before it enters an admin path.
+require_id() {
+  case "$1" in
+    ''|*[!A-Za-z0-9_-]*) echo "Expected one Keycloak ID for $2." >&2; exit 1 ;;
+  esac
+}
 # Pass admin password via Keycloak 26's native KC_CLI_PASSWORD env var (never --password on argv).
 KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" $kc config credentials \
   --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" >/dev/null
@@ -75,23 +82,27 @@ if [ -z "$id" ]; then
 }
 JSON
   id=$($kc get clients -r repody -q clientId=repody-tester --fields id --format csv --noquotes)
+  require_id "$id" "new tester client"
   echo "Created the repody-tester client."
 else
+  require_id "$id" "tester client"
   $kc update "clients/$id" -r repody -f - <<JSON
 {"secret": "$SECRET"}
 JSON
   echo "repody-tester exists: its secret is set again."
 fi
 
+uid=$($kc get "clients/$id/service-account-user" -r repody --fields id --format csv --noquotes)
+require_id "$uid" "tester service account"
 role=$($kc get roles/operator -r repody --fields id,name --format csv --noquotes)
 echo "[{\"id\":\"${role%%,*}\",\"name\":\"operator\"}]" | $kc create "clients/$id/scope-mappings/realm" -r repody -f -
-$kc add-roles -r repody --uusername service-account-repody-tester --rolename operator
+$kc add-roles -r repody --uid "$uid" --rolename operator
 gid=$($kc get groups -r repody -q search=client-repody-test --fields id,name --format csv --noquotes | grep ',client-repody-test$' | cut -d, -f1 || true)
 if [ -z "$gid" ]; then
   $kc create groups -r repody -s name=client-repody-test >/dev/null
   gid=$($kc get groups -r repody -q search=client-repody-test --fields id,name --format csv --noquotes | grep ',client-repody-test$' | cut -d, -f1)
 fi
-uid=$($kc get users -r repody -q username=service-account-repody-tester --fields id --format csv --noquotes)
+require_id "$gid" "tester group"
 $kc update "users/$uid/groups/$gid" -r repody -n
 echo "repody-tester: operator in client-repody-test."
 
@@ -102,6 +113,7 @@ if [ -n "$UI_EMAIL" ]; then
       -s enabled=true -s firstName=UI -s lastName=Tester >/dev/null
     uid=$($kc get users -r repody -q "email=$UI_EMAIL" -q exact=true --fields id --format csv --noquotes)
   fi
+  require_id "$uid" "UI tester"
   $kc update "users/$uid" -r repody -s 'requiredActions=[]'
   # Set password via REST JSON on stdin (never --new-password on argv).
   $kc update "users/$uid/reset-password" -r repody -f - <<JSON
