@@ -41,6 +41,10 @@ stateDiagram-v2
 - Core Spine runs every cross-module workflow, IDP workflow run, and standalone Fraud scan as a
   durable Hatchet `Workflow` (`pipeline-execute`, `pool=core`) with `@pipeline.durable_task` and
   `@pipeline.on_failure_task`.
+- Fraud stores each page preview under its rendered SHA-256 digest within the source
+  and tenant scope. Re-rendering different bytes creates a new artifact and preserves
+  the earlier preview. Both case and Fraud downloads check size and SHA-256 against
+  the recorded artifact and return HTTP 409 if the stored bytes differ.
 - Core checks complete task messages against its 256 KiB budget. A Fraud worker can move
   large findings and preview metadata to a tenant-scoped, content-addressed object when
   Core opts in. The regular `core.finalize_fraud_stage` task reads up to 2 MiB per object

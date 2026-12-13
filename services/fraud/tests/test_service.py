@@ -8,7 +8,7 @@ from conftest import InMemoryStorage, png_bytes, source, subset_pdf, tampered_pd
 
 from repody_common.contracts import FraudEvidence, FraudFinding, FraudInspectFileInput
 from repody_fraud.app.service import FraudService
-from repody_fraud.schemas.analyses import FileInspection
+from repody_fraud.schemas.analyses import FileInspection, GeneratedEvidence
 
 
 def _input(
@@ -111,6 +111,32 @@ async def test_a_repeated_inspection_gives_identical_output_and_preview_keys(
     again = await service.inspect(inp)
     assert again == first
     assert set(storage.objects) == keys
+
+
+async def test_changed_render_preserves_both_versions_of_the_same_page(
+    service: FraudService, storage: InMemoryStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = _input(storage, text_pdf())
+    versions = [b"first render", b"newer render"]
+    inspections = [
+        FileInspection(
+            page_count=1,
+            findings=[],
+            previews=[
+                GeneratedEvidence(
+                    kind="page_preview", mime_type="image/webp", data=data, file_name="page.webp"
+                )
+            ],
+        )
+        for data in versions
+    ]
+    monkeypatch.setattr(service, "_inspect", AsyncMock(side_effect=inspections))
+    first = (await service.inspect(payload)).previews[0]
+    second = (await service.inspect(payload)).previews[0]
+    assert first.artifact_id != second.artifact_id
+    for ref, data in zip((first, second), versions, strict=True):
+        assert storage.objects[ref.storage_key] == data
+        assert ref.sha256 == hashlib.sha256(data).hexdigest()
 
 
 async def test_another_account_gets_isolated_preview_storage_keys(

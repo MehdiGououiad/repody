@@ -155,6 +155,13 @@ async def test_fraud_scan_submission_is_idempotent_and_serves_stage_results_and_
         assert art_via_case.status_code == 200
         assert art_via_case.content == preview_bytes
 
+        for changed in (b"x" * len(preview_bytes), preview_bytes[:-1]):
+            storage.objects[("fraud-artifacts", "fraud/frd-1/preview.png")] = (changed, "image/png")
+            for route in (art_via_fraud.url, art_via_case.url):
+                refused = await client.get(route)
+                assert refused.status_code == 409
+                assert "recorded evidence" in refused.json()["detail"]
+
 
 async def test_pipeline_cancel_and_case_pipeline_list(
     core_store: Any,

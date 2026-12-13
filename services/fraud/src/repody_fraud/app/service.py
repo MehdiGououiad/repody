@@ -268,7 +268,8 @@ class FraudService:
         source: ArtifactRef,
         page: int,
     ) -> ArtifactRef:
-        key = f"{prefix}{source.artifact_id}-{item.file_name}"
+        digest = hashlib.sha256(item.data).hexdigest()
+        key = f"{prefix}{source.artifact_id}/{digest}/{item.file_name}"
         await self._storage.put_bytes(key, item.data, item.mime_type)
         return ArtifactRef(
             artifact_id="art-" + hashlib.sha256(key.encode()).hexdigest()[:32],
@@ -276,7 +277,7 @@ class FraudService:
             kind=item.kind,
             storage_key=key,
             bucket=get_settings().s3_bucket,
-            sha256=hashlib.sha256(item.data).hexdigest(),
+            sha256=digest,
             mime_type=item.mime_type,
             byte_size=len(item.data),
             source_artifact_id=source.artifact_id,
