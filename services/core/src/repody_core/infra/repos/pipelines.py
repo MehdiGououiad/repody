@@ -8,7 +8,7 @@ import structlog
 from sqlalchemy import Text, case, cast, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only, selectinload
+from sqlalchemy.orm import load_only, selectinload, undefer
 
 from repody_common.contracts import ArtifactRef, FraudFinding, FraudSeverity
 from repody_common.ids import new_id
@@ -40,6 +40,8 @@ from repody_core.schemas.fraud import (
     FraudAnalysisSummary,
 )
 from repody_core.schemas.pipelines import (
+    FinalizeIdpStageInput,
+    FinalizeIdpStageOutput,
     PipelineApprovalRequest,
     PipelineKind,
     PipelineRunResponse,
@@ -499,10 +501,44 @@ class PipelinesRepo:
             detail={"case_id": task.case_id, "pipeline_id": run.id, "pipeline_status": run.status},
         )
 
-    async def record_stage_result(
-        self,
-        record: PipelineStageRecord,
-    ) -> StageResultResponse:
+    async def get_idp_handoff(
+        self, request: FinalizeIdpStageInput
+    ) -> FinalizeIdpStageOutput | None:
+        row = await self._stage_receipt(request.pipeline_id, request.stage_index)
+        if row is None:
+            return None
+        if row.case_id != request.case_id or row.account_id != request.account_id:
+            raise ConflictError("The stage receipt belongs to another case.")
+        return self._idp_handoff(row, request.stage.kind)
+
+    async def _stage_receipt(self, pipeline_id: str, index: int) -> PipelineStageResult | None:
+        return await self._session.scalar(
+            select(PipelineStageResult)
+            .options(undefer(PipelineStageResult.idp_handoff))
+            .where(
+                PipelineStageResult.pipeline_run_id == pipeline_id,
+                PipelineStageResult.stage_index == index,
+            )
+        )
+
+    @staticmethod
+    def _idp_handoff(row: PipelineStageResult, kind: str) -> FinalizeIdpStageOutput:
+        if row.stage_kind != kind or row.idp_handoff is None:
+            raise ConflictError("The original extraction handoff is unavailable.")
+        return FinalizeIdpStageOutput.model_validate(row.idp_handoff)
+
+    async def record_idp_stage(
+        self, record: PipelineStageRecord, summary: FinalizeIdpStageOutput
+    ) -> FinalizeIdpStageOutput:
+        row = await self._record_stage_result(record, summary)
+        return self._idp_handoff(row, record.stage_kind)
+
+    async def record_stage_result(self, record: PipelineStageRecord) -> StageResultResponse:
+        return StageResultResponse.model_validate(await self._record_stage_result(record, None))
+
+    async def _record_stage_result(
+        self, record: PipelineStageRecord, summary: FinalizeIdpStageOutput | None
+    ) -> PipelineStageResult:
         run = await self._session.get(
             PipelineRun, record.pipeline_id, with_for_update=True, populate_existing=True
         )
@@ -510,15 +546,10 @@ class PipelinesRepo:
             raise NotFoundError(f"Pipeline {record.pipeline_id} was not found.")
         if run.case_id != record.case_id or run.account_id != record.account_id:
             raise ConflictError("The stage result does not belong to this pipeline's case.")
-        existing = await self._session.scalar(
-            select(PipelineStageResult).where(
-                PipelineStageResult.pipeline_run_id == record.pipeline_id,
-                PipelineStageResult.stage_index == record.stage_index,
-            )
-        )
+        existing = await self._stage_receipt(record.pipeline_id, record.stage_index)
         if existing is not None:
             await self._session.commit()
-            return StageResultResponse.model_validate(existing)
+            return existing
         if run.finished_at is not None:
             raise ConflictError(_TERMINAL_STATE_ERROR)
         if record.generated_artifacts:
@@ -538,6 +569,7 @@ class PipelinesRepo:
             severity=record.severity,
             requires_four_eyes=record.requires_four_eyes,
             output=record.output,
+            idp_handoff=summary.model_dump(mode="json") if summary else None,
             created_at=now,
         )
         self._session.add(row)
@@ -575,7 +607,7 @@ class PipelinesRepo:
                 next_pos += 1
 
         await self._session.commit()
-        return StageResultResponse.model_validate(row)
+        return row
 
     async def cancel_pipeline_run(
         self,

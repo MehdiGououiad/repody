@@ -301,10 +301,15 @@ async def finalize_idp_stage_task(
 ) -> FinalizeIdpStageOutput:
     """Read the IDP reports, apply the rules, and record the stage (a child of the pipeline)."""
     with _fail_fast_on_permanent_errors():
+        async with db.account_session(input.account_id) as session:
+            existing = await SqlCoreStore(session).pipelines.get_idp_handoff(input)
+        if existing is not None:
+            return existing
+        # Release the read transaction before accessing storage. Two simultaneous
+        # attempts may both compute, so return the winner under the pipeline lock.
         record, summary = await build_idp_stage_record(input, storage=get_case_storage())
         async with db.account_session(record.account_id) as session:
-            await SqlCoreStore(session).record_stage_result(record)
-    return summary
+            return await SqlCoreStore(session).pipelines.record_idp_stage(record, summary)
 
 
 async def wait_for_pipeline_approval(
