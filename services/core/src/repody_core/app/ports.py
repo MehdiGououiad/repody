@@ -177,12 +177,17 @@ class CoreStore(CreditStore, WorkflowStore, ApprovalStore, SubmissionLookup, Pro
 
     """Persistence port for ``repody_core`` cases, pipelines, approvals, and audit chain."""
 
+    async def find_case_submission(
+        self, *, account: str | None, actor_sub: str, submission: SubmissionIdentity
+    ) -> CaseResponse | None: ...
+
     async def create_case(
         self,
         *,
         case_id: str,
         actor_sub: str,
         request: CreateCaseRequest,
+        submission: SubmissionIdentity | None = None,
         commit: bool = True,
         record_audit: bool = True,
     ) -> CaseResponse: ...

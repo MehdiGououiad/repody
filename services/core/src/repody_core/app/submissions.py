@@ -2,12 +2,19 @@
 
 import hashlib
 import json
+from typing import TYPE_CHECKING
 
-from repody_core.app.cases import SourceUpload
 from repody_core.app.ports import SubmissionLookup
 from repody_core.domain.errors import InvalidInputError
 from repody_core.domain.submission import SubmissionIdentity
 from repody_core.schemas.pipelines import PipelineKind, PipelineRunResponse
+
+if TYPE_CHECKING:
+    from repody_core.app.cases import SourceUpload
+
+
+def scoped_key(operation: str, account: str | None, actor: str, key: str) -> str:
+    return hashlib.sha256(json.dumps([operation, account, actor, key]).encode()).hexdigest()
 
 
 def submission_identity(

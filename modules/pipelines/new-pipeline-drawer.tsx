@@ -40,7 +40,7 @@ import { useHasModule } from "@/modules/core/entitlement-context";
 import type { LaunchPipelineRequest } from "@/lib/api/generated/core/model";
 import { LaunchRecovery, useLaunchIntent } from "./launch-intent";
 import { getGetWorkflowVersionQueryOptions } from "@/lib/api/generated/core/workflows/workflows";
-import { createCaseWithFiles, fetchPublishedWorkflows } from "./api";
+import { fetchPublishedWorkflows } from "./api";
 import { parseOverrideValue } from "./helpers";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
@@ -362,8 +362,9 @@ export function NewPipelineDrawer({
         caseId = run.case_id;
         query.set("pipelineId", run.id);
       } else {
-        if (intent.needsConfirmation()) return;
-        caseId = (await createCaseWithFiles(metadata, files)).id;
+        const created = await intent.submitCase(metadata, files);
+        if (!created) return;
+        caseId = created.id;
       }
 
       toast.success(t("pipelineCreated"), {
@@ -673,7 +674,11 @@ export function NewPipelineDrawer({
               type="submit"
               variant="primary"
               size="sm"
-              disabled={busy || Boolean(jsonError) || (intent.pending && !activeStages.length)}
+              disabled={
+                busy ||
+                Boolean(jsonError) ||
+                (intent.pending && intent.pendingStandalone !== (activeStages.length === 0))
+              }
             >
               <span>{busy ? t("launching") : submitLabel}</span>
               <ArrowRight className="size-3.5" aria-hidden />

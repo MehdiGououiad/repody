@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { loseNextResponse } from "../helpers/ui";
 import { WEB_URL } from "../helpers/env";
 
 const base = process.env.E2E_COMPOSE_WEB_URL ?? WEB_URL;
@@ -50,6 +51,49 @@ test("recovers a committed review launch after a lost response and reload", asyn
   await retry.click();
   await expect(page).toHaveURL(`${base}/cases/${committed?.case_id}?pipelineId=${committed?.id}`);
   expect(calls).toEqual(["/api/core/v1/pipelines", "/api/core/v1/pipelines"]);
+});
+
+test("a standalone upload survives a lost response and reload", async ({ page }) => {
+  const name = `Standalone ${crypto.randomUUID()}`;
+  const drawer = page.getByRole("dialog", { name: "New pipeline" });
+  const launch = drawer.getByRole("button", { name: "Launch pipeline" });
+  const retry = drawer.getByRole("button", { name: "Retry launch" });
+  const review = drawer.getByRole("checkbox", { name: /Four-Eyes Approval Gate/ });
+  async function prepare() {
+    await page.goto(`${base}/cases?new=1`);
+    await drawer.getByLabel("External reference").fill(name);
+    for (const stage of [
+      "Fraud Pre-Check",
+      "IDP Extract",
+      "Fraud Post-Verify",
+      "Four-Eyes Approval Gate",
+    ]) {
+      const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
+      if (await toggle.isChecked()) await toggle.press("Space");
+    }
+    await drawer
+      .locator('input[type="file"]')
+      .setInputFiles(path.join("e2e", "fixtures", "documents", "commercial-invoice.png"));
+  }
+
+  await prepare();
+  await loseNextResponse(page, "/api/core/v1/cases/with-files");
+  const [response] = await Promise.all([
+    page.waitForResponse(api("/cases/with-files")),
+    launch.click(),
+  ]);
+  expect(response.status()).toBe(201);
+  const original = await response.json();
+  await expect(retry).toBeVisible();
+  await prepare();
+  await launch.click();
+  await expect(retry).toBeEnabled();
+  await review.press("Space");
+  await expect(retry).toBeDisabled();
+  await review.press("Space");
+  await retry.click();
+  await expect(page).toHaveURL(`${base}/cases/${original.id}`);
+  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
 });
 
 async function prepareLaunch(page: Page, request: APIRequestContext, scenario: string) {

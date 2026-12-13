@@ -6,7 +6,7 @@ import json
 from repody_common.ports import EntitlementProvider
 from repody_core.app import cases, pipelines, workflows
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
-from repody_core.app.submissions import find_pipeline_submission, submission_identity
+from repody_core.app.submissions import find_pipeline_submission, scoped_key, submission_identity
 from repody_core.domain.errors import CoreError, DuplicatePipelineSubmissionError, ForbiddenError
 from repody_core.domain.submission import SubmissionIdentity
 from repody_core.schemas.cases import CaseResponse, CreateCaseRequest
@@ -106,9 +106,7 @@ async def launch_pipeline(
     request: LaunchPipelineRequest,
     idempotency_key: str,
 ) -> PipelineRunResponse:
-    key = hashlib.sha256(
-        json.dumps(["case-launch", account_id, actor_sub, idempotency_key]).encode()
-    ).hexdigest()
+    key = scoped_key("case-launch", account_id, actor_sub, idempotency_key)
     submission = submission_identity(key, uploads, launch=request.model_dump(mode="json"))
     existing = await find_pipeline_submission(
         store, kind="pipeline", account=account_id, submission=submission

@@ -2,8 +2,8 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Path, Query, Response, UploadFile
-from pydantic import ValidationError
+from fastapi import APIRouter, File, Form, Header, HTTPException, Path, Query, Response, UploadFile
+from pydantic import StringConstraints, ValidationError
 
 from repody_common.contracts import MAX_CASE_FILES
 from repody_core.api.deps import StorageDep, StoreDep, require
@@ -30,6 +30,10 @@ STORAGE_UNAVAILABLE = {
 MAX_CASE_BYTES = 25 * 1024 * 1024
 MAX_MULTIPART_BODY_BYTES = MAX_CASE_BYTES + MAX_INPUT_PAYLOAD_BYTES + 128 * 1024
 ResourceId = Annotated[str, Path(min_length=1, max_length=128)]
+CaseKey = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)] | None,
+    Header(alias="Idempotency-Key"),
+]
 
 
 def detect_upload_mime(data: bytes) -> str:
@@ -87,6 +91,7 @@ async def create_case(
     body: CreateCaseRequest,
     store: StoreDep,
     user: Annotated[CoreUser, require("case:write")],
+    idempotency_key: CaseKey = None,
 ) -> CaseResponse:
     """Create a domain-agnostic case (supports zero-document payloads)."""
     return await app_cases.create_case(
@@ -94,6 +99,7 @@ async def create_case(
         actor_sub=user.subject,
         account_id=user.account,
         request=body,
+        idempotency_key=idempotency_key,
         is_platform_admin=user.is_platform_admin,
     )
 
@@ -154,6 +160,7 @@ async def upload_case(
     store: StoreDep,
     storage: StorageDep,
     user: Annotated[CoreUser, require("case:write")],
+    idempotency_key: CaseKey = None,
 ) -> CaseResponse:
     """Create a case and store its source documents in the configured bucket."""
     try:
@@ -165,6 +172,7 @@ async def upload_case(
         actor_sub=user.subject,
         account_id=user.account,
         request=request,
+        idempotency_key=idempotency_key,
         uploads=await read_case_uploads(files),
         storage=storage,
         is_platform_admin=user.is_platform_admin,

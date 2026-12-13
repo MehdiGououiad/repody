@@ -3,7 +3,8 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { LaunchPipelineRequest } from "@/lib/api/generated/core/model";
+import { createCaseWithFiles } from "./api";
+import type { CreateCaseRequest, LaunchPipelineRequest } from "@/lib/api/generated/core/model";
 import { launchPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 
 export function useLaunchIntent(draftId?: string) {
@@ -15,30 +16,38 @@ export function useLaunchIntent(draftId?: string) {
     setPendingKey(null);
   }
 
-  function needsConfirmation() {
+  const pendingStandalone = pendingKey?.startsWith("case:");
+
+  async function withKey<T>(standalone: boolean, send: (key: string) => Promise<T>) {
     // After a reload, ask before replaying. Only the opaque key survives in this tab.
     const saved = sessionStorage.getItem(slot);
     if (saved && saved !== pendingKey) {
       setPendingKey(saved);
-      return true;
+      return null;
     }
-    return false;
-  }
-
-  async function submit(request: LaunchPipelineRequest, files: File[]) {
-    if (needsConfirmation()) return null;
-    const key = pendingKey ?? crypto.randomUUID();
+    if (pendingKey && pendingStandalone !== standalone) return null;
+    const key = saved ?? `${standalone ? "case:" : ""}${crypto.randomUUID()}`;
     sessionStorage.setItem(slot, key);
     setPendingKey(key);
-    const run = await launchPipeline(
-      { launch: JSON.stringify(request), files },
-      { headers: { "Idempotency-Key": key } },
-    );
+    const result = await send(key);
     clear();
-    return run;
+    return result;
   }
 
-  return { pending: Boolean(pendingKey), needsConfirmation, submit, clear };
+  function submit(request: LaunchPipelineRequest, files: File[]) {
+    return withKey(false, (key) =>
+      launchPipeline(
+        { launch: JSON.stringify(request), files },
+        { headers: { "Idempotency-Key": key } },
+      ),
+    );
+  }
+
+  function submitCase(request: CreateCaseRequest, files: File[]) {
+    return withKey(true, (key) => createCaseWithFiles(request, files, key));
+  }
+
+  return { pending: Boolean(pendingKey), pendingStandalone, submit, submitCase, clear };
 }
 
 export function LaunchRecovery({ onSeparate }: Readonly<{ onSeparate: () => void }>) {

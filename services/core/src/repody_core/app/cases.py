@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from asyncio import CancelledError
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -12,7 +13,14 @@ from repody_common.entitlements import LicenseStatus
 from repody_common.ids import new_id
 from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
 from repody_core.app.ports import CaseArtifactStorage, CoreStore
-from repody_core.domain.errors import ConflictError, CoreError, ForbiddenError, NotFoundError
+from repody_core.app.submissions import scoped_key, submission_identity
+from repody_core.domain.errors import (
+    CommitUnconfirmedError,
+    ConflictError,
+    CoreError,
+    ForbiddenError,
+    NotFoundError,
+)
 from repody_core.schemas.audit import PlatformSummaryResponse
 from repody_core.schemas.cases import (
     ArtifactCreate,
@@ -46,9 +54,13 @@ async def _cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys:
 
 
 async def _store_source_uploads(
-    storage: CaseArtifactStorage, case_id: str, uploads: tuple[SourceUpload, ...]
+    storage: CaseArtifactStorage | None, case_id: str, uploads: tuple[SourceUpload, ...]
 ) -> tuple[list[ArtifactCreate], list[str]]:
     """Return verified artifact metadata and uploaded keys, cleaning up on write error."""
+    if not uploads:
+        return [], []
+    if storage is None:
+        raise RuntimeError("Source document storage is not configured.")
     artifacts: list[ArtifactCreate] = []
     stored: list[str] = []
     try:
@@ -56,8 +68,9 @@ async def _store_source_uploads(
             raw_name = upload.file_name.replace("\\", "/").rsplit("/", 1)[-1]
             safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name).strip(".")[:120] or "source"
             key = f"cases/{case_id}/{index}/{safe_name}"
-            bucket = await storage.put(key, upload.data, upload.mime_type)
+            # A failed PUT may have written the object before losing its response.
             stored.append(key)
+            bucket = await storage.put(key, upload.data, upload.mime_type)
             artifacts.append(
                 ArtifactCreate(
                     storage_key=key,
@@ -67,7 +80,7 @@ async def _store_source_uploads(
                     byte_size=len(upload.data),
                 )
             )
-    except Exception:
+    except (Exception, CancelledError):
         await _cleanup_stored_keys(storage, case_id, stored)
         raise
     return artifacts, stored
@@ -79,6 +92,7 @@ async def create_case(
     actor_sub: str,
     account_id: str | None,
     request: CreateCaseRequest,
+    idempotency_key: str | None = None,
     uploads: tuple[SourceUpload, ...] = (),
     storage: CaseArtifactStorage | None = None,
     is_platform_admin: bool = False,
@@ -88,32 +102,46 @@ async def create_case(
     """Create a case with optional artifacts, JSON payload, or both."""
     if not is_platform_admin and request.artifacts:
         raise ForbiddenError("Upload case documents to attach them to a client case.")
+    account = request.account_id if is_platform_admin else account_id
+    submission = None
+    if idempotency_key:
+        submission = submission_identity(
+            scoped_key("case", account, actor_sub, idempotency_key),
+            uploads,
+            case=request.model_dump(mode="json", exclude={"account_id"}),
+        )
+    if submission is not None:
+        existing = await store.find_case_submission(
+            account=account, actor_sub=actor_sub, submission=submission
+        )
+        if existing is not None:
+            return existing
     case_id = new_id("case")
-    artifacts = list(request.artifacts)
-    uploaded_keys: list[str] = []
-    if uploads:
-        if storage is None:
-            raise RuntimeError("Source document storage is not configured.")
-        uploaded_artifacts, uploaded_keys = await _store_source_uploads(storage, case_id, uploads)
-        artifacts.extend(uploaded_artifacts)
+    uploaded_artifacts, uploaded_keys = await _store_source_uploads(storage, case_id, uploads)
     scoped_request = request.model_copy(
         update={
-            "account_id": request.account_id if is_platform_admin else account_id,
-            "artifacts": artifacts,
+            "account_id": account,
+            "artifacts": [*request.artifacts, *uploaded_artifacts],
         }
     )
     try:
-        return await store.create_case(
+        result = await store.create_case(
             case_id=case_id,
             actor_sub=actor_sub,
             request=scoped_request,
+            submission=submission,
             commit=commit,
             record_audit=record_audit,
         )
+    except CommitUnconfirmedError:
+        raise
     except Exception:
         if storage is not None and uploaded_keys:
             await _cleanup_stored_keys(storage, case_id, uploaded_keys)
         raise
+    if result.id != case_id and storage is not None:
+        await _cleanup_stored_keys(storage, case_id, uploaded_keys)
+    return result
 
 
 async def cleanup_source_uploads(storage: CaseArtifactStorage, case: CaseResponse) -> None:
