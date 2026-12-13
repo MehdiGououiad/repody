@@ -210,6 +210,28 @@ export function NewPipelineDrawer({
 
   const activeStages = stageSteps.filter((step) => step.enabled);
 
+  function workflowHint() {
+    if (publishedQuery.isError || (chosen && versionQuery.isError)) {
+      return t("workflowsOfflineHint");
+    }
+    if (publishedQuery.isPending || (chosen && versionQuery.isPending)) {
+      return t("loadingWorkflows");
+    }
+    if (workflowKey && !chosen) return t("workflowChanged");
+    if (workflows.length) return t("idpWorkflowHint");
+    return (
+      <span className="flex items-center gap-1.5">
+        <span>{t("noWorkflowsHint")}</span>
+        <Link
+          href="/workflows/new"
+          className="font-medium text-accent-ink underline-offset-2 hover:underline"
+        >
+          {t("createWorkflowLink")}
+        </Link>
+      </span>
+    );
+  }
+
   function handleJsonChange(next: string) {
     setRawJson(next);
     setJsonDirty(true);
@@ -511,29 +533,7 @@ export function NewPipelineDrawer({
                       ))}
                     </SelectContent>
                   </Select>
-                  <FieldDescription>
-                    {publishedQuery.isError ||
-                    (publishedVersion !== null && versionQuery.isError) ? (
-                      t("workflowsOfflineHint")
-                    ) : publishedQuery.isPending ||
-                      (publishedVersion !== null && versionQuery.isPending) ? (
-                      t("loadingWorkflows")
-                    ) : workflowKey && !chosen ? (
-                      t("workflowChanged")
-                    ) : workflows.length === 0 ? (
-                      <span className="flex items-center gap-1.5">
-                        <span>{t("noWorkflowsHint")}</span>
-                        <Link
-                          href="/workflows/new"
-                          className="font-medium text-accent-ink underline-offset-2 hover:underline"
-                        >
-                          {t("createWorkflowLink")}
-                        </Link>
-                      </span>
-                    ) : (
-                      t("idpWorkflowHint")
-                    )}
-                  </FieldDescription>
+                  <FieldDescription>{workflowHint()}</FieldDescription>
                 </Field>
                 {templates.length
                   ? uploads.map(({ id, file }, index) => (
