@@ -12,7 +12,7 @@ hatchet = ["hatchet-sdk>=2.0.2,<3"]
 keycloak-admin = ["httpx>=0.28.1", "structlog>=26.1.0"]
 observability = ["structlog>=26.1.0", "sentry-sdk>=3.0.2,<4"]
 otel = [
-  "hatchet-sdk[otel]>=2.0.2,<3",
+  "hatchet-sdk[otel]>=2.0.3,<3",
   "opentelemetry-distro>=0.66b2",
   "opentelemetry-exporter-otlp-proto-http>=1.45.2",
   "opentelemetry-instrumentation-fastapi>=0.66b2",
