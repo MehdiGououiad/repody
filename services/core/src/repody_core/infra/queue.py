@@ -40,7 +40,8 @@ class HatchetEventPublisher:
 
     async def publish_approval_decision(self, event: FourEyesApprovalEvent) -> None:
         if not get_settings().hatchet_enabled:
-            return
+            # The caller acknowledges the outbox entry only on successful return.
+            raise RuntimeError("Hatchet decision delivery is disabled.")
         await hatchet().events.aio_push(
             event_key=APPROVAL_DECIDED_EVENT,
             payload=event.model_dump(mode="json"),

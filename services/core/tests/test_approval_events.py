@@ -1,7 +1,17 @@
 """Every Checker decision's Hatchet event is pushed, even when the first push fails."""
 
+import asyncio
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from hatchet_sdk import Context
+
 from repody_common.contracts import CaseRef, FourEyesApprovalEvent, FourEyesDecision
+from repody_core import worker
 from repody_core.app import approvals, cases
+from repody_core.app.ports import EventPublisher
+from repody_core.infra import queue
+from repody_core.infra.repos.approvals import ApprovalsRepo
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.schemas.approvals import (
     CheckerDecisionRequest,
@@ -24,7 +34,7 @@ class _Publisher:
 
 
 async def _decided(
-    store: SqlCoreStore, publisher: _Publisher, decision: FourEyesDecision = "approved"
+    store: SqlCoreStore, publisher: EventPublisher, decision: FourEyesDecision = "approved"
 ) -> str:
     case = await cases.create_case(
         store, actor_sub="maker", account_id=None, request=CreateCaseRequest()
@@ -51,6 +61,88 @@ async def _decided(
         request=CheckerDecisionRequest(decision=decision),
     )
     return task.id
+
+
+async def test_disabled_publisher_leaves_decision_for_recovery(
+    core_store: SqlCoreStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = MagicMock(hatchet_enabled=False)
+    monkeypatch.setattr(queue, "get_settings", lambda: settings)
+    monkeypatch.setattr(worker, "get_settings", lambda: settings)
+    client = MagicMock()
+    client.events.aio_push = AsyncMock()
+    monkeypatch.setattr(queue, "hatchet", lambda: client)
+    approval_id = await _decided(core_store, queue.HatchetEventPublisher())
+    await worker.recover_dispatches(None, MagicMock(spec=Context))
+    client.events.aio_push.assert_not_awaited()
+    [pending] = await core_store.pending_decision_events(10)
+    assert pending.approval_id == approval_id
+
+    settings.hatchet_enabled = True
+    await worker.recover_dispatches(None, MagicMock(spec=Context))
+    client.events.aio_push.assert_awaited_once_with(
+        event_key=queue.APPROVAL_DECIDED_EVENT,
+        scope=approval_id,
+        payload=pending.model_dump(mode="json"),
+    )
+    assert await core_store.pending_decision_events(10) == []
+
+
+async def test_lost_acknowledgement_redelivers_the_committed_decision(
+    core_store: SqlCoreStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _decided(core_store, _Publisher(fail=True))
+    [event] = await core_store.pending_decision_events(10)
+    publisher = _Publisher(fail=False)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            ApprovalsRepo, "mark_decision_event_pushed", AsyncMock(side_effect=ConnectionError)
+        )
+        await worker._deliver_decision(publisher, event)
+
+    await worker._recover_decisions(publisher)
+    assert publisher.pushed == [event, event]
+    assert await core_store.pending_decision_events(10) == []
+
+
+async def test_slow_decision_does_not_block_dispatch_and_cancellation_keeps_it_pending(
+    core_store: SqlCoreStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    approval_id = await _decided(core_store, _Publisher(fail=True))
+    [event] = await core_store.pending_decision_events(10)
+    await core_store.create_pipeline_run(
+        pipeline_id="queued",
+        case_id=event.case_id,
+        stages=[],
+        actor_sub="maker",
+        account_id=None,
+        credit_holds={},
+        dispatch_input=PipelineTaskInput(
+            pipeline_run_id="queued", case=CaseRef(case_id=event.case_id)
+        ),
+    )
+    started = asyncio.Event()
+    dispatched = asyncio.Event()
+
+    async def slow_push(_event: FourEyesApprovalEvent) -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    async def dispatch(item: PipelineTaskInput) -> None:
+        assert item.pipeline_run_id == "queued"
+        await started.wait()
+        dispatched.set()
+
+    gateway = MagicMock(publish_approval_decision=slow_push, dispatch_pipeline=dispatch)
+    monkeypatch.setattr(worker, "HatchetEventPublisher", lambda: gateway)
+    monkeypatch.setattr(worker, "get_settings", lambda: MagicMock(hatchet_enabled=True))
+    async with asyncio.TaskGroup() as group:
+        task = group.create_task(worker.recover_dispatches(None, MagicMock(spec=Context)))
+        await asyncio.wait_for(dispatched.wait(), timeout=3)
+        task.cancel()
+    assert task.cancelled()
+    [pending] = await core_store.pending_decision_events(10)
+    assert pending.approval_id == approval_id
 
 
 async def test_a_pushed_decision_leaves_nothing_pending(core_store: SqlCoreStore) -> None:
