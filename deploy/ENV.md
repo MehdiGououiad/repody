@@ -71,7 +71,7 @@ Stateless Hatchet worker (`pool=idp`: zero database credentials, zero HTTP API).
 | `IDP_INFERENCE_TIMEOUT_SECONDS`     | `180`                                 | Per model call timeout (`600` on VPS); must fit within `IDP_RUN_TIMEOUT_MINUTES`                                 |
 | `IDP_INFERENCE_CONCURRENCY`         | `2`                                   | Model calls in flight per worker process (`4` on VPS, matching Modal `MAX_INPUTS`)                               |
 | `IDP_SECOND_READ`                   | `images`                              | Re-read at half resolution to catch misreads: `images` (photos/scans, default), `all` (every document), or `off` |
-| `IDP_INFERENCE_CONTEXT_TOKENS`      | unset                                 | Model context length (`131072` on Modal) for upfront token budget checks                                         |
+| `IDP_INFERENCE_CONTEXT_TOKENS`      | `32768` local / `131072` VPS          | Model context length (`LLAMACPP_CONTEXT` locally, `131072` on Modal) for upfront token budget checks             |
 | `IDP_MAX_PAGES_PER_DOCUMENT`        | `99`                                  | Max pages sent per document (match vLLM `--limit-mm-per-prompt`)                                                 |
 | `IDP_MAX_OUTPUT_TOKENS`             | `16384`                               | Max model completion tokens                                                                                      |
 | `IDP_WORKER_CONCURRENCY`            | `4`                                   | Hatchet worker slots per IDP process                                                                             |

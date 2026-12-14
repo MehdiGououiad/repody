@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import threading
+import tracemalloc
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -257,3 +258,115 @@ async def test_check_task_is_cancelled_and_awaited_when_first_read_fails(
 
     assert exc_info.value.non_retryable is True
     assert check_cancelled.is_set()
+
+
+async def test_bounded_concurrent_multipage_extractions_keep_memory_and_encoded_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    doc = DocumentDef(
+        id="inv",
+        document_type="Invoice",
+        schema=[SchemaField(name="total", template_type="number")],
+    )
+    settings = get_settings()
+    monkeypatch.setattr(settings, "second_read", "all")
+    monkeypatch.setattr(settings, "inference_context_tokens", 131_072)
+
+    encoded_sizes: list[int] = []
+
+    async def fake_chat(req: dict[str, Any]) -> inference_client.Reply:
+        content = req["messages"][-1]["content"]
+        encoded_sizes.append(sum(len(part["image_url"]["url"]) for part in content))
+        await asyncio.sleep(0.01)
+        return inference_client.Reply(text='{"total": 42.0}', truncated=False)
+
+    monkeypatch.setattr(inference_client, "chat", fake_chat)
+    pdf = _pdf_bytes(pages=2)
+
+    tracemalloc.start()
+    try:
+        results = await asyncio.gather(*(pipeline.extract(doc, pdf) for _ in range(4)))
+        _, peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert len(results) == 4
+    assert len(encoded_sizes) == 8
+    assert all(size <= render.MAX_ENCODED_BYTES for size in encoded_sizes)
+    # Four slots with two reads each must stay well below the 192 MiB image-URL ceiling.
+    assert peak_bytes < 192 * 1024 * 1024
+    assert all(meta.second_read == "agreed" and meta.pages_sent == 2 for _, meta in results)
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    [
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtruncated",
+        b"\xff\xd8\xff\xe0\x00\x10JFIFtruncated",
+        b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\n%%EOF",
+    ],
+)
+async def test_malformed_and_oversize_images_fail_or_clamp_within_bounds(
+    monkeypatch: pytest.MonkeyPatch, corrupt: bytes
+) -> None:
+    doc = DocumentDef(id="md", document_type="Doc", markdown_extraction=True)
+    chat = AsyncMock()
+    monkeypatch.setattr(inference_client, "chat", chat)
+
+    with pytest.raises(UnreadableDocumentError):
+        await pipeline.extract(doc, corrupt)
+    chat.assert_not_awaited()
+
+    # Decompression bomb guard refuses oversized images before decoding or model calls.
+    bomb_png = _png_bytes((200, 100))
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 2_000)
+    assert render.inspect(io.BytesIO(bomb_png), max_pages=1) is None
+    with pytest.raises(UnreadableDocumentError, match="could not be opened"):
+        await pipeline.extract(doc, bomb_png)
+    chat.assert_not_awaited()
+
+
+def test_oversize_dimension_image_clamps_within_render_limits() -> None:
+    buf = io.BytesIO()
+    Image.new("RGB", (9000, 100), "white").save(buf, format="PNG")
+    with render.open_image(buf.getvalue()) as upright:
+        assert max(upright.size) <= render.MAX_RENDER_DIM
+        assert upright.width * upright.height <= render.MAX_RENDER_PIXELS
+        with render.model_image(upright) as resized:
+            assert max(resized.size) <= render.MAX_RENDER_DIM
+            assert resized.width * resized.height <= render.MAX_RENDER_PIXELS
+
+
+async def test_extract_cancellation_mid_render_skips_model_and_preserves_render_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    real_image_part = render.image_part
+
+    def slow_first_page(image: Image.Image, *, remaining: int) -> dict[str, Any]:
+        if not entered.is_set():
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError
+        return real_image_part(image, remaining=remaining)
+
+    monkeypatch.setattr(render, "image_part", slow_first_page)
+    chat = AsyncMock(return_value=inference_client.Reply(text="# ok", truncated=False))
+    monkeypatch.setattr(inference_client, "chat", chat)
+    doc = DocumentDef(id="md", document_type="Doc", markdown_extraction=True)
+    pdf = _pdf_bytes(pages=3)
+
+    cancelled_task = asyncio.create_task(pipeline.extract(doc, pdf))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        cancelled_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled_task
+    finally:
+        release.set()
+
+    chat.assert_not_awaited()
+    _, meta = await asyncio.wait_for(pipeline.extract(doc, _pdf_bytes(pages=1)), timeout=10)
+    assert meta.pages_sent == 1
+    chat.assert_awaited_once()
