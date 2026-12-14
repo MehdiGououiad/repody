@@ -246,6 +246,10 @@ class PipelineStageResult(Base):
     severity: Mapped[FraudSeverity | None] = mapped_column(String(16), nullable=True)
     requires_four_eyes: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     output: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    # Only the finalization child needs the extracted fields on redelivery.
+    idp_handoff: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), deferred=True, deferred_raiseload=True
+    )
     created_at: Mapped[CreatedAt]
 
     pipeline_run: Mapped[PipelineRun] = relationship(back_populates="stage_results")

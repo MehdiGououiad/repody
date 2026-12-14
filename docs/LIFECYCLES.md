@@ -53,6 +53,11 @@ stateDiagram-v2
   Keep these objects available through retries and replay. Older callers use inline results.
 - Each stage's outcome is persisted in `pipeline_stage_results`
   (`services/core/src/repody_core/infra/models.py`).
+- Core commits the IDP decision and any fields needed by later stages with the stage receipt,
+  artifact references and page debit. A redelivered finalizer returns that private handoff
+  without reading storage or evaluating rules again. Concurrent attempts use the first committed
+  result. Public stage responses omit the handoff, which expires with the stage. If a receipt
+  predates migration 0024, replay stops because the original handoff cannot be verified.
 - After IDP inference, the storage SDK retries report writes. If the write still raises,
   IDP reads the content-addressed object once with a byte limit and accepts an exact match.
   Otherwise it raises a non-retryable `ReportWriteError` so Hatchet cannot repeat paid

@@ -12,9 +12,11 @@ from hatchet_sdk import Context, NonRetryableError
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from repody_common.contracts import (
     ArtifactRef,
+    CaseRef,
     ExtractionMeta,
     IdpDocumentExtraction,
     IdpExtractDocumentOutput,
@@ -35,6 +37,7 @@ from repody_core.app.pipelines import build_idp_stage_record
 from repody_core.app.ports import CoreStore, PipelineDispatcher
 from repody_core.infra import db
 from repody_core.infra.auth import CoreUser
+from repody_core.infra.repository import SqlCoreStore
 from repody_core.main import create_app
 from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.credits import CreditGrantRequest
@@ -42,6 +45,7 @@ from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
     IdpDocumentAssignment,
     IdpDocumentsStage,
+    PipelineTaskInput,
 )
 from repody_core.settings import get_settings
 from repody_core.worker import finalize_idp_stage_task
@@ -260,10 +264,8 @@ async def test_access_request_rate_limit_runs_before_turnstile_and_problem_json_
         assert empty_up.status_code == 422
 
 
-async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
-    core_storage: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``core.finalize_idp_stage`` runs S3/rules outside durable tasks and flags corrupt hashes."""
+@pytest.fixture
+async def idp_payload(core_storage: Any, monkeypatch: pytest.MonkeyPatch) -> FinalizeIdpStageInput:
     monkeypatch.setattr("repody_core.worker.get_case_storage", lambda: core_storage)
     raw = (
         IdpDocumentExtraction(fields={"total": 42}, meta=ExtractionMeta())
@@ -276,41 +278,105 @@ async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
         document_type="Invoice",
         schema=[SchemaField(name="total", template_type="number")],
     )
-    bad_ref = ArtifactRef(
-        artifact_id="rep-bad",
+    report = ArtifactRef(
+        artifact_id="rep-invoice",
         module="idp",
         kind="json_report",
         storage_key="idp/report.json",
         bucket=core_storage.bucket,
-        sha256="0" * 64,  # wrong hash!
+        sha256=hashlib.sha256(raw).hexdigest(),
         mime_type="application/json",
         byte_size=len(raw),
         source_artifact_id="art-src",
     )
-    payload = FinalizeIdpStageInput(
+    return FinalizeIdpStageInput(
         pipeline_id="pipe-1",
         case_id="case-1",
-        account_id=None,
+        account_id="client-atlas",
         stage_index=0,
         stage=IdpDocumentsStage(
             documents=[IdpDocumentAssignment(artifact_id="art-src", template=template)]
         ),
         extraction_results=[
-            IdpExtractDocumentOutput(report=bad_ref, pages_processed=1, requires_review=False)
+            IdpExtractDocumentOutput(report=report, pages_processed=1, requires_review=False)
         ],
         carry_fields=True,
     )
-    with pytest.raises(NonRetryableError, match="does not match"):
-        await finalize_idp_stage_task(payload, TASK_CONTEXT)
 
-    good_ref = bad_ref.model_copy(update={"sha256": hashlib.sha256(raw).hexdigest()})
-    ok_payload = payload.model_copy(
-        update={
-            "extraction_results": [
-                IdpExtractDocumentOutput(report=good_ref, pages_processed=1, requires_review=False)
-            ]
-        }
+
+@pytest.mark.usefixtures("db_session")
+async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
+    core_storage: Any, idp_payload: FinalizeIdpStageInput
+) -> None:
+    await core_storage.put("idp/report.json", b"{}", "application/json")
+    with pytest.raises(NonRetryableError, match="does not match"):
+        await finalize_idp_stage_task(idp_payload, TASK_CONTEXT)
+
+
+async def test_idp_redelivery_returns_committed_fields_and_debit(
+    core_store: SqlCoreStore,
+    core_storage: Any,
+    idp_payload: FinalizeIdpStageInput,
+    owner_session: AsyncSession,
+) -> None:
+    payload = idp_payload
+    account = payload.account_id
+    await core_store.create_case(
+        case_id=payload.case_id, actor_sub="maker", request=CreateCaseRequest(account_id=account)
     )
-    _record, summary = await build_idp_stage_record(ok_payload, storage=core_storage)
-    assert summary.status == "passed"
-    assert summary.extracted_data == {"invoice_1": {"total": 42}}
+    await core_store.create_pipeline_run(
+        pipeline_id=payload.pipeline_id,
+        case_id=payload.case_id,
+        stages=[payload.stage.model_dump(mode="json")],
+        actor_sub="maker",
+        account_id=account,
+        dispatch_input=PipelineTaskInput(
+            pipeline_run_id=payload.pipeline_id,
+            case=CaseRef(case_id=payload.case_id, account_id=account),
+            stages=[payload.stage],
+        ),
+    )
+    record, _ = await build_idp_stage_record(payload, storage=core_storage)
+    first = await finalize_idp_stage_task(payload, TASK_CONTEXT)
+    assert first.status == "passed"
+    assert first.extracted_data == {"invoice_1": {"total": 42}}
+
+    # A competing finalizer already read the report and reached a different decision.
+    changed = {"status": "warning", "requires_four_eyes": True}
+    assert (
+        await core_store.pipelines.record_idp_stage(
+            record.model_copy(update={**changed, "metered_pages": 9}),
+            first.model_copy(update={**changed, "extracted_data": {"other": {}}}),
+        )
+        == first
+    )
+
+    # The first acknowledgement was lost. Storage is no longer available.
+    core_storage.objects.clear()
+    assert await finalize_idp_stage_task(payload, TASK_CONTEXT) == first
+    other_case = payload.model_copy(update={"case_id": "other"})
+    with pytest.raises(NonRetryableError, match="another case"):
+        await finalize_idp_stage_task(other_case, TASK_CONTEXT)
+
+    run = await core_store.get_pipeline_run(payload.pipeline_id, account=account)
+    assert run is not None
+    [receipt] = run.stage_results
+    assert receipt.status == first.status
+    assert "idp_handoff" not in receipt.model_dump()
+    assert "extracted_data" not in receipt.output
+    case = await core_store.get_case(payload.case_id, account=account)
+    assert case is not None
+    assert [item.id for item in case.artifacts] == first.generated_artifact_ids
+    [usage] = await core_store.list_credit_usage(
+        account_id=account, include_all=False, limit=25, offset=0
+    )
+    assert (usage.pages_charged, usage.extraction_stages) == (1, 1)
+
+    # A receipt written before the migration cannot prove the original fields.
+    await owner_session.execute(
+        text("UPDATE pipeline_stage_results SET idp_handoff = NULL WHERE pipeline_run_id = :id"),
+        {"id": payload.pipeline_id},
+    )
+    await owner_session.commit()
+    with pytest.raises(NonRetryableError, match="handoff is unavailable"):
+        await finalize_idp_stage_task(payload, TASK_CONTEXT)
