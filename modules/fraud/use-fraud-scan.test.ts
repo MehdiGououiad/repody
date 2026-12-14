@@ -65,3 +65,17 @@ it("stops polling when the job ends or after 5 minutes", () => {
   expect(fraudScanPollInterval(state("failed", 2, 1_000), 0)).toBe(false);
   expect(fraudScanPollInterval(state("queued", 40, 300_000), 0)).toBe(false);
 });
+
+it("stops polling denied jobs but keeps recovering temporary outages", () => {
+  const running = state("running", 1, 1000);
+  for (const status of [401, 402, 403, 404]) {
+    expect(fraudScanPollInterval({ ...running, error: new ApiError("Denied", status) }, 0)).toBe(
+      false,
+    );
+  }
+  for (const status of [429, 503]) {
+    expect(fraudScanPollInterval({ ...running, error: new ApiError("Busy", status) }, 0)).toBe(
+      2000,
+    );
+  }
+});

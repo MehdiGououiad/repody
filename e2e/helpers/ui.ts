@@ -86,17 +86,22 @@ export async function openBuilder(page: Page, id: string) {
 }
 
 // Chromium sends the real multipart bytes. Only the application misses the successful response.
-export async function loseNextResponse(page: Page, pathname: string) {
-  await page.evaluate((target) => {
-    const send = window.fetch;
-    window.fetch = async (input, init) => {
-      const response = await send.call(window, input, init);
-      if (new URL(response.url).pathname === target && response.ok) {
-        window.fetch = send;
-        await response.arrayBuffer();
-        throw new TypeError("Simulated lost submission response");
-      }
-      return response;
-    };
-  }, pathname);
+export async function loseNextResponse(page: Page, pathname: string, count = 1) {
+  await page.evaluate(
+    ({ target, count }) => {
+      let remaining = count;
+      const send = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await send.call(window, input, init);
+        if (new URL(response.url).pathname === target && response.ok) {
+          remaining -= 1;
+          if (remaining === 0) window.fetch = send;
+          await response.arrayBuffer();
+          throw new TypeError("Simulated lost submission response");
+        }
+        return response;
+      };
+    },
+    { target: pathname, count },
+  );
 }

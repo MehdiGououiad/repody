@@ -1,6 +1,8 @@
 "use client";
 
 import { mutationOptions, type QueryState, useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useSubmissionIntent } from "@/lib/hooks/use-submission-intent";
 import { ApiError } from "@/lib/api/api-error";
 import {
   getGetFraudScanJobQueryOptions,
@@ -43,6 +45,7 @@ export function fraudScanPollInterval(
   state: QueryState<FraudScanJobResponse, unknown>,
   submittedAt: number,
 ): number | false {
+  if (state.error && !isTransient(state.error)) return false;
   if (!isActive(state.data) || waitedTooLong(state, submittedAt)) return false;
   return Math.min(1_000 * 2 ** state.dataUpdateCount, MAX_POLL_MS);
 }
@@ -51,14 +54,16 @@ export function fraudScanPollInterval(
  * A Fraud Shield scan: the upload (`POST /v1/fraud/scans`), then its job, polled with TanStack
  * Query's `refetchInterval` until it ends. `analysisId` is set once the report exists.
  */
-export function useFraudScan() {
-  const submit = useMutation(fraudScanMutationOptions);
+export function useFraudScan(open: boolean) {
+  const intent = useSubmissionIntent("repody.pendingFraudScan");
+  const [reconnectedAt, setReconnectedAt] = useState(0);
+  const submit = useMutation({ ...fraudScanMutationOptions, onSuccess: intent.clear });
   const jobId = submit.data?.id ?? "";
-  const submittedAt = submit.submittedAt;
+  const submittedAt = Math.max(submit.submittedAt, reconnectedAt);
 
   const job = useQuery({
     ...getGetFraudScanJobQueryOptions(jobId),
-    enabled: jobId !== "",
+    enabled: open && jobId !== "",
     initialData: submit.data,
     initialDataUpdatedAt: submittedAt,
     staleTime: 0,
@@ -80,9 +85,26 @@ export function useFraudScan() {
     error = new Error(job.data?.error ?? detail);
   }
 
+  const reconnect = jobId !== "" && !ended && error !== null;
+
+  function start(body: BodySubmitFraudScan) {
+    if (reconnect) {
+      setReconnectedAt(Date.now());
+      void job.refetch();
+      return;
+    }
+    const idempotencyKey = intent.claim();
+    if (idempotencyKey) submit.mutate({ body, idempotencyKey });
+  }
+
   return {
-    start: (body: BodySubmitFraudScan) =>
-      submit.mutate({ body, idempotencyKey: crypto.randomUUID() }),
+    start,
+    reconnect,
+    pending: Boolean(intent.pendingKey) && !submit.isPending,
+    separate() {
+      intent.clear();
+      submit.reset();
+    },
     reset: submit.reset,
     running: submit.isPending || (jobId !== "" && !ended && error === null),
     analysisId,
