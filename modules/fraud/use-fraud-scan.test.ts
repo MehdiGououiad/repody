@@ -1,8 +1,13 @@
 import { afterEach, expect, it, mock } from "bun:test";
 import { MutationObserver, QueryClient, type QueryState } from "@tanstack/react-query";
-import { ApiError } from "@/lib/api/api-error";
+import { ApiError, isTransientApiError } from "@/lib/api/api-error";
 import type { FraudScanJobResponse } from "@/lib/api/generated/core/model";
-import { fraudScanMutationOptions, fraudScanPollInterval } from "./use-fraud-scan";
+import {
+  fraudScanMutationOptions,
+  fraudScanPollInterval,
+  readActiveFraudScan,
+  writeActiveFraudScan,
+} from "./use-fraud-scan";
 
 const realFetch = globalThis.fetch;
 const scansPath = "/v1/fraud/scans";
@@ -77,5 +82,45 @@ it("stops polling denied jobs but keeps recovering temporary outages", () => {
     expect(fraudScanPollInterval({ ...running, error: new ApiError("Busy", status) }, 0)).toBe(
       2000,
     );
+  }
+});
+
+it("classifies network failures, 429 and 5xx as transient API errors", () => {
+  expect(isTransientApiError(new TypeError("Failed to fetch"))).toBe(true);
+  expect(isTransientApiError(new ApiError("Busy", 429))).toBe(true);
+  expect(isTransientApiError(new ApiError("Unavailable", 503))).toBe(true);
+  expect(isTransientApiError(new ApiError("Not found", 404))).toBe(false);
+  expect(isTransientApiError(new ApiError("Forbidden", 403))).toBe(false);
+});
+
+it("persists and clears the accepted scan ID in sessionStorage", () => {
+  const store = new Map<string, string>();
+  const prevWindow = globalThis.window;
+  const prevStorage = globalThis.sessionStorage;
+  try {
+    Object.defineProperty(globalThis, "window", { value: {}, configurable: true });
+    Object.defineProperty(globalThis, "sessionStorage", {
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          store.set(key, value);
+        },
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
+      },
+      configurable: true,
+    });
+    expect(readActiveFraudScan()).toBeNull();
+    writeActiveFraudScan("scan-42");
+    expect(readActiveFraudScan()).toBe("scan-42");
+    writeActiveFraudScan(null);
+    expect(readActiveFraudScan()).toBeNull();
+  } finally {
+    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, "sessionStorage", {
+      value: prevStorage,
+      configurable: true,
+    });
   }
 });
