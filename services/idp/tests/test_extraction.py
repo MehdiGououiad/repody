@@ -363,9 +363,10 @@ async def test_a_failed_model_call_stops_the_reading(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(ocr, "read", read)
     monkeypatch.setattr(inference_client, "chat", refuse)
+    data = _pdf_bytes(pages=3)
     try:
         with pytest.raises(ModelRequestError) as exc_info:
-            await pipeline.extract(TOTAL, _pdf_bytes(pages=3))
+            await pipeline.extract(TOTAL, data)
     finally:
         release.set()
     assert exc_info.value.non_retryable is True
