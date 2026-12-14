@@ -1,11 +1,12 @@
 import { afterEach, expect, it, mock } from "bun:test";
 import { MutationObserver, QueryClient, type QueryState } from "@tanstack/react-query";
 import { ApiError, isTransientApiError } from "@/lib/api/api-error";
+import { coreFetch } from "@/lib/api/core-fetch";
+import { readSessionSlot } from "@/lib/hooks/use-session-storage";
 import type { FraudScanJobResponse } from "@/lib/api/generated/core/model";
 import {
   fraudScanMutationOptions,
   fraudScanPollInterval,
-  readActiveFraudScan,
   writeActiveFraudScan,
 } from "./use-fraud-scan";
 
@@ -111,11 +112,11 @@ it("persists and clears the accepted scan ID in sessionStorage", () => {
       },
       configurable: true,
     });
-    expect(readActiveFraudScan()).toBeNull();
+    expect(readSessionSlot("repody.activeFraudScan")).toBeNull();
     writeActiveFraudScan("scan-42");
-    expect(readActiveFraudScan()).toBe("scan-42");
+    expect(readSessionSlot("repody.activeFraudScan")).toBe("scan-42");
     writeActiveFraudScan(null);
-    expect(readActiveFraudScan()).toBeNull();
+    expect(readSessionSlot("repody.activeFraudScan")).toBeNull();
   } finally {
     Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
     Object.defineProperty(globalThis, "sessionStorage", {
@@ -123,4 +124,32 @@ it("persists and clears the accepted scan ID in sessionStorage", () => {
       configurable: true,
     });
   }
+});
+
+it("turns empty or truncated JSON error responses into ApiError instead of SyntaxError", async () => {
+  globalThis.fetch = mock(
+    async () =>
+      new Response("", {
+        status: 502,
+        headers: { "content-type": "application/json" },
+      }),
+  ) as unknown as typeof fetch;
+
+  await expect(coreFetch("/v1/cases")).rejects.toMatchObject({
+    name: "ApiError",
+    status: 502,
+  });
+
+  globalThis.fetch = mock(
+    async () =>
+      new Response("{truncated", {
+        status: 400,
+        headers: { "content-type": "application/problem+json" },
+      }),
+  ) as unknown as typeof fetch;
+
+  await expect(coreFetch("/v1/cases")).rejects.toMatchObject({
+    name: "ApiError",
+    status: 400,
+  });
 });

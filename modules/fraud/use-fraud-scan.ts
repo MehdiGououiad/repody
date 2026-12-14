@@ -2,10 +2,11 @@
 
 import { mutationOptions, type QueryState, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { readSessionSlot, useSessionSlot, writeSessionSlot } from "@/lib/hooks/use-session-storage";
+import { useSessionSlot, writeSessionSlot } from "@/lib/hooks/use-session-storage";
 import { useSubmissionIntent } from "@/lib/hooks/use-submission-intent";
 import { ApiError, isTransientApiError } from "@/lib/api/api-error";
 import {
+  getFraudScanJob,
   getGetFraudScanJobQueryOptions,
   submitFraudScan,
 } from "@/lib/api/generated/core/fraud/fraud";
@@ -17,10 +18,6 @@ const MAX_POLL_MS = 5_000;
 const ACTIVE_SCAN_SLOT = "repody.activeFraudScan";
 
 /** Keep only the opaque accepted scan ID so the tab can resume polling after reload. */
-export function readActiveFraudScan(): string | null {
-  return readSessionSlot(ACTIVE_SCAN_SLOT);
-}
-
 export function writeActiveFraudScan(jobId: string | null): void {
   writeSessionSlot(ACTIVE_SCAN_SLOT, jobId);
 }
@@ -62,42 +59,59 @@ export function fraudScanPollInterval(
 export function useFraudScan(open: boolean) {
   const intent = useSubmissionIntent("repody.pendingFraudScan");
   const savedJobId = useSessionSlot(ACTIVE_SCAN_SLOT);
-  const [trackingSince, setTrackingSince] = useState(() => Date.now());
+  const [tracking, setTracking] = useState<{ jobId: string | null; since: number }>({
+    jobId: null,
+    since: 0,
+  });
   const submit = useMutation({
     ...fraudScanMutationOptions,
     onSuccess: (data) => {
       intent.clear();
-      setTrackingSince(Date.now());
+      setTracking({ jobId: data.id, since: Date.now() });
       writeActiveFraudScan(!data.analysis_id && isActive(data) ? data.id : null);
+    },
+    onError: (err) => {
+      if (!isTransientApiError(err)) intent.clear();
     },
   });
   const jobId = submit.data?.id ?? savedJobId ?? "";
   const restored = !submit.data && Boolean(savedJobId);
+  const trackingSince = tracking.jobId === jobId ? tracking.since : 0;
   const submittedAt = Math.max(submit.submittedAt, trackingSince);
 
   const job = useQuery({
     ...getGetFraudScanJobQueryOptions(jobId),
+    queryFn: async ({ signal }) => {
+      const data = await getFraudScanJob(jobId, { signal });
+      setTracking((current) =>
+        current.jobId === jobId && current.since > 0 ? current : { jobId, since: Date.now() },
+      );
+      return data;
+    },
     enabled: open && jobId !== "",
     initialData: submit.data,
     initialDataUpdatedAt: submit.data ? submittedAt : undefined,
     staleTime: 0,
     refetchOnReconnect: "always",
     retry: (failures, error) => failures < 3 && isTransientApiError(error),
-    refetchInterval: (query) => fraudScanPollInterval(query.state, submittedAt),
+    refetchInterval: (query) =>
+      submittedAt > 0 ? fraudScanPollInterval(query.state, submittedAt) : 1_000,
   });
-
-  useEffect(() => {
-    if (open && restored && job.isError && !isTransientApiError(job.error)) {
-      writeActiveFraudScan(null);
-    }
-  }, [open, restored, job.isError, job.error]);
 
   const ended = !isActive(job.data);
   const analysisId = job.data?.analysis_id ?? null;
 
+  useEffect(() => {
+    if (!open || !restored) return;
+    const permanentError = job.isError && !isTransientApiError(job.error);
+    if (permanentError || (ended && !analysisId)) {
+      writeActiveFraudScan(null);
+    }
+  }, [open, restored, job.isError, job.error, ended, analysisId]);
+
   let error: Error | null = submit.error;
   if (!error && job.isError && !isTransientApiError(job.error)) error = job.error;
-  if (!error && !ended && waitedTooLong(job, submittedAt)) {
+  if (!error && !ended && submittedAt > 0 && waitedTooLong(job, submittedAt)) {
     error = new Error("The scan status could not be confirmed.");
   }
   if (!error && ended && !analysisId) {
@@ -110,7 +124,7 @@ export function useFraudScan(open: boolean) {
 
   function start(body: BodySubmitFraudScan) {
     if (reconnect) {
-      setTrackingSince(Date.now());
+      setTracking({ jobId, since: Date.now() });
       void job.refetch();
       return;
     }

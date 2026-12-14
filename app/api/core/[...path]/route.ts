@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 type TokenResult = Awaited<ReturnType<typeof accessToken>>;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const ALLOWED_FETCH_SITES = new Set(["same-origin", "same-site", "none"]);
+const ALLOWED_FETCH_SITES = new Set(["same-origin"]);
 const ALLOWED_REQUEST_HEADERS = new Set([
   "accept",
   "accept-language",
@@ -57,8 +57,8 @@ function isCrossSiteMutation(request: NextRequest): boolean {
     return true;
   }
   if (origin) {
-    const appOrigin = configuredAppOrigin();
-    return origin !== request.nextUrl.origin && origin !== appOrigin;
+    const expectedOrigin = configuredAppOrigin() ?? request.nextUrl.origin;
+    return origin !== expectedOrigin;
   }
   // Require at least one browser same-origin signal on authenticated mutations.
   return !fetchSite;

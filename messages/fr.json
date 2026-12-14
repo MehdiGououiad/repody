@@ -542,7 +542,6 @@
     },
     "health": {
       "operational": "Opérationnel",
-      "degraded": "Dégradé",
       "offline": "Hors ligne",
       "triggerAria": "État des services : {state}",
       "title": "État des services",

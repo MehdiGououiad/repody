@@ -15,19 +15,27 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** Read a tab-scoped value from sessionStorage (null during SSR). */
+/** Read a tab-scoped value from sessionStorage (null during SSR or when storage is blocked). */
 export function readSessionSlot(slot: string): string | null {
   if (typeof window === "undefined") return null;
-  return sessionStorage.getItem(slot);
+  try {
+    return sessionStorage.getItem(slot);
+  } catch {
+    return null;
+  }
 }
 
 /** Persist or clear a tab-scoped value in sessionStorage and notify subscribers. */
 export function writeSessionSlot(slot: string, value: string | null): void {
   if (typeof window === "undefined") return;
-  if (value) {
-    sessionStorage.setItem(slot, value);
-  } else {
-    sessionStorage.removeItem(slot);
+  try {
+    if (value) {
+      sessionStorage.setItem(slot, value);
+    } else {
+      sessionStorage.removeItem(slot);
+    }
+  } catch {
+    // Blocked or full browser storage degrades cleanly without crashing rendering.
   }
   notify();
 }

@@ -25,7 +25,7 @@ import type {
   TemporaryPassword,
 } from "@/lib/types";
 
-export type { AccessRequest, AdminEvent, ClientRole, ClientUser, TemporaryPassword };
+export type { AccessRequest, ClientRole, ClientUser, TemporaryPassword };
 
 /** Prefix of every admin query key, so one invalidation refreshes the whole admin area. */
 export const ADMIN_QUERY = "core-admin";
