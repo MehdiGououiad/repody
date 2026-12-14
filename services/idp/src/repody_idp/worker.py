@@ -20,7 +20,7 @@ from repody_common.contracts import (
     IdpExtractDocumentOutput,
 )
 from repody_common.fairness import account_group, per_account_concurrency
-from repody_common.observability import setup_observability
+from repody_common.observability import bind_log_context, setup_observability
 from repody_common.storage import (
     ObjectAccessDeniedError,
     ObjectBucketNotAllowedError,
@@ -115,9 +115,14 @@ def build_idp_workflow(
         rate_limits=_idp_rate_limits(settings),
     )
     async def extract_document(
-        input: IdpExtractDocumentInput, _ctx: Context
+        input: IdpExtractDocumentInput, ctx: Context
     ) -> IdpExtractDocumentOutput:
-        return await _run_extraction(input)
+        with bind_log_context(
+            account_id=input.account_id,
+            artifact_id=input.source.artifact_id,
+            workflow_run_id=getattr(ctx, "workflow_run_id", None),
+        ):
+            return await _run_extraction(input)
 
     return extract_document
 

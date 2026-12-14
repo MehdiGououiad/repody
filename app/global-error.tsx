@@ -27,7 +27,7 @@ export default function GlobalError({
   retry: () => void;
 }) {
   useEffect(() => {
-    reportClientError(error);
+    reportClientError(error, error.digest ? { digest: error.digest } : undefined);
   }, [error]);
   const french = useHydrated() && navigator.language.toLowerCase().startsWith("fr");
   const t = french ? MESSAGES.fr : MESSAGES.en;

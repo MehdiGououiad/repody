@@ -761,23 +761,98 @@ configs:
         matches       = "COM_DOCKER_COMPOSE_PROJECT=${COMPOSE_PROJECT_NAME:-repody}"
         relabel_rules = loki.relabel.journal.rules
         labels        = {environment = "${DEPLOYMENT_ENVIRONMENT:-production}"}
-        forward_to    = [loki.process.json.receiver]
+        forward_to    = [loki.process.stack.receiver]
       }
-      loki.process "json" {
+      loki.process "stack" {
+        // Drop high-volume self-noise before parsing: Loki query metrics (info) and Bugsink health probes.
+        stage.match {
+          selector = "{service=\"loki\"}"
+          stage.drop {
+            expression          = "(?:^|\\s)level=info\\b"
+            drop_counter_reason = "loki_self_info"
+          }
+        }
+        stage.match {
+          selector = "{service=\"bugsink\"}"
+          stage.drop {
+            expression          = "\"GET /health/ready HTTP/1\\.[01]\" 200"
+            drop_counter_reason = "bugsink_healthcheck"
+          }
+        }
+        // JSON services (core-api, core-worker, idp-worker, fraud-worker, core-migrate, web).
         stage.json {
           expressions = {
-            level    = "level",
-            trace_id = "trace_id",
+            level           = "level",
+            logger          = "logger",
+            trace_id        = "trace_id",
+            request_id      = "request_id",
+            pipeline_id     = "pipeline_id",
+            case_id         = "case_id",
+            account_id      = "account_id",
+            artifact_id     = "artifact_id",
+            approval_id     = "approval_id",
+            workflow_run_id = "workflow_run_id",
           }
+        }
+        // Non-JSON infrastructure services: extract native severity into the same `level` field.
+        stage.match {
+          selector = "{service=\"postgres\"}"
+          stage.regex {
+            expression = "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d+ \\S+ \\[\\d+\\] (?P<level>DEBUG|INFO|NOTICE|WARNING|ERROR|LOG|FATAL|PANIC)\\d*:"
+          }
+        }
+        stage.match {
+          selector = "{service=\"keycloak\"}"
+          stage.regex {
+            expression = "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2},\\d+ (?P<level>TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\\b"
+          }
+        }
+        stage.match {
+          selector = "{service=~\"hatchet-lite|cloudflared\"}"
+          stage.regex {
+            expression = "^\\d{4}-\\d{2}-\\d{2}T\\S+ (?P<level>TRC|DBG|INF|WRN|ERR|FTL|PNC)\\b"
+          }
+        }
+        stage.match {
+          selector = "{service=\"seaweedfs\"}"
+          stage.regex {
+            expression = "^(?P<level>[IWEF])\\d{4} \\d{2}:\\d{2}:\\d{2}\\.\\d+"
+          }
+        }
+        stage.match {
+          selector = "{service=~\"loki|grafana|alloy\"}"
+          stage.regex {
+            expression = "(?:^|\\s)level=(?P<level>debug|info|warn|warning|error|critical|fatal)\\b"
+          }
+        }
+        stage.match {
+          selector = "{service=\"bugsink\"}"
+          stage.regex {
+            expression = "\\[(?P<level>DEBUG|INFO|WARNING|ERROR|CRITICAL)\\]"
+          }
+        }
+        // Normalize every service's severity into canonical values: debug | info | warning | error | critical.
+        stage.template {
+          source   = "level"
+          template = "{{ $$l := ToLower .Value }}{{ if or (eq $$l \"warn\") (eq $$l \"wrn\") (eq $$l \"w\") }}warning{{ else if or (eq $$l \"err\") (eq $$l \"e\") }}error{{ else if or (eq $$l \"fatal\") (eq $$l \"ftl\") (eq $$l \"pnc\") (eq $$l \"panic\") (eq $$l \"f\") }}critical{{ else if or (eq $$l \"inf\") (eq $$l \"i\") (eq $$l \"log\") (eq $$l \"notice\") }}info{{ else if or (eq $$l \"dbg\") (eq $$l \"trc\") (eq $$l \"trace\") }}debug{{ else }}{{ $$l }}{{ end }}"
         }
         stage.labels {
           values = {
             level = "",
           }
         }
+        // High-cardinality correlation IDs stay out of indexed labels (Loki 3.x structured metadata).
         stage.structured_metadata {
           values = {
-            trace_id = "",
+            logger          = "",
+            trace_id        = "",
+            request_id      = "",
+            pipeline_id     = "",
+            case_id         = "",
+            account_id      = "",
+            artifact_id     = "",
+            approval_id     = "",
+            workflow_run_id = "",
           }
         }
         forward_to = [loki.write.local.receiver]
@@ -837,7 +912,9 @@ configs:
                   datasourceUid: loki
                   model:
                     refId: A
-                    expr: 'sum by (service) (count_over_time({level=~"error|critical"} [5m]))'
+                    # Postgres has its own crash/PANIC rule below so routine handled constraint errors
+                    # (e.g. duplicate keys) and startup probes do not page as server faults.
+                    expr: 'sum by (service) (count_over_time({service!="postgres", level=~"error|critical"} [5m]))'
                     queryType: instant
                 - refId: B
                   datasourceUid: __expr__
@@ -854,10 +931,9 @@ configs:
               for: 0s
               annotations:
                 summary: '{{ $$labels.service }} logged errors in the last 5 minutes (Bugsink has their traces).'
-            # Postgres logs in its own text format (no level label). A killed process (for example by
-            # the kernel's OOM killer, see the postgres memory budget) restarts every session.
+            # A killed Postgres process (for example by the kernel's OOM killer) or PANIC restarts every session.
             - uid: repody-postgres-crash
-              title: A Postgres process was killed
+              title: A Postgres process crashed or was killed
               condition: C
               data:
                 - refId: A
@@ -865,7 +941,7 @@ configs:
                   datasourceUid: loki
                   model:
                     refId: A
-                    expr: 'sum(count_over_time({service="postgres"} |= "was terminated by signal" [5m]))'
+                    expr: 'sum(count_over_time({service="postgres"} |~ "was terminated by signal|PANIC:" [5m]))'
                     queryType: instant
                 - refId: B
                   datasourceUid: __expr__

@@ -1,12 +1,14 @@
 """Error reporting: an ERROR log becomes one Sentry/Bugsink event, and nothing from the stack
 frames or the request leaves the service."""
 
+import json
 import logging
 from collections.abc import Iterator
 from typing import Any, ClassVar
 
 import pytest
 import sentry_sdk
+import structlog
 from sentry_sdk.envelope import Envelope
 from sentry_sdk.transport import Transport
 
@@ -52,3 +54,31 @@ def test_an_error_log_is_one_event_without_local_variables(captured: list[Envelo
     payload = _payload(captured)
     assert b"ZeroDivisionError" in payload
     assert b"IBAN-FR76" not in payload
+
+
+def test_bind_log_context_scopes_correlation_ids(
+    captured: list[Envelope], capsys: pytest.CaptureFixture[str]
+) -> None:
+    observability.setup_observability("test", log_json=True, trace_hatchet=False)
+    log = structlog.get_logger("repody.test")
+
+    with observability.bind_log_context(
+        pipeline_id="pipe-1",
+        account_id="acct-1",
+        case_id=None,
+        artifact_id="",
+    ):
+        log.info("inside_scope")
+    log.info("outside_scope")
+
+    lines = [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.strip()]
+    inside = next(item for item in lines if item["event"] == "inside_scope")
+    outside = next(item for item in lines if item["event"] == "outside_scope")
+
+    assert inside["pipeline_id"] == "pipe-1"
+    assert inside["account_id"] == "acct-1"
+    assert "case_id" not in inside
+    assert "artifact_id" not in inside
+    assert "pipeline_id" not in outside
+    assert "account_id" not in outside
+    assert captured == []
