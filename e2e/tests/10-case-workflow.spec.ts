@@ -109,7 +109,7 @@ test("refreshes case status and checkpoint after a temporary pipeline outage and
   const approval = await opened.json();
 
   await page.goto(`${base}/cases/${standalone.id}?approvalId=${approval.id}`);
-  await expect(page.getByText("Waiting for maker", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Waiting Maker", { exact: true }).first()).toBeVisible();
 
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
   const submitted = await request.post(api(`/approvals/${approval.id}/make`), {
@@ -123,7 +123,7 @@ test("refreshes case status and checkpoint after a temporary pipeline outage and
   expect(submitted.status()).toBe(200);
 
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.getByText("Waiting for checker", { exact: true }).first()).toBeVisible({
+  await expect(page.getByText("Waiting Checker", { exact: true }).first()).toBeVisible({
     timeout: 15_000,
   });
 });
