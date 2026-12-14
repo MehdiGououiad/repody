@@ -228,6 +228,9 @@ class PipelineRunResponse(ApiModel):
     kind: PipelineKind = "pipeline"
     stages: list[PipelineStage]
     status: PipelineStatus
+    current_stage_index: int | None = None
+    current_stage_kind: str | None = None
+    stage_started_at: datetime | None = None
     hatchet_run_id: str | None
     error: str | None = None
     latest_approval_id: str | None = None

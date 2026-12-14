@@ -202,6 +202,9 @@ class PipelineRun(Base):
     request_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     stages: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     status: Mapped[PipelineStatus] = mapped_column(default="queued")
+    current_stage_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    current_stage_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    stage_started_at: Mapped[UtcDateTime | None]
     hatchet_run_id: Mapped[str | None]
     pending_cancellations: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     hatchet_check_at: Mapped[UtcDateTime | None]

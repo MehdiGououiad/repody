@@ -23,6 +23,9 @@ export interface PipelineRunResponse {
   kind: PipelineRunResponseKind;
   stages: (IdpDocumentsStageOutput | PublishedWorkflowStage | FraudPreCheckStageOutput | FraudPostVerifyStageOutput | FraudScanStageOutput | FourEyesGateStageOutput)[];
   status: PipelineRunResponseStatus;
+  current_stage_index: number | null;
+  current_stage_kind: string | null;
+  stage_started_at: string | null;
   hatchet_run_id: string | null;
   error: string | null;
   latest_approval_id: string | null;
