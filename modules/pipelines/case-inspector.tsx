@@ -338,29 +338,31 @@ function PipelinePendingPane({
           <output className="text-xs text-fail-ink">{t("pipelineStatusError")}</output>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={refreshing}
-            onClick={onRefresh}
-          >
-            <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
-            <span>{t("refreshStatus")}</span>
-          </Button>
-          {canCancel && run && !run.finished_at ? (
+        {hasError || run ? (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              variant="ghost"
+              variant="secondary"
               size="sm"
-              disabled={cancelling}
-              onClick={onCancel}
+              disabled={refreshing}
+              onClick={onRefresh}
             >
-              <span>{cancelling ? t("cancellingRun") : t("cancelRun")}</span>
+              <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
+              <span>{t("refreshStatus")}</span>
             </Button>
-          ) : null}
-        </div>
+            {canCancel && run && !run.finished_at ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={cancelling}
+                onClick={onCancel}
+              >
+                <span>{cancelling ? t("cancellingRun") : t("cancelRun")}</span>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );
