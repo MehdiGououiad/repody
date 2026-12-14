@@ -12,6 +12,7 @@ dependencies = [
   "openai>=3.49.0",
   "json-repair>=0.64.9",
   "pypdfium2>=5.15.2",
+  "pdf-inspector>=1.27.2",
   "pillow>=13.0.0",
 ]
 

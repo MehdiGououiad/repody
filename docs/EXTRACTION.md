@@ -62,6 +62,24 @@ Put `IDP_INFERENCE_API_KEY` in the runtime secret when the endpoint requires aut
 | In-context examples | `developer` messages, input then expected output                                                                                                                                                                                                                    |
 | Markdown            | `chat_template_kwargs.mode: "markdown"`, `enable_thinking: false`, temperature **0.2** (the card's non-thinking mode; its Markdown code example uses 1, which on staging scored 96.1 against 98.4 on 11 hard pages, and 73.9 against 93.8 on a handwritten invoice) |
 
+### Page routing
+
+Before rendering, [pdf-inspector](https://github.com/firecrawl/pdf-inspector/blob/main/docs/python.md)
+tells which pages of a PDF carry visible text and which are a picture of it
+(`extraction/routing.py`). A scan with a hidden text layer counts as a picture.
+
+| Page                                                  | Route                       |
+| ----------------------------------------------------- | --------------------------- |
+| PDF page with visible text                            | Text                        |
+| Scanned page, hidden text layer, blank page           | Image                       |
+| PNG, JPEG, WebP                                       | Image (`image_file`)        |
+| A PDF pdf-inspector refuses but PDFium opens (damage) | Image (`inspection_failed`) |
+
+The route is only logged today (`pages_with_text` and `page_reasons` in `document_extracted`): the
+model still reads every page as an image. "Text" means the page has some, not that it decodes to the
+right characters: the Arabic PDFs of the generated corpus are routed as text although part of their
+text is scrambled.
+
 ### Second read (`IDP_SECOND_READ`)
 
 The model's misreads depend on the size of the page it sees, and repeat at that size. So each

@@ -1,4 +1,4 @@
-"""Extract one document: header inspection -> context check -> page render -> VLM -> fields/Markdown.
+"""Extract one document: inspection -> context check -> routing -> render -> VLM -> fields/Markdown.
 
 Every document is inspected via ``render.inspect()`` before calling the GPU: locked PDFs, invalid
 files, and documents exceeding ``IDP_INFERENCE_CONTEXT_TOKENS`` fail fast as permanent errors.
@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from repody_common.contracts import ExtractionMeta, SecondRead
 from repody_common.document_templates import DocumentDef
-from repody_idp.extraction import client, nuextract, render
+from repody_idp.extraction import client, nuextract, render, routing
 from repody_idp.extraction.errors import (
     ModelRequestError,
     PermanentExtractionError,
@@ -225,6 +225,7 @@ async def extract(
     mime, pages_to_send = await asyncio.to_thread(
         _inspect_and_validate, doc, data, page_limit=page_limit, cfg=cfg
     )
+    routes = await asyncio.to_thread(routing.page_routes, data, mime, pages_to_send)
     twice = _reads_twice(doc, mime, cfg)
     request = _request(doc, cfg, locale=locale)
     answer = await _render_and_ask(doc, data, mime, request, pages_to_send, twice=twice)
@@ -254,6 +255,8 @@ async def extract(
         ms=elapsed,
         fields=meta.fields_extracted,
         pages=answer.pages_sent,
+        pages_with_text=sum(route.has_text for route in routes),
+        page_reasons=sorted({route.reason for route in routes if route.reason}),
         error=error,
         second_read=second_read,
         unconfirmed=len(unconfirmed),
