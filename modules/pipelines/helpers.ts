@@ -77,60 +77,145 @@ export type ExtractedMarkdown = {
   text: string;
 };
 
+export type IdpReport = { id: string; report: unknown };
+
 export type MergedIdpReports = {
   payload: Record<string, unknown>;
   markdowns: ExtractedMarkdown[];
 };
 
-export function mergeIdpReportPayloads(
-  reports: readonly { id: string; report: unknown }[],
-): MergedIdpReports {
-  const fieldSets: Record<string, unknown>[] = [];
-  const markdowns: ExtractedMarkdown[] = [];
+/** Each report that has fields, under its path in a merged payload. */
+function mergedDocuments(reports: readonly IdpReport[]) {
+  const documents = reports.flatMap(({ report }) =>
+    isPlainRecord(report) && isPlainRecord(report.fields) && Object.keys(report.fields).length > 0
+      ? [{ report, fields: report.fields }]
+      : [],
+  );
+  return documents.map((document, idx) => ({
+    ...document,
+    path: documents.length === 1 ? "" : `document_${idx + 1}`,
+  }));
+}
 
+export function mergeIdpReportPayloads(reports: readonly IdpReport[]): MergedIdpReports {
+  const markdowns: ExtractedMarkdown[] = [];
   for (const { id, report } of reports) {
-    if (!isPlainRecord(report)) continue;
-    const fields = report.fields;
-    if (isPlainRecord(fields) && Object.keys(fields).length > 0) {
-      fieldSets.push(fields);
-    }
-    const meta = report.meta;
+    const meta = isPlainRecord(report) ? report.meta : null;
     if (isPlainRecord(meta) && typeof meta.markdownText === "string") {
       const trimmed = meta.markdownText.trim();
       if (trimmed) markdowns.push({ id, text: trimmed });
     }
   }
 
-  let payload: Record<string, unknown> = {};
-  if (fieldSets.length === 1) {
-    payload = fieldSets[0] ?? {};
-  } else if (fieldSets.length > 1) {
-    payload = Object.fromEntries(fieldSets.map((fields, idx) => [`document_${idx + 1}`, fields]));
-  }
+  const documents = mergedDocuments(reports);
+  const payload =
+    documents.length === 1
+      ? (documents[0]?.fields ?? {})
+      : Object.fromEntries(documents.map(({ path, fields }) => [path, fields]));
   return { payload, markdowns };
 }
 
-export function flattenPayload(
-  payload: Record<string, unknown> | null | undefined,
-  prefix = "",
-): FlattenedField[] {
-  if (!payload || !isPlainRecord(payload)) return [];
-  const entries = Object.entries(payload);
-  const rows: FlattenedField[] = [];
-  for (const [key, value] of entries) {
+/** Set by Core on a pipeline's review. They point at the evidence and cannot be corrected. */
+const REVIEW_EVIDENCE_FIELDS = ["idp_report_ids", "fraud_analysis_id"];
+
+/** Every value by its dot-path, as Core's overrides name it. A list comes before its items. */
+export function flattenPayload(payload: unknown, prefix = ""): FlattenedField[] {
+  if (typeof payload !== "object" || payload === null) return [];
+  return Object.entries(payload).flatMap(([key, value]: [string, unknown]) => {
     const path = prefix ? `${prefix}.${key}` : key;
-    if (isPlainRecord(value)) {
-      const nested = flattenPayload(value, path);
-      if (nested.length > 0) {
-        rows.push(...nested);
-      } else {
-        rows.push({ path, value, displayValue: "{}" });
+    const nested = flattenPayload(value, path);
+    if (nested.length > 0 && !Array.isArray(value)) return nested;
+    return [{ path, value, displayValue: formatFieldValue(value) }, ...nested];
+  });
+}
+
+/** The payload's values a reviewer can correct. */
+export function reviewableFields(payload: Record<string, unknown> | null | undefined) {
+  if (!payload) return [];
+  return flattenPayload(
+    Object.fromEntries(
+      Object.entries(payload).filter(([key]) => !REVIEW_EVIDENCE_FIELDS.includes(key)),
+    ),
+  );
+}
+
+/** One extracted value looked up in the text printed on its document. */
+export type ValueCheck = {
+  status: "confirmed" | "mismatch" | "not_checked";
+  /** The page that prints the value, when only one does. */
+  page: number | null;
+};
+
+export function isUnconfirmed(check: ValueCheck | undefined): boolean {
+  return check !== undefined && check.status !== "confirmed";
+}
+
+function parseCheck(raw: unknown): ValueCheck | null {
+  if (!isPlainRecord(raw)) return null;
+  const { status, page } = raw;
+  if (status !== "confirmed" && status !== "mismatch" && status !== "not_checked") return null;
+  return { status, page: typeof page === "number" ? page : null };
+}
+
+/** The extraction reports a payload was built from: those its review names, else all. */
+export function payloadReportIds(
+  payload: Record<string, unknown> | null | undefined,
+  caseReportIds: readonly string[],
+): string[] {
+  const named = payload?.idp_report_ids;
+  if (!Array.isArray(named)) return [...caseReportIds];
+  // Core lists its rule reports there too.
+  return named.filter((id): id is string => caseReportIds.includes(id as string));
+}
+
+/** Each report with the path its fields have in the payload. */
+function locateReports(
+  payload: Record<string, unknown>,
+  reportIds: readonly string[],
+  reports: readonly IdpReport[],
+) {
+  const extracted = payload.extracted_data;
+  if (!Array.isArray(payload.idp_report_ids) || !isPlainRecord(extracted)) {
+    return mergedDocuments(reports);
+  }
+  // Core names each document `<type>_<position>` and keeps the last extraction stage's fields,
+  // whose reports are the last ones listed.
+  const positions = Object.keys(extracted).flatMap((key) => {
+    const position = Number(/_(\d+)$/.exec(key)?.[1]);
+    return position > 0 ? [{ key, position }] : [];
+  });
+  const stageIds = reportIds.slice(-positions.length);
+  return positions.flatMap(({ key, position }) => {
+    const report = reports.find(({ id }) => id === stageIds[position - 1])?.report;
+    return isPlainRecord(report) ? [{ report, path: `extracted_data.${key}` }] : [];
+  });
+}
+
+/**
+ * The check of each payload value, by its dot-path. A check speaks about the value that was
+ * extracted: once a reviewer corrects the value, it has none.
+ */
+export function checksByPath(
+  payload: Record<string, unknown> | null | undefined,
+  reportIds: readonly string[],
+  reports: readonly IdpReport[],
+): Map<string, ValueCheck> {
+  const checks = new Map<string, ValueCheck>();
+  if (!payload) return checks;
+  const current = new Map(flattenPayload(payload).map((row) => [row.path, row.value]));
+  for (const { report, path: prefix } of locateReports(payload, reportIds, reports)) {
+    if (!isPlainRecord(report.checks)) continue;
+    const extracted = new Map(flattenPayload(report.fields).map((row) => [row.path, row.value]));
+    for (const [key, raw] of Object.entries(report.checks)) {
+      const check = parseCheck(raw);
+      const field = key.replaceAll(/\[(\d+)\]/g, ".$1");
+      const path = prefix ? `${prefix}.${field}` : field;
+      if (check && extracted.has(field) && current.get(path) === extracted.get(field)) {
+        checks.set(path, check);
       }
-    } else {
-      rows.push({ path, value, displayValue: formatFieldValue(value) });
     }
   }
-  return rows;
+  return checks;
 }
 
 export function caseStatusToGlyph(

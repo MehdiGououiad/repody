@@ -8,13 +8,12 @@ import {
   Copy,
   ExternalLink,
   Paperclip,
-  Pencil,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { AccessProvider, useCan } from "@/components/auth/access-context";
 import { Crumb, Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
@@ -57,17 +56,20 @@ import { casePipelinePollInterval, fetchCaseIdpReports, fetchCasePipeline } from
 import { FourEyesDrawer } from "./four-eyes-drawer";
 import {
   caseStatusToGlyph,
+  checksByPath,
   derivePipelineStages,
   evaluateFourEyesGuard,
   extractCrossModuleLinks,
-  flattenPayload,
   formatElapsedSeconds,
-  formatFieldValue,
   isExtractionStageKind,
+  mergeIdpReportPayloads,
   newestApproval,
   newestCase,
+  payloadReportIds,
+  reviewableFields,
   statusToneClass,
 } from "./helpers";
+import { PayloadTable } from "./payload-table";
 import type { ApprovalTask, AuditChainVerification, AuditEventRecord, CaseRecord } from "./types";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
@@ -440,45 +442,41 @@ export function CaseInspector({
   const waitingForPipeline = Boolean(pipelineId && !pipelineRun?.finished_at);
   const failedPipeline = pipelineRun?.status === "failed" ? pipelineRun : null;
 
-  const idpReportIds = useMemo(
-    () =>
-      (caseRecord.artifacts ?? [])
-        .filter((art) => art.module === "idp" && art.kind === "json_report")
-        .map((art) => art.id),
-    [caseRecord.artifacts],
+  const reviewPayload = approval?.payload_snapshot;
+  const idpReportIds = payloadReportIds(
+    reviewPayload,
+    (caseRecord.artifacts ?? [])
+      .filter((art) => art.module === "idp" && art.kind === "json_report")
+      .map((art) => art.id),
   );
   const hasInputPayload = Object.keys(caseRecord.input_payload ?? {}).length > 0;
-  const shouldFetchExtracted = !approval && !hasInputPayload && idpReportIds.length > 0;
-  const extractedQuery = useQuery({
+  const showsExtracted = !approval && !hasInputPayload;
+  const shouldFetchReports = (approval || showsExtracted) && idpReportIds.length > 0;
+  const reportsQuery = useQuery({
     queryKey: ["case-idp-reports", caseRecord.id, idpReportIds],
-    queryFn: shouldFetchExtracted
+    queryFn: shouldFetchReports
       ? ({ signal }) => fetchCaseIdpReports(caseRecord.id, idpReportIds, signal)
       : skipToken,
     staleTime: Number.POSITIVE_INFINITY,
     retry: (failures, error) => failures < 2 && isTransientApiError(error),
   });
 
-  let activePayload = caseRecord.input_payload;
-  if (approval?.payload_snapshot) {
-    activePayload = approval.payload_snapshot;
-  } else if (!hasInputPayload && extractedQuery.data?.payload) {
-    activePayload = extractedQuery.data.payload;
-  }
-  const extractedMarkdowns = extractedQuery.data?.markdowns ?? [];
-  const flattened = useMemo(() => flattenPayload(activePayload), [activePayload]);
-  const crossLinks = useMemo(() => extractCrossModuleLinks(caseRecord), [caseRecord]);
+  const reports = reportsQuery.data?.reports ?? [];
+  const extracted = mergeIdpReportPayloads(reports);
 
-  const latestOverrideByPath = useMemo(() => {
-    const map = new Map<string, { before: unknown; after: unknown; reason: string }>();
-    for (const ov of approval?.overrides ?? []) {
-      map.set(ov.field_path, {
-        before: ov.before_value,
-        after: ov.after_value,
-        reason: ov.reason,
-      });
-    }
-    return map;
-  }, [approval?.overrides]);
+  let activePayload = caseRecord.input_payload;
+  if (reviewPayload) {
+    activePayload = reviewPayload;
+  } else if (showsExtracted) {
+    activePayload = extracted.payload;
+  }
+  const extractedMarkdowns = extracted.markdowns;
+  // A list is shown by its items; the drawer also offers it whole.
+  const rows = reviewableFields(activePayload).filter(
+    ({ value }) => !Array.isArray(value) || value.length === 0,
+  );
+  const checks = checksByPath(activePayload, idpReportIds, reports);
+  const crossLinks = extractCrossModuleLinks(caseRecord);
 
   const canOfferMakerOverride = approval && evaluateFourEyesGuard(approval, access).canMake;
 
@@ -550,73 +548,29 @@ export function CaseInspector({
   const caseDisplayTitle = caseRecord.external_ref || caseRecord.id;
 
   let payloadSection = null;
-  if (shouldFetchExtracted && extractedQuery.isLoading) {
+  if (showsExtracted && reportsQuery.isLoading) {
     payloadSection = (
       <div className="overflow-hidden rounded-lg border border-line bg-panel p-4 shadow-panel">
         <Skeleton.Lines count={4} />
       </div>
     );
-  } else if (flattened.length > 0) {
+  } else if (rows.length > 0) {
     payloadSection = (
-      <div className="overflow-hidden rounded-lg border border-line bg-panel shadow-panel">
-        <div className="overflow-x-auto">
-          <table className="w-full text-start text-xs">
-            <thead className="border-b border-line bg-raised text-ink-3">
-              <tr>
-                <th className="px-3.5 py-2 text-start font-medium">{t("colField")}</th>
-                <th className="px-3.5 py-2 text-start font-medium">{t("colValue")}</th>
-                {canOfferMakerOverride ? (
-                  <th className="w-24 px-3.5 py-2 text-end font-medium">{t("colAction")}</th>
-                ) : null}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {flattened.map((entry) => {
-                const override = latestOverrideByPath.get(entry.path);
-                return (
-                  <tr key={entry.path} className="transition-colors hover:bg-hover/60">
-                    <td className="px-3.5 py-2.5 align-top font-mono text-ink">{entry.path}</td>
-                    <td className="px-3.5 py-2.5 align-top">
-                      {override ? (
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex flex-wrap items-center gap-1.5 font-mono">
-                            <span className="text-ink-3 line-through">
-                              {formatFieldValue(override.before)}
-                            </span>
-                            <span className="font-medium text-pass-ink">{entry.displayValue}</span>
-                          </div>
-                          <span className="text-ink-3">{override.reason}</span>
-                        </div>
-                      ) : (
-                        <span className="font-mono text-ink-2">{entry.displayValue}</span>
-                      )}
-                    </td>
-                    {canOfferMakerOverride ? (
-                      <td className="px-3.5 py-2 text-end align-top">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={() =>
-                            setSelectedOverrideField((prev) => ({
-                              path: entry.path,
-                              value: entry.value,
-                              seq: (prev?.seq ?? 0) + 1,
-                            }))
-                          }
-                        >
-                          <Pencil className="size-3" aria-hidden />
-                          <span>{t("overrideFieldAction")}</span>
-                        </Button>
-                      </td>
-                    ) : null}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <PayloadTable
+        rows={rows}
+        checks={checks}
+        overrides={approval?.overrides ?? []}
+        onOverride={
+          canOfferMakerOverride
+            ? (row) =>
+                setSelectedOverrideField((prev) => ({
+                  path: row.path,
+                  value: row.value,
+                  seq: (prev?.seq ?? 0) + 1,
+                }))
+            : undefined
+        }
+      />
     );
   } else if (extractedMarkdowns.length === 0) {
     payloadSection = (
@@ -640,7 +594,7 @@ export function CaseInspector({
             <TabsTab value="audit">{t("tabAuditTrail")}</TabsTab>
           </TabsList>
           <span className="font-mono text-xs tabular-nums text-ink-3">
-            {t("fieldCount", { count: flattened.length })}
+            {t("fieldCount", { count: rows.length })}
           </span>
         </div>
 
@@ -663,6 +617,21 @@ export function CaseInspector({
                 </Button>
               ))}
             </div>
+          ) : null}
+
+          {reportsQuery.data?.failed ? (
+            <output className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink">
+              {t("checksLoadFailed")}
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                disabled={reportsQuery.isFetching}
+                onClick={() => void reportsQuery.refetch()}
+              >
+                {t("retry")}
+              </Button>
+            </output>
           ) : null}
 
           {payloadSection}

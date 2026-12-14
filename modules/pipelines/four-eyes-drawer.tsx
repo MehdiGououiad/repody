@@ -40,7 +40,7 @@ import {
 import {
   caseStatusToGlyph,
   evaluateFourEyesGuard,
-  flattenPayload,
+  reviewableFields,
   formatFieldValue,
   parseOverrideValue,
   statusToneClass,
@@ -77,7 +77,7 @@ export function FourEyesDrawer({
   const format = useFormatter();
 
   const flattened = useMemo(
-    () => flattenPayload(approval.payload_snapshot),
+    () => reviewableFields(approval.payload_snapshot),
     [approval.payload_snapshot],
   );
   const fieldLookup = useMemo(
