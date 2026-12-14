@@ -13,6 +13,9 @@ dependencies = [
   "pikepdf>=10.18.3",
   "pypdfium2>=5.15.2",
   "pillow>=13.0.0",
+  "defusedxml>=0.7.1",
+  "zxing-cpp>=3.2.2",
+  "c2pa-python>=0.39.1",
 ]
 
 [project.optional-dependencies]

@@ -7,7 +7,7 @@ from typing import Literal, get_args
 DocumentType = Literal["invoice", "bank_statement", "payslip", "identity_doc", "generic"]
 
 # Bumped whenever the checks or the review rule change, so a decision can be traced to them.
-POLICY_VERSION = "2026.12-trust-v1"
+POLICY_VERSION = "2026.12-trust-v2"
 
 _ALIASES: dict[str, DocumentType] = {
     "facture": "invoice",

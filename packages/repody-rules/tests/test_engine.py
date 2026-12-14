@@ -526,3 +526,31 @@ def test_missing_vs_zero_rounding_cross_doc_versions_and_reason_keys():
                 ]
             }
         )
+
+
+def test_moroccan_rib_and_ice_validation():
+    from repody_rules.values import id_validator
+
+    # Valid 24-digit Moroccan RIB (Bank Al-Maghrib mod-97 check key):
+    prefix = "0077800001234567890123"
+    key = 97 - ((int(prefix) * 100) % 97)
+    valid_rib = f"{prefix}{key:02d}"
+    spaced_rib = f"{valid_rib[:3]} {valid_rib[3:6]} {valid_rib[6:22]} {valid_rib[22:]}"
+
+    rib_validate = id_validator("ma.rib")
+    assert rib_validate(spaced_rib) == valid_rib
+    bad_rib = f"{prefix}{(key % 97) + 1:02d}"
+    with pytest.raises(ValueError, match="check key"):
+        rib_validate(bad_rib)
+    with pytest.raises(ValueError, match="24 digits"):
+        rib_validate("007780000123")
+
+    # Moroccan 15-digit ICE via python-stdnum (mod 97 == 0):
+    ice_validate = id_validator("ma.ice")
+    ice_base = 1526789000000
+    rem = ice_base % 97
+    valid_ice = f"{ice_base + ((97 - rem) % 97):015d}"
+    assert ice_validate(valid_ice) == valid_ice
+    bad_ice = f"{valid_ice[:-1]}{(int(valid_ice[-1]) + 1) % 10}"
+    with pytest.raises(ValueError, match="checksum"):
+        ice_validate(bad_ice)
