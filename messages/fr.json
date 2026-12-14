@@ -997,7 +997,30 @@
       "failed": "Échec",
       "cancelled": "Annulé"
     },
-    "pipelineReviewPending": "Le pipeline ouvrira une approbation lorsqu'une étape nécessitera une revue.",
+    "pipelineReviewPending": "Le pipeline se met à jour automatiquement toutes les quelques secondes à chaque étape.",
+    "pipelineStatusLoading": "Chargement de l’état…",
+    "pipelineQueued": "En file d’attente — en attente d’un worker",
+    "pipelineWaitingReview": "En attente de revue Quatre-Yeux",
+    "pipelineStageProgress": "Étape {current} sur {total} · {stage}",
+    "pipelineElapsed": "Temps écoulé : {elapsed}",
+    "pipelineColdStartHint": "Démarrage du modèle GPU d’extraction — la première exécution après inactivité peut prendre quelques minutes. Les suivantes se terminent en quelques secondes.",
+    "cancelRun": "Annuler l’exécution",
+    "cancellingRun": "Annulation…",
+    "pipelineCancelled": "Exécution du pipeline annulée.",
+    "stageKinds": {
+      "fraud_pre_check": "Pré-vérification fraude",
+      "fraud_post_verify": "Vérification fraude",
+      "fraud_scan": "Analyse Fraud Shield",
+      "idp_documents": "Extraction documentaire",
+      "published_idp_workflow": "Extraction documentaire",
+      "four_eyes_gate": "Revue Quatre-Yeux"
+    },
+    "stageStates": {
+      "completed": "Terminé",
+      "failed": "Échec",
+      "active": "En cours",
+      "pending": "En attente"
+    },
     "pipelineStatusError": "Impossible de confirmer l’état du pipeline. Actualisez pour reconnecter ce dossier.",
     "refreshStatus": "Actualiser l’état",
     "acceptedLaunch": "Un lancement récent de cet onglet est déjà ouvert.",

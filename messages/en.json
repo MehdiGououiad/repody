@@ -997,7 +997,30 @@
       "failed": "Failed",
       "cancelled": "Cancelled"
     },
-    "pipelineReviewPending": "The pipeline will open an approval when a stage needs review.",
+    "pipelineReviewPending": "The pipeline updates automatically every few seconds as each stage finishes.",
+    "pipelineStatusLoading": "Loading run status…",
+    "pipelineQueued": "Queued — waiting for a worker",
+    "pipelineWaitingReview": "Waiting for Four-Eyes review",
+    "pipelineStageProgress": "Step {current} of {total} · {stage}",
+    "pipelineElapsed": "Elapsed: {elapsed}",
+    "pipelineColdStartHint": "Waking the extraction GPU model — the first run after idle can take a few minutes. Subsequent runs complete in seconds.",
+    "cancelRun": "Cancel run",
+    "cancellingRun": "Cancelling…",
+    "pipelineCancelled": "Pipeline run cancelled.",
+    "stageKinds": {
+      "fraud_pre_check": "Fraud pre-check",
+      "fraud_post_verify": "Fraud verification",
+      "fraud_scan": "Fraud Shield scan",
+      "idp_documents": "Document extraction",
+      "published_idp_workflow": "Document extraction",
+      "four_eyes_gate": "Four-Eyes review"
+    },
+    "stageStates": {
+      "completed": "Done",
+      "failed": "Failed",
+      "active": "Running",
+      "pending": "Pending"
+    },
     "pipelineStatusError": "Could not confirm the pipeline status. Refresh to reconnect this case.",
     "refreshStatus": "Refresh status",
     "acceptedLaunch": "A recent launch from this tab is already open.",

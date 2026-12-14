@@ -5,10 +5,13 @@ import { casePipelinePollInterval } from "./api";
 import { parseAcceptedLaunchPath } from "./launch-intent";
 import {
   caseStatusToGlyph,
+  derivePipelineStages,
   evaluateFourEyesGuard,
   extractCrossModuleLinks,
   flattenPayload,
+  formatElapsedSeconds,
   formatFieldValue,
+  isExtractionStageKind,
   matchesWorklistFilter,
   mergeIdpReportPayloads,
   newestApproval,
@@ -267,5 +270,42 @@ describe("status mapping and worklist filtering", () => {
     expect(parseAcceptedLaunchPath("https://evil.example/cases/case-1")).toBeNull();
     expect(parseAcceptedLaunchPath("/cases/../admin")).toBeNull();
     expect(parseAcceptedLaunchPath("javascript:alert(1)")).toBeNull();
+  });
+
+  test("formats elapsed durations and derives live pipeline stage progress", () => {
+    expect(formatElapsedSeconds(-3)).toBe("0s");
+    expect(formatElapsedSeconds(42)).toBe("42s");
+    expect(formatElapsedSeconds(125)).toBe("2m 05s");
+    expect(formatElapsedSeconds(3665)).toBe("1h 01m");
+
+    expect(isExtractionStageKind("idp_documents")).toBe(true);
+    expect(isExtractionStageKind("published_idp_workflow")).toBe(true);
+    expect(isExtractionStageKind("fraud_pre_check")).toBe(false);
+    expect(isExtractionStageKind(null)).toBe(false);
+
+    const stages = [{ kind: "fraud_pre_check" }, { kind: "published_idp_workflow" }];
+    expect(
+      derivePipelineStages({
+        stages,
+        stage_results: [],
+        status: "queued",
+        current_stage_index: null,
+      }),
+    ).toEqual([
+      { index: 0, kind: "fraud_pre_check", state: "pending" },
+      { index: 1, kind: "published_idp_workflow", state: "pending" },
+    ]);
+
+    expect(
+      derivePipelineStages({
+        stages,
+        stage_results: [{ stage_index: 0, status: "completed" }],
+        status: "running",
+        current_stage_index: 1,
+      }),
+    ).toEqual([
+      { index: 0, kind: "fraud_pre_check", state: "completed" },
+      { index: 1, kind: "published_idp_workflow", state: "active" },
+    ]);
   });
 });

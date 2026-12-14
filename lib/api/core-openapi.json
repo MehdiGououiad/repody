@@ -8126,6 +8126,40 @@
             ],
             "title": "Status"
           },
+          "current_stage_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Stage Index"
+          },
+          "current_stage_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Stage Kind"
+          },
+          "stage_started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Started At"
+          },
           "hatchet_run_id": {
             "anyOf": [
               {
@@ -8191,6 +8225,9 @@
           "kind",
           "stages",
           "status",
+          "current_stage_index",
+          "current_stage_kind",
+          "stage_started_at",
           "hatchet_run_id",
           "error",
           "latest_approval_id",

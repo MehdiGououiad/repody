@@ -1430,3 +1430,36 @@ async def test_maker_override_rejects_unicode_digits_and_oversized_snapshot() ->
             request=request,
         )
     store.apply_maker_review.assert_not_called()
+
+
+def test_active_stage_cursor_tracks_progress_and_clears_when_done() -> None:
+    from repody_core.infra.models import PipelineRun
+    from repody_core.infra.repos.pipelines import (
+        _set_active_stage,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    now = datetime.now(UTC)
+    run = PipelineRun(
+        id="pipe-prog",
+        case_id="case-prog",
+        account_id="acc-1",
+        stages=[{"kind": "fraud_pre_check"}, {"kind": "published_idp_workflow"}],
+        status="queued",
+        created_at=now,
+    )
+
+    _set_active_stage(run, 0, now)
+    assert run.current_stage_index == 0
+    assert run.current_stage_kind == "fraud_pre_check"
+    assert run.stage_started_at == now
+
+    later = now + timedelta(seconds=12)
+    _set_active_stage(run, 1, later)
+    assert run.current_stage_index == 1
+    assert run.current_stage_kind == "published_idp_workflow"
+    assert run.stage_started_at == later
+
+    _set_active_stage(run, 2, later)
+    assert run.current_stage_index is None
+    assert run.current_stage_kind is None
+    assert run.stage_started_at is None

@@ -4,6 +4,7 @@ import { cache } from "react";
 import { coreServerRequest, readOrNull } from "@/lib/api/core-server";
 import { getApproval } from "@/lib/api/generated/core/approvals/approvals";
 import { getCase, listCases } from "@/lib/api/generated/core/cases/cases";
+import { listCasePipelines } from "@/lib/api/generated/core/pipelines/pipelines";
 import { oidcEnabled } from "@/lib/auth/server";
 import { hasCore } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
@@ -35,9 +36,10 @@ export default async function CaseDetailPage({
   const caseRecord = await getCaseForPage(id);
   const request = await coreServerRequest();
 
-  const [directApproval, caseLookup] = await Promise.all([
+  const [directApproval, caseLookup, latestPipelines] = await Promise.all([
     approvalId ? readOrNull(getApproval(approvalId, request)) : null,
     approvalId ? null : readOrNull(listCases({ q: id, limit: 10 }, request)),
+    pipelineId ? null : readOrNull(listCasePipelines(id, { limit: 1 }, request)),
   ]);
 
   let approval = directApproval?.case_id === caseRecord.id ? directApproval : null;
@@ -47,12 +49,13 @@ export default async function CaseDetailPage({
       approval = await readOrNull(getApproval(matched.approval_id, await coreServerRequest()));
     }
   }
+  const resolvedPipelineId = pipelineId ?? latestPipelines?.[0]?.id;
 
   return (
     <CaseInspector
       initialCase={caseRecord}
       initialApproval={approval}
-      pipelineId={pipelineId}
+      pipelineId={resolvedPipelineId}
       oidcEnabled={oidcEnabled}
     />
   );

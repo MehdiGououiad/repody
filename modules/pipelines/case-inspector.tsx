@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { use, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import { AccessProvider, useCan } from "@/components/auth/access-context";
 import { Crumb, Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
@@ -50,15 +50,20 @@ import {
   getGetCaseQueryOptions,
   getListCasesQueryKey,
 } from "@/lib/api/generated/core/cases/cases";
+import type { PipelineRunResponse } from "@/lib/api/generated/core/model";
+import { cancelPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 import { getGetPlatformSummaryQueryKey } from "@/lib/api/generated/core/platform/platform";
 import { casePipelinePollInterval, fetchCaseIdpReports, fetchCasePipeline } from "./api";
 import { FourEyesDrawer } from "./four-eyes-drawer";
 import {
   caseStatusToGlyph,
+  derivePipelineStages,
   evaluateFourEyesGuard,
   extractCrossModuleLinks,
   flattenPayload,
+  formatElapsedSeconds,
   formatFieldValue,
+  isExtractionStageKind,
   newestApproval,
   newestCase,
   statusToneClass,
@@ -189,31 +194,176 @@ function AuditTrailTab({
   );
 }
 
+const COLD_START_HINT_SECONDS = 20;
+
+const STAGE_LABEL_KEYS = {
+  fraud_pre_check: "stageKinds.fraud_pre_check",
+  fraud_post_verify: "stageKinds.fraud_post_verify",
+  fraud_scan: "stageKinds.fraud_scan",
+  idp_documents: "stageKinds.idp_documents",
+  published_idp_workflow: "stageKinds.published_idp_workflow",
+  four_eyes_gate: "stageKinds.four_eyes_gate",
+} as const;
+
+function stageGlyph(state: "completed" | "failed" | "active" | "pending") {
+  if (state === "completed") return "passed" as const;
+  if (state === "failed") return "failed" as const;
+  if (state === "active") return "running" as const;
+  return "waiting" as const;
+}
+
 function PipelinePendingPane({
+  run,
   hasError,
   refreshing,
+  canCancel,
+  cancelling,
   onRefresh,
-}: Readonly<{ hasError: boolean; refreshing: boolean; onRefresh: () => void }>) {
+  onCancel,
+}: Readonly<{
+  run?: PipelineRunResponse;
+  hasError: boolean;
+  refreshing: boolean;
+  canCancel: boolean;
+  cancelling: boolean;
+  onRefresh: () => void;
+  onCancel: () => void;
+}>) {
   const t = useTranslations("cases");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const stageLabel = (kind: string) =>
+    kind in STAGE_LABEL_KEYS
+      ? t(STAGE_LABEL_KEYS[kind as keyof typeof STAGE_LABEL_KEYS])
+      : kind.replaceAll("_", " ");
+
+  const stages = run ? derivePipelineStages(run) : [];
+  const activeStage = stages.find((stage) => stage.state === "active");
+  const activeKind = run?.current_stage_kind ?? activeStage?.kind ?? null;
+  const startedIso = run?.stage_started_at ?? run?.created_at ?? null;
+  const startedMs = startedIso ? Date.parse(startedIso) : Number.NaN;
+  const elapsedSeconds = Number.isFinite(startedMs)
+    ? Math.max(0, Math.floor((nowMs - startedMs) / 1_000))
+    : null;
+  const showColdStartHint =
+    run?.status === "running" &&
+    isExtractionStageKind(activeKind) &&
+    elapsedSeconds !== null &&
+    elapsedSeconds >= COLD_START_HINT_SECONDS;
+
+  let heading = t("pipelineStatusLoading");
+  if (run?.status === "queued") {
+    heading = t("pipelineQueued");
+  } else if (run?.status === "waiting_approval") {
+    heading = t("pipelineWaitingReview");
+  } else if (activeStage) {
+    heading = t("pipelineStageProgress", {
+      current: activeStage.index + 1,
+      total: stages.length,
+      stage: stageLabel(activeStage.kind),
+    });
+  } else if (activeKind) {
+    heading = stageLabel(activeKind);
+  }
+
   return (
-    <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
-      {hasError ? (
-        <>
-          <output className="max-w-sm text-xs text-fail-ink">{t("pipelineStatusError")}</output>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={refreshing}
-            onClick={onRefresh}
-          >
-            <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
-            <span>{t("refreshStatus")}</span>
-          </Button>
-        </>
-      ) : (
-        <output className="max-w-sm text-xs text-ink-3">{t("pipelineReviewPending")}</output>
-      )}
+    <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-4 p-8">
+      <div className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-line bg-panel p-5 shadow-panel">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <StatusGlyph
+              status={run?.status === "queued" ? "waiting" : "running"}
+              className="size-4 shrink-0"
+            />
+            <div className="min-w-0">
+              <output className="block text-[13px] font-medium text-ink">{heading}</output>
+              {elapsedSeconds !== null ? (
+                <p className="font-mono text-xs tabular-nums text-ink-3">
+                  {t("pipelineElapsed", { elapsed: formatElapsedSeconds(elapsedSeconds) })}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          {run ? (
+            <span className="shrink-0 rounded bg-selected px-1.5 py-0.5 font-mono text-2xs text-ink-2">
+              {run.id.slice(0, 12)}
+            </span>
+          ) : null}
+        </div>
+
+        {stages.length > 0 ? (
+          <ol className="divide-y divide-line overflow-hidden rounded-md border border-line bg-raised/60">
+            {stages.map((stage) => (
+              <li
+                key={`${stage.index}-${stage.kind}`}
+                className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <StatusGlyph status={stageGlyph(stage.state)} className="size-3.5 shrink-0" />
+                  <span
+                    className={cn(
+                      "truncate",
+                      stage.state === "active"
+                        ? "font-medium text-ink"
+                        : stage.state === "completed"
+                          ? "text-ink-2"
+                          : "text-ink-3",
+                    )}
+                  >
+                    {stage.index + 1}. {stageLabel(stage.kind)}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-2xs text-ink-3">
+                  {t(`stageStates.${stage.state}`)}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+
+        {showColdStartHint ? (
+          <p className="rounded-md border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink">
+            {t("pipelineColdStartHint")}
+          </p>
+        ) : (
+          <p className="text-xs text-ink-3">{t("pipelineReviewPending")}</p>
+        )}
+
+        {hasError ? (
+          <output className="text-xs text-fail-ink">{t("pipelineStatusError")}</output>
+        ) : null}
+
+        {hasError || run ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={refreshing}
+              onClick={onRefresh}
+            >
+              <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
+              <span>{t("refreshStatus")}</span>
+            </Button>
+            {canCancel && run && !run.finished_at ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={cancelling}
+                onClick={onCancel}
+              >
+                <span>{cancelling ? t("cancellingRun") : t("cancelRun")}</span>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -239,8 +389,10 @@ export function CaseInspector({
   const [leftTab, setLeftTab] = useState<"payload" | "audit">("payload");
   const [rawJsonOpen, setRawJsonOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const access = use(AccessProvider);
   const canOpenCheckpoint = Boolean(access.subject) && access.permissions.includes("approval:make");
+  const canCancelPipeline = Boolean(access.subject) && access.permissions.includes("case:write");
   const canVerifyChain = useCan("audit:verify");
   const [verifying, setVerifying] = useState(false);
   const [chainStatus, setChainStatus] = useState<AuditChainVerification | null>(null);
@@ -355,6 +507,25 @@ export function CaseInspector({
       toast.error(errorMessage(err, t("actionFailed")));
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleCancelPipeline() {
+    if (!pipelineRun || pipelineRun.finished_at) return;
+    setCancelling(true);
+    try {
+      await cancelPipeline(pipelineRun.id);
+      toast.success(t("pipelineCancelled"));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["case-pipeline", initialCase.id] }),
+        queryClient.invalidateQueries({ queryKey: getGetCaseQueryKey(initialCase.id) }),
+        queryClient.invalidateQueries({ queryKey: getListCasesQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetPlatformSummaryQueryKey() }),
+      ]);
+    } catch (err) {
+      toast.error(errorMessage(err, t("actionFailed")));
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -581,11 +752,15 @@ export function CaseInspector({
   } else if (waitingForPipeline) {
     rightPane = (
       <PipelinePendingPane
+        run={pipelineRun}
         hasError={pipelineQuery.isError}
         refreshing={pipelineQuery.isFetching || caseQuery.isFetching}
+        canCancel={canCancelPipeline}
+        cancelling={cancelling}
         onRefresh={() => {
           void Promise.all([pipelineQuery.refetch(), caseQuery.refetch()]);
         }}
+        onCancel={() => void handleCancelPipeline()}
       />
     );
   } else if (failedPipeline) {

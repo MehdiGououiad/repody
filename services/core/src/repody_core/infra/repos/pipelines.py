@@ -5,7 +5,7 @@ from math import ceil
 from typing import Any, NamedTuple
 
 import structlog
-from sqlalchemy import or_, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload, undefer
@@ -54,6 +54,19 @@ class RunCheck(NamedTuple):
     account_id: str | None
     run_id: str
     cancel: bool
+
+
+def _set_active_stage(run: PipelineRun, index: int | None, now: datetime) -> None:
+    """Record the active stage cursor on ``PipelineRun`` without extra Hatchet steps."""
+    if index is not None and 0 <= index < len(run.stages):
+        kind = run.stages[index].get("kind")
+        run.current_stage_index = index
+        run.current_stage_kind = kind if isinstance(kind, str) else None
+        run.stage_started_at = now
+        return
+    run.current_stage_index = None
+    run.current_stage_kind = None
+    run.stage_started_at = None
 
 
 def _bind_run(run: PipelineRun, run_id: str) -> None:
@@ -127,6 +140,9 @@ class PipelinesRepo:
             request_sha256=submission.request_sha256 if submission else None,
             stages=stages,
             status="queued",
+            current_stage_index=None,
+            current_stage_kind=None,
+            stage_started_at=None,
             hatchet_run_id=None,
             error=None,
             latest_approval_id=None,
@@ -396,6 +412,19 @@ class PipelinesRepo:
             run.error = error
         if latest_approval_id is not None:
             run.latest_approval_id = latest_approval_id
+        if status == "running":
+            max_done = await self._session.scalar(
+                select(func.max(PipelineStageResult.stage_index)).where(
+                    PipelineStageResult.pipeline_run_id == run.id
+                )
+            )
+            next_index = 0 if max_done is None else max_done + 1
+            _set_active_stage(run, next_index if next_index < len(run.stages) else None, now)
+        elif status == "waiting_approval":
+            run.current_stage_kind = "four_eyes_gate"
+            run.stage_started_at = now
+        elif status in _TERMINAL_PIPELINE_STATUSES:
+            _set_active_stage(run, None, now)
         # Update parent Case before acquiring approval/audit locks so lock order stays
         # Case -> ApprovalTask -> audit_chain (matching ApprovalsRepo and preventing AB-BA deadlocks).
         parent_case = await self._session.get(Case, run.case_id)
@@ -538,6 +567,8 @@ class PipelinesRepo:
             created_at=now,
         )
         self._session.add(row)
+        next_index = record.stage_index + 1
+        _set_active_stage(run, next_index if next_index < len(run.stages) else None, now)
         if record.stage_kind in {"idp_documents", "published_idp_workflow"}:
             await self._credits.settle_credit_stage(run, record.stage_index, record.metered_pages)
 

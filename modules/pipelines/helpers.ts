@@ -1,3 +1,4 @@
+import type { PipelineRunResponse } from "@/lib/api/generated/core/model";
 import type { Access } from "@/lib/types";
 import type {
   ApprovalStatus,
@@ -240,4 +241,55 @@ export function newestApproval(
     }
   }
   return best;
+}
+
+export type DerivedPipelineStage = {
+  index: number;
+  kind: string;
+  state: "completed" | "failed" | "active" | "pending";
+};
+
+export function isExtractionStageKind(kind: string | null | undefined): boolean {
+  return kind === "idp_documents" || kind === "published_idp_workflow";
+}
+
+export function formatElapsedSeconds(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+  return `${seconds}s`;
+}
+
+export function derivePipelineStages(run: {
+  stages: readonly { kind: string }[];
+  stage_results: readonly Pick<
+    PipelineRunResponse["stage_results"][number],
+    "stage_index" | "status"
+  >[];
+  status: PipelineRunResponse["status"];
+  current_stage_index: number | null;
+}): DerivedPipelineStage[] {
+  const resultByIndex = new Map(run.stage_results.map((item) => [item.stage_index, item]));
+  const isActiveRun = run.status === "running" || run.status === "waiting_approval";
+  const inferredActiveIndex =
+    run.current_stage_index ??
+    (isActiveRun ? run.stages.findIndex((_, idx) => !resultByIndex.has(idx)) : -1);
+
+  return run.stages.map((stage, index) => {
+    const completed = resultByIndex.get(index);
+    if (completed) {
+      return {
+        index,
+        kind: stage.kind,
+        state: completed.status === "failed" ? "failed" : "completed",
+      };
+    }
+    if (isActiveRun && index === inferredActiveIndex) {
+      return { index, kind: stage.kind, state: "active" };
+    }
+    return { index, kind: stage.kind, state: "pending" };
+  });
 }
