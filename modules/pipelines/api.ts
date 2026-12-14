@@ -1,10 +1,17 @@
+import type { QueryState } from "@tanstack/react-query";
+import { ApiError, isTransientApiError } from "@/lib/api/api-error";
 import { getApproval } from "@/lib/api/generated/core/approvals/approvals";
-import { createCase, uploadCase } from "@/lib/api/generated/core/cases/cases";
+import { createCase, getCase, uploadCase } from "@/lib/api/generated/core/cases/cases";
 import { getPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 import { listWorkflows } from "@/lib/api/generated/core/workflows/workflows";
-import type { CreateCaseRequest, WorkflowSummary } from "@/lib/api/generated/core/model";
+import type {
+  CreateCaseRequest,
+  PipelineRunResponse,
+  WorkflowSummary,
+} from "@/lib/api/generated/core/model";
 
 const WORKFLOW_PAGE = 100;
+const PIPELINE_POLL_MS = 5_000;
 
 /** Every published workflow a new case can use, page after page. */
 export async function fetchPublishedWorkflows(signal?: AbortSignal) {
@@ -34,15 +41,29 @@ export function createCaseWithFiles(
     : createCase(payload, options);
 }
 
-/** A case's pipeline run and its latest checkpoint, refused if either belongs to another case. */
+/** Poll every 5 s while active or transiently unreachable; stop on finish or permanent errors. */
+export function casePipelinePollInterval(
+  state: Pick<
+    QueryState<{ run: Pick<PipelineRunResponse, "finished_at"> }, unknown>,
+    "error" | "data"
+  >,
+): number | false {
+  if (state.error && !isTransientApiError(state.error)) return false;
+  return state.data?.run.finished_at ? false : PIPELINE_POLL_MS;
+}
+
+/** A case, its pipeline run, and latest checkpoint, refused if either belongs to another case. */
 export async function fetchCasePipeline(pipelineId: string, caseId: string, signal?: AbortSignal) {
-  const run = await getPipeline(pipelineId, { signal });
-  if (run.case_id !== caseId) throw new Error("The pipeline belongs to a different case.");
+  const [run, caseRecord] = await Promise.all([
+    getPipeline(pipelineId, { signal }),
+    getCase(caseId, { signal }),
+  ]);
+  if (run.case_id !== caseId) throw new ApiError("The pipeline belongs to a different case.", 404);
   const checkpoint = run.latest_approval_id
     ? await getApproval(run.latest_approval_id, { signal })
     : null;
   if (checkpoint && checkpoint.case_id !== caseId) {
-    throw new Error("The pipeline checkpoint belongs to a different case.");
+    throw new ApiError("The pipeline checkpoint belongs to a different case.", 404);
   }
-  return { run, checkpoint };
+  return { run, caseRecord, checkpoint };
 }

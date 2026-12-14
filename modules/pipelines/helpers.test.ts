@@ -1,5 +1,7 @@
 import type { Permission } from "@/lib/types";
+import { ApiError } from "@/lib/api/api-error";
 import { describe, expect, test } from "bun:test";
+import { casePipelinePollInterval } from "./api";
 import {
   caseStatusToGlyph,
   evaluateFourEyesGuard,
@@ -7,9 +9,12 @@ import {
   flattenPayload,
   formatFieldValue,
   matchesWorklistFilter,
+  newestApproval,
+  newestCase,
   parseOverrideValue,
   statusToneClass,
 } from "./helpers";
+import type { ApprovalTask, CaseRecord } from "./types";
 
 describe("four-eyes guard", () => {
   const review = { status: "waiting_checker", maker_sub: "alice" } as const;
@@ -163,5 +168,45 @@ describe("status mapping and worklist filtering", () => {
         artifacts: [],
       }),
     ).toEqual([{ kind: "fraud", id: "frd_123", href: "/fraud/frd_123" }]);
+  });
+
+  test("polls pipelines across transient outages and stops on finish or permanent errors", () => {
+    expect(casePipelinePollInterval({ data: undefined, error: null })).toBe(5_000);
+    expect(casePipelinePollInterval({ data: undefined, error: new TypeError("Offline") })).toBe(
+      5_000,
+    );
+    expect(casePipelinePollInterval({ data: undefined, error: new ApiError("Busy", 503) })).toBe(
+      5_000,
+    );
+    expect(casePipelinePollInterval({ data: undefined, error: new ApiError("Missing", 404) })).toBe(
+      false,
+    );
+    expect(
+      casePipelinePollInterval({
+        data: { run: { finished_at: "2026-12-14T01:00:00Z" } },
+        error: null,
+      }),
+    ).toBe(false);
+  });
+
+  test("keeps the newest case and approval snapshots by updated_at", () => {
+    const olderCase = {
+      id: "case-1",
+      updated_at: "2026-12-14T01:00:00Z",
+      status: "open",
+    } as CaseRecord;
+    const newerCase = {
+      id: "case-1",
+      updated_at: "2026-12-14T01:01:00Z",
+      status: "waiting_maker",
+    } as CaseRecord;
+    expect(newestCase(olderCase, newerCase)).toBe(newerCase);
+    expect(newestCase(newerCase, olderCase)).toBe(newerCase);
+
+    const oldAppr = { id: "appr-1", updated_at: "2026-12-14T01:00:00Z" } as ApprovalTask;
+    const updatedAppr = { id: "appr-1", updated_at: "2026-12-14T01:02:00Z" } as ApprovalTask;
+    const nextAppr = { id: "appr-2", updated_at: "2026-12-14T01:02:00Z" } as ApprovalTask;
+    expect(newestApproval(oldAppr, updatedAppr)).toBe(updatedAppr);
+    expect(newestApproval(updatedAppr, nextAppr)).toBe(nextAppr);
   });
 });

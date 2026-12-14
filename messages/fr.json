@@ -995,6 +995,8 @@
       "failed": "Échec",
       "cancelled": "Annulé"
     },
-    "pipelineReviewPending": "Le pipeline ouvrira une approbation lorsqu'une étape nécessitera une revue."
+    "pipelineReviewPending": "Le pipeline ouvrira une approbation lorsqu'une étape nécessitera une revue.",
+    "pipelineStatusError": "Impossible de confirmer l’état du pipeline. Actualisez pour reconnecter ce dossier.",
+    "refreshStatus": "Actualiser l’état"
   }
 }

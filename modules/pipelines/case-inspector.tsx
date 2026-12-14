@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Paperclip,
   Pencil,
+  RefreshCw,
   ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
@@ -32,15 +33,25 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { cn, formatBytes } from "@/lib/utils";
-import { createApproval, getApproval } from "@/lib/api/generated/core/approvals/approvals";
+import { isTransientApiError } from "@/lib/api/api-error";
+import {
+  createApproval,
+  getApproval,
+  getGetApprovalQueryKey,
+  getGetApprovalQueryOptions,
+} from "@/lib/api/generated/core/approvals/approvals";
 import {
   getListAuditEventsQueryKey,
   getListAuditEventsQueryOptions,
   verifyAuditChain,
 } from "@/lib/api/generated/core/audit/audit";
-import { getListCasesQueryKey } from "@/lib/api/generated/core/cases/cases";
+import {
+  getGetCaseQueryKey,
+  getGetCaseQueryOptions,
+  getListCasesQueryKey,
+} from "@/lib/api/generated/core/cases/cases";
 import { getGetPlatformSummaryQueryKey } from "@/lib/api/generated/core/platform/platform";
-import { fetchCasePipeline } from "./api";
+import { casePipelinePollInterval, fetchCasePipeline } from "./api";
 import { FourEyesDrawer } from "./four-eyes-drawer";
 import {
   caseStatusToGlyph,
@@ -48,6 +59,8 @@ import {
   extractCrossModuleLinks,
   flattenPayload,
   formatFieldValue,
+  newestApproval,
+  newestCase,
   statusToneClass,
 } from "./helpers";
 import type { ApprovalTask, AuditChainVerification, AuditEventRecord, CaseRecord } from "./types";
@@ -74,6 +87,7 @@ function AuditTrailTab({
 
   const auditQuery = useQuery({
     ...getListAuditEventsQueryOptions({ case_id: caseId, limit: 200 }),
+    refetchOnReconnect: "always",
     retry: 1,
   });
 
@@ -175,6 +189,35 @@ function AuditTrailTab({
   );
 }
 
+function PipelinePendingPane({
+  hasError,
+  refreshing,
+  onRefresh,
+}: Readonly<{ hasError: boolean; refreshing: boolean; onRefresh: () => void }>) {
+  const t = useTranslations("cases");
+  return (
+    <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
+      {hasError ? (
+        <>
+          <output className="max-w-sm text-xs text-fail-ink">{t("pipelineStatusError")}</output>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={refreshing}
+            onClick={onRefresh}
+          >
+            <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
+            <span>{t("refreshStatus")}</span>
+          </Button>
+        </>
+      ) : (
+        <output className="max-w-sm text-xs text-ink-3">{t("pipelineReviewPending")}</output>
+      )}
+    </div>
+  );
+}
+
 export function CaseInspector({
   initialCase,
   initialApproval,
@@ -207,27 +250,47 @@ export function CaseInspector({
     seq: number;
   } | null>(null);
 
+  const caseQuery = useQuery({
+    ...getGetCaseQueryOptions(initialCase.id),
+    initialData: initialCase,
+    refetchOnReconnect: "always",
+    retry: (failures, error) => failures < 3 && isTransientApiError(error),
+  });
+
   const pipelineQuery = useQuery({
     queryKey: ["case-pipeline", initialCase.id, pipelineId],
     queryFn: pipelineId
       ? ({ signal }) => fetchCasePipeline(pipelineId, initialCase.id, signal)
       : skipToken,
-    refetchInterval: (query) =>
-      query.state.status === "error" || query.state.data?.run.finished_at ? false : 5_000,
+    staleTime: 0,
+    refetchOnReconnect: "always",
+    retry: (failures, error) => failures < 3 && isTransientApiError(error),
+    refetchInterval: (query) => casePipelinePollInterval(query.state),
   });
-  const checkpoint = pipelineQuery.data?.checkpoint;
-  const approval =
-    checkpoint &&
-    (localApproval?.id !== checkpoint.id || localApproval.updated_at < checkpoint.updated_at)
-      ? checkpoint
-      : (localApproval ?? checkpoint ?? null);
+
+  const trackedApprovalId = localApproval?.id ?? initialApproval?.id ?? "";
+  const approvalQuery = useQuery({
+    ...getGetApprovalQueryOptions(trackedApprovalId),
+    enabled: !pipelineId && trackedApprovalId !== "",
+    initialData: localApproval ?? initialApproval ?? undefined,
+    refetchOnReconnect: "always",
+    retry: (failures, error) => failures < 3 && isTransientApiError(error),
+  });
+
+  const caseRecord = newestCase(caseQuery.data ?? initialCase, pipelineQuery.data?.caseRecord);
+  const approval = newestApproval(
+    initialApproval,
+    approvalQuery.data,
+    localApproval,
+    pipelineQuery.data?.checkpoint,
+  );
   const pipelineRun = pipelineQuery.data?.run;
   const waitingForPipeline = Boolean(pipelineId && !pipelineRun?.finished_at);
   const failedPipeline = pipelineRun?.status === "failed" ? pipelineRun : null;
 
-  const activePayload = approval?.payload_snapshot ?? initialCase.input_payload;
+  const activePayload = approval?.payload_snapshot ?? caseRecord.input_payload;
   const flattened = useMemo(() => flattenPayload(activePayload), [activePayload]);
-  const crossLinks = useMemo(() => extractCrossModuleLinks(initialCase), [initialCase]);
+  const crossLinks = useMemo(() => extractCrossModuleLinks(caseRecord), [caseRecord]);
 
   const latestOverrideByPath = useMemo(() => {
     const map = new Map<string, { before: unknown; after: unknown; reason: string }>();
@@ -245,6 +308,8 @@ export function CaseInspector({
 
   function handleApprovalUpdated(next: ApprovalTask) {
     setLocalApproval(next);
+    void queryClient.invalidateQueries({ queryKey: getGetCaseQueryKey(initialCase.id) });
+    void queryClient.invalidateQueries({ queryKey: getGetApprovalQueryKey(next.id) });
     void queryClient.invalidateQueries({ queryKey: getListAuditEventsQueryKey() });
     void queryClient.invalidateQueries({ queryKey: ["case-pipeline", initialCase.id] });
     void queryClient.invalidateQueries({ queryKey: getListCasesQueryKey() });
@@ -257,7 +322,7 @@ export function CaseInspector({
       const created = await createApproval({
         case_id: initialCase.id,
         stage_name: "four_eyes_gate",
-        payload_snapshot: initialCase.input_payload,
+        payload_snapshot: caseRecord.input_payload,
       });
       const fetched = await getApproval(created.id);
       handleApprovalUpdated(fetched);
@@ -286,8 +351,8 @@ export function CaseInspector({
     }
   }
 
-  const effectiveStatus = approval?.status ?? initialCase.status;
-  const caseDisplayTitle = initialCase.external_ref || initialCase.id;
+  const effectiveStatus = approval?.status ?? caseRecord.status;
+  const caseDisplayTitle = caseRecord.external_ref || caseRecord.id;
 
   const leftPane = (
     <section className="flex h-full flex-col gap-4 overflow-y-auto bg-canvas/35 p-5">
@@ -396,13 +461,13 @@ export function CaseInspector({
             )}
           </div>
 
-          {(initialCase.artifacts ?? []).length > 0 ? (
+          {(caseRecord.artifacts ?? []).length > 0 ? (
             <div className="flex flex-col gap-2">
               <h3 className="eyebrow text-ink-2">
-                {t("artifactsTitle", { count: (initialCase.artifacts ?? []).length })}
+                {t("artifactsTitle", { count: (caseRecord.artifacts ?? []).length })}
               </h3>
               <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
-                {(initialCase.artifacts ?? []).map((art) => (
+                {(caseRecord.artifacts ?? []).map((art) => (
                   <li
                     key={art.id}
                     className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs"
@@ -465,11 +530,13 @@ export function CaseInspector({
     );
   } else if (waitingForPipeline) {
     rightPane = (
-      <div className="bg-ruled flex h-full min-h-64 items-center justify-center p-8 text-center">
-        <output className="max-w-sm text-xs text-ink-3">
-          {t(pipelineQuery.isError ? "actionFailed" : "pipelineReviewPending")}
-        </output>
-      </div>
+      <PipelinePendingPane
+        hasError={pipelineQuery.isError}
+        refreshing={pipelineQuery.isFetching || caseQuery.isFetching}
+        onRefresh={() => {
+          void Promise.all([pipelineQuery.refetch(), caseQuery.refetch()]);
+        }}
+      />
     );
   } else if (failedPipeline) {
     rightPane = (

@@ -995,6 +995,8 @@
       "failed": "Failed",
       "cancelled": "Cancelled"
     },
-    "pipelineReviewPending": "The pipeline will open an approval when a stage needs review."
+    "pipelineReviewPending": "The pipeline will open an approval when a stage needs review.",
+    "pipelineStatusError": "Could not confirm the pipeline status. Refresh to reconnect this case.",
+    "refreshStatus": "Refresh status"
   }
 }

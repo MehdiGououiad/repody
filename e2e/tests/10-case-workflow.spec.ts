@@ -53,6 +53,81 @@ test("recovers a committed review launch after a lost response and reload", asyn
   expect(calls).toEqual(["/api/core/v1/pipelines", "/api/core/v1/pipelines"]);
 });
 
+test("refreshes case status and checkpoint after a temporary pipeline outage and browser reconnect", async ({
+  page,
+  request,
+}) => {
+  const name = `Reconnect case ${crypto.randomUUID()}`;
+  const drawer = page.getByRole("dialog", { name: "New pipeline" });
+  await page.goto(`${base}/cases?new=1`);
+  await drawer.getByLabel("External reference").fill(name);
+  for (const stage of ["Fraud Pre-Check", "IDP Extract", "Fraud Post-Verify"]) {
+    const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
+    if (await toggle.isChecked()) await toggle.press("Space");
+  }
+
+  let failing = true;
+  await page.route(api("/pipelines/*"), async (route) => {
+    if (failing && route.request().method() === "GET") {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Temporary outage" }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-[^&]+$/);
+  const refresh = page.getByRole("button", { name: "Refresh status" });
+  await expect(refresh).toBeVisible({ timeout: 20_000 });
+
+  failing = false;
+  await refresh.click();
+  await expect(page.getByRole("button", { name: "Submit to Checker" })).toBeVisible({
+    timeout: 15_000,
+  });
+
+  const headers = { Origin: new URL(base).origin };
+  const created = await request.post(api("/cases"), {
+    headers,
+    data: { external_ref: `Online refresh ${crypto.randomUUID()}`, input_payload: { amount: 10 } },
+  });
+  expect(created.status()).toBe(201);
+  const standalone = await created.json();
+  const opened = await request.post(api("/approvals"), {
+    headers,
+    data: {
+      case_id: standalone.id,
+      stage_name: "four_eyes_gate",
+      payload_snapshot: { amount: 10 },
+    },
+  });
+  expect(opened.status()).toBe(201);
+  const approval = await opened.json();
+
+  await page.goto(`${base}/cases/${standalone.id}?approvalId=${approval.id}`);
+  await expect(page.getByText("Waiting for maker", { exact: true }).first()).toBeVisible();
+
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  const submitted = await request.post(api(`/approvals/${approval.id}/make`), {
+    headers,
+    data: {
+      overrides: [],
+      note: "Submitted in background",
+      expected_updated_at: approval.updated_at,
+    },
+  });
+  expect(submitted.status()).toBe(200);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByText("Waiting for checker", { exact: true }).first()).toBeVisible({
+    timeout: 15_000,
+  });
+});
+
 test("a standalone upload survives a lost response and reload", async ({ page }) => {
   const name = `Standalone ${crypto.randomUUID()}`;
   const drawer = page.getByRole("dialog", { name: "New pipeline" });

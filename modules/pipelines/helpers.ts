@@ -181,3 +181,25 @@ export function extractCrossModuleLinks(
   }
   return links;
 }
+
+export function newestCase(base: CaseRecord, candidate?: CaseRecord | null): CaseRecord {
+  if (!candidate) return base;
+  return candidate.updated_at >= base.updated_at ? candidate : base;
+}
+
+export function newestApproval(
+  ...candidates: (ApprovalTask | null | undefined)[]
+): ApprovalTask | null {
+  let best: ApprovalTask | null = null;
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    if (
+      !best ||
+      candidate.updated_at > best.updated_at ||
+      (candidate.id !== best.id && candidate.updated_at >= best.updated_at)
+    ) {
+      best = candidate;
+    }
+  }
+  return best;
+}
