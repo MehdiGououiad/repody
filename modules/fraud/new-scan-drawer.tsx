@@ -49,6 +49,28 @@ type NewScanDrawerProps = {
   caseId?: string | null;
 };
 
+function ScanRecoveryNotice({
+  pending,
+  restored,
+  onSeparate,
+}: Readonly<{ pending: boolean; restored: boolean; onSeparate: () => void }>) {
+  const t = useTranslations("fraud");
+  let message: string | null = null;
+  if (pending) {
+    message = t("pendingScan");
+  } else if (restored) {
+    message = t("restoredScan");
+  }
+  return (
+    <div className="flex flex-col items-start gap-2 text-sm">
+      {message ? <output>{message}</output> : null}
+      <Button type="button" variant="secondary" size="sm" onClick={onSeparate}>
+        {t("separateScan")}
+      </Button>
+    </div>
+  );
+}
+
 export function NewScanDrawer({
   open,
   onOpenChange,
@@ -202,16 +224,11 @@ export function NewScanDrawer({
             </Collapsible>
 
             {scan.pending || scan.reconnect || scan.restored ? (
-              <div className="flex flex-col items-start gap-2 text-sm">
-                {scan.pending ? (
-                  <output>{t("pendingScan")}</output>
-                ) : scan.restored ? (
-                  <output>{t("restoredScan")}</output>
-                ) : null}
-                <Button type="button" variant="secondary" size="sm" onClick={scan.separate}>
-                  {t("separateScan")}
-                </Button>
-              </div>
+              <ScanRecoveryNotice
+                pending={scan.pending}
+                restored={scan.restored}
+                onSeparate={scan.separate}
+              />
             ) : null}
             {scan.error ? (
               <div
