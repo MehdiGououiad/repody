@@ -321,12 +321,26 @@ def _name(text: str) -> str:
     return " ".join(sorted(tokens))
 
 
+def _validate_ma_rib(raw: str) -> str:
+    """Validate a 24-digit Moroccan RIB (Bank Al-Maghrib modulo-97 check key)."""
+    digits = re.sub(r"[\s\-]+", "", raw.strip())
+    if not (len(digits) == 24 and digits.isascii() and digits.isdecimal()):
+        raise ValueError("Invalid Moroccan RIB: must be 24 digits.")
+    expected_key = 97 - ((int(digits[:22]) * 100) % 97)
+    if int(digits[22:]) != expected_key:
+        raise ValueError("Invalid Moroccan RIB check key.")
+    return digits
+
+
 _GLOBAL_SCHEMES: dict[str, Any] = {"ean": ean, "isin": isin, "lei": lei}
+_CUSTOM_SCHEMES: dict[str, Callable[[str], str]] = {"ma.rib": _validate_ma_rib}
 
 
 @lru_cache(maxsize=256)
 def id_validator(scheme: str) -> Callable[[str], str]:
-    """``validate`` of a python-stdnum module named ``cc.name`` (``fr.siren``) or global scheme."""
+    """``validate`` of a python-stdnum module named ``cc.name`` (``fr.siren``, ``ma.ice``) or custom scheme."""
+    if scheme in _CUSTOM_SCHEMES:
+        return _CUSTOM_SCHEMES[scheme]
     if scheme in _GLOBAL_SCHEMES:
         return _GLOBAL_SCHEMES[scheme].validate
     match = re.fullmatch(r"([a-z]{2})\.([a-z_]+)", scheme)

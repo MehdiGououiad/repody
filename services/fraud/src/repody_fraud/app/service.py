@@ -40,6 +40,8 @@ from repody_common.contracts import (
 from repody_fraud.app.ports import ArtifactStorage
 from repody_fraud.app.sandbox import SandboxFailure, SandboxLimits, inspect_isolated
 from repody_fraud.app.scoring import INCOMPLETE_COVERAGE, NOT_INSPECTED, score_findings
+from repody_fraud.detectors.barcodes import analyze_image_barcodes, analyze_pdf_barcodes
+from repody_fraud.detectors.c2pa_check import analyze_c2pa
 from repody_fraud.detectors.document import Document, PageLimitExceededError, load_document
 from repody_fraud.detectors.image_metadata import analyze_image_metadata
 from repody_fraud.detectors.intake import (
@@ -50,11 +52,13 @@ from repody_fraud.detectors.intake import (
     file_finding,
     file_type,
 )
+from repody_fraud.detectors.mrz import analyze_pdf_mrz
 from repody_fraud.detectors.pdf_fonts import analyze_pdf_fonts
 from repody_fraud.detectors.pdf_metadata import analyze_pdf_metadata
 from repody_fraud.detectors.pdf_revisions import analyze_pdf_revisions
 from repody_fraud.detectors.pdf_signatures import analyze_pdf_signatures
 from repody_fraud.detectors.pdf_visual import analyze_pdf_visual
+from repody_fraud.detectors.pdf_xml import analyze_pdf_xml
 from repody_fraud.schemas.analyses import FileInspection, GeneratedEvidence
 from repody_fraud.schemas.errors import ValidationError
 from repody_fraud.schemas.policy import POLICY_VERSION, resolve_document_type
@@ -117,6 +121,10 @@ def _inspect_document(
             *_run_detector_safely(
                 "image_metadata", doc, lambda: analyze_image_metadata(doc.raw_bytes)
             ),
+            *_run_detector_safely(
+                "image_barcodes", doc, lambda: analyze_image_barcodes(doc.raw_bytes)
+            ),
+            *_run_detector_safely("c2pa", doc, lambda: analyze_c2pa(doc.raw_bytes)),
             _coverage_finding(
                 doc, "images have metadata checks only; a person should review pixel authenticity."
             ),
@@ -138,6 +146,16 @@ def _inspect_document(
         *_run_detector_safely(
             "pdf_visual", doc, lambda: analyze_pdf_visual(doc.raw_bytes, max_pages=max_pages)
         ),
+        *_run_detector_safely(
+            "pdf_xml", doc, lambda: analyze_pdf_xml(doc.raw_bytes, max_pages=max_pages, pdf=pdf)
+        ),
+        *_run_detector_safely(
+            "pdf_barcodes", doc, lambda: analyze_pdf_barcodes(doc.raw_bytes, max_pages=max_pages)
+        ),
+        *_run_detector_safely(
+            "pdf_mrz", doc, lambda: analyze_pdf_mrz(doc.raw_bytes, max_pages=max_pages)
+        ),
+        *_run_detector_safely("c2pa", doc, lambda: analyze_c2pa(doc.raw_bytes)),
         *_run_detector_safely(
             "pdf_fonts", doc, lambda: analyze_pdf_fonts(doc.raw_bytes, max_pages=max_pages)
         ),
