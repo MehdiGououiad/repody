@@ -12,12 +12,8 @@ import io
 import json
 import math
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
-from dataclasses import dataclass
-from functools import partial
-from threading import Event
 from typing import Any
 
 import openai
@@ -26,13 +22,14 @@ import structlog
 
 from repody_common.contracts import ExtractionMeta, IdpDocumentExtraction, ValueCheck
 from repody_common.document_templates import DocumentDef
-from repody_idp.extraction import checks, client, nuextract, ocr, printed, render, routing
+from repody_idp.extraction import client, nuextract, render, verify
 from repody_idp.extraction.errors import (
     ModelRequestError,
     PermanentExtractionError,
     UnreadableDocumentError,
 )
 from repody_idp.extraction.fields import leaf_values, parse_answer
+from repody_idp.extraction.source import Source, run_in_pool
 from repody_idp.settings import IdpWorkerSettings, get_settings
 
 log = structlog.get_logger(__name__)
@@ -43,27 +40,9 @@ TOKEN_PIXELS = 32 * 32
 IMAGE_MIN_PIXELS = 1024 * 1024
 IMAGE_MAX_PIXELS = 16_777_216
 CHARS_PER_TOKEN = 3
-# One thread each: a cancelled coroutine cannot stop native code that is still working.
+# One thread: a cancelled coroutine cannot stop native code that is still working.
 _RENDER_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="idp-render")
-_OCR_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="idp-ocr")
 _TRANSIENT_4XX = frozenset({408, 429})
-
-
-@dataclass(frozen=True, slots=True)
-class _Source:
-    """An inspected document: its bytes, what they are, and the pages the model will read."""
-
-    data: bytes
-    mime: str
-    pages: int
-    pages_sent: int
-
-
-@dataclass(frozen=True, slots=True)
-class _PrintedText:
-    lines: tuple[printed.Line, ...] = ()
-    complete: bool = False  # every page sent to the model was read
-    pages_left_to_ocr: tuple[int, ...] = ()  # (from 0) read from the PDF's own text only
 
 
 def _pages_reached(error: Exception, pages: int) -> int:
@@ -105,7 +84,7 @@ def _request_tokens(request: dict[str, Any], page_pixels: Sequence[int]) -> int:
 
 def _inspect(
     request: dict[str, Any], data: bytes, *, page_limit: int | None, cfg: IdpWorkerSettings
-) -> _Source:
+) -> Source:
     """Validate source bytes, page limit, and context token budget before invoking the model."""
     most = min(cfg.max_pages_per_document, page_limit or cfg.max_pages_per_document)
     try:
@@ -123,24 +102,13 @@ def _inspect(
                 f"Document requires ~{estimated} tokens, exceeding the configured "
                 f"{cfg.inference_context_tokens}-token model context limit."
             )
-    return _Source(data, info.mime, info.pages, min(info.pages, most))
+    return Source(data, info.mime, info.pages, min(info.pages, most))
 
 
-async def _in_pool[T](pool: ThreadPoolExecutor, work: Callable[[Event], T]) -> T:
-    """Run ``work`` in ``pool``; cancelling the caller tells it to stop after its current page."""
-    stopped = Event()
-    try:
-        return await asyncio.get_running_loop().run_in_executor(
-            pool, partial(copy_context().run, partial(work, stopped))
-        )
-    finally:
-        stopped.set()
-
-
-async def _ask(source: _Source, request: dict[str, Any]) -> client.Reply:
+async def _ask(source: Source, request: dict[str, Any]) -> client.Reply:
     """Send the rendered pages to the model."""
     try:
-        parts = await _in_pool(
+        parts = await run_in_pool(
             _RENDER_POOL,
             lambda stopped: nuextract.page_parts(
                 source.data, source.mime, pages=source.pages_sent, stopped=stopped
@@ -162,75 +130,6 @@ async def _ask(source: _Source, request: dict[str, Any]) -> client.Reply:
         ) from error
 
 
-def _ocr_pages(source: _Source, pages: Sequence[int], stopped: Event) -> list[printed.Line]:
-    lines: list[printed.Line] = []
-    images = render.page_images(source.data, source.mime, pages, stopped)
-    for page, image in zip(pages, images, strict=True):
-        with image:
-            lines += ocr.read(image, page + 1)
-    return lines
-
-
-def _read_printed(source: _Source, ocr_max_pages: int, stopped: Event) -> _PrintedText:
-    """The text of the pages sent to the model: each page's own when it has some, else OCR."""
-    routes = routing.page_routes(source.data, source.mime, source.pages_sent)
-    with_text = [route.page for route in routes if route.has_text]
-    pictures = [route.page for route in routes if not route.has_text]
-    log.info(
-        "pages_routed",
-        pages_with_text=len(with_text),
-        pages_to_ocr=len(pictures),
-        reasons=sorted({route.reason for route in routes if route.reason}),
-    )
-    if len(pictures) > ocr_max_pages:
-        return _PrintedText()
-    lines: list[printed.Line] = []
-    if with_text:
-        sizes = render.upright_sizes(source.data, source.pages_sent)
-        lines += printed.pdf_lines(source.data, [page + 1 for page in with_text], sizes)
-    if pictures:
-        lines += _ocr_pages(source, pictures, stopped)
-    left = with_text if len(routes) <= ocr_max_pages else []
-    return _PrintedText(tuple(lines), complete=True, pages_left_to_ocr=tuple(left))
-
-
-async def _checked(
-    doc: DocumentDef,
-    fields: dict[str, Any],
-    source: _Source,
-    reading: asyncio.Task[_PrintedText],
-    wait_seconds: float,
-) -> dict[str, ValueCheck]:
-    """Check the values against whatever printed text could be read in time.
-
-    A value missing from a PDF's own text can still be on the page: inside a picture, or in a font
-    that decodes to the wrong characters. OCR then reads those pages too before it is called wrong.
-    """
-
-    async def check(text: _PrintedText) -> dict[str, ValueCheck]:
-        return await asyncio.to_thread(
-            checks.check_values, doc.schema_fields, fields, text.lines, complete=text.complete
-        )
-
-    text = _PrintedText()
-    confirmed: dict[str, ValueCheck] = {}
-    try:
-        async with asyncio.timeout(wait_seconds):
-            text = await reading
-            found = await check(text)
-            confirmed = {key: one for key, one in found.items() if one.status == "confirmed"}
-            if len(confirmed) == len(found) or not text.pages_left_to_ocr:
-                return found
-            log.info("values_missing_from_pdf_text", pages_to_ocr=len(text.pages_left_to_ocr))
-            more = await _in_pool(_OCR_POOL, partial(_ocr_pages, source, text.pages_left_to_ocr))
-            text = _PrintedText((*text.lines, *more), complete=text.complete)
-    except TimeoutError:
-        log.warning("printed_text_timed_out", wait_seconds=wait_seconds)
-    except Exception:
-        log.warning("printed_text_failed", exc_info=True)
-    return await check(text) | confirmed
-
-
 async def extract(
     doc: DocumentDef,
     data: bytes,
@@ -250,15 +149,15 @@ async def extract(
     fields: dict[str, Any] = {}
     found: dict[str, ValueCheck] = {}
     if doc.schema_fields:
-        reading = asyncio.create_task(
-            _in_pool(_OCR_POOL, partial(_read_printed, source, cfg.ocr_max_pages))
-        )
+        reading = asyncio.create_task(verify.read_printed(source, cfg.ocr_max_pages))
         try:
             reply = await _ask(source, request)
             answer, error = _parsed(reply)
             fields = leaf_values(doc.schema_fields, answer)
             if error is None:
-                found = await _checked(doc, fields, source, reading, cfg.check_wait_seconds)
+                found = await verify.check(
+                    doc.schema_fields, fields, source, reading, cfg.check_wait_seconds
+                )
         finally:
             reading.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):

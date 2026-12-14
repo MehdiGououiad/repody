@@ -21,8 +21,6 @@ class IdpWorkerSettings(S3Settings):
     log_json: bool = False
     debug: bool = False
 
-    # Object storage (SeaweedFS / S3)
-
     # Inference (OpenAI-compatible vLLM on Modal or local llama-server)
     inference_base_url: str = "http://localhost:8081/v1"
     inference_api_key: SecretStr = SecretStr("")
