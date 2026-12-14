@@ -37,11 +37,12 @@ from repody_core.app.pipelines import (
     check_task_payload,
     execute_pipeline_stages,
 )
-from repody_core.app.ports import CaseArtifactStorage, StageInvoker
+from repody_core.app.ports import CaseArtifactStorage, CoreStore, StageInvoker
 from repody_core.domain.errors import CoreError, DocumentsRefusedError, IncompleteExtractionError
 from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import APPROVAL_DECIDED_EVENT, HatchetStageInvoker, _run_each
 from repody_core.main import create_app
+from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
     FinalizeIdpStageOutput,
@@ -529,20 +530,30 @@ async def test_fraud_reuse_after_edited_extracted_values_is_explicit(
 
 
 async def test_reused_fraud_stage_preserves_original_inspected_at_in_store(
-    core_store: Any,
+    core_store: CoreStore,
 ) -> None:
     case = await core_store.create_case(
-        account_id="acc-reuse",
-        external_ref="CASE-REUSE",
-        input_payload={},
-        artifacts=[],
+        case_id="case-reuse-1",
         actor_sub="alice",
+        request=CreateCaseRequest(
+            account_id="acc-reuse",
+            external_ref="CASE-REUSE",
+            input_payload={},
+            artifacts=[],
+        ),
+    )
+    task_input = PipelineTaskInput(
+        pipeline_run_id="pipe-reuse-1",
+        case=CaseRef(case_id=case.id, account_id="acc-reuse", artifacts=[]),
+        stages=[FraudPreCheckStage(), FraudPostVerifyStage()],
     )
     run = await core_store.create_pipeline_run(
+        pipeline_id="pipe-reuse-1",
         case_id=case.id,
         account_id="acc-reuse",
         stages=[{"kind": "fraud_pre_check"}, {"kind": "fraud_post_verify"}],
         actor_sub="alice",
+        dispatch_input=task_input,
     )
     await core_store.record_stage_result(
         PipelineStageRecord(
