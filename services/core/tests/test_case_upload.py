@@ -266,11 +266,11 @@ async def test_storage_outage_mid_batch_cleans_up_attempted_keys_even_when_one_d
             raise StorageUnavailableError
         return await put(key, data, mime_type)
 
-    async def fail_first_delete(key: str, *, bucket: str | None = None) -> None:
+    async def fail_first_delete(key: str) -> None:
         delete_attempts.append(key)
         if len(delete_attempts) == 1:
             raise StorageUnavailableError
-        await delete(key, bucket=bucket)
+        await delete(key)
 
     monkeypatch.setattr(core_storage, "put", fail_second_put)
     monkeypatch.setattr(core_storage, "delete", fail_first_delete)
@@ -300,11 +300,11 @@ async def test_db_failure_after_upload_cleans_up_remaining_keys_when_one_delete_
     async def fail_db_write(**_kwargs: Any) -> Any:
         raise RuntimeError("transient db write error")
 
-    async def fail_first_delete(key: str, *, bucket: str | None = None) -> None:
+    async def fail_first_delete(key: str) -> None:
         delete_attempts.append(key)
         if len(delete_attempts) == 1:
             raise StorageUnavailableError
-        await delete(key, bucket=bucket)
+        await delete(key)
 
     monkeypatch.setattr(core_store, "create_case", fail_db_write)
     monkeypatch.setattr(core_storage, "delete", fail_first_delete)
