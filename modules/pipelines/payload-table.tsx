@@ -7,7 +7,13 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { cn } from "@/lib/utils";
-import { formatFieldValue, isUnconfirmed, type FlattenedField, type ValueCheck } from "./helpers";
+import {
+  formatFieldValue,
+  isUnconfirmed,
+  splitDocumentPath,
+  type FlattenedField,
+  type ValueCheck,
+} from "./helpers";
 import type { ApprovalTask } from "./types";
 
 function CheckMark({ check }: Readonly<{ check: ValueCheck }>) {
@@ -48,8 +54,7 @@ function FieldName({ name }: Readonly<{ name: string }>) {
 function groupByDocument(rows: readonly FlattenedField[]) {
   const groups = new Map<string | null, { row: FlattenedField; name: string }[]>();
   for (const row of rows) {
-    const [, document = null, name = row.path] =
-      /^extracted_data\.([^.]+)\.(.+)$/.exec(row.path) ?? [];
+    const { document, name } = splitDocumentPath(row.path);
     const group = groups.get(document);
     if (group) group.push({ row, name });
     else groups.set(document, [{ row, name }]);
@@ -63,11 +68,16 @@ export function PayloadTable({
   checks,
   overrides,
   onOverride,
+  locatedPath,
+  onLocate,
 }: Readonly<{
   rows: readonly FlattenedField[];
   checks: ReadonlyMap<string, ValueCheck>;
   overrides: ApprovalTask["overrides"];
   onOverride?: (row: FlattenedField) => void;
+  /** The value shown on the document. */
+  locatedPath?: string | null;
+  onLocate?: (row: FlattenedField) => void;
 }>) {
   const t = useTranslations("cases");
   const [view, setView] = useState<"all" | "unconfirmed">("all");
@@ -147,6 +157,7 @@ export function PayloadTable({
                     className={cn(
                       "transition-colors hover:bg-hover/60",
                       isUnconfirmed(check) && "bg-warn-wash/35",
+                      row.path === locatedPath && "bg-selected",
                     )}
                   >
                     <td className="px-3 py-2 align-top min-w-28 font-mono wrap-anywhere text-ink">
@@ -170,8 +181,26 @@ export function PayloadTable({
                       )}
                     </td>
                     {checks.size > 0 ? (
-                      <td className="px-3 py-2 align-top whitespace-nowrap">
-                        {check ? <CheckMark check={check} /> : null}
+                      <td
+                        className={cn(
+                          "px-3 align-top whitespace-nowrap",
+                          onLocate ? "py-1" : "py-2",
+                        )}
+                      >
+                        {check && onLocate ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            className="-ms-2 font-normal"
+                            aria-pressed={row.path === locatedPath}
+                            onClick={() => onLocate(row)}
+                          >
+                            <CheckMark check={check} />
+                            <span className="sr-only">{t("viewerShow", { field: name })}</span>
+                          </Button>
+                        ) : null}
+                        {check && !onLocate ? <CheckMark check={check} /> : null}
                       </td>
                     ) : null}
                     {onOverride ? (

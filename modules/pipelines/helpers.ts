@@ -77,7 +77,8 @@ export type ExtractedMarkdown = {
   text: string;
 };
 
-export type IdpReport = { id: string; report: unknown };
+/** An extraction report, and the id of the document it read. */
+export type IdpReport = { id: string; documentId?: string | null; report: unknown };
 
 export type MergedIdpReports = {
   payload: Record<string, unknown>;
@@ -86,9 +87,9 @@ export type MergedIdpReports = {
 
 /** Each report that has fields, under its path in a merged payload. */
 function mergedDocuments(reports: readonly IdpReport[]) {
-  const documents = reports.flatMap(({ report }) =>
+  const documents = reports.flatMap(({ report, documentId = null }) =>
     isPlainRecord(report) && isPlainRecord(report.fields) && Object.keys(report.fields).length > 0
-      ? [{ report, fields: report.fields }]
+      ? [{ report, documentId, fields: report.fields }]
       : [],
   );
   return documents.map((document, idx) => ({
@@ -144,17 +145,32 @@ export type ValueCheck = {
   status: "confirmed" | "mismatch" | "not_checked";
   /** The page that prints the value, when only one does. */
   page: number | null;
+  /** The printed line, when there is only one. */
+  box: ValueBox | null;
+  documentId: string | null;
 };
+
+/** Left, top, right and bottom, as shares of the page's width and height. */
+export type ValueBox = readonly [number, number, number, number];
 
 export function isUnconfirmed(check: ValueCheck | undefined): boolean {
   return check !== undefined && check.status !== "confirmed";
 }
 
-function parseCheck(raw: unknown): ValueCheck | null {
+function isBox(raw: unknown): raw is ValueBox {
+  return Array.isArray(raw) && raw.length === 4 && raw.every((side) => typeof side === "number");
+}
+
+function parseCheck(raw: unknown, documentId: string | null): ValueCheck | null {
   if (!isPlainRecord(raw)) return null;
-  const { status, page } = raw;
+  const { status, page, box } = raw;
   if (status !== "confirmed" && status !== "mismatch" && status !== "not_checked") return null;
-  return { status, page: typeof page === "number" ? page : null };
+  return {
+    status,
+    page: typeof page === "number" ? page : null,
+    box: isBox(box) ? box : null,
+    documentId,
+  };
 }
 
 /** The extraction reports a payload was built from: those its review names, else all. */
@@ -186,8 +202,10 @@ function locateReports(
   });
   const stageIds = reportIds.slice(-positions.length);
   return positions.flatMap(({ key, position }) => {
-    const report = reports.find(({ id }) => id === stageIds[position - 1])?.report;
-    return isPlainRecord(report) ? [{ report, path: `extracted_data.${key}` }] : [];
+    const found = reports.find(({ id }) => id === stageIds[position - 1]);
+    if (!found || !isPlainRecord(found.report)) return [];
+    const { report, documentId = null } = found;
+    return [{ report, documentId, path: `extracted_data.${key}` }];
   });
 }
 
@@ -203,11 +221,11 @@ export function checksByPath(
   const checks = new Map<string, ValueCheck>();
   if (!payload) return checks;
   const current = new Map(flattenPayload(payload).map((row) => [row.path, row.value]));
-  for (const { report, path: prefix } of locateReports(payload, reportIds, reports)) {
+  for (const { report, documentId, path: prefix } of locateReports(payload, reportIds, reports)) {
     if (!isPlainRecord(report.checks)) continue;
     const extracted = new Map(flattenPayload(report.fields).map((row) => [row.path, row.value]));
     for (const [key, raw] of Object.entries(report.checks)) {
-      const check = parseCheck(raw);
+      const check = parseCheck(raw, documentId);
       const field = key.replaceAll(/\[(\d+)\]/g, ".$1");
       const path = prefix ? `${prefix}.${field}` : field;
       if (check && extracted.has(field) && current.get(path) === extracted.get(field)) {
@@ -216,6 +234,53 @@ export function checksByPath(
     }
   }
   return checks;
+}
+
+export type ValueLocation = {
+  check: ValueCheck;
+  documentId: string;
+  page: number | null;
+  /** The other values of its list row on that page, to look beside when it is not printed. */
+  rowBoxes: ValueBox[];
+};
+
+/** Where to look on the document for a checked value. */
+export function locateValue(
+  checks: ReadonlyMap<string, ValueCheck>,
+  path: string | null | undefined,
+): ValueLocation | null {
+  const check = path ? checks.get(path) : undefined;
+  if (!path || !check?.documentId) return null;
+  const { documentId } = check;
+  const row = /^.*\.\d+\./.exec(path)?.[0];
+  const beside = row
+    ? [...checks].flatMap(([other, { page, box }]) =>
+        other.startsWith(row) && page !== null && box ? [{ page, box }] : [],
+      )
+    : [];
+  const page = check.page ?? beside[0]?.page ?? null;
+  const rowBoxes = isUnconfirmed(check)
+    ? beside.filter((item) => item.page === page).map(({ box }) => box)
+    : [];
+  return { check, documentId, page, rowBoxes };
+}
+
+const EXTRACTED_PATH = /^extracted_data\.([^.]+)\.(.+)$/;
+
+/** A path's document, as the extraction named it, and the field inside it. */
+export function splitDocumentPath(path: string): { document: string | null; name: string } {
+  const [, document = null, name = path] = EXTRACTED_PATH.exec(path) ?? [];
+  return { document, name };
+}
+
+/** The extraction's name of each document, by the document's id. */
+export function documentNames(checks: ReadonlyMap<string, ValueCheck>): Map<string, string> {
+  return new Map(
+    [...checks].flatMap(([path, { documentId }]) => {
+      const { document } = splitDocumentPath(path);
+      return documentId && document ? [[documentId, document] as const] : [];
+    }),
+  );
 }
 
 export function caseStatusToGlyph(

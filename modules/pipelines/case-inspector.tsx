@@ -53,20 +53,26 @@ import type { PipelineRunResponse } from "@/lib/api/generated/core/model";
 import { cancelPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 import { getGetPlatformSummaryQueryKey } from "@/lib/api/generated/core/platform/platform";
 import { casePipelinePollInterval, fetchCaseIdpReports, fetchCasePipeline } from "./api";
+import { DocumentViewer } from "./document-viewer";
 import { FourEyesDrawer } from "./four-eyes-drawer";
 import {
   caseStatusToGlyph,
   checksByPath,
   derivePipelineStages,
+  documentNames,
   evaluateFourEyesGuard,
   extractCrossModuleLinks,
   formatElapsedSeconds,
+  formatFieldValue,
   isExtractionStageKind,
+  isUnconfirmed,
+  locateValue,
   mergeIdpReportPayloads,
   newestApproval,
   newestCase,
   payloadReportIds,
   reviewableFields,
+  splitDocumentPath,
   statusToneClass,
 } from "./helpers";
 import { PayloadTable } from "./payload-table";
@@ -370,6 +376,11 @@ function PipelinePendingPane({
   );
 }
 
+type CaseTab = "payload" | "review" | "audit";
+
+/** The documents a browser can show. */
+const VIEWABLE = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
+
 export function CaseInspector({
   initialCase,
   initialApproval,
@@ -388,7 +399,8 @@ export function CaseInspector({
   const isDesktop = useMediaQuery("(min-width: 1024px)");
 
   const [localApproval, setLocalApproval] = useState<ApprovalTask | null>(initialApproval);
-  const [leftTab, setLeftTab] = useState<"payload" | "audit">("payload");
+  const [pickedTab, setPickedTab] = useState<CaseTab | null>(null);
+  const [pickedValue, setPickedValue] = useState<{ path: string; seq: number } | null>(null);
   const [rawJsonOpen, setRawJsonOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -461,7 +473,11 @@ export function CaseInspector({
     retry: (failures, error) => failures < 2 && isTransientApiError(error),
   });
 
-  const reports = reportsQuery.data?.reports ?? [];
+  const reports = (reportsQuery.data?.reports ?? []).map(({ id, report }) => ({
+    id,
+    report,
+    documentId: caseRecord.artifacts.find((art) => art.id === id)?.source_artifact_id,
+  }));
   const extracted = mergeIdpReportPayloads(reports);
 
   let activePayload = caseRecord.input_payload;
@@ -476,9 +492,33 @@ export function CaseInspector({
     ({ value }) => !Array.isArray(value) || value.length === 0,
   );
   const checks = checksByPath(activePayload, idpReportIds, reports);
+  const documents = caseRecord.artifacts.filter(
+    (art) => art.kind === "source_document" && VIEWABLE.includes(art.mime_type),
+  );
+  // Beside a document there is room for one pane: the values when some were extracted to compare,
+  // else the review there is to do.
+  const hasReview = Boolean(approval || waitingForPipeline || failedPipeline);
+  const opensOnReview = documents.length > 0 && idpReportIds.length === 0 && hasReview;
+  const tab = pickedTab ?? (opensOnReview ? "review" : "payload");
+  const locatedPath =
+    pickedValue?.path ?? rows.find(({ path }) => isUnconfirmed(checks.get(path)))?.path;
+  const location = locateValue(checks, locatedPath);
+  const target =
+    location && locatedPath
+      ? {
+          ...location,
+          pick: `${locatedPath}#${pickedValue?.seq ?? 0}`,
+          name: splitDocumentPath(locatedPath).name,
+          value: formatFieldValue(rows.find(({ path }) => path === locatedPath)?.value),
+        }
+      : null;
   const crossLinks = extractCrossModuleLinks(caseRecord.input_payload, reviewPayload);
 
   const canOfferMakerOverride = approval && evaluateFourEyesGuard(approval, access).canMake;
+
+  function handleLocate(path: string) {
+    setPickedValue((prev) => ({ path, seq: (prev?.seq ?? 0) + 1 }));
+  }
 
   function handleApprovalUpdated(next: ApprovalTask) {
     setLocalApproval(next);
@@ -562,14 +602,19 @@ export function CaseInspector({
         overrides={approval?.overrides ?? []}
         onOverride={
           canOfferMakerOverride
-            ? (row) =>
+            ? (row) => {
                 setSelectedOverrideField((prev) => ({
                   path: row.path,
                   value: row.value,
                   seq: (prev?.seq ?? 0) + 1,
-                }))
+                }));
+                handleLocate(row.path);
+                if (documents.length > 0) setPickedTab("review");
+              }
             : undefined
         }
+        locatedPath={documents.length > 0 ? locatedPath : null}
+        onLocate={documents.length > 0 ? (row) => handleLocate(row.path) : undefined}
       />
     );
   } else if (extractedMarkdowns.length === 0) {
@@ -580,135 +625,9 @@ export function CaseInspector({
     );
   }
 
-  const leftPane = (
-    <section className="flex h-full flex-col gap-4 overflow-y-auto bg-canvas/35 p-5">
-      <Tabs
-        value={leftTab}
-        onValueChange={(next) => {
-          if (next === "payload" || next === "audit") setLeftTab(next);
-        }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList variant="segmented">
-            <TabsTab value="payload">{t("tabStructuredPayload")}</TabsTab>
-            <TabsTab value="audit">{t("tabAuditTrail")}</TabsTab>
-          </TabsList>
-          <span className="font-mono text-xs tabular-nums text-ink-3">
-            {t("fieldCount", { count: rows.length })}
-          </span>
-        </div>
-
-        <TabsPanel value="payload" className="flex flex-col gap-4 pt-4">
-          {crossLinks.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2">
-              <span className="eyebrow text-ink-2">{t("linkedRecords")}</span>
-              {crossLinks.map((link) => (
-                <Button
-                  key={`${link.kind}-${link.id}`}
-                  variant="secondary"
-                  size="xs"
-                  render={<Link href={link.href} />}
-                >
-                  <span>
-                    {link.kind === "fraud" ? t("openFraudAnalysis") : t("openIdpAudit")} ·{" "}
-                    {link.id.slice(0, 10)}
-                  </span>
-                  <ExternalLink className="size-3" aria-hidden />
-                </Button>
-              ))}
-            </div>
-          ) : null}
-
-          {reportsQuery.data?.failed ? (
-            <output className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink">
-              {t("checksLoadFailed")}
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                disabled={reportsQuery.isFetching}
-                onClick={() => void reportsQuery.refetch()}
-              >
-                {t("retry")}
-              </Button>
-            </output>
-          ) : null}
-
-          {payloadSection}
-
-          {extractedMarkdowns.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <h3 className="eyebrow text-ink-2">{t("extractedMarkdownTitle")}</h3>
-              {extractedMarkdowns.map((entry) => (
-                <pre
-                  key={entry.id}
-                  dir="auto"
-                  className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-panel p-3.5 font-mono text-xs leading-relaxed text-ink"
-                >
-                  {entry.text}
-                </pre>
-              ))}
-            </div>
-          ) : null}
-
-          {(caseRecord.artifacts ?? []).length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <h3 className="eyebrow text-ink-2">
-                {t("artifactsTitle", { count: (caseRecord.artifacts ?? []).length })}
-              </h3>
-              <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
-                {(caseRecord.artifacts ?? []).map((art) => (
-                  <li
-                    key={art.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Paperclip className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-                      <span className="rounded bg-selected px-1.5 py-0.5 text-2xs font-medium text-ink-2">
-                        {art.module}
-                      </span>
-                      <span className="truncate font-medium text-ink">{art.kind}</span>
-                    </span>
-                    <span className="flex items-center gap-2 font-mono text-ink-3 tabular-nums">
-                      <span>{formatBytes(art.byte_size, locale)}</span>
-                      <span>·</span>
-                      <span>{art.sha256.slice(0, 10)}…</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <Collapsible open={rawJsonOpen} onOpenChange={setRawJsonOpen}>
-            <CollapsibleTrigger className="text-xs text-ink-3 hover:text-ink">
-              <ChevronDown
-                className={cn(
-                  "size-3.5 transition-transform duration-150",
-                  rawJsonOpen && "rotate-180",
-                )}
-                aria-hidden
-              />
-              <span>{t("rawJsonToggle")}</span>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="pt-2">
-              <pre className="max-h-80 overflow-auto rounded-lg border border-line bg-panel p-3 font-mono text-xs text-ink">
-                {JSON.stringify(activePayload, null, 2)}
-              </pre>
-            </CollapsibleContent>
-          </Collapsible>
-        </TabsPanel>
-
-        <TabsPanel value="audit" className="pt-4">
-          <AuditTrailTab caseId={initialCase.id} chainStatus={chainStatus} />
-        </TabsPanel>
-      </Tabs>
-    </section>
-  );
-
-  let rightPane;
+  let reviewPane;
   if (approval) {
-    rightPane = (
+    reviewPane = (
       <FourEyesDrawer
         key={approval.id}
         caseRef={caseDisplayTitle}
@@ -719,7 +638,7 @@ export function CaseInspector({
       />
     );
   } else if (waitingForPipeline) {
-    rightPane = (
+    reviewPane = (
       <PipelinePendingPane
         run={pipelineRun}
         hasError={pipelineQuery.isError}
@@ -733,7 +652,7 @@ export function CaseInspector({
       />
     );
   } else if (failedPipeline) {
-    rightPane = (
+    reviewPane = (
       <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
         <StatusGlyph status="failed" className="size-5" />
         <p className="max-w-sm text-[13px] font-medium text-ink">{t("actionFailed")}</p>
@@ -756,7 +675,7 @@ export function CaseInspector({
       </div>
     );
   } else {
-    rightPane = (
+    reviewPane = (
       <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
         <p className="max-w-sm text-[13px] font-medium text-ink">{t("noCheckpointTitle")}</p>
         <p className="max-w-sm text-xs text-ink-3">
@@ -776,6 +695,159 @@ export function CaseInspector({
       </div>
     );
   }
+
+  const dossierPane = (
+    <section className="flex h-full flex-col gap-4 overflow-y-auto bg-canvas/35 p-5">
+      <Tabs
+        value={tab}
+        onValueChange={(next) => {
+          if (next === "payload" || next === "review" || next === "audit") setPickedTab(next);
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList variant="segmented">
+            <TabsTab value="payload">{t("tabStructuredPayload")}</TabsTab>
+            {documents.length > 0 ? <TabsTab value="review">{t("tabReview")}</TabsTab> : null}
+            <TabsTab value="audit">{t("tabAuditTrail")}</TabsTab>
+          </TabsList>
+          <span className="font-mono text-xs tabular-nums text-ink-3">
+            {t("fieldCount", { count: rows.length })}
+          </span>
+        </div>
+
+        <TabsPanel value="payload" className="pt-4">
+          <div className="flex flex-col gap-4">
+            {crossLinks.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2">
+                <span className="eyebrow text-ink-2">{t("linkedRecords")}</span>
+                {crossLinks.map((link) => (
+                  <Button
+                    key={`${link.kind}-${link.id}`}
+                    variant="secondary"
+                    size="xs"
+                    render={<Link href={link.href} />}
+                  >
+                    <span>
+                      {link.kind === "fraud" ? t("openFraudAnalysis") : t("openIdpAudit")} ·{" "}
+                      {link.id.slice(0, 10)}
+                    </span>
+                    <ExternalLink className="size-3" aria-hidden />
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+
+            {reportsQuery.data?.failed ? (
+              <output className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink">
+                {t("checksLoadFailed")}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  disabled={reportsQuery.isFetching}
+                  onClick={() => void reportsQuery.refetch()}
+                >
+                  {t("retry")}
+                </Button>
+              </output>
+            ) : null}
+
+            {payloadSection}
+
+            {extractedMarkdowns.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <h3 className="eyebrow text-ink-2">{t("extractedMarkdownTitle")}</h3>
+                {extractedMarkdowns.map((entry) => (
+                  <pre
+                    key={entry.id}
+                    dir="auto"
+                    className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-panel p-3.5 font-mono text-xs leading-relaxed text-ink"
+                  >
+                    {entry.text}
+                  </pre>
+                ))}
+              </div>
+            ) : null}
+
+            {(caseRecord.artifacts ?? []).length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <h3 className="eyebrow text-ink-2">
+                  {t("artifactsTitle", { count: (caseRecord.artifacts ?? []).length })}
+                </h3>
+                <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+                  {(caseRecord.artifacts ?? []).map((art) => (
+                    <li
+                      key={art.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Paperclip className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+                        <span className="rounded bg-selected px-1.5 py-0.5 text-2xs font-medium text-ink-2">
+                          {art.module}
+                        </span>
+                        <span className="truncate font-medium text-ink">{art.kind}</span>
+                      </span>
+                      <span className="flex items-center gap-2 font-mono text-ink-3 tabular-nums">
+                        <span>{formatBytes(art.byte_size, locale)}</span>
+                        <span>·</span>
+                        <span>{art.sha256.slice(0, 10)}…</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <Collapsible open={rawJsonOpen} onOpenChange={setRawJsonOpen}>
+              <CollapsibleTrigger className="text-xs text-ink-3 hover:text-ink">
+                <ChevronDown
+                  className={cn(
+                    "size-3.5 transition-transform duration-150",
+                    rawJsonOpen && "rotate-180",
+                  )}
+                  aria-hidden
+                />
+                <span>{t("rawJsonToggle")}</span>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="pt-2">
+                <pre className="max-h-80 overflow-auto rounded-lg border border-line bg-panel p-3 font-mono text-xs text-ink">
+                  {JSON.stringify(activePayload, null, 2)}
+                </pre>
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        </TabsPanel>
+
+        {documents.length > 0 ? (
+          // Keeps the corrections being prepared while the reviewer looks at the values.
+          <TabsPanel keepMounted value="review" className="-mx-5 -mb-5 mt-4 border-t border-line">
+            {reviewPane}
+          </TabsPanel>
+        ) : null}
+
+        <TabsPanel value="audit" className="pt-4">
+          <AuditTrailTab caseId={initialCase.id} chainStatus={chainStatus} />
+        </TabsPanel>
+      </Tabs>
+    </section>
+  );
+
+  // Two panes: the document with everything else beside it, or the values and the review.
+  const panes =
+    documents.length > 0
+      ? {
+          id: "repody-case-document",
+          first: (
+            <DocumentViewer
+              caseId={caseRecord.id}
+              documents={documents}
+              names={documentNames(checks)}
+              target={target}
+            />
+          ),
+          second: dossierPane,
+        }
+      : { id: "repody-case-inspector", first: dossierPane, second: reviewPane };
 
   return (
     <Page
@@ -823,20 +895,20 @@ export function CaseInspector({
     >
       {isDesktop ? (
         <div className="h-[calc(100dvh-3.5rem)]">
-          <ResizableGroup orientation="horizontal" autoSaveId="repody-case-inspector">
+          <ResizableGroup orientation="horizontal" autoSaveId={panes.id}>
             <ResizablePanel id="case-dossier" defaultSize={48} minSize={30}>
-              {leftPane}
+              {panes.first}
             </ResizablePanel>
             <ResizableHandle withHandle aria-label={t("resizePanels")} />
             <ResizablePanel id="case-governance" defaultSize={52} minSize={32}>
-              {rightPane}
+              {panes.second}
             </ResizablePanel>
           </ResizableGroup>
         </div>
       ) : (
         <div className="flex flex-col divide-y divide-line">
-          {leftPane}
-          {rightPane}
+          {documents.length > 0 ? <div className="h-[60dvh]">{panes.first}</div> : panes.first}
+          {panes.second}
         </div>
       )}
     </Page>
