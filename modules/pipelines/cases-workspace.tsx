@@ -21,8 +21,14 @@ import { StatusGlyph } from "@/components/ui/status-glyph";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { cn } from "@/lib/utils";
 import { verifyAuditChain } from "@/lib/api/generated/core/audit/audit";
-import { getListCasesQueryOptions } from "@/lib/api/generated/core/cases/cases";
-import { getGetPlatformSummaryQueryOptions } from "@/lib/api/generated/core/platform/platform";
+import {
+  getListCasesQueryKey,
+  getListCasesQueryOptions,
+} from "@/lib/api/generated/core/cases/cases";
+import {
+  getGetPlatformSummaryQueryKey,
+  getGetPlatformSummaryQueryOptions,
+} from "@/lib/api/generated/core/platform/platform";
 import { caseStatusToGlyph, matchesWorklistFilter, statusToneClass } from "./helpers";
 import { NewPipelineDrawer } from "./new-pipeline-drawer";
 import type { AuditChainVerification, CaseSummaryItem, WorklistFilter } from "./types";
@@ -470,7 +476,8 @@ export function CasesWorkspace() {
         fraudAnalysisId={fraudAnalysisId}
         auditId={auditId}
         onCreated={() => {
-          void queryClient.invalidateQueries();
+          void queryClient.invalidateQueries({ queryKey: getListCasesQueryKey() });
+          void queryClient.invalidateQueries({ queryKey: getGetPlatformSummaryQueryKey() });
         }}
       />
     </>

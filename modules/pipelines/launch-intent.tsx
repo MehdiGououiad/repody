@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { isTransientApiError } from "@/lib/api/api-error";
 import { useSessionSlot, writeSessionSlot } from "@/lib/hooks/use-session-storage";
 import { useSubmissionIntent } from "@/lib/hooks/use-submission-intent";
 import { Button } from "@/components/ui/button";
@@ -33,10 +34,15 @@ export function useLaunchIntent(draftId?: string) {
     if (pendingKey && pendingStandalone !== standalone) return null;
     const key = claim(standalone ? "case:" : "");
     if (!key) return null;
-    const result = await send(key);
-    writeSessionSlot(acceptedSlot, parseAcceptedLaunchPath(toPath(result)));
-    clear();
-    return result;
+    try {
+      const result = await send(key);
+      writeSessionSlot(acceptedSlot, parseAcceptedLaunchPath(toPath(result)));
+      clear();
+      return result;
+    } catch (error) {
+      if (!isTransientApiError(error)) clear();
+      throw error;
+    }
   }
 
   function submit(request: LaunchPipelineRequest, files: File[]) {

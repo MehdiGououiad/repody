@@ -26,7 +26,15 @@ export async function coreFetch<T>(url: string, init: RequestInit = {}): Promise
 async function readBody(response: Response): Promise<unknown> {
   if ([204, 205, 304].includes(response.status)) return undefined;
   const type = response.headers.get("content-type") ?? "";
-  if (type.includes("json")) return response.json();
+  if (type.includes("json")) {
+    const text = await response.text();
+    if (!text.trim()) return undefined;
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return text;
+    }
+  }
   return type.startsWith("text/") ? response.text() : response.blob();
 }
 

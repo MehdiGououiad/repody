@@ -3,8 +3,10 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { genericOAuth, keycloak as keycloakProvider } from "better-auth/plugins/generic-oauth";
+import { NextResponse } from "next/server";
 import type { Account } from "@/lib/auth/account";
 import { isOidcEnabled, keycloakIssuer } from "@/lib/auth/oidc-config";
+import { appUrl, safeCallbackUrl } from "@/lib/auth/public-paths";
 import { logger } from "@/lib/logger";
 
 /**
@@ -118,4 +120,26 @@ export async function currentAccount(headers: Headers): Promise<Account | null> 
   const current = await session(headers);
   if (!current) return null;
   return { name: current.user.name || null, email: current.user.email || null };
+}
+
+/**
+ * Clear Better Auth's session cookies directly and redirect to `/login?callbackUrl=…`.
+ * Used by Proxy and `/api/auth/refresh` when a Keycloak refresh token expires, so a cross-site
+ * navigation never bounces through `/logout` and hits its Fetch Metadata CSRF guard.
+ */
+export async function clearSessionAndRedirectToLogin(
+  requestHeaders: Headers,
+  requestUrl: string,
+  callbackUrl: string,
+): Promise<NextResponse> {
+  const login = appUrl("/login", requestUrl);
+  login.searchParams.set("callbackUrl", safeCallbackUrl(callbackUrl));
+  const response = NextResponse.redirect(login);
+  const { headers } = await auth.api
+    .signOut({ headers: requestHeaders, returnHeaders: true })
+    .catch(() => ({ headers: new Headers() }));
+  for (const setCookie of headers.getSetCookie()) {
+    response.headers.append("set-cookie", setCookie);
+  }
+  return response;
 }

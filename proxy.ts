@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { isOidcEnabled } from "@/lib/auth/oidc-config";
 import { appUrl, isPublicPage } from "@/lib/auth/public-paths";
 import { withSetCookies } from "@/lib/auth/request-cookies";
-import { accessToken } from "@/lib/auth/server";
+import { accessToken, clearSessionAndRedirectToLogin } from "@/lib/auth/server";
 
 const oidcEnabled = isOidcEnabled();
 
@@ -36,9 +36,11 @@ export default async function proxy(request: NextRequest): Promise<NextResponse>
   }
   const token = await accessToken(request.headers);
   if (!token) {
-    const logout = appUrl("/logout", request.url);
-    logout.searchParams.set("callbackUrl", `${path}${request.nextUrl.search}`);
-    return NextResponse.redirect(logout);
+    return clearSessionAndRedirectToLogin(
+      request.headers,
+      request.url,
+      `${path}${request.nextUrl.search}`,
+    );
   }
   if (token.setCookies.length === 0) {
     return NextResponse.next({ request: { headers: requestHeaders } });

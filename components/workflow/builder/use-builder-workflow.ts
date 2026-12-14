@@ -196,6 +196,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
       setPublishedVersion(result.version);
       setStep(2);
       void queryClient.invalidateQueries({ queryKey: getListWorkflowsQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: ["case-published-workflows"] });
       toast.success(t("toasts.deployed"), { description: t("toasts.deployedDetail") });
     } catch (error) {
       toast.error(errorMessage(error, tCommon("saveFailed")));

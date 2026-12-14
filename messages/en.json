@@ -542,7 +542,6 @@
     },
     "health": {
       "operational": "Operational",
-      "degraded": "Degraded",
       "offline": "Offline",
       "triggerAria": "Service health: {state}",
       "title": "Service health",
@@ -852,7 +851,7 @@
     "workflowTemplateForFile": "Template for file {number} ? {name}",
     "workflowTemplatePlaceholder": "Select a document template?",
     "workflowAssignmentsRequired": "Assign a template to each file and use every template at least once.",
-    "pendingLaunch": "A launch in this tab is unconfirmed. Retry with the same files and details to avoid a duplicate. Starting separately won’t cancel the original.",
+    "pendingLaunch": "A launch in this tab is unconfirmed. Retry with the same files and details to avoid a duplicate. Starting separately will not cancel the original.",
     "separateLaunch": "Prepare a separate launch",
     "retryLaunch": "Retry launch",
     "noWorkflowsHint": "No IDP workflows found.",

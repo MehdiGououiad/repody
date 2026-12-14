@@ -25,21 +25,10 @@ import {
   FileInputTrigger,
 } from "@/components/ui/file-input";
 import { Textarea } from "@/components/ui/input";
+import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { cn } from "@/lib/utils";
 import { validateExtractedJson } from "./helpers";
 import { useFraudScan } from "./use-fraud-scan";
-
-const ACCEPTED_TYPES = [
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  ".pdf",
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".webp",
-];
 
 type NewScanDrawerProps = {
   open: boolean;
@@ -139,7 +128,7 @@ export function NewScanDrawer({
               <FieldLabel>{t("uploadLabel")}</FieldLabel>
               <FileInput
                 multiple
-                accept={ACCEPTED_TYPES}
+                accept={UPLOAD_ACCEPT}
                 value={files}
                 onValueChange={(next) => {
                   setFiles(next);
