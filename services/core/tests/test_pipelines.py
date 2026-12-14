@@ -1414,16 +1414,15 @@ async def test_maker_override_rejects_unicode_digits_and_oversized_snapshot() ->
     store.get_approval = AsyncMock(return_value=task)
     store.get_case = AsyncMock(return_value=case)
 
+    request = MakerSubmitRequest(
+        overrides=[FieldOverrideInput(field_path="note", after_value="x" * 270_000, reason="pad")]
+    )
     with pytest.raises(InvalidInputError, match="256 KiB"):
         await submit_maker_review(
             store,
             approval_id="apr-big",
             maker_sub="maker",
             account_id="acc-1",
-            request=MakerSubmitRequest(
-                overrides=[
-                    FieldOverrideInput(field_path="note", after_value="x" * 270_000, reason="pad")
-                ]
-            ),
+            request=request,
         )
     store.apply_maker_review.assert_not_called()

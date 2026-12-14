@@ -342,6 +342,8 @@ async def test_lost_pipeline_commit_confirmation_preserves_uploaded_sources(
         raise ConnectionError
 
     entitlements = entitlement_factory(("idp", "fraud"))
+    uploads = (cases.SourceUpload("a.pdf", b"%PDF-", "application/pdf"),)
+    request = LaunchPipelineRequest(stages=[FourEyesGateStage()])
     monkeypatch.setattr(db_session, "commit", lose_confirmation)
     with pytest.raises(CommitUnconfirmedError):
         await workflow_runs.launch_pipeline(
@@ -352,8 +354,8 @@ async def test_lost_pipeline_commit_confirmation_preserves_uploaded_sources(
             actor_sub="maker",
             account_id="a",
             is_platform_admin=False,
-            uploads=(cases.SourceUpload("a.pdf", b"%PDF-", "application/pdf"),),
-            request=LaunchPipelineRequest(stages=[FourEyesGateStage()]),
+            uploads=uploads,
+            request=request,
             idempotency_key="lost-pipe-commit",
         )
     assert len(core_storage.objects) == 1
