@@ -7,6 +7,7 @@ from fastapi import APIRouter, Response
 
 from repody_common.entitlements import EntitlementState
 from repody_core.api.deps import EntitlementDep, HealthProbeDep, StoreDep, require
+from repody_core.app import capabilities as app_capabilities
 from repody_core.app import cases as app_cases
 from repody_core.domain.identity import CoreUser
 from repody_core.schemas.audit import (
@@ -15,6 +16,7 @@ from repody_core.schemas.audit import (
     PlatformModulesResponse,
     PlatformSummaryResponse,
 )
+from repody_core.schemas.capabilities import PlatformCapabilitiesResponse
 from repody_core.settings import get_settings
 from repody_rules import Catalog, catalog
 
@@ -67,6 +69,15 @@ async def get_available_modules(provider: EntitlementDep) -> PlatformModulesResp
 async def get_entitlements(provider: EntitlementDep) -> EntitlementState:
     """Return the verified offline Ed25519 license state and active modules."""
     return provider.current()
+
+
+@router.get("/platform/capabilities", dependencies=[require("case:read")])
+async def get_platform_capabilities(provider: EntitlementDep) -> PlatformCapabilitiesResponse:
+    """Return effective capability descriptors, inputs/outputs, metering units, and availability."""
+    return app_capabilities.resolve_effective_capabilities(
+        provider.current(),
+        installed_modules=get_settings().enabled_modules,
+    )
 
 
 @router.get("/platform/me")

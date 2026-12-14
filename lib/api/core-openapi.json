@@ -130,6 +130,43 @@
         ]
       }
     },
+    "/v1/platform/capabilities": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Get Platform Capabilities",
+        "description": "Return effective capability descriptors, inputs/outputs, metering units, and availability.",
+        "operationId": "get_platform_capabilities",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformCapabilitiesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/platform/me": {
       "get": {
         "tags": [
@@ -6449,6 +6486,90 @@
         ],
         "title": "DuplicateWorkflowRequest"
       },
+      "EffectiveCapability": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "supported_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Supported Inputs"
+          },
+          "supported_outputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Supported Outputs"
+          },
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "stage_kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stage Kinds"
+          },
+          "metering_unit": {
+            "type": "string",
+            "enum": [
+              "page",
+              "none"
+            ],
+            "title": "Metering Unit"
+          },
+          "requires_documents": {
+            "type": "boolean",
+            "title": "Requires Documents",
+            "default": true
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "availability_reason": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_installed",
+              "unlicensed",
+              "license_expired",
+              "license_invalid",
+              "license_unconfigured"
+            ],
+            "title": "Availability Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "supported_inputs",
+          "supported_outputs",
+          "actions",
+          "stage_kinds",
+          "metering_unit",
+          "requires_documents",
+          "available",
+          "availability_reason"
+        ],
+        "title": "EffectiveCapability",
+        "description": "Capability descriptor paired with its effective runtime availability."
+      },
       "EntitlementState": {
         "properties": {
           "status": {
@@ -8079,6 +8200,35 @@
         ],
         "title": "PipelineRunResponse",
         "description": "Persisted pipeline execution state."
+      },
+      "PlatformCapabilitiesResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "grace",
+              "expired",
+              "invalid",
+              "unconfigured"
+            ],
+            "title": "Status"
+          },
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveCapability"
+            },
+            "type": "array",
+            "title": "Capabilities"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "capabilities"
+        ],
+        "title": "PlatformCapabilitiesResponse",
+        "description": "Effective capability catalog served by Core for navigation, launch, and discovery."
       },
       "PlatformModulesResponse": {
         "properties": {

@@ -25,6 +25,7 @@ import type {
   CoreHealthResponse,
   EntitlementState,
   HTTPValidationError,
+  PlatformCapabilitiesResponse,
   PlatformModulesResponse,
   PlatformSummaryResponse
 } from '../model';
@@ -606,6 +607,119 @@ export function useGetEntitlements<TData = Awaited<ReturnType<typeof getEntitlem
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetEntitlementsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetPlatformCapabilitiesUrl = () => {
+
+
+
+
+  return `/v1/platform/capabilities`
+}
+
+/**
+ * Return effective capability descriptors, inputs/outputs, metering units, and availability.
+ * @summary Get Platform Capabilities
+ */
+export const getPlatformCapabilities = async ( options?: Parameters<typeof coreFetch>[1]): Promise<PlatformCapabilitiesResponse> => {
+
+  return coreFetch<PlatformCapabilitiesResponse>(getGetPlatformCapabilitiesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPlatformCapabilitiesQueryKey = () => {
+    return [
+    `/v1/platform/capabilities`
+    ] as const;
+    }
+
+
+export const getGetPlatformCapabilitiesQueryOptions = <TData = Awaited<ReturnType<typeof getPlatformCapabilities>>, TError = ErrorType<HTTPValidationError>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformCapabilities>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPlatformCapabilitiesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPlatformCapabilities>>> = ({ signal }) => getPlatformCapabilities({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlatformCapabilities>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPlatformCapabilitiesQueryResult = NonNullable<Awaited<ReturnType<typeof getPlatformCapabilities>>>
+export type GetPlatformCapabilitiesQueryError = ErrorType<HTTPValidationError>
+
+
+/**
+ * Return effective capability descriptors, inputs/outputs, metering units, and availability.
+ * @summary Get Platform Capabilities
+ */
+export function useGetPlatformCapabilities<TData = Awaited<ReturnType<typeof getPlatformCapabilities>>, TError = ErrorType<HTTPValidationError>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformCapabilities>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPlatformCapabilities>>,
+          TError,
+          Awaited<ReturnType<typeof getPlatformCapabilities>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return effective capability descriptors, inputs/outputs, metering units, and availability.
+ * @summary Get Platform Capabilities
+ */
+export function useGetPlatformCapabilities<TData = Awaited<ReturnType<typeof getPlatformCapabilities>>, TError = ErrorType<HTTPValidationError>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformCapabilities>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPlatformCapabilities>>,
+          TError,
+          Awaited<ReturnType<typeof getPlatformCapabilities>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return effective capability descriptors, inputs/outputs, metering units, and availability.
+ * @summary Get Platform Capabilities
+ */
+export function useGetPlatformCapabilities<TData = Awaited<ReturnType<typeof getPlatformCapabilities>>, TError = ErrorType<HTTPValidationError>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformCapabilities>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return effective capability descriptors, inputs/outputs, metering units, and availability.
+ * @summary Get Platform Capabilities
+ */
+export function useGetPlatformCapabilities<TData = Awaited<ReturnType<typeof getPlatformCapabilities>>, TError = ErrorType<HTTPValidationError>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformCapabilities>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPlatformCapabilitiesQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
