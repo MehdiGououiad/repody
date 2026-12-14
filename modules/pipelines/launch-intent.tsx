@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useSyncExternalStore } from "react";
+import { useSessionSlot, writeSessionSlot } from "@/lib/hooks/use-session-storage";
 import { useSubmissionIntent } from "@/lib/hooks/use-submission-intent";
 import { Button } from "@/components/ui/button";
 import { createCaseWithFiles } from "./api";
@@ -10,38 +10,10 @@ import type { CreateCaseRequest, LaunchPipelineRequest } from "@/lib/api/generat
 import { launchPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 
 const ACCEPTED_CASE_PATH = /^\/cases\/[A-Za-z0-9_-]+(?:\?pipelineId=[A-Za-z0-9_-]+)?$/;
-const acceptedListeners = new Set<() => void>();
-
-function notifyAccepted() {
-  for (const listener of acceptedListeners) listener();
-}
-
-function subscribeAccepted(listener: () => void) {
-  acceptedListeners.add(listener);
-  return () => {
-    acceptedListeners.delete(listener);
-  };
-}
 
 export function parseAcceptedLaunchPath(value: string | null): string | null {
   if (!value) return null;
   return ACCEPTED_CASE_PATH.test(value) ? value : null;
-}
-
-export function readAcceptedLaunchPath(slot: string): string | null {
-  if (typeof window === "undefined") return null;
-  return parseAcceptedLaunchPath(sessionStorage.getItem(slot));
-}
-
-export function writeAcceptedLaunchPath(slot: string, path: string | null): void {
-  if (typeof window === "undefined") return;
-  const safe = parseAcceptedLaunchPath(path);
-  if (safe) {
-    sessionStorage.setItem(slot, safe);
-  } else {
-    sessionStorage.removeItem(slot);
-  }
-  notifyAccepted();
 }
 
 export function useLaunchIntent(draftId?: string) {
@@ -50,11 +22,7 @@ export function useLaunchIntent(draftId?: string) {
     ? `repody.acceptedDraft:${draftId}`
     : "repody.acceptedPipelineLaunch";
   const { pendingKey, claim, clear } = useSubmissionIntent(slot);
-  const acceptedPath = useSyncExternalStore(
-    subscribeAccepted,
-    () => readAcceptedLaunchPath(acceptedSlot),
-    () => null,
-  );
+  const acceptedPath = useSessionSlot(acceptedSlot, parseAcceptedLaunchPath);
   const pendingStandalone = pendingKey?.startsWith("case:");
 
   async function withKey<T>(
@@ -66,7 +34,7 @@ export function useLaunchIntent(draftId?: string) {
     const key = claim(standalone ? "case:" : "");
     if (!key) return null;
     const result = await send(key);
-    writeAcceptedLaunchPath(acceptedSlot, toPath(result));
+    writeSessionSlot(acceptedSlot, parseAcceptedLaunchPath(toPath(result)));
     clear();
     return result;
   }
@@ -92,7 +60,7 @@ export function useLaunchIntent(draftId?: string) {
   }
 
   function clearAccepted() {
-    writeAcceptedLaunchPath(acceptedSlot, null);
+    writeSessionSlot(acceptedSlot, null);
   }
 
   return {
