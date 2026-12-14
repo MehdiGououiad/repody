@@ -916,6 +916,7 @@
     "openFraudAnalysis": "Analyse Fraude",
     "openIdpAudit": "Audit IDP",
     "emptyPayloadTable": "Aucun champ structuré enregistré sur ce dossier.",
+    "extractedMarkdownTitle": "Texte extrait du document",
     "colField": "Champ",
     "colValue": "Valeur",
     "colAction": "Action",

@@ -10,6 +10,7 @@ import {
   flattenPayload,
   formatFieldValue,
   matchesWorklistFilter,
+  mergeIdpReportPayloads,
   newestApproval,
   newestCase,
   parseOverrideValue,
@@ -209,6 +210,53 @@ describe("status mapping and worklist filtering", () => {
     const nextAppr = { id: "appr-2", updated_at: "2026-12-14T01:02:00Z" } as ApprovalTask;
     expect(newestApproval(oldAppr, updatedAppr)).toBe(updatedAppr);
     expect(newestApproval(updatedAppr, nextAppr)).toBe(nextAppr);
+  });
+
+  test("merges single and multi-document IDP report artifacts with optional markdown", () => {
+    expect(
+      mergeIdpReportPayloads([
+        {
+          id: "art-1",
+          report: {
+            fields: { net_pay: 2450.5, employee_name: "Alice" },
+            meta: { markdownText: null },
+          },
+        },
+      ]),
+    ).toEqual({
+      payload: { net_pay: 2450.5, employee_name: "Alice" },
+      markdowns: [],
+    });
+
+    expect(
+      mergeIdpReportPayloads([
+        { id: "art-1", report: { fields: { total_amount: 1200 }, meta: {} } },
+        {
+          id: "art-2",
+          report: {
+            fields: { debit_amount: 450 },
+            meta: { markdownText: "  # Statement\n450 MAD  " },
+          },
+        },
+      ]),
+    ).toEqual({
+      payload: {
+        document_1: { total_amount: 1200 },
+        document_2: { debit_amount: 450 },
+      },
+      markdowns: [{ id: "art-2", text: "# Statement\n450 MAD" }],
+    });
+
+    expect(
+      mergeIdpReportPayloads([
+        { id: "art-3", report: { fields: {}, meta: { markdownText: "# فاتورة" } } },
+        { id: "art-4", report: null },
+        { id: "art-5", report: "bad" },
+      ]),
+    ).toEqual({
+      payload: {},
+      markdowns: [{ id: "art-3", text: "# فاتورة" }],
+    });
   });
 
   test("accepts only safe case and pipeline paths", () => {

@@ -51,7 +51,7 @@ import {
   getListCasesQueryKey,
 } from "@/lib/api/generated/core/cases/cases";
 import { getGetPlatformSummaryQueryKey } from "@/lib/api/generated/core/platform/platform";
-import { casePipelinePollInterval, fetchCasePipeline } from "./api";
+import { casePipelinePollInterval, fetchCaseIdpReports, fetchCasePipeline } from "./api";
 import { FourEyesDrawer } from "./four-eyes-drawer";
 import {
   caseStatusToGlyph,
@@ -288,7 +288,31 @@ export function CaseInspector({
   const waitingForPipeline = Boolean(pipelineId && !pipelineRun?.finished_at);
   const failedPipeline = pipelineRun?.status === "failed" ? pipelineRun : null;
 
-  const activePayload = approval?.payload_snapshot ?? caseRecord.input_payload;
+  const idpReportIds = useMemo(
+    () =>
+      (caseRecord.artifacts ?? [])
+        .filter((art) => art.module === "idp" && art.kind === "json_report")
+        .map((art) => art.id),
+    [caseRecord.artifacts],
+  );
+  const hasInputPayload = Object.keys(caseRecord.input_payload ?? {}).length > 0;
+  const shouldFetchExtracted = !approval && !hasInputPayload && idpReportIds.length > 0;
+  const extractedQuery = useQuery({
+    queryKey: ["case-idp-reports", caseRecord.id, idpReportIds],
+    queryFn: shouldFetchExtracted
+      ? ({ signal }) => fetchCaseIdpReports(caseRecord.id, idpReportIds, signal)
+      : skipToken,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: (failures, error) => failures < 2 && isTransientApiError(error),
+  });
+
+  let activePayload = caseRecord.input_payload;
+  if (approval?.payload_snapshot) {
+    activePayload = approval.payload_snapshot;
+  } else if (!hasInputPayload && extractedQuery.data?.payload) {
+    activePayload = extractedQuery.data.payload;
+  }
+  const extractedMarkdowns = extractedQuery.data?.markdowns ?? [];
   const flattened = useMemo(() => flattenPayload(activePayload), [activePayload]);
   const crossLinks = useMemo(() => extractCrossModuleLinks(caseRecord), [caseRecord]);
 
@@ -322,7 +346,7 @@ export function CaseInspector({
       const created = await createApproval({
         case_id: initialCase.id,
         stage_name: "four_eyes_gate",
-        payload_snapshot: caseRecord.input_payload,
+        payload_snapshot: activePayload,
       });
       const fetched = await getApproval(created.id);
       handleApprovalUpdated(fetched);
@@ -353,6 +377,83 @@ export function CaseInspector({
 
   const effectiveStatus = approval?.status ?? caseRecord.status;
   const caseDisplayTitle = caseRecord.external_ref || caseRecord.id;
+
+  let payloadSection = null;
+  if (shouldFetchExtracted && extractedQuery.isLoading) {
+    payloadSection = (
+      <div className="overflow-hidden rounded-lg border border-line bg-panel p-4 shadow-panel">
+        <Skeleton.Lines count={4} />
+      </div>
+    );
+  } else if (flattened.length > 0) {
+    payloadSection = (
+      <div className="overflow-hidden rounded-lg border border-line bg-panel shadow-panel">
+        <div className="overflow-x-auto">
+          <table className="w-full text-start text-xs">
+            <thead className="border-b border-line bg-raised text-ink-3">
+              <tr>
+                <th className="px-3.5 py-2 text-start font-medium">{t("colField")}</th>
+                <th className="px-3.5 py-2 text-start font-medium">{t("colValue")}</th>
+                {canOfferMakerOverride ? (
+                  <th className="w-24 px-3.5 py-2 text-end font-medium">{t("colAction")}</th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {flattened.map((entry) => {
+                const override = latestOverrideByPath.get(entry.path);
+                return (
+                  <tr key={entry.path} className="transition-colors hover:bg-hover/60">
+                    <td className="px-3.5 py-2.5 align-top font-mono text-ink">{entry.path}</td>
+                    <td className="px-3.5 py-2.5 align-top">
+                      {override ? (
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                            <span className="text-ink-3 line-through">
+                              {formatFieldValue(override.before)}
+                            </span>
+                            <span className="font-medium text-pass-ink">{entry.displayValue}</span>
+                          </div>
+                          <span className="text-ink-3">{override.reason}</span>
+                        </div>
+                      ) : (
+                        <span className="font-mono text-ink-2">{entry.displayValue}</span>
+                      )}
+                    </td>
+                    {canOfferMakerOverride ? (
+                      <td className="px-3.5 py-2 text-end align-top">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() =>
+                            setSelectedOverrideField((prev) => ({
+                              path: entry.path,
+                              value: entry.value,
+                              seq: (prev?.seq ?? 0) + 1,
+                            }))
+                          }
+                        >
+                          <Pencil className="size-3" aria-hidden />
+                          <span>{t("overrideFieldAction")}</span>
+                        </Button>
+                      </td>
+                    ) : null}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  } else if (extractedMarkdowns.length === 0) {
+    payloadSection = (
+      <div className="overflow-hidden rounded-lg border border-line bg-panel shadow-panel">
+        <p className="p-6 text-center text-xs text-ink-3">{t("emptyPayloadTable")}</p>
+      </div>
+    );
+  }
 
   const leftPane = (
     <section className="flex h-full flex-col gap-4 overflow-y-auto bg-canvas/35 p-5">
@@ -393,73 +494,22 @@ export function CaseInspector({
             </div>
           ) : null}
 
-          <div className="overflow-hidden rounded-lg border border-line bg-panel shadow-panel">
-            {flattened.length === 0 ? (
-              <p className="p-6 text-center text-xs text-ink-3">{t("emptyPayloadTable")}</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-start text-xs">
-                  <thead className="border-b border-line bg-raised text-ink-3">
-                    <tr>
-                      <th className="px-3.5 py-2 text-start font-medium">{t("colField")}</th>
-                      <th className="px-3.5 py-2 text-start font-medium">{t("colValue")}</th>
-                      {canOfferMakerOverride ? (
-                        <th className="w-24 px-3.5 py-2 text-end font-medium">{t("colAction")}</th>
-                      ) : null}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {flattened.map((entry) => {
-                      const override = latestOverrideByPath.get(entry.path);
-                      return (
-                        <tr key={entry.path} className="transition-colors hover:bg-hover/60">
-                          <td className="px-3.5 py-2.5 align-top font-mono text-ink">
-                            {entry.path}
-                          </td>
-                          <td className="px-3.5 py-2.5 align-top">
-                            {override ? (
-                              <div className="flex flex-col gap-0.5">
-                                <div className="flex flex-wrap items-center gap-1.5 font-mono">
-                                  <span className="text-ink-3 line-through">
-                                    {formatFieldValue(override.before)}
-                                  </span>
-                                  <span className="font-medium text-pass-ink">
-                                    {entry.displayValue}
-                                  </span>
-                                </div>
-                                <span className="text-ink-3">{override.reason}</span>
-                              </div>
-                            ) : (
-                              <span className="font-mono text-ink-2">{entry.displayValue}</span>
-                            )}
-                          </td>
-                          {canOfferMakerOverride ? (
-                            <td className="px-3.5 py-2 text-end align-top">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="xs"
-                                onClick={() =>
-                                  setSelectedOverrideField((prev) => ({
-                                    path: entry.path,
-                                    value: entry.value,
-                                    seq: (prev?.seq ?? 0) + 1,
-                                  }))
-                                }
-                              >
-                                <Pencil className="size-3" aria-hidden />
-                                <span>{t("overrideFieldAction")}</span>
-                              </Button>
-                            </td>
-                          ) : null}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+          {payloadSection}
+
+          {extractedMarkdowns.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <h3 className="eyebrow text-ink-2">{t("extractedMarkdownTitle")}</h3>
+              {extractedMarkdowns.map((entry) => (
+                <pre
+                  key={entry.id}
+                  dir="auto"
+                  className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-panel p-3.5 font-mono text-xs leading-relaxed text-ink"
+                >
+                  {entry.text}
+                </pre>
+              ))}
+            </div>
+          ) : null}
 
           {(caseRecord.artifacts ?? []).length > 0 ? (
             <div className="flex flex-col gap-2">

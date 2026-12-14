@@ -71,6 +71,44 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export type ExtractedMarkdown = {
+  id: string;
+  text: string;
+};
+
+export type MergedIdpReports = {
+  payload: Record<string, unknown>;
+  markdowns: ExtractedMarkdown[];
+};
+
+export function mergeIdpReportPayloads(
+  reports: readonly { id: string; report: unknown }[],
+): MergedIdpReports {
+  const fieldSets: Record<string, unknown>[] = [];
+  const markdowns: ExtractedMarkdown[] = [];
+
+  for (const { id, report } of reports) {
+    if (!isPlainRecord(report)) continue;
+    const fields = report.fields;
+    if (isPlainRecord(fields) && Object.keys(fields).length > 0) {
+      fieldSets.push(fields);
+    }
+    const meta = report.meta;
+    if (isPlainRecord(meta) && typeof meta.markdownText === "string") {
+      const trimmed = meta.markdownText.trim();
+      if (trimmed) markdowns.push({ id, text: trimmed });
+    }
+  }
+
+  let payload: Record<string, unknown> = {};
+  if (fieldSets.length === 1) {
+    payload = fieldSets[0] ?? {};
+  } else if (fieldSets.length > 1) {
+    payload = Object.fromEntries(fieldSets.map((fields, idx) => [`document_${idx + 1}`, fields]));
+  }
+  return { payload, markdowns };
+}
+
 export function flattenPayload(
   payload: Record<string, unknown> | null | undefined,
   prefix = "",
