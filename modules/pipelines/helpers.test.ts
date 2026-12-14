@@ -2,6 +2,7 @@ import type { Permission } from "@/lib/types";
 import { ApiError } from "@/lib/api/api-error";
 import { describe, expect, test } from "bun:test";
 import { casePipelinePollInterval } from "./api";
+import { parseAcceptedLaunchPath } from "./launch-intent";
 import {
   caseStatusToGlyph,
   evaluateFourEyesGuard,
@@ -208,5 +209,15 @@ describe("status mapping and worklist filtering", () => {
     const nextAppr = { id: "appr-2", updated_at: "2026-12-14T01:02:00Z" } as ApprovalTask;
     expect(newestApproval(oldAppr, updatedAppr)).toBe(updatedAppr);
     expect(newestApproval(updatedAppr, nextAppr)).toBe(nextAppr);
+  });
+
+  test("accepts only safe case and pipeline paths", () => {
+    expect(parseAcceptedLaunchPath("/cases/case-1")).toBe("/cases/case-1");
+    expect(parseAcceptedLaunchPath("/cases/case-1?pipelineId=pipe-9")).toBe(
+      "/cases/case-1?pipelineId=pipe-9",
+    );
+    expect(parseAcceptedLaunchPath("https://evil.example/cases/case-1")).toBeNull();
+    expect(parseAcceptedLaunchPath("/cases/../admin")).toBeNull();
+    expect(parseAcceptedLaunchPath("javascript:alert(1)")).toBeNull();
   });
 });

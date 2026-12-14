@@ -997,6 +997,9 @@
     },
     "pipelineReviewPending": "Le pipeline ouvrira une approbation lorsqu'une étape nécessitera une revue.",
     "pipelineStatusError": "Impossible de confirmer l’état du pipeline. Actualisez pour reconnecter ce dossier.",
-    "refreshStatus": "Actualiser l’état"
+    "refreshStatus": "Actualiser l’état",
+    "acceptedLaunch": "Un lancement récent de cet onglet est déjà ouvert.",
+    "openExistingRun": "Ouvrir l’exécution existante",
+    "dismissExistingRun": "Masquer"
   }
 }

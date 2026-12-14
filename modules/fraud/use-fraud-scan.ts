@@ -1,7 +1,8 @@
 "use client";
 
 import { mutationOptions, type QueryState, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
+import { readSessionSlot, useSessionSlot, writeSessionSlot } from "@/lib/hooks/use-session-storage";
 import { useSubmissionIntent } from "@/lib/hooks/use-submission-intent";
 import { ApiError, isTransientApiError } from "@/lib/api/api-error";
 import {
@@ -15,33 +16,13 @@ const WAIT_TIMEOUT_MS = 5 * 60_000;
 const MAX_POLL_MS = 5_000;
 const ACTIVE_SCAN_SLOT = "repody.activeFraudScan";
 
-const activeScanListeners = new Set<() => void>();
-
-function notifyActiveScan() {
-  for (const listener of activeScanListeners) listener();
-}
-
-function subscribeActiveScan(listener: () => void) {
-  activeScanListeners.add(listener);
-  return () => {
-    activeScanListeners.delete(listener);
-  };
-}
-
 /** Keep only the opaque accepted scan ID so the tab can resume polling after reload. */
 export function readActiveFraudScan(): string | null {
-  if (typeof window === "undefined") return null;
-  return sessionStorage.getItem(ACTIVE_SCAN_SLOT);
+  return readSessionSlot(ACTIVE_SCAN_SLOT);
 }
 
 export function writeActiveFraudScan(jobId: string | null): void {
-  if (typeof window === "undefined") return;
-  if (jobId) {
-    sessionStorage.setItem(ACTIVE_SCAN_SLOT, jobId);
-  } else {
-    sessionStorage.removeItem(ACTIVE_SCAN_SLOT);
-  }
-  notifyActiveScan();
+  writeSessionSlot(ACTIVE_SCAN_SLOT, jobId);
 }
 
 type ScanRequest = { body: BodySubmitFraudScan; idempotencyKey: string };
@@ -80,7 +61,7 @@ export function fraudScanPollInterval(
  */
 export function useFraudScan(open: boolean) {
   const intent = useSubmissionIntent("repody.pendingFraudScan");
-  const savedJobId = useSyncExternalStore(subscribeActiveScan, readActiveFraudScan, () => null);
+  const savedJobId = useSessionSlot(ACTIVE_SCAN_SLOT);
   const [trackingSince, setTrackingSince] = useState(() => Date.now());
   const submit = useMutation({
     ...fraudScanMutationOptions,

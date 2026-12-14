@@ -51,6 +51,15 @@ test("recovers a committed review launch after a lost response and reload", asyn
   await retry.click();
   await expect(page).toHaveURL(`${base}/cases/${committed?.case_id}?pipelineId=${committed?.id}`);
   expect(calls).toEqual(["/api/core/v1/pipelines", "/api/core/v1/pipelines"]);
+
+  await page.goto(url);
+  await page.reload();
+  const existing = drawer.getByRole("link", { name: "Open existing run" });
+  await expect(existing).toHaveAttribute(
+    "href",
+    `/cases/${committed?.case_id}?pipelineId=${committed?.id}`,
+  );
+  expect(calls).toEqual(["/api/core/v1/pipelines", "/api/core/v1/pipelines"]);
 });
 
 test("refreshes case status and checkpoint after a temporary pipeline outage and browser reconnect", async ({
