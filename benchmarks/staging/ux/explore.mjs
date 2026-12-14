@@ -7,10 +7,15 @@ import { chromium } from "@playwright/test";
 
 const APP = `https://${process.env.APP_HOST}`;
 const AUTH = process.env.AUTH_HOST;
+const ALLOWED_ACCESS_HOSTS = new Set([process.env.APP_HOST, AUTH].filter(Boolean));
 const OUT = "/out/explore";
 const englishOnly = new Set(JSON.parse(fs.readFileSync("en-only-strings.json", "utf8")));
 const personas = (process.env.PERSONAS || "tester,checker,admin,viewer").split(",");
 const langs = (process.env.LANGS || "en,fr").split(",");
+const viewports = (process.env.VIEWPORTS || "1440x900")
+  .split(",")
+  .map((entry) => entry.trim().split("x").map(Number))
+  .filter(([w, h]) => Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0);
 fs.mkdirSync(OUT, { recursive: true });
 
 function password(name) {
@@ -20,6 +25,14 @@ function email(name) {
   return name === "tester"
     ? `tester@${process.env.APP_HOST}`
     : `ux-${name}@${process.env.APP_HOST}`;
+}
+
+function accessHeaders() {
+  if (!process.env.CF_ID || !process.env.CF_SECRET) return undefined;
+  return {
+    "CF-Access-Client-Id": process.env.CF_ID,
+    "CF-Access-Client-Secret": process.env.CF_SECRET,
+  };
 }
 
 async function signIn(page, name) {
@@ -49,8 +62,12 @@ function firstId(value, prefix) {
 }
 
 async function apiJson(page, path) {
-  const r = await page.request.get(`${APP}/api/core/v1${path}`);
-  return r.ok() ? r.json() : null;
+  const r = await page.request.get(`${APP}/api/core/v1${path}`, { headers: accessHeaders() });
+  const contentType = r.headers()["content-type"] || "";
+  if (!r.ok() || !contentType.includes("application/json")) {
+    return { error: `HTTP ${r.status()} (${contentType || "no content-type"})` };
+  }
+  return r.json();
 }
 
 async function measure(page) {
@@ -96,97 +113,128 @@ async function visibleEnglish(page) {
   return [...new Set(texts.filter((t) => englishOnly.has(t)))];
 }
 
+async function createScopedContext(browser, lang, width, height) {
+  const context = await browser.newContext({
+    locale: lang === "fr" ? "fr-FR" : "en-US",
+    viewport: { width, height },
+  });
+  const headers = accessHeaders();
+  if (headers) {
+    await context.route("**/*", (route) => {
+      const host = new URL(route.request().url()).host;
+      if (!ALLOWED_ACCESS_HOSTS.has(host)) return route.continue();
+      return route.continue({ headers: { ...route.request().headers(), ...headers } });
+    });
+  }
+  await context.addCookies([{ name: "wb_locale", value: lang, url: APP }]);
+  return context;
+}
+
+async function discoverPages(page) {
+  const casesData = await apiJson(page, "/cases?limit=1");
+  const fraudData = await apiJson(page, "/fraud/analyses?limit=1");
+  const workflowsData = await apiJson(page, "/workflows");
+  const caseId = casesData?.error ? null : firstId(casesData, "case");
+  const fraudId = fraudData?.error ? null : firstId(fraudData);
+  const workflowId = workflowsData?.error ? null : firstId(workflowsData);
+  return [
+    "/hub",
+    "/cases",
+    "/cases?new=1",
+    caseId && `/cases/${caseId}`,
+    "/fraud",
+    fraudId && `/fraud/${fraudId}`,
+    "/workflows",
+    "/workflows/new",
+    workflowId && `/workflows/${workflowId}/edit`,
+    "/settings",
+    "/admin",
+    "/does-not-exist",
+  ].filter(Boolean);
+}
+
+async function auditPage(page, consoleErrors, { name, lang, viewportLabel, path }) {
+  const slug = `${name}-${lang}-${viewportLabel}-${path.replace(/[^a-z0-9]+/gi, "_").slice(0, 50)}`;
+  const started = Date.now();
+  consoleErrors.length = 0;
+  const response = await page
+    .goto(`${APP}${path}`, { waitUntil: "networkidle", timeout: 60000 })
+    .catch((e) => e);
+  const finalPath = new URL(page.url()).pathname;
+  const h1 = await page
+    .locator("h1")
+    .allTextContents()
+    .catch(() => []);
+  const row = {
+    persona: name,
+    lang,
+    viewport: viewportLabel,
+    path,
+    finalPath,
+    status: response?.status?.() ?? String(response).split("\n")[0],
+    accessDenied:
+      finalPath.startsWith("/unauthorized") ||
+      h1.some((text) => /access denied|accès refusé|unauthorized/i.test(text)),
+    ms: Date.now() - started,
+    title: await page.title(),
+    h1,
+  };
+  row.timing = await measure(page).catch(() => null);
+  row.axe = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze()
+    .then((r) =>
+      r.violations.map((v) => ({
+        id: v.id,
+        impact: v.impact,
+        nodes: v.nodes.length,
+        help: v.help,
+        target: v.nodes[0]?.target,
+      })),
+    )
+    .catch((e) => String(e).split("\n")[0]);
+  if (lang === "fr") row.english = await visibleEnglish(page);
+  row.consoleErrors = [...consoleErrors];
+  const aria = await page
+    .locator("main")
+    .ariaSnapshot()
+    .catch(() => page.locator("body").ariaSnapshot());
+  fs.writeFileSync(`${OUT}/${slug}.aria.yml`, aria);
+  await page.screenshot({ path: `${OUT}/${slug}.png`, fullPage: true });
+  process.stdout.write(
+    `${name} ${lang} ${viewportLabel} ${path} -> ${row.finalPath} ${row.ms}ms axe=${Array.isArray(row.axe) ? row.axe.length : row.axe}\n`,
+  );
+  return row;
+}
+
+async function runSession(browser, report, name, lang, [width, height]) {
+  const viewportLabel = `${width}x${height}`;
+  const context = await createScopedContext(browser, lang, width, height);
+  const page = await context.newPage();
+  const consoleErrors = [];
+  page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text().slice(0, 200)));
+  page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${String(e).slice(0, 200)}`));
+  try {
+    await signIn(page, name);
+  } catch (e) {
+    report.push({ persona: name, lang, viewport: viewportLabel, signIn: String(e).split("\n")[0] });
+    await page.screenshot({ path: `${OUT}/${name}-${lang}-${viewportLabel}-signin.png` });
+    await context.close();
+    return;
+  }
+  for (const path of await discoverPages(page)) {
+    report.push(await auditPage(page, consoleErrors, { name, lang, viewportLabel, path }));
+  }
+  await context.close();
+}
+
 const report = [];
 const browser = await chromium.launch();
 for (const name of personas) {
   for (const lang of langs) {
-    const context = await browser.newContext({
-      extraHTTPHeaders: {
-        "CF-Access-Client-Id": process.env.CF_ID,
-        "CF-Access-Client-Secret": process.env.CF_SECRET,
-      },
-      locale: lang === "fr" ? "fr-FR" : "en-US",
-      viewport: { width: 1440, height: 900 },
-    });
-    await context.addCookies([{ name: "wb_locale", value: lang, url: APP }]);
-    const page = await context.newPage();
-    const consoleErrors = [];
-    page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text().slice(0, 200)));
-    page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${String(e).slice(0, 200)}`));
-    try {
-      await signIn(page, name);
-    } catch (e) {
-      report.push({ persona: name, lang, signIn: String(e).split("\n")[0] });
-      await page.screenshot({ path: `${OUT}/${name}-${lang}-signin.png` });
-      await context.close();
-      continue;
+    for (const vp of viewports) {
+      await runSession(browser, report, name, lang, vp);
     }
-    const caseId = firstId(await apiJson(page, "/cases?limit=1"), "case");
-    const fraudId = firstId(await apiJson(page, "/fraud/analyses?limit=1"));
-    const workflowId = firstId(await apiJson(page, "/workflows"));
-    const pages = [
-      "/hub",
-      "/cases",
-      "/cases?new=1",
-      caseId && `/cases/${caseId}`,
-      "/fraud",
-      fraudId && `/fraud/${fraudId}`,
-      "/workflows",
-      "/workflows/new",
-      workflowId && `/workflows/${workflowId}/edit`,
-      "/settings",
-      "/admin",
-      "/does-not-exist",
-    ].filter(Boolean);
-    for (const path of pages) {
-      const slug = `${name}-${lang}-${path.replace(/[^a-z0-9]+/gi, "_").slice(0, 50)}`;
-      const started = Date.now();
-      consoleErrors.length = 0;
-      const response = await page
-        .goto(`${APP}${path}`, { waitUntil: "networkidle", timeout: 60000 })
-        .catch((e) => e);
-      const row = {
-        persona: name,
-        lang,
-        path,
-        finalPath: new URL(page.url()).pathname,
-        status: response?.status?.() ?? String(response).split("\n")[0],
-        ms: Date.now() - started,
-        title: await page.title(),
-        h1: await page
-          .locator("h1")
-          .allTextContents()
-          .catch(() => []),
-      };
-      row.timing = await measure(page).catch(() => null);
-      row.axe = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-        .analyze()
-        .then((r) =>
-          r.violations.map((v) => ({
-            id: v.id,
-            impact: v.impact,
-            nodes: v.nodes.length,
-            help: v.help,
-            target: v.nodes[0]?.target,
-          })),
-        )
-        .catch((e) => String(e).split("\n")[0]);
-      if (lang === "fr") row.english = await visibleEnglish(page);
-      row.consoleErrors = [...consoleErrors];
-      row.aria = await page
-        .locator("main")
-        .ariaSnapshot()
-        .catch(() => page.locator("body").ariaSnapshot());
-      fs.writeFileSync(`${OUT}/${slug}.aria.yml`, row.aria);
-      delete row.aria;
-      await page.screenshot({ path: `${OUT}/${slug}.png`, fullPage: true });
-      report.push(row);
-      process.stdout.write(
-        `${name} ${lang} ${path} -> ${row.finalPath} ${row.ms}ms axe=${Array.isArray(row.axe) ? row.axe.length : row.axe}\n`,
-      );
-    }
-    await context.close();
   }
 }
 await browser.close();

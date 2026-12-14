@@ -63,8 +63,9 @@ stateDiagram-v2
   Otherwise it raises a non-retryable `ReportWriteError` so Hatchet cannot repeat paid
   inference for an upload error. An interrupted worker may still be redelivered if it dies
   before recording its outcome. A missing report is never a pre-read document refusal.
-- `done`, `rejected`, `failed`, and `cancelled` are terminal; credits reserved on enqueue are
-  settled once when the pipeline finishes or released on failure/cancellation.
+- `done`, `rejected`, `failed`, and `cancelled` are terminal; confirmed page receipts debit
+  usage as each extraction stage commits, and reaching any terminal state releases the remaining
+  unspent credit hold.
 - `POST /v1/pipelines/{id}/cancel` cancels queued, running, or waiting pipelines and forwards
   cancellation to Hatchet. Core commits the target run ID under the pipeline lock before
   signaling. Late and duplicate dispatches add their own targets without replacing the owner.
