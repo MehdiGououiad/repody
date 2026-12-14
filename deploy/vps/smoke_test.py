@@ -79,7 +79,8 @@ def check_error_tracking() -> None:
         "message": "Deploy smoke check: error tracking accepts reports",
         "level": "info",
         "platform": "python",
-        "environment": os.environ.get("DEPLOYMENT_ENVIRONMENT", ""),
+        "environment": os.environ.get("REPODY_CORE_DEPLOYMENT_ENVIRONMENT")
+        or os.environ.get("DEPLOYMENT_ENVIRONMENT", ""),
     }
     body = "\n".join(
         (json.dumps(header), json.dumps({"type": "event"}), json.dumps(event))

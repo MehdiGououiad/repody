@@ -73,10 +73,12 @@ spec:
             httpGet: { path: /api/auth/ok, port: http }
             initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 5
           livenessProbe:
             httpGet: { path: /api/auth/ok, port: http }
             initialDelaySeconds: 30
             periodSeconds: 20
+            timeoutSeconds: 5
           resources:
             {{- toYaml .Values.web.resources | nindent 12 }}
       volumes:

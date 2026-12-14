@@ -231,6 +231,9 @@ services:
     volumes:
       - hatchet-config:/config:ro
       - hatchet-token:/token
+    deploy:
+      resources:
+        limits: { memory: 256M }
 
   seaweedfs:
     # Keeps its capabilities: the entrypoint drops to its own user with su-exec (SETUID, SETGID).
@@ -306,6 +309,9 @@ services:
     environment:
       <<: *core-env
       REPODY_CORE_DATABASE_URL: postgresql+asyncpg://repody_core_migrator:${REPODY_CORE_MIGRATOR_PASSWORD:?}@postgres:5432/repody_core
+    deploy:
+      resources:
+        limits: { memory: 512M }
 
   # Core Spine HTTP API (single control plane, runs as repody_core_app with NOBYPASSRLS).
   core-api:
@@ -519,12 +525,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    # Pass BUGSINK_DB_PASSWORD via stdin/psql variable (never in process argv).
+    # Load BUGSINK_DB_PASSWORD via psql \getenv (never in process argv).
     entrypoint: ["sh", "-eu", "-c"]
     command:
       - |
         : "$${BUGSINK_DB_PASSWORD:?}" "$${BUGSINK_SECRET_KEY:?}" "$${BUGSINK_ADMIN_PASSWORD:?}" "$${ERRORS_HOST:?}"
-        psql -v ON_ERROR_STOP=1 -h postgres -U repody -d postgres --set=pw="$$BUGSINK_DB_PASSWORD" <<'SQL'
+        psql -v ON_ERROR_STOP=1 -h postgres -U repody -d postgres <<'SQL'
+        \getenv pw BUGSINK_DB_PASSWORD
         SELECT format('CREATE ROLE bugsink LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'pw')
         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bugsink')
         \gexec
@@ -538,6 +545,9 @@ services:
       BUGSINK_SECRET_KEY: ${BUGSINK_SECRET_KEY:-}
       BUGSINK_ADMIN_PASSWORD: ${BUGSINK_ADMIN_PASSWORD:-}
       ERRORS_HOST: ${ERRORS_HOST:-}
+    deploy:
+      resources:
+        limits: { memory: 256M }
 
   bugsink:
     <<: [*hardening, *no-capabilities]
@@ -889,10 +899,10 @@ configs:
     content: |
       #!/bin/sh
       set -eu
-      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" \
-        --set=migrator_pw="$$REPODY_CORE_MIGRATOR_PASSWORD" \
-        --set=kc_pw="$$KEYCLOAK_DB_PASSWORD" \
-        --set=hatchet_pw="$$HATCHET_DB_PASSWORD" <<'SQL'
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" <<'SQL'
+      \getenv migrator_pw REPODY_CORE_MIGRATOR_PASSWORD
+      \getenv kc_pw KEYCLOAK_DB_PASSWORD
+      \getenv hatchet_pw HATCHET_DB_PASSWORD
       SELECT format('CREATE ROLE repody_core_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'migrator_pw')
       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'repody_core_migrator')
       \gexec
@@ -914,8 +924,8 @@ configs:
       CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
       SQL
 
-      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "repody_core" \
-        --set=app_pw="$$REPODY_CORE_APP_PASSWORD" <<'SQL'
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "repody_core" <<'SQL'
+      \getenv app_pw REPODY_CORE_APP_PASSWORD
       SELECT format('CREATE ROLE repody_core_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', :'app_pw')
       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'repody_core_app')
       \gexec
