@@ -1,11 +1,15 @@
 """Turn findings into a review decision. Nothing is rejected automatically.
 
-Fraud decides whether a person should look: the codes in ``REVIEW_CODES`` (a broken signature, a
-change after signing, text that changed between saved versions, opaque whiteout or an annotation over text, image
-timestamp paradoxes) and a document it could not fully inspect (``NOT_INSPECTED``: another file
-type, encrypted, over a size limit, unreadable, unverified signature, unreadable revision) send it
-to review. Everything else, JavaScript, attached files, editor metadata and a font embedded twice
-on a page included, is context shown to the reviewer.
+Every finding belongs to one of four mutually exclusive dimensions:
+- ``INTEGRITY_CODES``: cryptographic proofs failed (invalid signature, post-sign modification,
+  shadow attack, invalid timestamp, untrusted signer when a trust store is configured).
+- ``CONTRADICTION_CODES``: deterministic self-contradictions inside the file (text or rendered
+  visual changes between saved PDF revisions, opaque vector/image/annotation cover-ups over text,
+  localized EXIF thumbnail tampering).
+- ``NOT_INSPECTED`` (coverage): the file could not be fully checked (unsupported type, encrypted,
+  size/page/sandbox limit, unreadable structure, unverified signature or revision).
+- Everything else (editor names, font subsets, benign incremental saves, embedded files/JS,
+  timestamp skew) is ``context`` shown to the reviewer and never routes to review on its own.
 """
 
 from __future__ import annotations
@@ -19,6 +23,30 @@ from repody_fraud.detectors.intake import (
 )
 
 INCOMPLETE_COVERAGE = "INCOMPLETE_PAGE_COVERAGE"
+
+# Cryptographic integrity failures.
+INTEGRITY_CODES = frozenset(
+    {
+        "PDF_SIG_INVALID",
+        "PDF_SIG_MODIFIED_AFTER_SIGNING",
+        "PDF_SIG_SHADOW_ATTACK",
+        "PDF_SIG_TIMESTAMP_INVALID",
+        "PDF_SIG_SIGNER_NOT_TRUSTED",
+    }
+)
+
+# Deterministic structural/visual self-contradictions inside the file.
+CONTRADICTION_CODES = frozenset(
+    {
+        "PDF_REVISION_TEXT_ALTERED",
+        "PDF_REVISION_AMOUNT_ALTERED",
+        "PDF_REVISION_VISUAL_ALTERED",
+        "PDF_TEXT_COVERED",
+        "PDF_IMAGE_OVER_TEXT",
+        "PDF_ANNOTATION_OVER_TEXT",
+        "IMAGE_EXIF_THUMBNAIL_MISMATCH",
+    }
+)
 
 # A document with one of these was not (fully) checked: ``incomplete_page_coverage`` is set.
 NOT_INSPECTED = frozenset(
@@ -35,21 +63,7 @@ NOT_INSPECTED = frozenset(
     }
 )
 
-REVIEW_CODES = NOT_INSPECTED | frozenset(
-    {
-        "PDF_SIG_INVALID",
-        "PDF_SIG_MODIFIED_AFTER_SIGNING",
-        "PDF_SIG_SHADOW_ATTACK",
-        "PDF_SIG_TIMESTAMP_INVALID",
-        "PDF_SIG_SIGNER_NOT_TRUSTED",
-        "PDF_REVISION_TEXT_ALTERED",
-        "PDF_REVISION_AMOUNT_ALTERED",
-        "PDF_TEXT_COVERED",
-        "PDF_ANNOTATION_OVER_TEXT",
-        "PDF_HIDDEN_TEXT",
-        "IMAGE_TIMESTAMP_PARADOX",
-    }
-)
+REVIEW_CODES = INTEGRITY_CODES | CONTRADICTION_CODES | NOT_INSPECTED
 
 _RANK: dict[FraudSeverity, int] = {"clean": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 _SCORE: dict[FraudSeverity, int] = {"clean": 0, "low": 10, "medium": 30, "high": 60, "critical": 80}

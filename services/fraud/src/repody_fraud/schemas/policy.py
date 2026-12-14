@@ -7,16 +7,21 @@ from typing import Literal, get_args
 DocumentType = Literal["invoice", "bank_statement", "payslip", "identity_doc", "generic"]
 
 # Bumped whenever the checks or the review rule change, so a decision can be traced to them.
-POLICY_VERSION = "2026.12-fonts-v1"
+POLICY_VERSION = "2026.12-trust-v1"
 
 _ALIASES: dict[str, DocumentType] = {
     "facture": "invoice",
     "releve_bancaire": "bank_statement",
+    "releve_identite_bancaire": "bank_statement",
+    "rib": "bank_statement",
     "bulletin_de_paie": "payslip",
     "fiche_de_paie": "payslip",
     "identity_document": "identity_doc",
     "id_card": "identity_doc",
     "idcard": "identity_doc",
+    "cnie": "identity_doc",
+    "cine": "identity_doc",
+    "cin": "identity_doc",
     "carte_identite": "identity_doc",
     "carte_d_identite": "identity_doc",
     "carte_nationale_d_identite": "identity_doc",
