@@ -72,6 +72,8 @@ function DraftTestSection({
     },
   });
 
+  const previewHref = preview.data ?? intent.acceptedPath;
+
   return (
     <Section title={t("previewTitle")} hint={t("previewHint")}>
       <IngestionSection documents={documents} files={files} onFilesChange={onFilesChange} />
@@ -84,10 +86,10 @@ function DraftTestSection({
         >
           {preview.isPending ? t("previewStarting") : action}
         </Button>
-        {preview.data ? (
+        {previewHref ? (
           <Button
             variant="ghost"
-            render={<Link href={preview.data} target="_blank" rel="noopener noreferrer" />}
+            render={<Link href={previewHref} target="_blank" rel="noopener noreferrer" />}
           >
             {t("openPreview")}
           </Button>

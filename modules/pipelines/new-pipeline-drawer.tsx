@@ -37,7 +37,7 @@ import { UPLOAD_ACCEPT } from "@/lib/uploads";
 import { cn, shortId } from "@/lib/utils";
 import { useHasModule } from "@/modules/core/entitlement-context";
 import type { LaunchPipelineRequest } from "@/lib/api/generated/core/model";
-import { LaunchRecovery, useLaunchIntent } from "./launch-intent";
+import { AcceptedLaunchNotice, LaunchRecovery, useLaunchIntent } from "./launch-intent";
 import { getGetWorkflowVersionQueryOptions } from "@/lib/api/generated/core/workflows/workflows";
 import { fetchPublishedWorkflows } from "./api";
 import { parseOverrideValue } from "./helpers";
@@ -651,6 +651,9 @@ export function NewPipelineDrawer({
                   setError(null);
                 }}
               />
+            ) : null}
+            {!intent.pending && intent.acceptedPath && !busy ? (
+              <AcceptedLaunchNotice href={intent.acceptedPath} onDismiss={intent.clearAccepted} />
             ) : null}
             {error ? (
               <p

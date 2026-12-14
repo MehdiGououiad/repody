@@ -124,6 +124,15 @@ test.describe("Core Workflows", () => {
       "href",
       `/cases/${original.case_id}?pipelineId=${original.id}`,
     );
+    await page.reload();
+    await page
+      .getByRole("toolbar", { name: "Steps" })
+      .getByRole("button", { name: /Test & deploy/ })
+      .click();
+    await expect(link).toHaveAttribute(
+      "href",
+      `/cases/${original.case_id}?pipelineId=${original.id}`,
+    );
     const [opened] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
     await expect(opened).toHaveTitle(/Workflow test/);
     await expect(

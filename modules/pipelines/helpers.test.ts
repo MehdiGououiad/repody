@@ -3,6 +3,11 @@ import { ApiError } from "@/lib/api/api-error";
 import { describe, expect, test } from "bun:test";
 import { casePipelinePollInterval } from "./api";
 import {
+  parseAcceptedLaunchPath,
+  readAcceptedLaunchPath,
+  writeAcceptedLaunchPath,
+} from "./launch-intent";
+import {
   caseStatusToGlyph,
   evaluateFourEyesGuard,
   extractCrossModuleLinks,
@@ -208,5 +213,45 @@ describe("status mapping and worklist filtering", () => {
     const nextAppr = { id: "appr-2", updated_at: "2026-12-14T01:02:00Z" } as ApprovalTask;
     expect(newestApproval(oldAppr, updatedAppr)).toBe(updatedAppr);
     expect(newestApproval(updatedAppr, nextAppr)).toBe(nextAppr);
+  });
+
+  test("persists only safe accepted case/pipeline paths in sessionStorage", () => {
+    expect(parseAcceptedLaunchPath("/cases/case-1")).toBe("/cases/case-1");
+    expect(parseAcceptedLaunchPath("/cases/case-1?pipelineId=pipe-9")).toBe(
+      "/cases/case-1?pipelineId=pipe-9",
+    );
+    expect(parseAcceptedLaunchPath("https://evil.example/cases/case-1")).toBeNull();
+    expect(parseAcceptedLaunchPath("/cases/../admin")).toBeNull();
+    expect(parseAcceptedLaunchPath("javascript:alert(1)")).toBeNull();
+
+    const store = new Map<string, string>();
+    const prevWindow = globalThis.window;
+    const prevStorage = globalThis.sessionStorage;
+    try {
+      Object.defineProperty(globalThis, "window", { value: {}, configurable: true });
+      Object.defineProperty(globalThis, "sessionStorage", {
+        value: {
+          getItem: (key: string) => store.get(key) ?? null,
+          setItem: (key: string, value: string) => {
+            store.set(key, value);
+          },
+          removeItem: (key: string) => {
+            store.delete(key);
+          },
+        },
+        configurable: true,
+      });
+      const slot = "repody.acceptedDraft:wf-1";
+      writeAcceptedLaunchPath(slot, "/cases/case-1?pipelineId=pipe-2");
+      expect(readAcceptedLaunchPath(slot)).toBe("/cases/case-1?pipelineId=pipe-2");
+      writeAcceptedLaunchPath(slot, "https://evil.example");
+      expect(readAcceptedLaunchPath(slot)).toBeNull();
+    } finally {
+      Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+      Object.defineProperty(globalThis, "sessionStorage", {
+        value: prevStorage,
+        configurable: true,
+      });
+    }
   });
 });

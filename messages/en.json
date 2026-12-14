@@ -997,6 +997,9 @@
     },
     "pipelineReviewPending": "The pipeline will open an approval when a stage needs review.",
     "pipelineStatusError": "Could not confirm the pipeline status. Refresh to reconnect this case.",
-    "refreshStatus": "Refresh status"
+    "refreshStatus": "Refresh status",
+    "acceptedLaunch": "A recent launch from this tab is already open.",
+    "openExistingRun": "Open existing run",
+    "dismissExistingRun": "Dismiss"
   }
 }
