@@ -52,9 +52,10 @@ def apply_field_override(target: dict[str, Any], field_path: str, after_value: A
     """Set ``field_path`` in ``target`` (in place) and return a copy of the value it replaced.
 
     The path is dot-separated (``invoice.total``, ``line_items.0.amount``): a segment names a key
-    of an object or, when the parent is a list, an index into it. Every parent must already exist,
-    so a correction never rebuilds the extracted data; the last key of an object may be new (a
-    field the extraction missed).
+    of an object or, when the parent is a list, an index into it. Extraction stores a grouped
+    field under one dotted key (``seller.id``), so a key may span several segments. Every parent
+    must already exist, so a correction never rebuilds the extracted data; the last key of an
+    object may be new (a field the extraction missed).
     """
     parts = field_path.split(".")
     if parts[0] in REVIEW_EVIDENCE_FIELDS:
@@ -63,31 +64,43 @@ def apply_field_override(target: dict[str, Any], field_path: str, after_value: A
         raise InvalidInputError(f"Override path {field_path!r} has an empty segment.")
 
     cursor: Any = target
-    for depth, segment in enumerate(parts):
-        last = depth == len(parts) - 1
+    depth = 0
+    while True:
         where = ".".join(parts[: depth + 1])
         if isinstance(cursor, list):
             items = cast(list[Any], cursor)
+            segment = parts[depth]
             if not (segment.isascii() and segment.isdecimal()) or int(segment) >= len(items):
                 raise InvalidInputError(f"Override path {where!r} is not an item of the list.")
             index = int(segment)
-            if last:
+            depth += 1
+            if depth == len(parts):
                 before_value = deepcopy(items[index])
                 items[index] = deepcopy(after_value)
                 return before_value
             cursor = items[index]
         elif isinstance(cursor, dict):
             fields = cast(dict[str, Any], cursor)
-            if last:
-                before_value = deepcopy(fields.get(segment))
-                fields[segment] = deepcopy(after_value)
+            key, width = _object_key(fields, parts[depth:], where)
+            depth += width
+            if depth == len(parts):
+                before_value = deepcopy(fields.get(key))
+                fields[key] = deepcopy(after_value)
                 return before_value
-            if segment not in fields:
-                raise InvalidInputError(f"Override path {where!r} does not exist.")
-            cursor = fields[segment]
+            cursor = fields[key]
         else:
             raise InvalidInputError(f"Override path {where!r} goes inside a single value.")
-    raise AssertionError("unreachable: the loop returns on the last segment")
+
+
+def _object_key(fields: dict[str, Any], rest: list[str], where: str) -> tuple[str, int]:
+    """The key of ``fields`` that ``rest`` starts with, and how many segments it spans."""
+    for width in range(1, len(rest) + 1):
+        key = ".".join(rest[:width])
+        if key in fields:
+            return key, width
+    if len(rest) == 1:
+        return rest[0], 1
+    raise InvalidInputError(f"Override path {where!r} does not exist.")
 
 
 async def resolve_pipeline_approval(

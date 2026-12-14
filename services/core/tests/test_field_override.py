@@ -55,6 +55,18 @@ def test_a_field_the_extraction_missed_can_be_added() -> None:
     assert (before, data["invoice"]["currency"]) == (None, "EUR")
 
 
+def test_a_grouped_field_is_replaced_under_its_dotted_key() -> None:
+    """The extraction reports ``seller.id`` as one key, not as an object."""
+    fields = {"seller.id": "A1", "seller.rows": [{"tax.rate": 20}], "total": 5}
+    data = {"extracted_data": {"invoice_1": fields}}
+    assert apply_field_override(data, "extracted_data.invoice_1.seller.id", "B2") == "A1"
+    path = "extracted_data.invoice_1.seller.rows.0.tax.rate"
+    assert apply_field_override(data, path, 10) == 20
+    assert fields == {"seller.id": "B2", "seller.rows": [{"tax.rate": 10}], "total": 5}
+    with pytest.raises(InvalidInputError, match="does not exist"):
+        apply_field_override(data, "extracted_data.invoice_1.seller.name", "x")
+
+
 @pytest.mark.parametrize(
     "path",
     [
