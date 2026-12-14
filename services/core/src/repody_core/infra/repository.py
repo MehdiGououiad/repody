@@ -12,6 +12,7 @@ from repody_core.infra.repos.approvals import ApprovalsRepo
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.infra.repos.cases import CasesRepo
 from repody_core.infra.repos.credits import CreditsRepo
+from repody_core.infra.repos.fraud_reads import FraudAnalysesRepo
 from repody_core.infra.repos.pipelines import PipelinesRepo
 from repody_core.infra.repos.workflows import WorkflowsRepo
 
@@ -26,6 +27,7 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.cases = CasesRepo(session, self.audit)
         self.approvals = ApprovalsRepo(session, self.audit)
         self.pipelines = PipelinesRepo(session, self.audit, self.credits, self.approvals)
+        self.fraud_reads = FraudAnalysesRepo(session)
         self.workflows = WorkflowsRepo(session, self.audit)
         self.access = AccessRepo(session, self.audit, self.credits)
 
@@ -56,8 +58,8 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.get_pipeline_run = self.pipelines.get_pipeline_run
         self.list_case_pipelines = self.pipelines.list_case_pipelines
         self.fraud_retry_after = self.pipelines.fraud_retry_after
-        self.list_fraud_analyses = self.pipelines.list_fraud_analyses
-        self.get_fraud_analysis = self.pipelines.get_fraud_analysis
+        self.list_fraud_analyses = self.fraud_reads.list_fraud_analyses
+        self.get_fraud_analysis = self.fraud_reads.get_fraud_analysis
 
         self.begin_credit_stage = self.credits.begin_credit_stage
         self.grant_credits = self.credits.grant_credits

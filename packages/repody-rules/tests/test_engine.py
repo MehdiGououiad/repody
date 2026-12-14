@@ -467,4 +467,62 @@ def test_amount_date_and_id_edge_cases():
         "scheme": "lei",
     }
     assert status(lei_eq) == "passed"
-    assert status(lei_eq) == "passed"
+
+
+def test_missing_vs_zero_rounding_cross_doc_versions_and_reason_keys():
+    from pydantic import ValidationError
+
+    from repody_rules import Definition
+
+    # Zero is a concrete value; missing/None is skipped and never coerced to zero.
+    assert status(cond(field("zero"), "==", lit("0"))) == "passed"
+    assert status(cond(field("zero"), ">", lit("0"))) == "failed"
+    missing_res = check(cond(field("zero"), "==", lit("0")), data={"zero": None})
+    assert missing_res.status == "skipped"
+    assert missing_res.message_key
+    assert missing_res.message_key.startswith("rules.")
+
+    # Decimal rounding modes behave deterministically on positive and negative half-cents.
+    neg_even = {"kind": "round", "value": lit("-2.345"), "places": 2}
+    neg_up = {**neg_even, "mode": "ROUND_HALF_UP"}
+    assert status(cond(neg_even, "==", lit("-2.34"))) == "passed"
+    assert status(cond(neg_up, "==", lit("-2.35"))) == "passed"
+
+    # Cross-document mapping passes on match, fails on mismatch, skips when counterpart is absent.
+    schemas = {"Invoice": schema(total="number"), "Bank": schema(amount="number")}
+    cross = rule(
+        cond(field("Invoice.total"), "==", field("Bank.amount"), tolerance={"abs": "0.01"}),
+        scope="cross",
+        appliesTo=[],
+    )
+    cross_def = definition([cross], schemas)
+    assert (
+        run(cross_def, ("Invoice", {"total": 500.00}), ("Bank", {"amount": 500.01}))[0].status
+        == "passed"
+    )
+    assert (
+        run(cross_def, ("Invoice", {"total": 500.00}), ("Bank", {"amount": 490.00}))[0].status
+        == "failed"
+    )
+    skipped_cross = run(cross_def, ("Invoice", {"total": 500.00}))[0]
+    assert skipped_cross.status == "skipped"
+    assert skipped_cross.message_key
+    assert skipped_cross.message_key.startswith("rules.")
+
+    # Unsupported rule versions fail validation instead of silently running with unknown semantics.
+    with pytest.raises(ValidationError):
+        Definition.model_validate(
+            {
+                "rules": [
+                    {
+                        "id": "r-bad-ver",
+                        "name": "Future rule",
+                        "scope": "single",
+                        "appliesTo": ["Invoice"],
+                        "severity": "flag",
+                        "version": 99,
+                        "conditions": [cond(field("total"), ">", lit("0"))],
+                    }
+                ]
+            }
+        )
