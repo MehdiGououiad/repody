@@ -229,6 +229,39 @@ def _is_signature_widget(annot: Any) -> bool:
     return False
 
 
+def _page_signature_boxes(page: Any) -> list[BBox]:
+    annots = page.get("/Annots")
+    if not isinstance(annots, pikepdf.Array):
+        return []
+    mbox = page.mediabox
+    mb_left, mb_bottom, mb_right, mb_top = (
+        float(mbox[0]),
+        float(mbox[1]),
+        float(mbox[2]),
+        float(mbox[3]),
+    )
+    width = mb_right - mb_left
+    height = mb_top - mb_bottom
+    if width <= 0 or height <= 0:
+        return []
+    page_boxes: list[BBox] = []
+    for annot in annots:
+        if not _is_signature_widget(annot):
+            continue
+        rect = annot.get("/Rect")
+        if not isinstance(rect, pikepdf.Array) or len(rect) != 4:
+            continue
+        r0, r1, r2, r3 = float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3])
+        bounds = (
+            min(r0, r2) - mb_left,
+            min(r1, r3) - mb_bottom,
+            max(r0, r2) - mb_left,
+            max(r1, r3) - mb_bottom,
+        )
+        page_boxes.append(norm_bbox(bounds, width, height))
+    return page_boxes
+
+
 def _signature_widget_boxes(revision: bytes, *, max_pages: int) -> dict[int, list[BBox]]:
     """Normalized ``/FT /Sig`` widget rectangles per 0-based page so visible stamps aren't flagged."""
     boxes_by_page: dict[int, list[BBox]] = {}
@@ -237,40 +270,7 @@ def _signature_widget_boxes(revision: bytes, *, max_pages: int) -> dict[int, lis
             for page_idx, page in enumerate(pdf.pages):
                 if page_idx >= max_pages:
                     break
-                annots = page.get("/Annots")
-                if not isinstance(annots, pikepdf.Array):
-                    continue
-                mbox = page.mediabox
-                mb_left, mb_bottom, mb_right, mb_top = (
-                    float(mbox[0]),
-                    float(mbox[1]),
-                    float(mbox[2]),
-                    float(mbox[3]),
-                )
-                width = mb_right - mb_left
-                height = mb_top - mb_bottom
-                if width <= 0 or height <= 0:
-                    continue
-                page_boxes: list[BBox] = []
-                for annot in annots:
-                    if not _is_signature_widget(annot):
-                        continue
-                    rect = annot.get("/Rect")
-                    if not isinstance(rect, pikepdf.Array) or len(rect) != 4:
-                        continue
-                    r0, r1, r2, r3 = (
-                        float(rect[0]),
-                        float(rect[1]),
-                        float(rect[2]),
-                        float(rect[3]),
-                    )
-                    bounds = (
-                        min(r0, r2) - mb_left,
-                        min(r1, r3) - mb_bottom,
-                        max(r0, r2) - mb_left,
-                        max(r1, r3) - mb_bottom,
-                    )
-                    page_boxes.append(norm_bbox(bounds, width, height))
+                page_boxes = _page_signature_boxes(page)
                 if page_boxes:
                     boxes_by_page[page_idx] = page_boxes
     except (pikepdf.PasswordError, pikepdf.PdfError, ValueError, TypeError):
