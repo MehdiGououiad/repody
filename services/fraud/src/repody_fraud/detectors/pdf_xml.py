@@ -21,7 +21,6 @@ import defusedxml.ElementTree as DefusedET
 import pikepdf
 import pypdfium2 as pdfium
 import structlog
-from defusedxml.common import DefusedXmlException
 
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.document import PDFIUM_LOCK
@@ -58,19 +57,10 @@ def _first_child_text(root: Element, path_local_names: tuple[str, ...]) -> str |
     """Walk descendants matching a sequence of namespace-agnostic XML local tag names."""
     nodes = [root]
     for target in path_local_names:
-        next_nodes: list[Element] = []
-        for node in nodes:
-            for child in node:
-                if _local_name(child.tag) == target:
-                    next_nodes.append(child)
-        nodes = next_nodes
+        nodes = [child for node in nodes for child in node if _local_name(child.tag) == target]
         if not nodes:
             return None
-    for node in nodes:
-        text = (node.text or "").strip()
-        if text:
-            return text
-    return None
+    return next(((node.text or "").strip() for node in nodes if (node.text or "").strip()), None)
 
 
 def _extract_ubl_fields(root: Element) -> dict[str, str]:
@@ -189,7 +179,7 @@ def _check_xml_payload(
 ) -> FraudFinding | None:
     try:
         root = DefusedET.fromstring(payload)
-    except (DefusedXmlException, SyntaxError, ValueError):
+    except (SyntaxError, ValueError):
         return None
     extracted = _extract_invoice_fields(root)
     if extracted is None:

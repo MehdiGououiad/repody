@@ -18,12 +18,12 @@ from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.document import PDFIUM_LOCK
 
 _WEIGHTS = (7, 3, 1)
-_TD1_LINE1_RE = re.compile(r"^[IAC][A-Z0-9<][A-Z<]{3}[A-Z0-9<]{25}$")
-_TD1_LINE2_RE = re.compile(r"^[0-9<]{6}[0-9][MFX<][0-9<]{6}[0-9][A-Z<]{3}[A-Z0-9<]{11}[0-9]$")
-_TD1_LINE3_RE = re.compile(r"^[A-Z<]{30}$")
-_TD3_LINE1_RE = re.compile(r"^P[A-Z0-9<][A-Z<]{3}[A-Z<]{39}$")
+_TD1_LINE1_RE = re.compile(r"^[IAC][A-Z0-9<][A-Z<]{3}[A-Z0-9<]{25}$", re.ASCII)
+_TD1_LINE2_RE = re.compile(r"^[\d<]{6}\d[MFX<][\d<]{6}\d[A-Z<]{3}[A-Z0-9<]{11}\d$", re.ASCII)
+_TD1_LINE3_RE = re.compile(r"^[A-Z<]{30}$", re.ASCII)
+_TD3_LINE1_RE = re.compile(r"^P[A-Z0-9<][A-Z<]{3}[A-Z<]{39}$", re.ASCII)
 _TD3_LINE2_RE = re.compile(
-    r"^[A-Z0-9<]{9}[0-9][A-Z<]{3}[0-9<]{6}[0-9][MFX<][0-9<]{6}[0-9][A-Z0-9<]{14}[0-9<][0-9]$"
+    r"^[A-Z0-9<]{9}\d[A-Z<]{3}[\d<]{6}\d[MFX<][\d<]{6}\d[A-Z0-9<]{14}[\d<]\d$", re.ASCII
 )
 _MAX_TEXT_CHARS_PER_PAGE = 50_000
 
