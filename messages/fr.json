@@ -748,6 +748,7 @@
     "jsonMustBeObject": "Les données extraites doivent être un objet JSON.",
     "cancel": "Annuler",
     "pendingScan": "Une analyse est peut-être déjà en cours. Réessayez avec les mêmes fichiers et champs pour la retrouver.",
+    "restoredScan": "Suivi d’une analyse déjà acceptée dans cet onglet.",
     "separateScan": "Préparer une analyse distincte",
     "retryScan": "Réessayer cette analyse",
     "reconnectScan": "Se reconnecter à l’analyse",

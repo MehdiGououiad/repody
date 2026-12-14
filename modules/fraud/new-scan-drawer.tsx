@@ -75,7 +75,7 @@ export function NewScanDrawer({
 
   const jsonValidation = validateExtractedJson(extractedJson);
   const hasInput = files.length > 0 || Boolean(caseId?.trim());
-  const canSubmit = hasInput && jsonValidation.valid && !running;
+  const canSubmit = !running && (scan.reconnect || (hasInput && jsonValidation.valid));
 
   function actionLabel() {
     if (running) return t("scanning");
@@ -102,8 +102,8 @@ export function NewScanDrawer({
   }
 
   function handleOpenChange(next: boolean) {
-    // Closing stops following the scan; the scan itself carries on and lands in the queue.
-    if (!next && !scan.reconnect) scan.reset();
+    // Closing stops following the scan; an accepted active scan stays resumable on reopen/reload.
+    if (!next && !scan.reconnect && !scan.running) scan.reset();
     onOpenChange(next);
   }
 
@@ -201,9 +201,13 @@ export function NewScanDrawer({
               </CollapsibleContent>
             </Collapsible>
 
-            {scan.pending || scan.reconnect ? (
+            {scan.pending || scan.reconnect || scan.restored ? (
               <div className="flex flex-col items-start gap-2 text-sm">
-                {scan.pending ? <output>{t("pendingScan")}</output> : null}
+                {scan.pending ? (
+                  <output>{t("pendingScan")}</output>
+                ) : scan.restored ? (
+                  <output>{t("restoredScan")}</output>
+                ) : null}
                 <Button type="button" variant="secondary" size="sm" onClick={scan.separate}>
                   {t("separateScan")}
                 </Button>

@@ -748,6 +748,7 @@
     "jsonMustBeObject": "Extracted data must be a JSON object.",
     "cancel": "Cancel",
     "pendingScan": "An earlier scan may already be running. Retry with the same files and fields to recover it.",
+    "restoredScan": "Following an accepted scan from this tab.",
     "separateScan": "Prepare a separate scan",
     "retryScan": "Retry this scan",
     "reconnectScan": "Reconnect to scan",

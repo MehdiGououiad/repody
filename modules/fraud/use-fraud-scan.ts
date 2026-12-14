@@ -1,9 +1,9 @@
 "use client";
 
 import { mutationOptions, type QueryState, useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useSubmissionIntent } from "@/lib/hooks/use-submission-intent";
-import { ApiError } from "@/lib/api/api-error";
+import { ApiError, isTransientApiError } from "@/lib/api/api-error";
 import {
   getGetFraudScanJobQueryOptions,
   submitFraudScan,
@@ -13,17 +13,41 @@ import type { BodySubmitFraudScan, FraudScanJobResponse } from "@/lib/api/genera
 const SUBMIT_TIMEOUT_MS = 120_000;
 const WAIT_TIMEOUT_MS = 5 * 60_000;
 const MAX_POLL_MS = 5_000;
+const ACTIVE_SCAN_SLOT = "repody.activeFraudScan";
+
+const activeScanListeners = new Set<() => void>();
+
+function notifyActiveScan() {
+  for (const listener of activeScanListeners) listener();
+}
+
+function subscribeActiveScan(listener: () => void) {
+  activeScanListeners.add(listener);
+  return () => {
+    activeScanListeners.delete(listener);
+  };
+}
+
+/** Keep only the opaque accepted scan ID so the tab can resume polling after reload. */
+export function readActiveFraudScan(): string | null {
+  if (typeof window === "undefined") return null;
+  return sessionStorage.getItem(ACTIVE_SCAN_SLOT);
+}
+
+export function writeActiveFraudScan(jobId: string | null): void {
+  if (typeof window === "undefined") return;
+  if (jobId) {
+    sessionStorage.setItem(ACTIVE_SCAN_SLOT, jobId);
+  } else {
+    sessionStorage.removeItem(ACTIVE_SCAN_SLOT);
+  }
+  notifyActiveScan();
+}
 
 type ScanRequest = { body: BodySubmitFraudScan; idempotencyKey: string };
 
 function isActive(job: FraudScanJobResponse | undefined): boolean {
   return job === undefined || job.status === "queued" || job.status === "running";
-}
-
-/** 429, 5xx or a dropped connection: worth asking again. */
-function isTransient(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return true;
-  return error.status === 429 || error.status >= 500;
 }
 
 function waitedTooLong(state: Pick<QueryState, "dataUpdatedAt" | "errorUpdatedAt">, since: number) {
@@ -45,7 +69,7 @@ export function fraudScanPollInterval(
   state: QueryState<FraudScanJobResponse, unknown>,
   submittedAt: number,
 ): number | false {
-  if (state.error && !isTransient(state.error)) return false;
+  if (state.error && !isTransientApiError(state.error)) return false;
   if (!isActive(state.data) || waitedTooLong(state, submittedAt)) return false;
   return Math.min(1_000 * 2 ** state.dataUpdateCount, MAX_POLL_MS);
 }
@@ -56,26 +80,42 @@ export function fraudScanPollInterval(
  */
 export function useFraudScan(open: boolean) {
   const intent = useSubmissionIntent("repody.pendingFraudScan");
-  const [reconnectedAt, setReconnectedAt] = useState(0);
-  const submit = useMutation({ ...fraudScanMutationOptions, onSuccess: intent.clear });
-  const jobId = submit.data?.id ?? "";
-  const submittedAt = Math.max(submit.submittedAt, reconnectedAt);
+  const savedJobId = useSyncExternalStore(subscribeActiveScan, readActiveFraudScan, () => null);
+  const [trackingSince, setTrackingSince] = useState(() => Date.now());
+  const submit = useMutation({
+    ...fraudScanMutationOptions,
+    onSuccess: (data) => {
+      intent.clear();
+      setTrackingSince(Date.now());
+      writeActiveFraudScan(!data.analysis_id && isActive(data) ? data.id : null);
+    },
+  });
+  const jobId = submit.data?.id ?? savedJobId ?? "";
+  const restored = !submit.data && Boolean(savedJobId);
+  const submittedAt = Math.max(submit.submittedAt, trackingSince);
 
   const job = useQuery({
     ...getGetFraudScanJobQueryOptions(jobId),
     enabled: open && jobId !== "",
     initialData: submit.data,
-    initialDataUpdatedAt: submittedAt,
+    initialDataUpdatedAt: submit.data ? submittedAt : undefined,
     staleTime: 0,
-    retry: (failures, error) => failures < 3 && isTransient(error),
+    refetchOnReconnect: "always",
+    retry: (failures, error) => failures < 3 && isTransientApiError(error),
     refetchInterval: (query) => fraudScanPollInterval(query.state, submittedAt),
   });
+
+  useEffect(() => {
+    if (open && restored && job.isError && !isTransientApiError(job.error)) {
+      writeActiveFraudScan(null);
+    }
+  }, [open, restored, job.isError, job.error]);
 
   const ended = !isActive(job.data);
   const analysisId = job.data?.analysis_id ?? null;
 
   let error: Error | null = submit.error;
-  if (!error && job.isError && !isTransient(job.error)) error = job.error;
+  if (!error && job.isError && !isTransientApiError(job.error)) error = job.error;
   if (!error && !ended && waitedTooLong(job, submittedAt)) {
     error = new Error("The scan status could not be confirmed.");
   }
@@ -89,23 +129,33 @@ export function useFraudScan(open: boolean) {
 
   function start(body: BodySubmitFraudScan) {
     if (reconnect) {
-      setReconnectedAt(Date.now());
+      setTrackingSince(Date.now());
       void job.refetch();
       return;
     }
     const idempotencyKey = intent.claim();
-    if (idempotencyKey) submit.mutate({ body, idempotencyKey });
+    if (idempotencyKey) {
+      writeActiveFraudScan(null);
+      submit.mutate({ body, idempotencyKey });
+    }
+  }
+
+  function reset() {
+    writeActiveFraudScan(null);
+    submit.reset();
   }
 
   return {
     start,
     reconnect,
+    restored,
     pending: Boolean(intent.pendingKey) && !submit.isPending,
     separate() {
       intent.clear();
+      writeActiveFraudScan(null);
       submit.reset();
     },
-    reset: submit.reset,
+    reset,
     running: submit.isPending || (jobId !== "" && !ended && error === null),
     analysisId,
     error,

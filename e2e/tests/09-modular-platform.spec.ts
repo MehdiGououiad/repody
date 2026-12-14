@@ -59,6 +59,60 @@ test("recovers a committed scan after both responses disappear and the tab reloa
   expect(new Set(responses).size).toBe(1);
 });
 
+test("restores an accepted scan after the tab reloads without uploading again", async ({
+  page,
+}) => {
+  const path = "/api/core/v1/fraud/scans";
+  const scan = page.getByRole("dialog", { name: "New forensic scan" });
+  const posts: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === path && request.method() === "POST") {
+      posts.push(request.url());
+    }
+  });
+
+  let holdPolls = true;
+  await page.route(`${base}${path}/*`, async (route) => {
+    if (holdPolls && route.request().method() === "GET") {
+      const id = new URL(route.request().url()).pathname.split("/").at(-1) ?? "";
+      await route.fulfill({ json: { id, status: "running", analysis_id: null, error: null } });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto(`${base}/fraud`);
+  await page
+    .getByRole("button", { name: /New forensic scan/ })
+    .first()
+    .click();
+  await scan.locator('input[type="file"]').setInputFiles(invoice);
+  const accepted = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === path &&
+      response.request().method() === "POST" &&
+      response.status() === 202,
+  );
+  await scan.getByRole("button", { name: "Run forensic scan" }).click();
+  await accepted;
+  await expect(scan.getByRole("button", { name: "Scanning…" })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("repody.activeFraudScan")))
+    .toBeTruthy();
+
+  holdPolls = false;
+  await page.reload();
+  await page
+    .getByRole("button", { name: /New forensic scan/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/fraud\/frd[_-][^/?#]+$/);
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("repody.activeFraudScan")))
+    .toBeNull();
+  expect(posts).toHaveLength(1);
+});
+
 test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are enabled", async ({
   page,
   browser,

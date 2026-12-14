@@ -32,3 +32,9 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
+
+/** 429, 5xx or a dropped connection: worth asking again. */
+export function isTransientApiError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  return error.status === 429 || error.status >= 500;
+}
