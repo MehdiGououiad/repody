@@ -13,6 +13,7 @@ import base64
 import io
 import math
 import threading
+from collections.abc import Iterator, Sequence
 from concurrent.futures import CancelledError
 from contextlib import closing
 from dataclasses import dataclass
@@ -32,7 +33,7 @@ MAX_RENDER_DIM = 8192
 Image.MAX_IMAGE_PIXELS = 32_000_000
 IMAGE_FORMATS = ("PNG", "JPEG", "WEBP")
 PDF = "application/pdf"
-# Four Hatchet slots with two reads each retain at most 192 MiB of image URLs.
+# Four Hatchet slots retain at most 96 MiB of image URLs.
 MAX_ENCODED_BYTES = 24 * 1024 * 1024
 _PNG_PREFIX = "data:image/png;base64,"
 
@@ -58,9 +59,9 @@ def _scale(width: float, height: float, dpi: int, min_pixels: int = 0) -> float:
     return min(desired, (MAX_RENDER_PIXELS / area) ** 0.5, MAX_RENDER_DIM / max_dim)
 
 
-def model_size(width: float, height: float, dpi: int = 72, area: float = 1.0) -> tuple[int, int]:
+def model_size(width: float, height: float, dpi: int = 72) -> tuple[int, int]:
     """Pixel size a page of ``width`` x ``height`` is sent to the model at."""
-    scale = _scale(width, height, dpi, MIN_MODEL_PIXELS) * area**0.5
+    scale = _scale(width, height, dpi, MIN_MODEL_PIXELS)
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
@@ -92,37 +93,42 @@ def inspect(file: BinaryIO, *, max_pages: int) -> FileInfo | None:
         file.seek(0)
 
 
-def _render_page_pil(page: pdfium.PdfPage, area: float) -> Image.Image:
-    width, height = page.get_size()
-    scale = _scale(width, height, PDF_DPI, MIN_MODEL_PIXELS) * area**0.5
-    with closing(page.render(scale=scale)) as bitmap:  # pyright: ignore[reportArgumentType]
-        return bitmap.to_pil().convert("RGB")
+def page_images(
+    data: bytes, mime: str, pages: Sequence[int], stopped: threading.Event | None = None
+) -> Iterator[Image.Image]:
+    """The pages (from 0) as the model sees them, decoded one at a time: close each after use.
 
-
-def pdf_page_parts(
-    data: bytes, *, max_pages: int, area: float = 1.0, stopped: threading.Event | None = None
-) -> tuple[list[dict[str, Any]], int]:
-    """Keep one decoded page at a time. Never send a partial request on overflow."""
-    parts: list[dict[str, Any]] = []
-    remaining = MAX_ENCODED_BYTES
+    ``stopped`` ends the work between two pages when its caller was cancelled.
+    """
+    if mime != PDF:
+        with open_image(data) as image:
+            yield model_image(image)
+        return
     with _PDFIUM:
         pdf = pdfium.PdfDocument(data)
     try:
-        with _PDFIUM:
-            total = len(pdf)
-        for index in range(min(total, max_pages)):
+        for index in pages:
             if stopped is not None and stopped.is_set():
                 raise CancelledError
             with _PDFIUM, closing(pdf[index]) as page:
-                image = _render_page_pil(page, area)
-            with image:
-                part = image_part(image, remaining=remaining)
-            remaining -= len(part["image_url"]["url"])
-            parts.append(part)
+                width, height = page.get_size()
+                scale = _scale(width, height, PDF_DPI, MIN_MODEL_PIXELS)
+                with closing(page.render(scale=scale)) as bitmap:  # pyright: ignore[reportArgumentType]
+                    image = bitmap.to_pil().convert("RGB")
+            yield image
     finally:
         with _PDFIUM:
             pdf.close()
-    return parts, total
+
+
+def upright_sizes(data: bytes, pages: int) -> dict[int, tuple[float, float]]:
+    """Width and height in points of the first ``pages`` PDF pages (from 1) shown as drawn."""
+    with _PDFIUM, closing(pdfium.PdfDocument(data)) as pdf:
+        return {
+            index + 1: page.get_size()
+            for index in range(pages)
+            if not (page := pdf[index]).get_rotation()
+        }
 
 
 def open_image(data: bytes) -> Image.Image:
@@ -143,9 +149,9 @@ def open_image(data: bytes) -> Image.Image:
         return upright.convert("RGB")
 
 
-def model_image(image: Image.Image, area: float = 1.0) -> Image.Image:
+def model_image(image: Image.Image) -> Image.Image:
     """Resize an upright image to ``model_size`` (bicubic, matching NuExtract3's processor)."""
-    size = model_size(image.width, image.height, area=area)
+    size = model_size(image.width, image.height)
     return image if size == image.size else image.resize(size, Image.Resampling.BICUBIC)
 
 

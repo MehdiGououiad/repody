@@ -131,7 +131,28 @@ class FraudInspectFileOutput(FraudEvidence):
     evidence_ref: FraudEvidenceRef | None = None
 
 
-SecondRead = Literal["agreed", "disagreed", "failed"]
+CheckStatus = Literal["confirmed", "mismatch", "not_checked"]
+CheckSource = Literal["pdf_text", "ocr"]
+
+
+class ValueCheck(ApiModel):
+    """One extracted value looked up in the text printed on the document."""
+
+    status: CheckStatus = Field(
+        description="``confirmed``: printed on the document. ``mismatch``: printed nowhere on it. "
+        "``not_checked``: the printed text could not be read. The last two need a review."
+    )
+    source: CheckSource | None = Field(
+        default=None, description="Where the printed text came from: the PDF itself, or OCR."
+    )
+    page: int | None = Field(
+        default=None, ge=1, description="The page that prints the value, when only one does."
+    )
+    box: tuple[float, float, float, float] | None = Field(
+        default=None,
+        description="Left, top, right and bottom of the printed line, as shares of the page's "
+        "width and height. None when the value is printed more than once.",
+    )
 
 
 class ExtractionMeta(CamelModel):
@@ -143,17 +164,6 @@ class ExtractionMeta(CamelModel):
     markdown_text: str | None = None
     error: str | None = Field(
         default=None, description="Why extraction failed or its answer was unusable."
-    )
-    second_read: SecondRead | None = Field(
-        default=None,
-        description="The check read of the document at another size (IDP_SECOND_READ): its "
-        "fields all agreed with the first read, some did not (``unconfirmed``), or it could not "
-        "be read. None: no second read.",
-    )
-    unconfirmed: dict[str, Any] = Field(
-        default_factory=dict,
-        description="The fields the two reads disagree on, with the second read's value (the "
-        "report shows the first). They are flagged, and the run needs review.",
     )
 
 
@@ -182,7 +192,15 @@ class IdpDocumentExtraction(ApiModel):
     """The persisted JSON report referenced by the extraction task's result."""
 
     fields: dict[str, JsonValue]
+    # By value: ``total``, ``line_items[0].unit_price``. A value without an entry has no check (a
+    # name not found as printed, a choice, a small whole number). Empty in reports made before.
+    checks: dict[str, ValueCheck] = Field(default_factory=dict)
     meta: ExtractionMeta
+
+    @property
+    def unconfirmed(self) -> list[str]:
+        """The values a reviewer must look at."""
+        return sorted(key for key, check in self.checks.items() if check.status != "confirmed")
 
 
 class IdpExtractDocumentOutput(ApiModel):
@@ -206,7 +224,6 @@ class IdpDocumentContext(ApiModel):
 
     document_type: str | None = None
     locale: str | None = None
-    second_read: SecondRead | None = None
     unconfirmed_fields: list[str] = Field(default_factory=list)
 
 

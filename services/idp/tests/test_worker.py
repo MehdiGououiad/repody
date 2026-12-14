@@ -16,9 +16,11 @@ from repody_common.contracts import (
     IDP_EXTRACT_DOCUMENT_TASK,
     IDP_REPORT_WRITE_ERROR,
     ArtifactRef,
+    CheckStatus,
     ExtractionMeta,
     IdpDocumentExtraction,
     IdpExtractDocumentInput,
+    ValueCheck,
 )
 from repody_common.document_templates import DocumentDef, SchemaField
 from repody_common.storage import ObjectNotFoundError, StorageUnavailableError
@@ -29,7 +31,6 @@ from repody_idp.extraction.errors import (
     PermanentExtractionError,
     UnreadableDocumentError,
 )
-from repody_idp.extraction.fields import FieldValue
 from repody_idp.settings import IdpWorkerSettings
 
 
@@ -80,8 +81,9 @@ def _source(data: bytes, *, sha256: str | None = None) -> ArtifactRef:
     )
 
 
+@pytest.mark.parametrize("status", ["confirmed", "mismatch", "not_checked"])
 async def test_extract_source_document_persists_immutable_report_and_respects_page_limit(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, status: CheckStatus
 ) -> None:
     storage = InMemoryReportStorage()
     raw = _png_bytes()
@@ -96,17 +98,14 @@ async def test_extract_source_document_persists_immutable_report_and_respects_pa
         *,
         page_limit: int | None = None,
         locale: str | None = None,
-    ) -> tuple[list[FieldValue], ExtractionMeta]:
+    ) -> IdpDocumentExtraction:
         seen_limits.append(page_limit)
         seen_locales.append(locale)
-        return (
-            [FieldValue(key="total", description="", type="number", value=120.5)],
-            ExtractionMeta(
-                extraction_ms=12,
-                fields_extracted=1,
-                pages_rendered=1,
-                pages_sent=1,
-                second_read="agreed",
+        return IdpDocumentExtraction(
+            fields={"total": 120.5},
+            checks={"total": ValueCheck(status=status)},
+            meta=ExtractionMeta(
+                extraction_ms=12, fields_extracted=1, pages_rendered=1, pages_sent=1
             ),
         )
 
@@ -120,12 +119,13 @@ async def test_extract_source_document_persists_immutable_report_and_respects_pa
     assert seen_limits == [5]
     assert seen_locales == ["fr-MA"]
     assert out.pages_processed == 1
-    assert out.requires_review is False
+    assert out.requires_review is (status != "confirmed")
     assert out.report.module == "idp"
     assert out.report.kind == "json_report"
     assert out.report.source_artifact_id == src.artifact_id
     stored = IdpDocumentExtraction.model_validate_json(storage.objects[out.report.storage_key])
     assert stored.fields == {"total": 120.5}
+    assert stored.checks["total"].status == status
 
 
 @pytest.mark.parametrize(
@@ -140,7 +140,11 @@ async def test_report_write_failure_never_restarts_paid_inference(
         source=_source(raw), template=DocumentDef(id="md", markdown_extraction=True)
     )
     storage.objects[payload.source.storage_key] = raw
-    infer = AsyncMock(return_value=([], ExtractionMeta(pages_sent=1, pages_rendered=1)))
+    infer = AsyncMock(
+        return_value=IdpDocumentExtraction(
+            fields={}, meta=ExtractionMeta(pages_sent=1, pages_rendered=1)
+        )
+    )
     monkeypatch.setattr("repody_idp.app.extract_document.extract", infer)
     monkeypatch.setattr(worker, "get_s3_storage", lambda: storage)
     read = AsyncMock(wraps=storage.get_bytes)
@@ -201,10 +205,10 @@ async def test_extract_source_document_sends_to_review_when_pages_were_left_out(
         *,
         page_limit: int | None = None,
         locale: str | None = None,
-    ) -> tuple[list[FieldValue], ExtractionMeta]:
-        return (
-            [FieldValue(key="total", description="", type="number", value=120.5)],
-            ExtractionMeta(fields_extracted=1, pages_rendered=25, pages_sent=20),
+    ) -> IdpDocumentExtraction:
+        return IdpDocumentExtraction(
+            fields={"total": 120.5},
+            meta=ExtractionMeta(fields_extracted=1, pages_rendered=25, pages_sent=20),
         )
 
     monkeypatch.setattr("repody_idp.app.extract_document.extract", fake_extract)

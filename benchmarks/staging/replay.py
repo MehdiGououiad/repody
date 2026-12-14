@@ -332,7 +332,11 @@ class Replay:
                         else {f.get("key"): f.get("value") for f in raw}
                     )
                     meta = body.get("meta") or {}
-                    result["flagged"] = sorted((meta.get("unconfirmed") or {}).keys())
+                    result["flagged"] = sorted(
+                        key
+                        for key, check in (body.get("checks") or {}).items()
+                        if check["status"] != "confirmed"
+                    )
                     result["extraction_error"] = meta.get("error")
         return result
 

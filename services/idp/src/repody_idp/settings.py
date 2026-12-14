@@ -1,7 +1,6 @@
 """Environment settings for the ``repody-idp`` Hatchet worker (``IDP_*``)."""
 
 from functools import lru_cache
-from typing import Literal
 
 from pydantic import NonNegativeInt, PositiveFloat, PositiveInt, SecretStr
 from pydantic_settings import SettingsConfigDict
@@ -34,9 +33,13 @@ class IdpWorkerSettings(S3Settings):
     max_output_tokens: PositiveInt = 16384
 
     # Quality & safety bounds
-    second_read: Literal["off", "images", "all"] = "images"
     max_upload_bytes: PositiveInt = 25 * 1024 * 1024
     max_pages_per_document: PositiveInt = 99
+    # The check of each value against the printed text. OCR reads the pages that have none, one page
+    # at a time for the whole worker. Past these bounds the values are reported as not checked.
+    ocr_threads: PositiveInt = 2
+    ocr_max_pages: PositiveInt = 20
+    check_wait_seconds: PositiveFloat = 100.0  # after the model has answered
 
     # Hatchet worker
     worker_concurrency: PositiveInt = 4

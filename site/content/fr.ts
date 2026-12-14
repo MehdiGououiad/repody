@@ -885,8 +885,8 @@ export const fr = {
             body: "API compatible OpenAI, décodage spéculatif, poids complets ; le serveur de modèle reste hors du produit, sur votre GPU ou un GPU managé.",
           },
           {
-            title: "Pages nettes, double lecture des images",
-            body: "Les pages PDF sont rendues à 170 DPI et les petites photos agrandies à 3 mégapixels. Les images sont relues deux fois par défaut (configurable pour tous les documents) afin d'envoyer toute divergence en revue. Le plafond par défaut est de 30 pages par document sur la pile hébergée (configurable jusqu'à 99).",
+            title: "Pages nettes, valeurs vérifiées",
+            body: "Les pages PDF sont rendues à 170 DPI et les petites photos agrandies à 3 mégapixels. Chaque montant, date et référence est ensuite recherché dans le texte imprimé sur la page ; ce qui n'y figure pas part en revue. Le plafond par défaut est de 30 pages par document sur la pile hébergée (configurable jusqu'à 99).",
           },
           {
             title: "GPU à la demande",

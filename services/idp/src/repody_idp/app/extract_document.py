@@ -5,7 +5,6 @@ import hashlib
 from repody_common.contracts import (
     MAX_IDP_REPORT_BYTES,
     ArtifactRef,
-    IdpDocumentExtraction,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
@@ -59,13 +58,10 @@ async def extract_source_document(
     source = payload.source
 
     data = await _read_verified_source(storage, source, max_bytes=settings.max_upload_bytes)
-    fields, meta = await extract(
+    result = await extract(
         payload.template, data, page_limit=payload.page_limit, locale=payload.locale
     )
-    result = IdpDocumentExtraction(
-        fields={field.key: field.value for field in fields},
-        meta=meta,
-    )
+    meta = result.meta
     encoded = result.model_dump_json().encode()
     if len(encoded) > MAX_IDP_REPORT_BYTES:
         raise PermanentExtractionError("The extraction report exceeds the 2 MiB report limit.")
@@ -90,7 +86,7 @@ async def extract_source_document(
             meta.error is not None
             # Pages past the page limit were never read: a value there comes back empty.
             or meta.pages_sent < meta.pages_rendered
-            or meta.second_read in ("disagreed", "failed")
+            or bool(result.unconfirmed)
             or (bool(payload.template.schema_fields) and meta.fields_extracted == 0)
         ),
     )

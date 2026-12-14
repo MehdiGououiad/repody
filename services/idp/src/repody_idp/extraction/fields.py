@@ -6,24 +6,11 @@ left out (or returned empty) is None.
 """
 
 from collections.abc import Iterator
-from dataclasses import dataclass
 from typing import Any
 
 import json_repair
 
-from repody_common.document_templates import SchemaField, is_empty
-
-
-@dataclass(frozen=True, slots=True)
-class FieldValue:
-    key: str
-    description: str
-    type: str
-    value: Any
-
-    @property
-    def extracted(self) -> bool:
-        return self.value is not None
+from repody_common.document_templates import SchemaField, is_empty, scalar_type
 
 
 def leaves(
@@ -41,10 +28,27 @@ def leaves(
             yield key, field, value
 
 
-def _clean(value: Any) -> Any:
-    if isinstance(value, str):
-        value = value.strip()
-    return None if is_empty(value) else value
+def cells(field: SchemaField, value: Any, key: str) -> Iterator[tuple[str, str, Any]]:
+    """``(key, scalar type, value)`` for each value inside one leaf: ``lines[0].total``."""
+    match value:
+        case None:
+            return
+        case list() if field.children:
+            for index, row in enumerate(value):
+                yield from _row_cells(field, row, f"{key}[{index}]")
+        case dict():
+            yield from _row_cells(field, value, key)
+        case list():
+            for index, item in enumerate(value):
+                yield f"{key}[{index}]", scalar_type(field.template_type), item
+        case _:
+            yield key, scalar_type(field.template_type), value
+
+
+def _row_cells(field: SchemaField, row: Any, key: str) -> Iterator[tuple[str, str, Any]]:
+    if isinstance(row, dict):
+        for child in field.children:
+            yield from cells(child, row.get(child.name), f"{key}.{child.name}")
 
 
 def parse_answer(answer: str | None) -> tuple[dict[str, Any], str | None]:
@@ -55,6 +59,17 @@ def parse_answer(answer: str | None) -> tuple[dict[str, Any], str | None]:
     if not isinstance(data, dict):
         return {}, "The model's answer is not a JSON object."
     return data, None
+
+
+def leaf_values(fields: list[SchemaField], data: dict[str, Any]) -> dict[str, Any]:
+    """Every leaf's key with its value in the model's answer."""
+    return {key: _clean(_shaped(value, field)) for key, field, value in leaves(fields, data)}
+
+
+def _clean(value: Any) -> Any:
+    if isinstance(value, str):
+        value = value.strip()
+    return None if is_empty(value) else value
 
 
 def _shaped(value: Any, field: SchemaField) -> Any:
@@ -75,43 +90,3 @@ def _row(row: Any, children: list[SchemaField]) -> Any:
         return row
     by_name = {child.name: child for child in children}
     return {k: _shaped(v, by_name[k]) if k in by_name else v for k, v in row.items()}
-
-
-def leaf_values(fields: list[SchemaField], data: dict[str, Any]) -> list[FieldValue]:
-    """Every leaf with its value in the model's answer."""
-    return [
-        FieldValue(
-            key=key,
-            description=field.description,
-            type=field.template_type,
-            value=_clean(_shaped(value, field)),
-        )
-        for key, field, value in leaves(fields, data)
-    ]
-
-
-def _comparable(value: Any) -> Any:
-    """A value as two reads are compared: text without case or extra spaces, numbers by value."""
-    match value:
-        case bool() | None:
-            return value
-        case int() | float():
-            return round(float(value), 6)
-        case str():
-            return " ".join(value.split()).casefold()
-        case list():
-            return [_comparable(item) for item in value]
-        case dict():
-            return {key: _comparable(item) for key, item in value.items()}
-        case _:
-            return value
-
-
-def disagreements(first: list[FieldValue], second: list[FieldValue]) -> dict[str, Any]:
-    """The fields two reads of one document disagree on, with the second read's value."""
-    other = {field.key: field.value for field in second}
-    return {
-        field.key: other.get(field.key)
-        for field in first
-        if _comparable(field.value) != _comparable(other.get(field.key))
-    }

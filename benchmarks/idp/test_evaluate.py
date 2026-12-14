@@ -4,7 +4,7 @@
 from decimal import Decimal
 
 import pytest
-from evaluate import iso_date, matches, number, score
+from evaluate import iso_date, matches, number, score, unconfirmed
 
 
 @pytest.mark.parametrize(
@@ -72,12 +72,20 @@ def test_score_outcomes_and_flags() -> None:
         "issue_date": None,
         "line_items": [{"quantity": 1}, {"quantity": 3}, {"quantity": 9}],
     }
-    rows = {(r["field"], r["outcome"], r["flagged"]) for r in score(expected, fields, {"net_pay"})}
+    report = {
+        "checks": {
+            "total": {"status": "confirmed"},
+            "net_pay": {"status": "mismatch"},
+            "line_items[1].quantity": {"status": "not_checked"},
+        }
+    }
+    flagged = set(unconfirmed(report))
+    rows = {(r["field"], r["outcome"], r["flagged"]) for r in score(expected, fields, flagged)}
     assert rows == {
         ("total", "correct", False),
         ("net_pay", "wrong", True),
         ("issue_date", "missing", False),
         ("line_items.quantity", "correct", False),
-        ("line_items.quantity", "wrong", False),
+        ("line_items.quantity", "wrong", True),
         ("line_items.extra_row", "invented", False),
     }
