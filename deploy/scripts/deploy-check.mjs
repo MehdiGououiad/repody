@@ -355,10 +355,22 @@ const steps = [
   ["the deploy's gate refuses an escaping stack", gateRefuses],
   ["docs links and commands", () => run("node", ["deploy/scripts/check-command-docs.mjs"])],
   ["backup restore test uses the stack's Postgres and SeaweedFS", sameImages],
+  [
+    "IDP context token limits match local llama-server (32768) and hosted Modal (131072)",
+    idpContextPropagation,
+  ],
 ];
 
 if (existsSync(MODULES_COMPOSE)) {
   steps.push(
+    [
+      "compose config (modules: core-only)",
+      () =>
+        modulesComposeCheck([], {
+          mustInclude: ["core-api", "core-worker", "web"],
+          mustExclude: ["fraud-api", "fraud-worker", "idp-api", "idp-worker", "idp-migrate"],
+        }),
+    ],
     [
       "compose config (modules: fraud-only)",
       () =>
@@ -404,6 +416,53 @@ function sameImages() {
     const backup = backupScript.match(backupPattern)?.[1];
     if (!stack || stack !== backup) {
       return { status: 1, stderr: `${file} runs ${stack}, backup.sh restores into ${backup}` };
+    }
+  }
+  return { status: 0 };
+}
+
+/** Local modular Compose must track llama-serve.mjs (32768) and VPS Compose must default to 131072. */
+function idpContextPropagation() {
+  const llamaScript = readFileSync("deploy/scripts/llama-serve.mjs", "utf8");
+  const localDefault = llamaScript.match(/context:\s*"(\d+)"/)?.[1];
+  if (!localDefault) {
+    return {
+      status: 1,
+      stderr: "Could not read default context from deploy/scripts/llama-serve.mjs",
+    };
+  }
+  const cases = [
+    {
+      label: "local compose default",
+      args: ["compose", "-f", MODULES_COMPOSE, "--profile", "idp", "config", "--format", "json"],
+      env: { ...modulesEnv(), IDP_INFERENCE_CONTEXT_TOKENS: "", LLAMACPP_CONTEXT: "" },
+      expected: localDefault,
+    },
+    {
+      label: "local compose LLAMACPP_CONTEXT override",
+      args: ["compose", "-f", MODULES_COMPOSE, "--profile", "idp", "config", "--format", "json"],
+      env: { ...modulesEnv(), IDP_INFERENCE_CONTEXT_TOKENS: "", LLAMACPP_CONTEXT: "65536" },
+      expected: "65536",
+    },
+    {
+      label: "VPS compose default",
+      args: ["compose", "-f", "deploy/vps/compose.yaml", "config", "--format", "json"],
+      env: { ...stackEnv(), IDP_INFERENCE_CONTEXT_TOKENS: "" },
+      expected: "131072",
+    },
+  ];
+  for (const item of cases) {
+    const res = run("docker", item.args, undefined, item.env);
+    if (res.status !== 0) return res;
+    const parsed = JSON.parse(res.stdout);
+    const actual = String(
+      parsed?.services?.["idp-worker"]?.environment?.IDP_INFERENCE_CONTEXT_TOKENS ?? "",
+    );
+    if (actual !== item.expected) {
+      return {
+        status: 1,
+        stderr: `${item.label}: expected IDP_INFERENCE_CONTEXT_TOKENS=${item.expected}, got ${actual || "(unset)"}`,
+      };
     }
   }
   return { status: 0 };

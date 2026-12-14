@@ -7,6 +7,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 
+from repody_common.storage import StorageUnavailableError
 from repody_core.api.cases import MAX_MULTIPART_BODY_BYTES
 from repody_core.api.deps import (
     get_case_storage,
@@ -251,3 +252,73 @@ async def test_cancelled_upload_removes_attempted_sources(
         )
     assert len(core_storage.deleted_keys) == 2
     assert not core_storage.objects
+
+
+async def test_storage_outage_mid_batch_cleans_up_attempted_keys_even_when_one_delete_fails(
+    core_store: Any, core_storage: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put = core_storage.put
+    delete = core_storage.delete
+    delete_attempts: list[str] = []
+
+    async def fail_second_put(key: str, data: bytes, mime_type: str) -> str:
+        if len(core_storage.objects) == 1:
+            raise StorageUnavailableError
+        return await put(key, data, mime_type)
+
+    async def fail_first_delete(key: str) -> None:
+        delete_attempts.append(key)
+        if len(delete_attempts) == 1:
+            raise StorageUnavailableError
+        await delete(key)
+
+    monkeypatch.setattr(core_storage, "put", fail_second_put)
+    monkeypatch.setattr(core_storage, "delete", fail_first_delete)
+    uploads = tuple(
+        cases.SourceUpload(name, b"%PDF-", "application/pdf") for name in ("a.pdf", "b.pdf")
+    )
+    with pytest.raises(StorageUnavailableError):
+        await cases.create_case(
+            core_store,
+            actor_sub="maker",
+            account_id="a",
+            request=CreateCaseRequest(),
+            uploads=uploads,
+            storage=core_storage,
+        )
+    # Best-effort cleanup attempted both keys despite the first delete failing.
+    assert len(delete_attempts) == 2
+    assert len(core_storage.deleted_keys) == 1
+
+
+async def test_db_failure_after_upload_cleans_up_remaining_keys_when_one_delete_fails(
+    core_store: Any, core_storage: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    delete = core_storage.delete
+    delete_attempts: list[str] = []
+
+    async def fail_db_write(**_kwargs: Any) -> Any:
+        raise RuntimeError("transient db write error")
+
+    async def fail_first_delete(key: str) -> None:
+        delete_attempts.append(key)
+        if len(delete_attempts) == 1:
+            raise StorageUnavailableError
+        await delete(key)
+
+    monkeypatch.setattr(core_store, "create_case", fail_db_write)
+    monkeypatch.setattr(core_storage, "delete", fail_first_delete)
+    uploads = tuple(
+        cases.SourceUpload(name, b"%PDF-", "application/pdf") for name in ("a.pdf", "b.pdf")
+    )
+    with pytest.raises(RuntimeError, match="transient db write error"):
+        await cases.create_case(
+            core_store,
+            actor_sub="maker",
+            account_id="a",
+            request=CreateCaseRequest(),
+            uploads=uploads,
+            storage=core_storage,
+        )
+    assert len(delete_attempts) == 2
+    assert len(core_storage.deleted_keys) == 1
