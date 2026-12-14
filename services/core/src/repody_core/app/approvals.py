@@ -1,5 +1,6 @@
 """Four-Eyes (Maker-Checker) approval use cases and audit verification."""
 
+import json
 from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -35,7 +36,7 @@ from repody_core.schemas.approvals import (
     MakerSubmitRequest,
 )
 from repody_core.schemas.audit import AuditChainVerificationResponse, AuditEventResponse
-from repody_core.schemas.cases import CaseResponse, CaseStatus
+from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES, CaseResponse, CaseStatus
 from repody_core.schemas.pipelines import PipelineApprovalRequest, PipelineApprovalState
 
 log = structlog.get_logger(__name__)
@@ -67,7 +68,7 @@ def apply_field_override(target: dict[str, Any], field_path: str, after_value: A
         where = ".".join(parts[: depth + 1])
         if isinstance(cursor, list):
             items = cast(list[Any], cursor)
-            if not segment.isdigit() or int(segment) >= len(items):
+            if not (segment.isascii() and segment.isdecimal()) or int(segment) >= len(items):
                 raise InvalidInputError(f"Override path {where!r} is not an item of the list.")
             index = int(segment)
             if last:
@@ -187,6 +188,8 @@ async def submit_maker_review(
     for item in request.overrides:
         before_value = apply_field_override(snapshot, item.field_path, item.after_value)
         recorded_overrides.append((item, before_value))
+    if len(json.dumps(snapshot, default=str).encode()) > MAX_INPUT_PAYLOAD_BYTES:
+        raise InvalidInputError("Approval payload snapshot exceeds the 256 KiB limit.")
 
     return await store.apply_maker_review(
         approval_id=task.id,

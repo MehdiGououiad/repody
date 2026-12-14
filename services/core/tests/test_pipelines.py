@@ -770,6 +770,7 @@ async def test_approval_waits_once_for_the_decision_event_and_rereads_by_id() ->
     assert sleep.duration == timedelta(hours=72)  # the deadline is the only timer
     assert event.event_key == APPROVAL_DECIDED_EVENT
     assert event.scope == "apr-1"
+    assert event.expression == "input.decision != 'returned_to_maker'"
     assert event.consider_events_since == start - timedelta(seconds=30)
 
 
@@ -789,7 +790,10 @@ async def test_a_return_to_the_maker_waits_again_for_the_next_decision() -> None
 
     assert state.status == "rejected"
     second_sleep = ctx.waits[1][1].conditions[0]
+    second_event = ctx.waits[1][1].conditions[1]
     assert second_sleep.duration == timedelta(hours=71)  # what is left of the same deadline
+    assert second_event.expression == "input.decision != 'returned_to_maker'"
+    assert second_event.consider_events_since == start + timedelta(hours=1)
 
 
 async def test_approval_wait_times_out_at_the_deadline() -> None:
@@ -1364,3 +1368,61 @@ def test_only_unexpected_failures_are_reported_to_bugsink() -> None:
     assert not _is_expected_failure(RuntimeError("boom"))
     assert _is_permanent_error(ValueError("bad payload"))
     assert not _is_permanent_error(RuntimeError("boom"))
+
+
+async def test_maker_override_rejects_unicode_digits_and_oversized_snapshot() -> None:
+    from repody_core.app.approvals import apply_field_override, submit_maker_review
+    from repody_core.domain.errors import InvalidInputError
+    from repody_core.schemas.approvals import (
+        ApprovalTaskResponse,
+        FieldOverrideInput,
+        MakerSubmitRequest,
+    )
+    from repody_core.schemas.cases import CaseResponse
+
+    with pytest.raises(InvalidInputError, match="not an item of the list"):
+        apply_field_override({"items": ["a", "b"]}, "items.²", "c")
+
+    now = datetime.now(UTC)
+    task = ApprovalTaskResponse(
+        id="apr-big",
+        case_id="case-big",
+        stage_name="four_eyes_gate",
+        status="waiting_maker",
+        payload_snapshot={"note": "ok"},
+        payload_sha256="0" * 64,
+        maker_sub=None,
+        maker_note="",
+        maker_decided_at=None,
+        checker_sub=None,
+        checker_note="",
+        checker_decided_at=None,
+        created_at=now,
+        updated_at=now,
+    )
+    case = CaseResponse(
+        id="case-big",
+        account_id="acc-1",
+        external_ref=None,
+        input_payload={},
+        status="waiting_maker",
+        created_by="maker",
+        created_at=now,
+        updated_at=now,
+    )
+    store = MagicMock()
+    store.get_approval = AsyncMock(return_value=task)
+    store.get_case = AsyncMock(return_value=case)
+
+    request = MakerSubmitRequest(
+        overrides=[FieldOverrideInput(field_path="note", after_value="x" * 270_000, reason="pad")]
+    )
+    with pytest.raises(InvalidInputError, match="256 KiB"):
+        await submit_maker_review(
+            store,
+            approval_id="apr-big",
+            maker_sub="maker",
+            account_id="acc-1",
+            request=request,
+        )
+    store.apply_maker_review.assert_not_called()

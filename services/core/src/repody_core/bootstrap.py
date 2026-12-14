@@ -48,7 +48,7 @@ async def provide_store(user: deps.OptionalUser) -> AsyncIterator[CoreStore]:
     else:
         tenant_id = user.account
         is_platform_admin = user.is_platform_admin or (
-            get_settings().tenancy == "single" and user.account is None
+            get_settings().tenancy == "single" and user.account is None and bool(user.roles)
         )
     async with SqlUnitOfWork(tenant_id=tenant_id, is_platform_admin=is_platform_admin) as store:
         yield store

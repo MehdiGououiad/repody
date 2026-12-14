@@ -322,3 +322,41 @@ async def test_db_failure_after_upload_cleans_up_remaining_keys_when_one_delete_
         )
     assert len(delete_attempts) == 2
     assert len(core_storage.deleted_keys) == 1
+
+
+async def test_lost_pipeline_commit_confirmation_preserves_uploaded_sources(
+    db_session: Any,
+    core_store: Any,
+    core_storage: Any,
+    core_gateway: Any,
+    entitlement_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from repody_core.app import workflow_runs
+    from repody_core.schemas.pipelines import FourEyesGateStage, LaunchPipelineRequest
+
+    commit = db_session.commit
+
+    async def lose_confirmation() -> None:
+        await commit()
+        raise ConnectionError
+
+    entitlements = entitlement_factory(("idp", "fraud"))
+    uploads = (cases.SourceUpload("a.pdf", b"%PDF-", "application/pdf"),)
+    request = LaunchPipelineRequest(stages=[FourEyesGateStage()])
+    monkeypatch.setattr(db_session, "commit", lose_confirmation)
+    with pytest.raises(CommitUnconfirmedError):
+        await workflow_runs.launch_pipeline(
+            core_store,
+            core_gateway,
+            entitlements,
+            core_storage,
+            actor_sub="maker",
+            account_id="a",
+            is_platform_admin=False,
+            uploads=uploads,
+            request=request,
+            idempotency_key="lost-pipe-commit",
+        )
+    assert len(core_storage.objects) == 1
+    assert not core_storage.deleted_keys

@@ -9,6 +9,7 @@ from repody_core.app import pipelines as app_pipelines
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
 from repody_core.app.submissions import find_pipeline_submission, submission_identity
 from repody_core.domain.errors import (
+    CommitUnconfirmedError,
     CoreError,
     DuplicatePipelineSubmissionError,
     ForbiddenError,
@@ -153,6 +154,8 @@ async def submit_fraud_scan(
         if uploads:
             await app_cases.cleanup_source_uploads(storage, case)
         return _pipeline_to_scan_job(exc.existing)
+    except CommitUnconfirmedError:
+        raise
     except Exception:
         if uploads:
             await app_cases.cleanup_source_uploads(storage, case)
