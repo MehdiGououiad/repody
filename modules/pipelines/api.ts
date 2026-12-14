@@ -7,7 +7,7 @@ import {
   getCase,
   uploadCase,
 } from "@/lib/api/generated/core/cases/cases";
-import { mergeIdpReportPayloads, type MergedIdpReports } from "./helpers";
+import type { IdpReport } from "./helpers";
 import { getPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 import { listWorkflows } from "@/lib/api/generated/core/workflows/workflows";
 import type {
@@ -74,23 +74,18 @@ export async function fetchCasePipeline(pipelineId: string, caseId: string, sign
   return { run, caseRecord, checkpoint };
 }
 
-/** Fetch immutable IDP json_report artifacts for a completed case without a Four-Eyes snapshot. */
+/** A case's immutable extraction reports, and how many could not be loaded. */
 export async function fetchCaseIdpReports(
   caseId: string,
   artifactIds: readonly string[],
   signal?: AbortSignal,
-): Promise<MergedIdpReports> {
+): Promise<{ reports: IdpReport[]; failed: number }> {
   const settled = await Promise.allSettled(
     artifactIds.map(async (id) => ({
       id,
       report: await downloadCaseArtifact(caseId, id, { signal }),
     })),
   );
-  const reports = settled
-    .filter(
-      (entry): entry is PromiseFulfilledResult<{ id: string; report: unknown }> =>
-        entry.status === "fulfilled",
-    )
-    .map((entry) => entry.value);
-  return mergeIdpReportPayloads(reports);
+  const reports = settled.flatMap((entry) => (entry.status === "fulfilled" ? [entry.value] : []));
+  return { reports, failed: settled.length - reports.length };
 }

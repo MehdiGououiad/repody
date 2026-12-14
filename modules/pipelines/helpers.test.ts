@@ -5,6 +5,7 @@ import { casePipelinePollInterval } from "./api";
 import { parseAcceptedLaunchPath } from "./launch-intent";
 import {
   caseStatusToGlyph,
+  checksByPath,
   derivePipelineStages,
   evaluateFourEyesGuard,
   extractCrossModuleLinks,
@@ -17,6 +18,8 @@ import {
   newestApproval,
   newestCase,
   parseOverrideValue,
+  payloadReportIds,
+  reviewableFields,
   statusToneClass,
 } from "./helpers";
 import type { ApprovalTask, CaseRecord } from "./types";
@@ -88,6 +91,8 @@ describe("flattenPayload", () => {
       { path: "invoice.notes", value: null, displayValue: "—" },
       { path: "invoice.meta", value: {}, displayValue: "{}" },
       { path: "tags", value: ["priority", "wire"], displayValue: '["priority","wire"]' },
+      { path: "tags.0", value: "priority", displayValue: "priority" },
+      { path: "tags.1", value: "wire", displayValue: "wire" },
     ]);
   });
 
@@ -95,6 +100,75 @@ describe("flattenPayload", () => {
     expect(flattenPayload({})).toEqual([]);
     expect(flattenPayload(null)).toEqual([]);
     expect(flattenPayload(undefined)).toEqual([]);
+  });
+});
+
+describe("value checks", () => {
+  const invoice = {
+    id: "art-invoice",
+    report: {
+      fields: { total: 1418.9, "seller.id": "FR1", line_items: [{ qty: 2, unit_price: 494.15 }] },
+      checks: {
+        total: { status: "confirmed", source: "ocr", page: 2, box: null },
+        "seller.id": { status: "confirmed", source: "ocr", page: null, box: null },
+        "line_items[0].unit_price": { status: "mismatch", source: null, page: null, box: null },
+      },
+    },
+  };
+  const receipt = {
+    id: "art-receipt",
+    report: { fields: { total: 12 }, checks: { total: { status: "not_checked", page: null } } },
+  };
+  const snapshot = {
+    idp_report_ids: ["art-earlier", "art-invoice", "art-receipt", "rules-1"],
+    // Postgres does not keep the order of an object's keys.
+    extracted_data: { receipt_2: receipt.report.fields, invoice_1: invoice.report.fields },
+  };
+  const ids = payloadReportIds(snapshot, ["art-receipt", "art-invoice", "art-earlier"]);
+
+  test("puts each check on its value's override path, whatever the order", () => {
+    expect(ids).toEqual(["art-earlier", "art-invoice", "art-receipt"]);
+    expect(Object.fromEntries(checksByPath(snapshot, ids, [receipt, invoice]))).toEqual({
+      "extracted_data.invoice_1.total": { status: "confirmed", page: 2 },
+      "extracted_data.invoice_1.seller.id": { status: "confirmed", page: null },
+      "extracted_data.invoice_1.line_items.0.unit_price": { status: "mismatch", page: null },
+      "extracted_data.receipt_2.total": { status: "not_checked", page: null },
+    });
+  });
+
+  test("keeps the other document's checks when one report did not load", () => {
+    expect([...checksByPath(snapshot, ids, [receipt]).keys()]).toEqual([
+      "extracted_data.receipt_2.total",
+    ]);
+  });
+
+  test("drops the check of a corrected value", () => {
+    const corrected = {
+      ...snapshot,
+      extracted_data: { invoice_1: { ...invoice.report.fields, total: 1400 }, receipt_2: {} },
+    };
+    expect(
+      checksByPath(corrected, ids, [invoice, receipt]).has("extracted_data.invoice_1.total"),
+    ).toBe(false);
+  });
+
+  test("reads a merged payload, and reports without checks", () => {
+    const one = mergeIdpReportPayloads([invoice]).payload;
+    expect(checksByPath(one, ["art-invoice"], [invoice]).get("line_items.0.unit_price")).toEqual({
+      status: "mismatch",
+      page: null,
+    });
+    const two = mergeIdpReportPayloads([invoice, receipt]).payload;
+    expect(checksByPath(two, [], [invoice, receipt]).has("document_2.total")).toBe(true);
+    const old = { id: "old", report: { fields: { total: 1 } } };
+    expect(checksByPath({ total: 1 }, ["old"], [old, { id: "bad", report: "x" }]).size).toBe(0);
+  });
+
+  test("does not offer Core's evidence references for correction", () => {
+    expect(reviewableFields({ ...snapshot, extracted_data: {}, note: "x" })).toEqual([
+      { path: "extracted_data", value: {}, displayValue: "{}" },
+      { path: "note", value: "x", displayValue: "x" },
+    ]);
   });
 });
 
