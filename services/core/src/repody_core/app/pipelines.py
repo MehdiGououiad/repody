@@ -527,6 +527,7 @@ async def _run_idp_extractions(
             page_limit=(
                 None if limit is None else 1 if source.mime_type.startswith("image/") else limit
             ),
+            locale=stage.locale,
         )
         for entry in stage.documents
     ]

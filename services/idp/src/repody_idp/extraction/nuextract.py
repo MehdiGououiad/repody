@@ -10,6 +10,10 @@ from repody_idp.extraction import render
 
 TEMPERATURE = 0.2
 TOKENS_PER_FIELD = 256
+_LOCALE_SENSITIVE_TYPES = frozenset({"date", "date-time", "number", "integer"})
+_MDY_REGIONS = frozenset({"US", "AS", "FM", "GU", "MH", "MP", "PH", "PR", "UM", "VI"})
+_YMD_REGIONS = frozenset({"CN", "JP", "KR", "TW", "HK", "HU", "LT", "MN", "SE"})
+_YMD_LANGS = frozenset({"zh", "ja", "ko", "hu", "lt"})
 
 
 def page_parts(
@@ -58,10 +62,44 @@ def _field_notes(fields: list[SchemaField], prefix: str = "") -> Iterator[str]:
         yield from _field_notes(field.children, f"{path}.")
 
 
-def instructions(doc: DocumentDef) -> str:
-    """Free-text instructions: the document's notes, then each field's description."""
+def _has_locale_sensitive_fields(fields: list[SchemaField]) -> bool:
+    return any(
+        scalar_type(field.template_type) in _LOCALE_SENSITIVE_TYPES
+        or _has_locale_sensitive_fields(field.children)
+        for field in fields
+    )
+
+
+def _date_order_for_locale(locale: str) -> str:
+    """CLDR short-date ordering for a BCP-47 tag (``fr-MA`` -> ``DD/MM/YYYY``, ``en-US`` -> ``MM/DD/YYYY``)."""
+    parts = [part for part in locale.strip().replace("_", "-").split("-") if part]
+    if not parts:
+        return "DD/MM/YYYY"
+    lang = parts[0].lower()
+    region = next((p.upper() for p in parts[1:] if len(p) == 2 and p.isalpha()), "")
+    if region in _MDY_REGIONS:
+        return "MM/DD/YYYY"
+    if region in _YMD_REGIONS or (not region and lang in _YMD_LANGS):
+        return "YYYY-MM-DD"
+    return "DD/MM/YYYY"
+
+
+def _locale_hint(doc: DocumentDef, locale: str | None) -> str:
+    tag = (locale or "").strip()
+    if not tag or not _has_locale_sensitive_fields(doc.schema_fields):
+        return ""
+    order = _date_order_for_locale(tag)
+    return (
+        f"Document locale: {tag}. Interpret ambiguous numeric dates as {order} "
+        f"(output ISO YYYY-MM-DD) and follow {tag} number separators."
+    )
+
+
+def instructions(doc: DocumentDef, *, locale: str | None = None) -> str:
+    """Free-text instructions: optional locale hint, document notes, then field descriptions."""
     notes = list(_field_notes(doc.schema_fields))
     blocks = [
+        _locale_hint(doc, locale),
         doc.extraction_instructions.strip(),
         "\n".join(["Field guidance:", *notes]) if notes else "",
     ]
@@ -88,14 +126,16 @@ def answer_budget(doc: DocumentDef, max_tokens: int) -> int:
     return min(max_tokens, TOKENS_PER_FIELD * (1 + _leaves(doc.schema_fields)))
 
 
-def structured_request(doc: DocumentDef, model: str, *, max_tokens: int) -> dict[str, Any]:
+def structured_request(
+    doc: DocumentDef, model: str, *, max_tokens: int, locale: str | None = None
+) -> dict[str, Any]:
     """Request body; the page images go in the last (user) message."""
     examples = [ex for ex in doc.extraction_icl_examples if ex.input.strip() and ex.output.strip()]
     kwargs: dict[str, Any] = {
         "template": json.dumps(template(doc.schema_fields), indent=4),
         "enable_thinking": False,
     }
-    if text := instructions(doc):
+    if text := instructions(doc, locale=locale):
         kwargs["instructions"] = text
     return {
         "model": model,

@@ -88,11 +88,17 @@ async def test_extract_source_document_persists_immutable_report_and_respects_pa
     src = _source(raw)
     storage.objects[src.storage_key] = raw
     seen_limits: list[int | None] = []
+    seen_locales: list[str | None] = []
 
     async def fake_extract(
-        _template: DocumentDef, _data: bytes, *, page_limit: int | None = None
+        _template: DocumentDef,
+        _data: bytes,
+        *,
+        page_limit: int | None = None,
+        locale: str | None = None,
     ) -> tuple[list[FieldValue], ExtractionMeta]:
         seen_limits.append(page_limit)
+        seen_locales.append(locale)
         return (
             [FieldValue(key="total", description="", type="number", value=120.5)],
             ExtractionMeta(
@@ -107,11 +113,12 @@ async def test_extract_source_document_persists_immutable_report_and_respects_pa
     monkeypatch.setattr("repody_idp.app.extract_document.extract", fake_extract)
     template = DocumentDef(id="inv", schema=[SchemaField(name="total", template_type="number")])
     payload = IdpExtractDocumentInput(
-        account_id="acc-1", source=src, template=template, page_limit=5
+        account_id="acc-1", source=src, template=template, page_limit=5, locale="fr-MA"
     )
 
     out = await extract_source_document(payload, storage=storage)
     assert seen_limits == [5]
+    assert seen_locales == ["fr-MA"]
     assert out.pages_processed == 1
     assert out.requires_review is False
     assert out.report.module == "idp"
@@ -189,7 +196,11 @@ async def test_extract_source_document_sends_to_review_when_pages_were_left_out(
     storage.objects[src.storage_key] = raw
 
     async def fake_extract(
-        _template: DocumentDef, _data: bytes, *, page_limit: int | None = None
+        _template: DocumentDef,
+        _data: bytes,
+        *,
+        page_limit: int | None = None,
+        locale: str | None = None,
     ) -> tuple[list[FieldValue], ExtractionMeta]:
         return (
             [FieldValue(key="total", description="", type="number", value=120.5)],

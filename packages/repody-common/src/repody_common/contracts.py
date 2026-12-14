@@ -165,6 +165,7 @@ class IdpExtractDocumentInput(ApiModel):
     template: DocumentDef
     # Pages read at most: Core sets it when the run's credits were reserved for that many pages.
     page_limit: int | None = Field(default=None, ge=1, le=200)
+    locale: str | None = Field(default=None, max_length=35)
 
     @model_validator(mode="after")
     def validate_task_input(self) -> Self:

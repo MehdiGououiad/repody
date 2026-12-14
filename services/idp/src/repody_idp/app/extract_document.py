@@ -59,7 +59,9 @@ async def extract_source_document(
     source = payload.source
 
     data = await _read_verified_source(storage, source, max_bytes=settings.max_upload_bytes)
-    fields, meta = await extract(payload.template, data, page_limit=payload.page_limit)
+    fields, meta = await extract(
+        payload.template, data, page_limit=payload.page_limit, locale=payload.locale
+    )
     result = IdpDocumentExtraction(
         fields={field.key: field.value for field in fields},
         meta=meta,

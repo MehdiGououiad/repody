@@ -376,7 +376,11 @@ async def test_per_document_extraction_passes_verified_fields_to_review_and_frau
     assert len(invoker.inspect_inputs) == 1
     assert invoker.inspect_inputs[0][0].source == source
     extract.assert_awaited_once_with(
-        [IdpExtractDocumentInput(account_id="account-1", source=source, template=template)],
+        [
+            IdpExtractDocumentInput(
+                account_id="account-1", source=source, template=template, locale="en-GB"
+            )
+        ],
         stage_id="pipe-1:0",
     )
 
