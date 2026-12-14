@@ -7,7 +7,12 @@ from repody_common.ports import EntitlementProvider
 from repody_core.app import cases, pipelines, workflows
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
 from repody_core.app.submissions import find_pipeline_submission, scoped_key, submission_identity
-from repody_core.domain.errors import CoreError, DuplicatePipelineSubmissionError, ForbiddenError
+from repody_core.domain.errors import (
+    CommitUnconfirmedError,
+    CoreError,
+    DuplicatePipelineSubmissionError,
+    ForbiddenError,
+)
 from repody_core.domain.submission import SubmissionIdentity
 from repody_core.schemas.cases import CaseResponse, CreateCaseRequest
 from repody_core.schemas.pipelines import (
@@ -212,6 +217,8 @@ async def _create_and_dispatch(
     except DuplicatePipelineSubmissionError as exc:
         await cases.cleanup_source_uploads(storage, case)
         return exc.existing
+    except CommitUnconfirmedError:
+        raise
     except Exception:
         await cases.cleanup_source_uploads(storage, case)
         raise

@@ -19,7 +19,12 @@ from repody_common.contracts import (
 )
 from repody_common.fairness import per_account_concurrency
 from repody_common.observability import setup_observability
-from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
+from repody_common.storage import (
+    ObjectAccessDeniedError,
+    ObjectBucketNotAllowedError,
+    ObjectNotFoundError,
+    ObjectTooLargeError,
+)
 from repody_fraud.app.service import FraudService
 from repody_fraud.infra.storage import get_s3_storage
 from repody_fraud.schemas.errors import ValidationError
@@ -64,7 +69,13 @@ def build_inspect_file_workflow(
     ) -> FraudInspectFileOutput:
         try:
             return await _service().inspect(input)
-        except (ValidationError, ObjectNotFoundError, ObjectAccessDeniedError) as exc:
+        except (
+            ValidationError,
+            ObjectNotFoundError,
+            ObjectAccessDeniedError,
+            ObjectTooLargeError,
+            ObjectBucketNotAllowedError,
+        ) as exc:
             detail = exc.detail if isinstance(exc, ValidationError) else str(exc)
             raise NonRetryableError(detail) from exc
 

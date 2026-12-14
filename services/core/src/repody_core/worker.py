@@ -354,8 +354,11 @@ async def wait_for_pipeline_approval(
                 UserEventCondition(
                     event_key=APPROVAL_DECIDED_EVENT,
                     scope=request.approval_id,
-                    # Small skew buffer prevents missed wakes if API and worker clocks drift slightly.
-                    consider_events_since=read_at - timedelta(seconds=30),
+                    expression="input.decision != 'returned_to_maker'",
+                    # Small skew buffer on the first wait prevents missed wakes on minor clock drift.
+                    consider_events_since=(
+                        read_at - timedelta(seconds=30) if attempt == 0 else read_at
+                    ),
                 ),
             ),
             signal_key=f"four-eyes:{request.approval_id}:{attempt}",

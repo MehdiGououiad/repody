@@ -143,7 +143,7 @@ class KeycloakAdmin:
                 "max": limit,
             },
         )
-        found = response.json()
+        found = self._json(response, "group_page")
         groups = [
             KcGroup(id=g["id"], name=g["name"])
             for g in found
@@ -158,7 +158,7 @@ class KeycloakAdmin:
             if exc.status == 404:
                 return None
             raise
-        group = response.json()
+        group = self._json(response, "group")
         return KcGroup(id=group["id"], name=group["name"])
 
     async def create_group(self, name: str) -> KcGroup:

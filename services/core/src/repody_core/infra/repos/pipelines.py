@@ -12,6 +12,7 @@ from sqlalchemy.orm import load_only, selectinload, undefer
 
 from repody_common.ids import new_id
 from repody_core.domain.errors import (
+    CommitUnconfirmedError,
     ConflictError,
     DuplicatePipelineSubmissionError,
     FraudRateLimitError,
@@ -157,7 +158,8 @@ class PipelinesRepo:
                 resource_id=pipeline_id,
                 detail={"case_id": case_id, "kind": kind, "stage_count": len(stages)},
             )
-            await self._session.commit()
+            await self._session.flush()
+            response = PipelineRunResponse.model_validate(run)
         except IntegrityError:
             await self._session.rollback()
             if submission is not None:
@@ -170,7 +172,11 @@ class PipelinesRepo:
         except Exception:
             await self._session.rollback()
             raise
-        return PipelineRunResponse.model_validate(run)
+        try:
+            await self._session.commit()
+        except Exception as exc:
+            raise CommitUnconfirmedError from exc
+        return response
 
     async def find_pipeline_by_idempotency_key(
         self,
@@ -390,12 +396,8 @@ class PipelinesRepo:
             run.error = error
         if latest_approval_id is not None:
             run.latest_approval_id = latest_approval_id
-        if status in _TERMINAL_PIPELINE_STATUSES:
-            run.finished_at = now
-            run.dispatch_input = None
-            await self._credits.finish_credit_reservations(run)
-            await self._close_open_approval(run, now)
-
+        # Update parent Case before acquiring approval/audit locks so lock order stays
+        # Case -> ApprovalTask -> audit_chain (matching ApprovalsRepo and preventing AB-BA deadlocks).
         parent_case = await self._session.get(Case, run.case_id)
         if parent_case is not None:
             next_case_status: CaseStatus | None = None
@@ -419,6 +421,13 @@ class PipelinesRepo:
             if next_case_status is not None:
                 parent_case.status = next_case_status
                 parent_case.updated_at = now
+                await self._session.flush()
+
+        if status in _TERMINAL_PIPELINE_STATUSES:
+            run.finished_at = now
+            run.dispatch_input = None
+            await self._credits.finish_credit_reservations(run)
+            await self._close_open_approval(run, now)
 
     async def _close_open_approval(self, run: PipelineRun, now: datetime) -> None:
         """A run that ends without its review decided closes that review: nobody can sign it later."""
