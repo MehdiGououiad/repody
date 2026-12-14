@@ -176,6 +176,9 @@ test("a standalone upload survives a lost response and reload", async ({ page })
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Case artifacts (1)" })).toBeVisible();
   await expect(page.getByText(original.artifacts[0].sha256.slice(0, 10))).toBeVisible();
+  const document = page.getByRole("region", { name: "Document" });
+  await expect(document.getByRole("img", { name: "Page 1" })).toBeVisible();
+  await expect(document.getByText("Page 1 of 1")).toBeVisible();
 });
 
 async function prepareLaunch(page: Page, request: APIRequestContext, scenario: string) {

@@ -7,12 +7,14 @@ import {
   caseStatusToGlyph,
   checksByPath,
   derivePipelineStages,
+  documentNames,
   evaluateFourEyesGuard,
   extractCrossModuleLinks,
   flattenPayload,
   formatElapsedSeconds,
   formatFieldValue,
   isExtractionStageKind,
+  locateValue,
   matchesWorklistFilter,
   mergeIdpReportPayloads,
   newestApproval,
@@ -21,6 +23,8 @@ import {
   payloadReportIds,
   reviewableFields,
   statusToneClass,
+  type ValueBox,
+  type ValueCheck,
 } from "./helpers";
 import type { ApprovalTask, CaseRecord } from "./types";
 
@@ -104,12 +108,14 @@ describe("flattenPayload", () => {
 });
 
 describe("value checks", () => {
+  const nowhere = { page: null, box: null };
   const invoice = {
     id: "art-invoice",
+    documentId: "doc-1",
     report: {
       fields: { total: 1418.9, "seller.id": "FR1", line_items: [{ qty: 2, unit_price: 494.15 }] },
       checks: {
-        total: { status: "confirmed", source: "ocr", page: 2, box: null },
+        total: { status: "confirmed", source: "ocr", page: 2, box: [0.7, 0.8, 0.8, 0.82] },
         "seller.id": { status: "confirmed", source: "ocr", page: null, box: null },
         "line_items[0].unit_price": { status: "mismatch", source: null, page: null, box: null },
       },
@@ -129,10 +135,23 @@ describe("value checks", () => {
   test("puts each check on its value's override path, whatever the order", () => {
     expect(ids).toEqual(["art-earlier", "art-invoice", "art-receipt"]);
     expect(Object.fromEntries(checksByPath(snapshot, ids, [receipt, invoice]))).toEqual({
-      "extracted_data.invoice_1.total": { status: "confirmed", page: 2 },
-      "extracted_data.invoice_1.seller.id": { status: "confirmed", page: null },
-      "extracted_data.invoice_1.line_items.0.unit_price": { status: "mismatch", page: null },
-      "extracted_data.receipt_2.total": { status: "not_checked", page: null },
+      "extracted_data.invoice_1.total": {
+        status: "confirmed",
+        page: 2,
+        box: [0.7, 0.8, 0.8, 0.82],
+        documentId: "doc-1",
+      },
+      "extracted_data.invoice_1.seller.id": {
+        status: "confirmed",
+        ...nowhere,
+        documentId: "doc-1",
+      },
+      "extracted_data.invoice_1.line_items.0.unit_price": {
+        status: "mismatch",
+        ...nowhere,
+        documentId: "doc-1",
+      },
+      "extracted_data.receipt_2.total": { status: "not_checked", ...nowhere, documentId: null },
     });
   });
 
@@ -156,7 +175,8 @@ describe("value checks", () => {
     const one = mergeIdpReportPayloads([invoice]).payload;
     expect(checksByPath(one, ["art-invoice"], [invoice]).get("line_items.0.unit_price")).toEqual({
       status: "mismatch",
-      page: null,
+      ...nowhere,
+      documentId: "doc-1",
     });
     const two = mergeIdpReportPayloads([invoice, receipt]).payload;
     expect(checksByPath(two, [], [invoice, receipt]).has("document_2.total")).toBe(true);
@@ -169,6 +189,35 @@ describe("value checks", () => {
       { path: "extracted_data", value: {}, displayValue: "{}" },
       { path: "note", value: "x", displayValue: "x" },
     ]);
+  });
+
+  test("locates a value, or the rest of its row when the document does not print it", () => {
+    const at = (page: number | null, box: ValueBox | null, status = "confirmed") =>
+      ({ status, page, box, documentId: "doc-1" }) as ValueCheck;
+    const [qty, total, below]: ValueBox[] = [
+      [0.1, 0.4, 0.2, 0.42],
+      [0.8, 0.4, 0.9, 0.42],
+      [0.8, 0.5, 0.9, 0.52],
+    ];
+    const checks = new Map([
+      ["extracted_data.invoice_1.date", at(1, null)],
+      ["extracted_data.invoice_1.lines.0.qty", at(2, qty ?? null)],
+      ["extracted_data.invoice_1.lines.0.price", at(null, null, "mismatch")],
+      ["extracted_data.invoice_1.lines.0.total", at(2, total ?? null)],
+      ["extracted_data.invoice_1.lines.10.total", at(3, below ?? null)],
+      ["extracted_data.invoice_1.tax", at(null, null, "mismatch")],
+    ]);
+    const find = (name: string) => {
+      const found = locateValue(checks, `extracted_data.invoice_1.${name}`);
+      return [found?.page, found?.rowBoxes];
+    };
+    expect(find("lines.0.price")).toEqual([2, [qty, total]]);
+    expect(find("lines.0.total")).toEqual([2, []]);
+    expect(find("date")).toEqual([1, []]);
+    expect(find("tax")).toEqual([null, []]);
+    expect(locateValue(checks, "extracted_data.invoice_1.currency")).toBeNull();
+    expect(locateValue(checks, null)).toBeNull();
+    expect([...documentNames(checks)]).toEqual([["doc-1", "invoice_1"]]);
   });
 });
 
