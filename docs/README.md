@@ -41,6 +41,7 @@ Pick what you need to do. New here: start with the [project README](../README.md
 | Why it is built this way (decisions)                  | [adr/](./adr/README.md)                                    |
 | The rules every change keeps, their checks and status | [ARCHITECTURE-PRINCIPLES.md](./ARCHITECTURE-PRINCIPLES.md) |
 | Security and reporting a vulnerability                | [SECURITY.md](../SECURITY.md)                              |
+| Security controls and OWASP ASVS mapping              | [SECURITY-ASVS.md](./SECURITY-ASVS.md)                     |
 
 ## Writing docs
 
