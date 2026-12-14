@@ -246,6 +246,64 @@ def test_vector_whiteout_over_text_is_caught_on_single_revision_pdf() -> None:
     assert "PDF_TEXT_COVERED" in REVIEW_CODES
 
 
+def test_per_glyph_whiteout_and_digit_prepend_are_caught() -> None:
+    # Chrome / WeasyPrint / Cairo often emit one character per text object.
+    per_glyph = (
+        b"BT /F1 12 Tf 0 0 0 rg 100 700 Td (2) Tj ET\n"
+        b"BT /F1 12 Tf 0 0 0 rg 108 700 Td (7) Tj ET\n"
+        b"BT /F1 12 Tf 0 0 0 rg 116 700 Td (6) Tj ET\n"
+        b"BT /F1 12 Tf 0 0 0 rg 124 700 Td (,) Tj ET\n"
+        b"BT /F1 12 Tf 0 0 0 rg 128 700 Td (5) Tj ET\n"
+        b"BT /F1 12 Tf 0 0 0 rg 136 700 Td (1) Tj ET\n"
+        b"q 1 1 1 rg 94 694 60 22 re f Q\n"
+        b"BT /F1 12 Tf 0 0 0 rg 100 700 Td (999,99) Tj ET\n"
+    )
+    findings = analyze_pdf_visual(text_pdf(per_glyph), max_pages=10)
+    assert [f.code for f in findings] == ["PDF_TEXT_COVERED"]
+    assert "27651" in findings[0].detail
+
+    # Prepending a digit over an amount must NEVER be treated as a same-text redraw.
+    digit_prepend = (
+        b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (1200.00) Tj ET\n"
+        b"q 1 1 1 rg 66 694 120 26 re f Q\n"
+        b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (91200.00) Tj ET\n"
+    )
+    assert [f.code for f in analyze_pdf_visual(text_pdf(digit_prepend), max_pages=10)] == [
+        "PDF_TEXT_COVERED"
+    ]
+
+
+def test_hollow_frame_same_text_redraw_and_clipped_box_do_not_false_positive() -> None:
+    # Hollow multi-subpath frame (even-odd fill) drawn after text inside the frame.
+    hollow_frame = (
+        b"BT /F1 14 Tf 0 0 0 rg 100 700 Td (Account Balance $2,000) Tj ET\n"
+        b"q 0 0 0 rg 60 660 400 80 re 62 662 396 76 re f* Q\n"
+    )
+    assert analyze_pdf_visual(text_pdf(hollow_frame), max_pages=10) == []
+
+    # Exact page-number layer redraw and expanded header redraw.
+    same_num = (
+        b"BT /F1 12 Tf 1 1 1 rg 520 40 Td (11) Tj ET\n"
+        b"q 0.1 0.1 0.1 rg 510 30 35 24 re f Q\n"
+        b"BT /F1 12 Tf 1 1 1 rg 520 40 Td (11) Tj ET\n"
+    )
+    assert analyze_pdf_visual(text_pdf(same_num), max_pages=10) == []
+
+    header_redraw = (
+        b"BT /F1 12 Tf 0 0 0 rg 120 700 Td (District of) Tj ET\n"
+        b"q 1 1 1 rg 60 694 300 22 re f Q\n"
+        b"BT /F1 12 Tf 0 0 0 rg 70 700 Td (Western District of North Carolina) Tj ET\n"
+    )
+    assert analyze_pdf_visual(text_pdf(header_redraw), max_pages=10) == []
+
+    # Clipped white rectangle whose clip region misses the text (text remains fully visible).
+    clipped = (
+        b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (Present value) Tj ET\n"
+        b"q 10 10 20 20 re W n 1 1 1 rg 66 694 200 26 re f Q\n"
+    )
+    assert analyze_pdf_visual(text_pdf(clipped), max_pages=10) == []
+
+
 def _with_annotation(subtype: str, rect: list[int]) -> bytes:
     pdf = pikepdf.open(io.BytesIO(text_pdf(b"BT /F1 12 Tf 72 720 Td (INVOICE TOTAL 120.00) Tj ET")))
     appearance = pdf.make_stream(b"1 1 1 rg 0 0 80 20 re f")
