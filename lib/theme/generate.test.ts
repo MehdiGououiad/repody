@@ -1,11 +1,26 @@
-import { formatHex, parse, wcagContrast } from "culori";
+import { converter, formatHex, parse, wcagContrast } from "culori";
 import { describe, expect, it } from "bun:test";
 import { generateTheme, themeStylesheet } from "@/lib/theme/generate";
+
+const toRgb = converter("rgb");
 
 const hex = (css: string) => {
   const color = parse(css);
   if (!color) throw new Error(`Not a colour: ${css}`);
   return formatHex({ ...color, alpha: undefined });
+};
+
+const blendOver = (fgCss: string, bgHex: string) => {
+  const fg = toRgb(parse(fgCss));
+  const bg = toRgb(bgHex);
+  if (!fg || !bg) throw new Error(`Cannot blend ${fgCss} over ${bgHex}`);
+  const a = fg.alpha ?? 1;
+  return formatHex({
+    mode: "rgb",
+    r: a * fg.r + (1 - a) * bg.r,
+    g: a * fg.g + (1 - a) * bg.g,
+    b: a * fg.b + (1 - a) * bg.b,
+  });
 };
 
 // Brands a client could plausibly bring: a pale yellow, a deep navy, a neon green, a red.
@@ -23,13 +38,32 @@ describe("theme generation", () => {
       it(`keeps text readable for accent ${brand.accent} in ${mode} mode`, () => {
         const theme = generateTheme(brand, mode);
         const panel = hex(theme["--panel"]);
-        // WCAG AA for body text and for the accent used as text.
+        const surface = hex(theme[mode === "light" ? "--canvas" : "--raised"]);
+        // WCAG AA for body text, tertiary metadata on selected rows, and accent/status inks on washes.
         expect(wcagContrast(hex(theme["--ink"]), panel)).toBeGreaterThanOrEqual(7);
         expect(wcagContrast(hex(theme["--ink-2"]), panel)).toBeGreaterThanOrEqual(4.5);
-        expect(wcagContrast(hex(theme["--accent-ink"]), panel)).toBeGreaterThanOrEqual(4.5);
-        expect(wcagContrast(hex(theme["--fail-ink"]), panel)).toBeGreaterThanOrEqual(4.5);
+        expect(
+          wcagContrast(hex(theme["--ink-3"]), blendOver(theme["--selected"], surface)),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          wcagContrast(hex(theme["--accent-ink"]), blendOver(theme["--accent-wash"], surface)),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          wcagContrast(hex(theme["--pass-ink"]), blendOver(theme["--pass-wash"], surface)),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          wcagContrast(hex(theme["--warn-ink"]), blendOver(theme["--warn-wash"], surface)),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          wcagContrast(hex(theme["--fail-ink"]), blendOver(theme["--fail-wash"], surface)),
+        ).toBeGreaterThanOrEqual(4.5);
         for (let i = 1; i <= 8; i++) {
-          expect(wcagContrast(hex(theme[`--doc-${i}-ink`]), panel)).toBeGreaterThanOrEqual(4.5);
+          expect(
+            wcagContrast(
+              hex(theme[`--doc-${i}-ink`]),
+              blendOver(theme[`--doc-${i}-wash`], surface),
+            ),
+          ).toBeGreaterThanOrEqual(4.5);
         }
         // Text on the accent fill picks white or near-black, whichever reads.
         expect(

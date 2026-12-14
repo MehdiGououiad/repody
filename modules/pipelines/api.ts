@@ -1,7 +1,13 @@
 import type { QueryState } from "@tanstack/react-query";
 import { ApiError, isTransientApiError } from "@/lib/api/api-error";
 import { getApproval } from "@/lib/api/generated/core/approvals/approvals";
-import { createCase, getCase, uploadCase } from "@/lib/api/generated/core/cases/cases";
+import {
+  createCase,
+  downloadCaseArtifact,
+  getCase,
+  uploadCase,
+} from "@/lib/api/generated/core/cases/cases";
+import { mergeIdpReportPayloads, type MergedIdpReports } from "./helpers";
 import { getPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 import { listWorkflows } from "@/lib/api/generated/core/workflows/workflows";
 import type {
@@ -66,4 +72,25 @@ export async function fetchCasePipeline(pipelineId: string, caseId: string, sign
     throw new ApiError("The pipeline checkpoint belongs to a different case.", 404);
   }
   return { run, caseRecord, checkpoint };
+}
+
+/** Fetch immutable IDP json_report artifacts for a completed case without a Four-Eyes snapshot. */
+export async function fetchCaseIdpReports(
+  caseId: string,
+  artifactIds: readonly string[],
+  signal?: AbortSignal,
+): Promise<MergedIdpReports> {
+  const settled = await Promise.allSettled(
+    artifactIds.map(async (id) => ({
+      id,
+      report: await downloadCaseArtifact(caseId, id, { signal }),
+    })),
+  );
+  const reports = settled
+    .filter(
+      (entry): entry is PromiseFulfilledResult<{ id: string; report: unknown }> =>
+        entry.status === "fulfilled",
+    )
+    .map((entry) => entry.value);
+  return mergeIdpReportPayloads(reports);
 }

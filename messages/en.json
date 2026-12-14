@@ -916,6 +916,7 @@
     "openFraudAnalysis": "Fraud analysis",
     "openIdpAudit": "IDP audit",
     "emptyPayloadTable": "No structured fields recorded on this case.",
+    "extractedMarkdownTitle": "Extracted document text",
     "colField": "Field",
     "colValue": "Value",
     "colAction": "Action",

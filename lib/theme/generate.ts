@@ -9,6 +9,7 @@ import {
 } from "culori";
 
 const toOklchSpace = converter("oklch");
+const toRgbSpace = converter("rgb");
 
 /**
  * A theme from three inputs, as Linear generates its themes (base, accent, contrast), in OKLCH so
@@ -39,14 +40,28 @@ const css = (l: number, c: number, h: number, alpha?: number): string =>
     clampChroma({ mode: "oklch", l: Math.min(Math.max(l, 0), 1), c, h, alpha }, "oklch") as Oklch,
   );
 
+/** Alpha-composite an OKLCH colour over an opaque hex surface (matches browser sRGB blending). */
+function compositeOver(fg: Oklch, alpha: number, bgHex: string): string {
+  const f = toRgbSpace(clampChroma(fg, "oklch") as Oklch);
+  const b = toRgbSpace(bgHex);
+  if (!f || !b) return bgHex;
+  const mix = (fc: number, bc: number) => Math.min(Math.max(alpha * fc + (1 - alpha) * bc, 0), 1);
+  return formatHex({
+    mode: "rgb",
+    r: mix(f.r, b.r),
+    g: mix(f.g, b.g),
+    b: mix(f.b, b.b),
+  });
+}
+
 /** The colour moved in lightness (darker or lighter) until it reaches `ratio` against `bg`. */
 function withContrast(color: Oklch, bg: string, ratio: number, direction: -1 | 1): Oklch {
   // Measured on the colour as it will be written (clamped into the gamut), with a small margin
-  // so rounding in the stylesheet never lands it under the ratio.
+  // so sRGB quantization in browsers never lands a token under WCAG AA.
   const shown = (c: Oklch) => formatHex(clampChroma(c, "oklch") as Oklch);
   let current = { ...color };
-  for (let i = 0; i < 40 && wcagContrast(shown(current), bg) < ratio + 0.05; i++) {
-    current = { ...current, l: Math.min(Math.max(current.l + direction * 0.02, 0), 1) };
+  for (let i = 0; i < 60 && wcagContrast(shown(current), bg) < ratio + 0.15; i++) {
+    current = { ...current, l: Math.min(Math.max(current.l + direction * 0.015, 0), 1) };
   }
   return current;
 }
@@ -73,7 +88,22 @@ export function generateTheme(input: ThemeInput, mode: Mode): ThemeTokens {
     : [0.93 + 0.03 * k, 0.76 + 0.04 * k, 0.6 + 0.04 * k, 0.47 + 0.04 * k];
   const inkL = light ? 0.18 : 0.98; // translucent ink: lines, hover and selection washes
   const alpha = (a: number) => css(inkL, inkC, h, a);
-  const panelHex = formatHex({ mode: "oklch", l: surface.panel, c: surfaceC, h });
+  const canvasHex = formatHex({ mode: "oklch", l: surface.canvas, c: surfaceC, h });
+  const raisedHex = formatHex({ mode: "oklch", l: surface.raised, c: surfaceC, h });
+  // Hardest base surface for ink contrast: darkest surface in light mode, lightest in dark mode.
+  const hardestSurfaceHex = light ? canvasHex : raisedHex;
+  const selectedAlpha = light ? 0.065 : 0.09;
+  const selectedSurfaceHex = compositeOver(
+    { mode: "oklch", l: inkL, c: inkC, h },
+    selectedAlpha,
+    hardestSurfaceHex,
+  );
+  const ink3 = withContrast(
+    { mode: "oklch", l: ink[2], c: inkC, h },
+    selectedSurfaceHex,
+    4.5,
+    light ? -1 : 1,
+  );
 
   // The fill of primary buttons: text on it reaches 4.5:1 with white or near-black, and when a
   // mid-lightness accent allows neither, the fill darkens until white text does.
@@ -86,21 +116,21 @@ export function generateTheme(input: ThemeInput, mode: Mode): ThemeTokens {
     accentFill = withContrast(accentFill, "#ffffff", 4.5, -1);
   }
   const onAccent = readable("#ffffff") ? "oklch(1 0 0)" : css(darkText.l, darkText.c, h);
-  const accentInk = withContrast(accentFill, panelHex, 4.5, light ? -1 : 1);
+  const accentWashAlpha = light ? 0.11 : 0.18;
+  const accentWashHex = compositeOver(accentFill, accentWashAlpha, hardestSurfaceHex);
+  const accentInk = withContrast(accentFill, accentWashHex, 4.5, light ? -1 : 1);
 
   // Status colours sit inside the palette: one lightness, toned-down chroma.
+  const statusWashAlpha = light ? 0.12 : 0.16;
   const status = (hue: number) => {
     const fill = light ? { l: 0.56, c: 0.14 } : { l: 0.7, c: 0.12 };
-    const inkTone = withContrast(
-      { mode: "oklch", l: fill.l, c: fill.c, h: hue },
-      panelHex,
-      4.5,
-      light ? -1 : 1,
-    );
+    const fillOklch: Oklch = { mode: "oklch", l: fill.l, c: fill.c, h: hue };
+    const washHex = compositeOver(fillOklch, statusWashAlpha, hardestSurfaceHex);
+    const inkTone = withContrast(fillOklch, washHex, 4.5, light ? -1 : 1);
     return {
       fill: css(fill.l, fill.c, hue),
       ink: css(inkTone.l, inkTone.c, hue),
-      wash: css(fill.l, fill.c, hue, light ? 0.12 : 0.16),
+      wash: css(fill.l, fill.c, hue, statusWashAlpha),
     };
   };
   const pass = status(152);
@@ -133,16 +163,16 @@ export function generateTheme(input: ThemeInput, mode: Mode): ThemeTokens {
     "--field": css(surface.field, surfaceC, h),
     "--ink": css(ink[0], inkC, h),
     "--ink-2": css(ink[1], inkC, h),
-    "--ink-3": css(ink[2], inkC, h),
+    "--ink-3": css(ink3.l, ink3.c, ink3.h ?? h),
     "--ink-4": css(ink[3], inkC, h),
     "--line": alpha(light ? 0.075 + 0.04 * k : 0.09 + 0.04 * k),
     "--line-strong": alpha(light ? 0.13 + 0.06 * k : 0.15 + 0.06 * k),
     "--hover": alpha(light ? 0.035 : 0.05),
-    "--selected": alpha(light ? 0.065 : 0.09),
+    "--selected": alpha(selectedAlpha),
     "--accent": css(accentFill.l, accentFill.c, accentFill.h ?? 0),
     "--accent-hover": css(accentFill.l + (light ? -0.05 : 0.05), accentFill.c, accentFill.h ?? 0),
     "--accent-ink": css(accentInk.l, accentInk.c, accentInk.h ?? 0),
-    "--accent-wash": css(accentFill.l, accentFill.c, accentFill.h ?? 0, light ? 0.11 : 0.18),
+    "--accent-wash": css(accentFill.l, accentFill.c, accentFill.h ?? 0, accentWashAlpha),
     "--on-accent": onAccent,
     "--focus": css(accentFill.l, accentFill.c, accentFill.h ?? 0, 0.55),
     "--pass": pass.fill,
