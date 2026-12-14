@@ -155,7 +155,7 @@ Each field ends in one outcome:
 | ------------------ | ----------------------------------------- |
 | correct, passed    | Right value, no review                    |
 | correct, reviewed  | Right value, but a person had to check    |
-| wrong, reviewed    | Caught by the second read or a rule       |
+| wrong, reviewed    | Caught by the check or a rule             |
 | **wrong, passed**  | **Silent error: the number that matters** |
 | missing / invented | `null` against a value, or the reverse    |
 
@@ -349,10 +349,9 @@ A test plan can mislead as easily as the platform can. These controls keep the n
    generator ground truth.
 7. **Arabic checked by a reader.** Someone who reads Arabic checks 10 generated Moroccan documents
    for wording, digit forms and layout before the corpus is frozen.
-8. **Production settings.** The stack runs with production's settings (`IDP_SECOND_READ=images`,
+8. **Production settings.** The stack runs with production's settings (OCR threads,
    page limits, timeouts, container memory limits from `deploy/vps/compose.yaml`), recorded in the
-   report. One extra pass of 50 digital PDFs uses `IDP_SECOND_READ=all` to show what the default
-   leaves unchecked.
+   report.
 9. **Real GPU concurrency once.** The model stub hides Modal's queueing, cold starts and
    container cap. One run sends 50 documents at once to the staging model, to find where
    `IDP_RUN_TIMEOUT_MINUTES` or Modal's limits are hit.

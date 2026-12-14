@@ -17,18 +17,17 @@ _YMD_LANGS = frozenset({"zh", "ja", "ko", "hu", "lt"})
 
 
 def page_parts(
-    data: bytes, mime: str, *, max_pages: int, area: float = 1.0, stopped: Event | None = None
-) -> tuple[list[dict[str, Any]], int]:
-    """Render PDF pages or a single image to PNG ``image_url`` parts."""
-    if mime == render.PDF:
-        return render.pdf_page_parts(data, max_pages=max_pages, area=area, stopped=stopped)
-    with render.open_image(data) as img:
-        resized = render.model_image(img, area)
-        try:
-            return [render.image_part(resized)], 1
-        finally:
-            if resized is not img:
-                resized.close()
+    data: bytes, mime: str, *, pages: int, stopped: Event | None = None
+) -> list[dict[str, Any]]:
+    """The first ``pages`` pages as PNG ``image_url`` parts; refuses a set over the request limit."""
+    parts: list[dict[str, Any]] = []
+    remaining = render.MAX_ENCODED_BYTES
+    for image in render.page_images(data, mime, range(pages), stopped):
+        with image:
+            part = render.image_part(image, remaining=remaining)
+        remaining -= len(part["image_url"]["url"])
+        parts.append(part)
+    return parts
 
 
 def template_node(field: SchemaField) -> Any:

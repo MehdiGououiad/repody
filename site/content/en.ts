@@ -886,8 +886,8 @@ export const en: Dict = {
             body: "OpenAI-compatible API, speculative decoding, full weights; the model server stays outside the product, on your GPU or a managed one.",
           },
           {
-            title: "Sharp pages, image second-read",
-            body: "PDF pages render at 170 DPI and small photos are upscaled to 3 megapixels. Images are read twice by default (configurable to all documents) so disagreements trigger review. Page caps default to 30 per document on the hosted stack (configurable up to 99).",
+            title: "Sharp pages, checked values",
+            body: "PDF pages render at 170 DPI and small photos are upscaled to 3 megapixels. Each amount, date and reference is then looked up in the text printed on the page, and anything not found goes to review. Page caps default to 30 per document on the hosted stack (configurable up to 99).",
           },
           {
             title: "GPU on demand",

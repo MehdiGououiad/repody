@@ -73,7 +73,7 @@ config:
   # REPODY_ACCESS_REQUEST_ORIGIN: https://repody.com
   # IDP_INFERENCE_CONCURRENCY: "1"
   # IDP_INFERENCE_CONTEXT_TOKENS: "131072"
-  # IDP_SECOND_READ: "images"
+  # IDP_OCR_THREADS: "2"
   # IDP_MAX_PAGES_PER_DOCUMENT: "99"
   # HATCHET_CLIENT_HOST_PORT: hatchet-engine.hatchet.svc:7070
   # HATCHET_CLIENT_SERVER_URL: http://hatchet-api.hatchet.svc:8080

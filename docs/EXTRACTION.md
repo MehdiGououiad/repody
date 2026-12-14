@@ -62,40 +62,73 @@ Put `IDP_INFERENCE_API_KEY` in the runtime secret when the endpoint requires aut
 | In-context examples | `developer` messages, input then expected output                                                                                                                                                                                                                    |
 | Markdown            | `chat_template_kwargs.mode: "markdown"`, `enable_thinking: false`, temperature **0.2** (the card's non-thinking mode; its Markdown code example uses 1, which on staging scored 96.1 against 98.4 on 11 hard pages, and 73.9 against 93.8 on a handwritten invoice) |
 
-### Page routing
+### How a document is read and checked
 
-Before rendering, [pdf-inspector](https://github.com/firecrawl/pdf-inspector/blob/main/docs/python.md)
-tells which pages of a PDF carry visible text and which are a picture of it
-(`extraction/routing.py`). A scan with a hidden text layer counts as a picture.
+```text
+inspect ──► NuExtract3 reads the page images ─────────────► fields ─┐
+   │                                                                 ├─► checks ──► report JSON
+   └──────► printed text: the PDF's own, OCR for the other pages ────┘
+```
 
-| Page                                                  | Route                       |
-| ----------------------------------------------------- | --------------------------- |
-| PDF page with visible text                            | Text                        |
-| Scanned page, hidden text layer, blank page           | Image                       |
-| PNG, JPEG, WebP                                       | Image (`image_file`)        |
-| A PDF pdf-inspector refuses but PDFium opens (damage) | Image (`inspection_failed`) |
+The model extracts; a second, independent reader verifies. Reading again with the same model catches
+little, because it repeats its own mistakes.
 
-The route is only logged today (`pages_with_text` and `page_reasons` in `document_extracted`): the
-model still reads every page as an image. "Text" means the page has some, not that it decodes to the
-right characters: the Arabic PDFs of the generated corpus are routed as text although part of their
-text is scrambled.
+**Page routing** (`extraction/routing.py`).
+[pdf-inspector](https://github.com/firecrawl/pdf-inspector/blob/main/docs/python.md) tells which
+pages of a PDF carry visible text and which are a picture of it. NuExtract3 sees every page as an
+image either way; the route decides where the printed text comes from.
 
-### Second read (`IDP_SECOND_READ`)
+| Page                                                  | Printed text read by                                          |
+| ----------------------------------------------------- | ------------------------------------------------------------- |
+| PDF page with visible text                            | pdf-inspector: the PDF's own characters                       |
+| Scanned page, hidden text layer, blank page           | PP-OCRv6 small, on the CPU                                    |
+| PNG, JPEG, WebP (`image_file`)                        | PP-OCRv6 small                                                |
+| A PDF pdf-inspector refuses but PDFium opens (damage) | PP-OCRv6 small (`inspection_failed`)                          |
+| PDF page with visible text, but a value is missing    | PP-OCRv6 small too: the value may be in a picture on the page |
 
-The model's misreads depend on the size of the page it sees, and repeat at that size. So each
-document with fields is read twice, at once: as above, and at half those pixels
-(`extraction/pipeline.py`). A field the two reads disagree on is reported as unconfirmed: it is
-flagged with the second value ("Read differently a second time"), and the run needs review
-instead of passing. A second read that fails also sends the run to review.
+A hidden text layer is never trusted: it can say something else than the page shows.
 
-| Value              | Reads twice                             | Cost                                    |
-| ------------------ | --------------------------------------- | --------------------------------------- |
-| `images` (default) | Photos and scans only (PNG, JPEG, WebP) | About half that extra time              |
-| `all`              | Every document with fields              | About twice the model time per document |
-| `off`              | Nothing                                 | A misread can pass                      |
+**OCR** (`extraction/ocr.py`). [RapidOCR](https://github.com/RapidAI/RapidOCR) runs PP-OCRv6 small on
+ONNX Runtime with the model files inside the image. One page is read at a time per worker, while the
+model works. It does not read Arabic script or Eastern Arabic digits. The image turns ONNX Runtime's
+telemetry off (`ORT_DISABLE_TELEMETRY`): keep it set wherever the worker runs.
 
-Credits count the first read only. On six small staging documents (24 November), the second
-read caught 45 of 45 wrong values and sent 2.4 % of right values to review.
+**Checks** (`extraction/checks.py`). Each value that can be looked up gets one entry in the report,
+by its key. Rows have one per value:
+
+```json
+{
+  "fields": { "total": 1418.9, "line_items": [{ "unit_price": 494.15 }] },
+  "checks": {
+    "total": {
+      "status": "confirmed",
+      "source": "pdf_text",
+      "page": 1,
+      "box": [0.71, 0.82, 0.79, 0.84]
+    },
+    "line_items[0].unit_price": { "status": "mismatch", "source": null, "page": null, "box": null }
+  }
+}
+```
+
+| Status        | Meaning                                                                                 | The run      |
+| ------------- | --------------------------------------------------------------------------------------- | ------------ |
+| `confirmed`   | Printed on the page, whole: `418,90` is not found in `1 418,90`                         | Passes       |
+| `mismatch`    | Nothing printed fits the value                                                          | Needs review |
+| `not_checked` | The text could not be read in time, or most values were not found in it (Arabic digits) | Needs review |
+
+`box` is left, top, right, bottom as shares of the page, from its top left corner. It is empty when
+the value is printed more than once, and `page` too when that is on several pages.
+
+Checked: numbers, dates, IBANs, and codes (`verbatim-string` values that are at least half digits).
+Other `verbatim-string` values, such as names, are located when found and left out when not.
+Not checked: enums, currencies, free text, and whole numbers under 100, which are printed all over a
+page. A `confirmed` value is printed on the document, not proven to be the right field: catch that
+with rules, such as subtotal + tax = total.
+
+A check never fails or repeats a paid extraction: when it breaks, times out
+(`IDP_CHECK_WAIT_SECONDS`) or has too many pages to OCR (`IDP_OCR_MAX_PAGES`), its values are
+`not_checked`.
 
 ### Endpoint check
 

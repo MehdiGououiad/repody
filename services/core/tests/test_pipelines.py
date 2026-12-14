@@ -281,7 +281,7 @@ async def _run_stages(
 async def _stored_extraction(
     storage: CaseArtifactStorage, *, requires_review: bool = False
 ) -> IdpExtractDocumentOutput:
-    report = IdpDocumentExtraction(fields={"total": 100}, meta=ExtractionMeta(second_read="agreed"))
+    report = IdpDocumentExtraction(fields={"total": 100}, meta=ExtractionMeta())
     encoded = report.model_dump_json().encode()
     key = "idp-reports/source/report.json"
     bucket = await storage.put(key, encoded, "application/json")
@@ -315,7 +315,7 @@ async def test_per_document_extraction_passes_verified_fields_to_review_and_frau
         byte_size=128,
     )
     encoded = (
-        IdpDocumentExtraction(fields={"amount": 120}, meta=ExtractionMeta(second_read="agreed"))
+        IdpDocumentExtraction(fields={"amount": 120}, meta=ExtractionMeta())
         .model_dump_json()
         .encode()
     )

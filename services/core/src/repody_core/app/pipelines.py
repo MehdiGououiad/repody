@@ -559,8 +559,7 @@ async def _read_stage_reports_and_rules(
         contexts[key] = IdpDocumentContext(
             document_type=document_type or None,
             locale=stage.locale,
-            second_read=report.meta.second_read,
-            unconfirmed_fields=sorted(report.meta.unconfirmed),
+            unconfirmed_fields=report.unconfirmed,
         )
         if stage.rules:
             rule_documents.append(

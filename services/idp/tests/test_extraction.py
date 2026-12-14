@@ -12,15 +12,17 @@ import httpx
 import openai
 import pytest
 from PIL import Image
+from tests.samples import HIDDEN, VISIBLE, pdf
 
 from repody_common.document_templates import DocumentDef, SchemaField
 from repody_idp.extraction import client as inference_client
-from repody_idp.extraction import nuextract, pipeline, render
+from repody_idp.extraction import nuextract, ocr, pipeline, render
 from repody_idp.extraction.errors import (
     ModelRequestError,
     PermanentExtractionError,
     UnreadableDocumentError,
 )
+from repody_idp.extraction.printed import Line
 from repody_idp.settings import get_settings
 
 
@@ -105,8 +107,7 @@ def test_pdfium_lock_is_released_before_png_encoding(monkeypatch: pytest.MonkeyP
         return real_image_part(image, remaining=remaining)
 
     monkeypatch.setattr(render, "image_part", spy_image_part)
-    parts, total = render.pdf_page_parts(_pdf_bytes(pages=2), max_pages=2)
-    assert total == 2
+    parts = nuextract.page_parts(_pdf_bytes(pages=2), render.PDF, pages=2)
     assert len(parts) == 2
     assert lock_states == [False, False]
 
@@ -135,7 +136,7 @@ async def test_cumulative_pdf_overflow_sends_no_partial_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     data = _pdf_bytes(pages=2)
-    parts, _ = render.pdf_page_parts(data, max_pages=1)
+    parts = nuextract.page_parts(data, render.PDF, pages=1)
     monkeypatch.setattr(render, "MAX_ENCODED_BYTES", len(parts[0]["image_url"]["url"]))
     chat = AsyncMock()
     monkeypatch.setattr(inference_client, "chat", chat)
@@ -143,6 +144,13 @@ async def test_cumulative_pdf_overflow_sends_no_partial_request(
     with pytest.raises(UnreadableDocumentError, match="image limit"):
         await pipeline.extract(doc, data)
     chat.assert_not_awaited()
+
+
+async def _render(data: bytes, pages: int) -> list[dict[str, Any]]:
+    return await pipeline._in_pool(
+        pipeline._RENDER_POOL,
+        lambda stopped: nuextract.page_parts(data, render.PDF, pages=pages, stopped=stopped),
+    )
 
 
 async def test_cancelled_pdf_stops_between_pages_and_keeps_native_capacity(
@@ -164,55 +172,133 @@ async def test_cancelled_pdf_stops_between_pages_and_keeps_native_capacity(
 
     monkeypatch.setattr(render, "image_part", paused)
     data = _pdf_bytes(pages=3)
-    first = asyncio.create_task(pipeline._render_parts(data, render.PDF, 3))
+    first = asyncio.create_task(_render(data, 3))
     try:
         assert await asyncio.to_thread(entered.wait, 5)
         first.cancel()
         with pytest.raises(asyncio.CancelledError):
             await first
-        next_read = asyncio.create_task(pipeline._render_parts(data, render.PDF, 1))
+        next_read = asyncio.create_task(_render(data, 1))
         await asyncio.sleep(0)
         assert not next_read.done()
     finally:
         release.set()
-    parts, total = await asyncio.wait_for(next_read, timeout=10)
-    assert len(parts) == 1
-    assert total == 3
+    assert len(await asyncio.wait_for(next_read, timeout=10)) == 1
     assert order == ["first released", "encoded", "encoded"]
 
 
-async def test_extract_structured_with_second_read_agreement_and_disagreement(
+TOTAL = DocumentDef(
+    id="inv",
+    document_type="Invoice",
+    schema=[SchemaField(name="total", template_type="number")],
+)
+
+
+def _answers(monkeypatch: pytest.MonkeyPatch, text: str, *, truncated: bool = False) -> AsyncMock:
+    chat = AsyncMock(return_value=inference_client.Reply(text=text, truncated=truncated))
+    monkeypatch.setattr(inference_client, "chat", chat)
+    return chat
+
+
+async def test_each_value_is_checked_against_the_printed_text_with_one_model_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     doc = DocumentDef(
         id="inv",
         document_type="Invoice",
-        schema=[SchemaField(name="total", template_type="number")],
+        schema=[
+            SchemaField(name="total", template_type="number"),
+            SchemaField(name="tax", template_type="number"),
+        ],
     )
+    chat = _answers(monkeypatch, '{"total": 1418.9, "tax": 418.9}')
+
+    result = await pipeline.extract(doc, pdf((VISIBLE, False), (VISIBLE, False)), page_limit=1)
+
+    chat.assert_awaited_once()
+    assert result.fields == {"total": 1418.9, "tax": 418.9}
+    assert {key: check.status for key, check in result.checks.items()} == {
+        "total": "confirmed",
+        "tax": "mismatch",
+    }
+    assert result.unconfirmed == ["tax"]
+    assert result.checks["total"].page == 1
+
+
+async def test_pages_without_text_go_through_ocr(monkeypatch: pytest.MonkeyPatch) -> None:
+    pages: list[int] = []
+
+    def read(_image: Image.Image, page: int) -> list[Line]:
+        pages.append(page)
+        return [Line("Total 250,50", page, "ocr")]
+
+    monkeypatch.setattr(ocr, "read", read)
+    _answers(monkeypatch, '{"total": 250.5}')
+    result = await pipeline.extract(TOTAL, pdf((VISIBLE, False), (None, True), (HIDDEN, True)))
+    assert pages == [2, 3]
+    assert result.checks["total"].source == "ocr"
+    assert result.unconfirmed == []
+
+
+async def test_a_value_missing_from_the_pdf_text_is_looked_up_in_the_picture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pages: list[int] = []
+
+    def read(_image: Image.Image, page: int) -> list[Line]:
+        pages.append(page)
+        return [Line("Total 250,50", page, "ocr")] if page == 2 else []
+
+    monkeypatch.setattr(ocr, "read", read)
+    data = pdf((VISIBLE, False), (VISIBLE, True))
+
+    _answers(monkeypatch, '{"total": 1418.9}')
+    result = await pipeline.extract(TOTAL, data)
+    assert result.checks["total"].source == "pdf_text"
+    assert pages == []
+
+    _answers(monkeypatch, '{"total": 250.5}')
+    result = await pipeline.extract(TOTAL, data)
+    assert pages == [1, 2]
+    check = result.checks["total"]
+    assert (check.status, check.source, check.page) == ("confirmed", "ocr", 2)
+
+
+@pytest.mark.parametrize("trouble", ["fails", "is slow", "has too many pages"])
+async def test_a_check_that_cannot_run_keeps_the_paid_answer_for_review(
+    monkeypatch: pytest.MonkeyPatch, trouble: str
+) -> None:
+    release = threading.Event()
+
+    def read(_image: Image.Image, _page: int) -> list[Line]:
+        if trouble == "fails":
+            raise RuntimeError("onnxruntime")
+        release.wait(10)
+        return []
+
+    monkeypatch.setattr(ocr, "read", read)
     settings = get_settings()
-    monkeypatch.setattr(settings, "second_read", "all")
+    if trouble == "is slow":
+        monkeypatch.setattr(settings, "check_wait_seconds", 0.05)
+    if trouble == "has too many pages":
+        monkeypatch.setattr(settings, "ocr_max_pages", 1)
+    chat = _answers(monkeypatch, '{"total": 250.5}')
+    try:
+        result = await pipeline.extract(TOTAL, _pdf_bytes(pages=2))
+    finally:
+        release.set()
+    chat.assert_awaited_once()
+    assert result.fields == {"total": 250.5}
+    assert result.checks["total"].status == "not_checked"
+    assert result.unconfirmed == ["total"]
 
-    replies = [
-        inference_client.Reply(text='{"total": 120.0}', truncated=False),
-        inference_client.Reply(text='{"total": 120}', truncated=False),
-    ]
 
-    async def fake_chat(_req: dict[str, Any]) -> inference_client.Reply:
-        return replies.pop(0)
-
-    monkeypatch.setattr(inference_client, "chat", fake_chat)
-    fields, meta = await pipeline.extract(doc, _png_bytes())
-    assert [(f.key, f.value) for f in fields] == [("total", 120.0)]
-    assert meta.second_read == "agreed"
-    assert meta.unconfirmed == {}
-
-    replies = [
-        inference_client.Reply(text='{"total": 120.0}', truncated=False),
-        inference_client.Reply(text='{"total": 999.0}', truncated=False),
-    ]
-    _, meta2 = await pipeline.extract(doc, _png_bytes())
-    assert meta2.second_read == "disagreed"
-    assert meta2.unconfirmed == {"total": 999.0}
+async def test_a_cut_off_answer_is_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    _answers(monkeypatch, '{"total": 1', truncated=True)
+    result = await pipeline.extract(TOTAL, pdf((VISIBLE, False)))
+    assert result.meta.error == pipeline.TRUNCATED
+    assert result.fields == {"total": None}
+    assert result.checks == {}
 
 
 async def test_extract_markdown_and_caps_pages_to_page_limit(
@@ -226,7 +312,7 @@ async def test_extract_markdown_and_caps_pages_to_page_limit(
         return inference_client.Reply(text="# Page 1", truncated=False)
 
     monkeypatch.setattr(inference_client, "chat", fake_chat)
-    _, meta = await pipeline.extract(doc, _pdf_bytes(pages=4), page_limit=2)
+    meta = (await pipeline.extract(doc, _pdf_bytes(pages=4), page_limit=2)).meta
     assert seen_parts == [2]
     assert meta.pages_rendered == 4
     assert meta.pages_sent == 2
@@ -258,83 +344,63 @@ async def test_preflight_rejects_unreadable_file_and_context_overflow(
     assert called is False
 
 
-async def test_check_task_is_cancelled_and_awaited_when_first_read_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    doc = DocumentDef(
-        id="inv",
-        document_type="Invoice",
-        schema=[SchemaField(name="total", template_type="number")],
-    )
-    settings = get_settings()
-    monkeypatch.setattr(settings, "second_read", "all")
+async def test_a_failed_model_call_stops_the_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    reading = threading.Event()
+    release = threading.Event()
+    pages: list[int] = []
 
-    check_started = asyncio.Event()
-    check_cancelled = asyncio.Event()
-    calls = 0
+    def read(_image: Image.Image, page: int) -> list[Line]:
+        pages.append(page)
+        reading.set()
+        release.wait(10)
+        return []
 
-    async def fake_chat(_req: dict[str, Any]) -> inference_client.Reply:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            await check_started.wait()
-            req = httpx.Request("POST", "http://vllm.test/v1/chat/completions")
-            resp: Any = httpx.Response(400, request=req)
-            raise openai.BadRequestError("bad prompt", response=resp, body=None)
-        check_started.set()
-        try:
-            await asyncio.sleep(60)
-        except asyncio.CancelledError:
-            check_cancelled.set()
-            raise
-        return inference_client.Reply(text="{}", truncated=False)
+    async def refuse(_req: dict[str, Any]) -> inference_client.Reply:
+        assert await asyncio.to_thread(reading.wait, 5)
+        req = httpx.Request("POST", "http://vllm.test/v1/chat/completions")
+        resp: Any = httpx.Response(400, request=req)
+        raise openai.BadRequestError("bad prompt", response=resp, body=None)
 
-    monkeypatch.setattr(inference_client, "chat", fake_chat)
-    sample = _png_bytes()
-
-    with pytest.raises(ModelRequestError) as exc_info:
-        await pipeline.extract(doc, sample)
-
+    monkeypatch.setattr(ocr, "read", read)
+    monkeypatch.setattr(inference_client, "chat", refuse)
+    try:
+        with pytest.raises(ModelRequestError) as exc_info:
+            await pipeline.extract(TOTAL, _pdf_bytes(pages=3))
+    finally:
+        release.set()
     assert exc_info.value.non_retryable is True
-    assert check_cancelled.is_set()
+    await asyncio.get_running_loop().run_in_executor(pipeline._OCR_POOL, lambda: None)
+    assert pages == [1]
 
 
-async def test_bounded_concurrent_multipage_extractions_keep_memory_and_encoded_budget(
+async def test_concurrent_documents_stay_within_the_image_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    doc = DocumentDef(
-        id="inv",
-        document_type="Invoice",
-        schema=[SchemaField(name="total", template_type="number")],
-    )
-    settings = get_settings()
-    monkeypatch.setattr(settings, "second_read", "all")
-    monkeypatch.setattr(settings, "inference_context_tokens", 131_072)
-
+    monkeypatch.setattr(get_settings(), "inference_context_tokens", 131_072)
+    monkeypatch.setattr(ocr, "read", lambda _image, page: [Line("420,00", page, "ocr")])
     encoded_sizes: list[int] = []
 
     async def fake_chat(req: dict[str, Any]) -> inference_client.Reply:
         content = req["messages"][-1]["content"]
         encoded_sizes.append(sum(len(part["image_url"]["url"]) for part in content))
         await asyncio.sleep(0.01)
-        return inference_client.Reply(text='{"total": 42.0}', truncated=False)
+        return inference_client.Reply(text='{"total": 420.0}', truncated=False)
 
     monkeypatch.setattr(inference_client, "chat", fake_chat)
-    pdf = _pdf_bytes(pages=2)
+    data = _pdf_bytes(pages=2)
 
     tracemalloc.start()
     try:
-        results = await asyncio.gather(*(pipeline.extract(doc, pdf) for _ in range(4)))
+        results = await asyncio.gather(*(pipeline.extract(TOTAL, data) for _ in range(4)))
         _, peak_bytes = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
 
-    assert len(results) == 4
-    assert len(encoded_sizes) == 8
+    assert len(encoded_sizes) == 4
     assert all(size <= render.MAX_ENCODED_BYTES for size in encoded_sizes)
-    # Four slots with two reads each must stay well below the 192 MiB image-URL ceiling.
-    assert peak_bytes < 192 * 1024 * 1024
-    assert all(meta.second_read == "agreed" and meta.pages_sent == 2 for _, meta in results)
+    # Four slots must stay well below the 96 MiB image-URL ceiling.
+    assert peak_bytes < 96 * 1024 * 1024
+    assert all(r.unconfirmed == [] and r.meta.pages_sent == 2 for r in results)
 
 
 @pytest.mark.parametrize(
@@ -406,6 +472,6 @@ async def test_extract_cancellation_mid_render_skips_model_and_preserves_render_
         release.set()
 
     chat.assert_not_awaited()
-    _, meta = await asyncio.wait_for(pipeline.extract(doc, _pdf_bytes(pages=1)), timeout=10)
-    assert meta.pages_sent == 1
+    result = await asyncio.wait_for(pipeline.extract(doc, _pdf_bytes(pages=1)), timeout=10)
+    assert result.meta.pages_sent == 1
     chat.assert_awaited_once()

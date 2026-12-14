@@ -5,7 +5,7 @@ Each document is uploaded as a case and extracted by a pipeline with the frozen 
 names (benchmarks/idp/workflows/), exactly as a client's would be. Every labelled field is scored:
 
 - correct / wrong / missing (nothing read) / invented is not possible here (only labelled fields);
-- flagged: the second read disagreed, so the field is shown to the reviewer;
+- flagged: the value was not found in the printed text, so a reviewer sees it;
 - a **silent error** is a wrong value that was not flagged, and it is worst when the run passed
   with no review at all.
 
@@ -155,11 +155,17 @@ def matches(field: str, got: Any, accepted: list[Any]) -> bool:
     return any(difflib.SequenceMatcher(None, value, _words(a)).ratio() >= 0.9 for a in accepted)
 
 
+def unconfirmed(report: dict[str, Any]) -> list[str]:
+    """Keys of the values a reviewer must look at, such as `total` or `line_items[0].total`."""
+    checks = report.get("checks") or {}
+    return sorted(key for key, check in checks.items() if check["status"] != "confirmed")
+
+
 def score(expected: dict[str, Any], fields: dict[str, Any], flagged: set[str]) -> list[dict]:
     """One row per labelled field (per cell for `line_items`)."""
     rows: list[dict[str, Any]] = []
 
-    def one(key: str, accepted: list[Any], got: Any, flag_key: str) -> None:
+    def one(key: str, accepted: list[Any], got: Any, check_key: str) -> None:
         outcome = (
             "missing"
             if got in (None, "", [])
@@ -169,7 +175,7 @@ def score(expected: dict[str, Any], fields: dict[str, Any], flagged: set[str]) -
             {
                 "field": key,
                 "outcome": outcome,
-                "flagged": flag_key in flagged,
+                "flagged": check_key in flagged,
                 "got": got,
                 "expected": accepted[0],
             }
@@ -184,10 +190,19 @@ def score(expected: dict[str, Any], fields: dict[str, Any], flagged: set[str]) -
                 got_row = got_row if isinstance(got_row, dict) else {}
                 for column, accepted in want_row.items():
                     if accepted:
-                        one(f"{key}.{column}", accepted, got_row.get(column), key)
+                        one(
+                            f"{key}.{column}",
+                            accepted,
+                            got_row.get(column),
+                            f"{key}[{index}].{column}",
+                        )
             rows.extend(
-                {"field": f"{key}.extra_row", "outcome": "invented", "flagged": key in flagged}
-                for _ in got_rows[len(want) :]
+                {
+                    "field": f"{key}.extra_row",
+                    "outcome": "invented",
+                    "flagged": any(name.startswith(f"{key}[{index}].") for name in flagged),
+                }
+                for index in range(len(want), len(got_rows))
             )
         else:
             one(key, want, fields.get(key), key)
@@ -298,9 +313,9 @@ def _collect(
     meta = report.get("meta") or {}
     result.update(
         fields=fields,
-        flagged=sorted((meta.get("unconfirmed") or {}).keys()),
+        flagged=unconfirmed(report),
         extraction_error=meta.get("error"),
-        second_read=meta.get("secondRead"),
+        checks=report.get("checks") or {},
         extraction_ms=meta.get("extractionMs"),
     )
     return result
