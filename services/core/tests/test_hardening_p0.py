@@ -354,8 +354,9 @@ async def test_idp_redelivery_returns_committed_fields_and_debit(
     # The first acknowledgement was lost. Storage is no longer available.
     core_storage.objects.clear()
     assert await finalize_idp_stage_task(payload, TASK_CONTEXT) == first
+    other_case = payload.model_copy(update={"case_id": "other"})
     with pytest.raises(NonRetryableError, match="another case"):
-        await finalize_idp_stage_task(payload.model_copy(update={"case_id": "other"}), TASK_CONTEXT)
+        await finalize_idp_stage_task(other_case, TASK_CONTEXT)
 
     run = await core_store.get_pipeline_run(payload.pipeline_id, account=account)
     assert run is not None
