@@ -80,10 +80,12 @@ def _reads_twice(doc: DocumentDef, mime: str, cfg: IdpWorkerSettings) -> bool:
     return bool(doc.schema_fields) and (mode == "all" or (mode == "images" and mime != render.PDF))
 
 
-def _request(doc: DocumentDef, cfg: IdpWorkerSettings) -> dict[str, Any]:
+def _request(
+    doc: DocumentDef, cfg: IdpWorkerSettings, *, locale: str | None = None
+) -> dict[str, Any]:
     model, max_tokens = cfg.inference_model, cfg.max_output_tokens
     if doc.schema_fields:
-        return nuextract.structured_request(doc, model, max_tokens=max_tokens)
+        return nuextract.structured_request(doc, model, max_tokens=max_tokens, locale=locale)
     return nuextract.markdown_request(model, max_tokens=max_tokens)
 
 
@@ -212,6 +214,7 @@ async def extract(
     data: bytes,
     *,
     page_limit: int | None = None,
+    locale: str | None = None,
 ) -> tuple[list[FieldValue], ExtractionMeta]:
     """Inspect, render, and extract one document into leaf values and extraction metadata.
 
@@ -223,7 +226,7 @@ async def extract(
         _inspect_and_validate, doc, data, page_limit=page_limit, cfg=cfg
     )
     twice = _reads_twice(doc, mime, cfg)
-    request = _request(doc, cfg)
+    request = _request(doc, cfg, locale=locale)
     answer = await _render_and_ask(doc, data, mime, request, pages_to_send, twice=twice)
     elapsed = int((time.perf_counter() - started) * 1000)
 

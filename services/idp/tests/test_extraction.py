@@ -55,6 +55,45 @@ def test_nuextract_template_and_answer_budget() -> None:
         in req["extra_body"]["chat_template_kwargs"]["template"]
     )
     assert "Field guidance:" in req["extra_body"]["chat_template_kwargs"]["instructions"]
+    assert "Document locale:" not in req["extra_body"]["chat_template_kwargs"]["instructions"]
+
+
+def test_nuextract_locale_hint_for_date_and_number_schemas() -> None:
+    date_doc = DocumentDef(
+        id="stmt",
+        document_type="BankStatement",
+        schema=[
+            SchemaField(name="issue_date", template_type="date"),
+            SchemaField(name="total", template_type="number"),
+        ],
+    )
+    ma_req = nuextract.structured_request(
+        date_doc, "numind/NuExtract3", max_tokens=4096, locale="fr-MA"
+    )
+    ma_inst = ma_req["extra_body"]["chat_template_kwargs"]["instructions"]
+    assert "Document locale: fr-MA." in ma_inst
+    assert "DD/MM/YYYY" in ma_inst
+
+    us_req = nuextract.structured_request(
+        date_doc, "numind/NuExtract3", max_tokens=4096, locale="en-US"
+    )
+    assert "MM/DD/YYYY" in us_req["extra_body"]["chat_template_kwargs"]["instructions"]
+
+    jp_req = nuextract.structured_request(
+        date_doc, "numind/NuExtract3", max_tokens=4096, locale="ja-JP"
+    )
+    assert "YYYY-MM-DD" in jp_req["extra_body"]["chat_template_kwargs"]["instructions"]
+
+    # Pure text schemas need no date/number locale hint.
+    text_only = DocumentDef(
+        id="memo",
+        document_type="Memo",
+        schema=[SchemaField(name="title", template_type="verbatim-string")],
+    )
+    text_req = nuextract.structured_request(
+        text_only, "numind/NuExtract3", max_tokens=4096, locale="fr-MA"
+    )
+    assert "instructions" not in text_req["extra_body"]["chat_template_kwargs"]
 
 
 def test_pdfium_lock_is_released_before_png_encoding(monkeypatch: pytest.MonkeyPatch) -> None:
