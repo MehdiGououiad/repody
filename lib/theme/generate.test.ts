@@ -1,8 +1,6 @@
-import { converter, formatHex, parse, wcagContrast } from "culori";
+import { formatHex, parse, wcagContrast } from "culori";
 import { describe, expect, it } from "bun:test";
-import { generateTheme, themeStylesheet } from "@/lib/theme/generate";
-
-const toRgb = converter("rgb");
+import { compositeOver, generateTheme, themeStylesheet } from "@/lib/theme/generate";
 
 const hex = (css: string) => {
   const color = parse(css);
@@ -11,16 +9,9 @@ const hex = (css: string) => {
 };
 
 const blendOver = (fgCss: string, bgHex: string) => {
-  const fg = toRgb(parse(fgCss));
-  const bg = toRgb(bgHex);
-  if (!fg || !bg) throw new Error(`Cannot blend ${fgCss} over ${bgHex}`);
-  const a = fg.alpha ?? 1;
-  return formatHex({
-    mode: "rgb",
-    r: a * fg.r + (1 - a) * bg.r,
-    g: a * fg.g + (1 - a) * bg.g,
-    b: a * fg.b + (1 - a) * bg.b,
-  });
+  const fg = parse(fgCss);
+  if (!fg || fg.mode !== "oklch") throw new Error(`Not an OKLCH colour: ${fgCss}`);
+  return compositeOver(fg, fg.alpha ?? 1, bgHex);
 };
 
 // Brands a client could plausibly bring: a pale yellow, a deep navy, a neon green, a red.

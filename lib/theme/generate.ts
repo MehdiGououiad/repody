@@ -41,7 +41,7 @@ const css = (l: number, c: number, h: number, alpha?: number): string =>
   );
 
 /** Alpha-composite an OKLCH colour over an opaque hex surface (matches browser sRGB blending). */
-function compositeOver(fg: Oklch, alpha: number, bgHex: string): string {
+export function compositeOver(fg: Oklch, alpha: number, bgHex: string): string {
   const f = toRgbSpace(clampChroma(fg, "oklch") as Oklch);
   const b = toRgbSpace(bgHex);
   if (!f || !b) return bgHex;
