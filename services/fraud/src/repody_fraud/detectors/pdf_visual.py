@@ -1,26 +1,30 @@
 """Trustworthy PDFium visual forensics: opaque vector/image/annotation cover-ups over text.
 
 Only deterministic cover-up contradictions are emitted:
-- ``PDF_TEXT_COVERED``: an opaque filled vector path drawn *after* visible text covers it.
+- ``PDF_TEXT_COVERED``: an opaque simple filled vector shape drawn *after* visible text covers it
+  (excluding hollow multi-subpath frames, clipped paths that leave text visible, and exact
+  same-text layer redraws).
 - ``PDF_IMAGE_OVER_TEXT``: an opaque raster image patch (< 60% page area) drawn *after* visible text
   covers it (transparent stamps/watermarks are excluded by checking the overlapping alpha channel).
 - ``PDF_ANNOTATION_OVER_TEXT``: a drawing annotation (box, stamp, redact, free-text) covers visible
   text (highlights, underlines, links, and hidden annotations are ignored).
 
-Noisy heuristics (unscaled ``Tf`` micro-font checks, white-fill text on banners, OCR invisible
-layers) are deliberately excluded to keep false positives near zero on genuine documents.
+Per-glyph PDFs (Chrome, WeasyPrint, Cairo, LibreOffice) that emit one character per
+``FPDF_PAGEOBJ_TEXT`` object are handled by grouping covered glyphs under each cover box and
+requiring at least 2 combined alphanumeric characters.
 """
 
 from __future__ import annotations
 
 import ctypes
+import unicodedata
 from contextlib import closing
 from dataclasses import dataclass
 from typing import Any
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as raw
-from PIL import ImageStat
+from PIL import Image, ImageStat
 
 from repody_common.contracts import FraudFinding
 from repody_fraud.detectors.document import PDFIUM_LOCK, BBox, norm_bbox, text_object_text
@@ -32,6 +36,9 @@ _MIN_COVERED_WIDTH_PT = 10.0
 _MIN_COVERED_WIDTH_RATIO = 0.25
 _MAX_PATH_OVERLAY_PAGE_FRACTION = 0.85
 _MAX_IMAGE_PATCH_PAGE_FRACTION = 0.60
+_MAX_SIMPLE_COVER_SEGMENTS = 8
+_CLIP_VERIFY_SCALE = 1.5
+_CLIP_VISIBLE_TEXT_STDDEV = 12.0
 _TEXT_RENDER_INVISIBLE = 3
 
 # Drawing annotations that can hide printed text without modifying the content stream.
@@ -51,9 +58,17 @@ _ANNOT_NOT_SHOWN = raw.FPDF_ANNOT_FLAG_HIDDEN | raw.FPDF_ANNOT_FLAG_NOVIEW
 
 @dataclass(frozen=True, slots=True)
 class _TextRecord:
+    order: int
     bounds: BBox
     text: str
     render_mode: int
+
+
+@dataclass(frozen=True, slots=True)
+class _PathCover:
+    order: int
+    bounds: BBox
+    has_clip: bool
 
 
 def _read_fill_rgba(obj: Any) -> tuple[int, int, int, int] | None:
@@ -76,6 +91,29 @@ def _has_alnum(text: str, *, minimum: int = 2) -> bool:
     return False
 
 
+def _norm_alnum(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text).casefold() if ch.isalnum())
+
+
+def _is_same_text_redraw(covered_text: str, later_texts: list[str]) -> bool:
+    """True when text painted *after* the cover box reproduces the covered text verbatim.
+
+    Numeric text requires exact equality so digit-prepend/suffix tampering (e.g. ``1200`` ->
+    ``91200``) is never exempted. Pure-word headers/labels also allow containment when a full
+    header redraws an earlier fragment (e.g. ``District of`` -> ``Western District of ...``).
+    """
+    norm_before = _norm_alnum(covered_text)
+    if not norm_before:
+        return False
+    norm_after = _norm_alnum("".join(later_texts))
+    if not norm_after:
+        return False
+    if norm_before == norm_after:
+        return True
+    has_digits = any(ch.isdigit() for ch in norm_before)
+    return not has_digits and norm_before in norm_after
+
+
 def _overlaps_meaningfully(text_bounds: BBox, cover_bounds: BBox) -> bool:
     t_left, t_bottom, t_right, t_top = text_bounds
     c_left, c_bottom, c_right, c_top = cover_bounds
@@ -92,6 +130,28 @@ def _overlaps_meaningfully(text_bounds: BBox, cover_bounds: BBox) -> bool:
     return ov_w >= _MIN_COVERED_WIDTH_PT or (ov_w / t_w) >= _MIN_COVERED_WIDTH_RATIO
 
 
+def _is_simple_solid_path(obj: Any) -> bool:
+    """Reject hollow multi-subpath frames/grids and complex curves whose bbox spans empty space."""
+    nseg = int(raw.FPDFPath_CountSegments(obj))
+    if nseg < 3 or nseg > _MAX_SIMPLE_COVER_SEGMENTS:
+        return False
+    moves = 0
+    for idx in range(nseg):
+        seg = raw.FPDFPath_GetPathSegment(obj, idx)
+        if seg and int(raw.FPDFPathSegment_GetType(seg)) == raw.FPDF_SEGMENT_MOVETO:
+            moves += 1
+            if moves > 1:
+                return False
+    return moves == 1
+
+
+def _path_has_clip(obj: Any) -> bool:
+    clip = raw.FPDFPageObj_GetClipPath(obj)
+    if not clip:
+        return False
+    return int(raw.FPDFClipPath_CountPaths(clip)) > 0
+
+
 def _is_opaque_filled_path(obj: Any, bounds: BBox, page_area: float) -> bool:
     fillmode = ctypes.c_int()
     stroke = ctypes.c_int()
@@ -104,7 +164,15 @@ def _is_opaque_filled_path(obj: Any, bounds: BBox, page_area: float) -> bool:
         return False
     p_left, p_bottom, p_right, p_top = bounds
     area = max(0.0, p_right - p_left) * max(0.0, p_top - p_bottom)
-    return not (page_area > 0 and (area / page_area) > _MAX_PATH_OVERLAY_PAGE_FRACTION)
+    if page_area > 0 and (area / page_area) > _MAX_PATH_OVERLAY_PAGE_FRACTION:
+        return False
+    return _is_simple_solid_path(obj)
+
+
+def _close_bitmap_if_owned(bitmap: pdfium.PdfBitmap) -> None:
+    """Close only owned bitmaps; foreign bitmaps warn on explicit close and finalize safely."""
+    if not getattr(bitmap, "warn_on_close", False):
+        bitmap.close()
 
 
 def _image_patch_is_opaque(obj: Any, image_bounds: BBox, text_bounds: BBox) -> bool:
@@ -112,11 +180,11 @@ def _image_patch_is_opaque(obj: Any, image_bounds: BBox, text_bounds: BBox) -> b
     if not isinstance(obj, pdfium.PdfImage):
         return True
     try:
-        with closing(obj.get_bitmap(render=True)) as bitmap:
-            pil_img = bitmap.to_pil()
+        bitmap = obj.get_bitmap(render=True)
     except (pdfium.PdfiumError, ValueError, RuntimeError):
         return True
-    with pil_img:
+    try:
+        pil_img = bitmap.to_pil()
         if "A" not in pil_img.getbands():
             return True
         i_left, i_bottom, i_right, i_top = image_bounds
@@ -135,6 +203,48 @@ def _image_patch_is_opaque(obj: Any, image_bounds: BBox, text_bounds: BBox) -> b
         alpha_crop = pil_img.getchannel("A").crop((x0, y0, x1, y1))
         mean_alpha = float(ImageStat.Stat(alpha_crop).mean[0])
         return mean_alpha >= _MIN_OPAQUE_ALPHA
+    except (pdfium.PdfiumError, ValueError, RuntimeError):
+        return True
+    finally:
+        _close_bitmap_if_owned(bitmap)
+
+
+def _merge_records(records: list[_TextRecord]) -> tuple[str, BBox]:
+    """Join covered text objects in reading order (top-to-bottom, left-to-right) and union bounds."""
+    ordered = sorted(records, key=lambda r: (-round(r.bounds[1] / 6.0), r.bounds[0]))
+    combined = "".join(r.text for r in ordered)
+    union: BBox = (
+        min(r.bounds[0] for r in ordered),
+        min(r.bounds[1] for r in ordered),
+        max(r.bounds[2] for r in ordered),
+        max(r.bounds[3] for r in ordered),
+    )
+    return combined, union
+
+
+def _same_bounds(a: BBox, b: BBox, *, tol: float = 0.5) -> bool:
+    return (
+        abs(a[0] - b[0]) <= tol
+        and abs(a[1] - b[1]) <= tol
+        and abs(a[2] - b[2]) <= tol
+        and abs(a[3] - b[3]) <= tol
+    )
+
+
+def _region_still_shows_text(
+    rendered_gray: Image.Image,
+    bounds: BBox,
+    page_height: float,
+    scale: float,
+) -> bool:
+    """True when the rendered pixels over ``bounds`` still contain high-contrast glyph strokes."""
+    x0 = max(0, min(rendered_gray.width - 1, int(bounds[0] * scale)))
+    x1 = max(x0 + 1, min(rendered_gray.width, int(bounds[2] * scale)))
+    y0 = max(0, min(rendered_gray.height - 1, int((page_height - bounds[3]) * scale)))
+    y1 = max(y0 + 1, min(rendered_gray.height, int((page_height - bounds[1]) * scale)))
+    crop = rendered_gray.crop((x0, y0, x1, y1))
+    stddev = float(ImageStat.Stat(crop).stddev[0])
+    return stddev >= _CLIP_VISIBLE_TEXT_STDDEV
 
 
 def _annotations_over_text(
@@ -160,45 +270,99 @@ def _annotations_over_text(
                 max(rect.left, rect.right),
                 max(rect.bottom, rect.top),
             )
-            for rec in texts:
-                if rec.render_mode != _TEXT_RENDER_INVISIBLE and _overlaps_meaningfully(
-                    rec.bounds, bounds
-                ):
-                    hits.append(
-                        {
-                            "page": page_number,
-                            "covered_text": rec.text[:80],
-                            "bbox": list(norm_bbox(rec.bounds, width, height)),
-                        }
-                    )
-                    break
+            covered = [
+                rec
+                for rec in texts
+                if rec.render_mode != _TEXT_RENDER_INVISIBLE
+                and _overlaps_meaningfully(rec.bounds, bounds)
+            ]
+            if not covered:
+                continue
+            combined, union = _merge_records(covered)
+            if _has_alnum(combined, minimum=2):
+                hits.append(
+                    {
+                        "page": page_number,
+                        "covered_text": combined[:80],
+                        "bbox": list(norm_bbox(union, width, height)),
+                    }
+                )
         finally:
             raw.FPDFPage_CloseAnnot(annot)
     return hits
 
 
-def _record_path_cover(
-    bounds: BBox,
+def _evaluate_path_covers(
+    page: pdfium.PdfPage,
+    path_covers: list[_PathCover],
     seen_texts: list[_TextRecord],
-    covered_indices: set[int],
+    dedup_texts: list[tuple[int, BBox]],
     *,
     page_number: int,
     width: float,
     height: float,
 ) -> list[dict[str, Any]]:
     hits: list[dict[str, Any]] = []
-    for idx, rec in enumerate(seen_texts):
-        if idx in covered_indices or rec.render_mode == _TEXT_RENDER_INVISIBLE:
-            continue
-        if _overlaps_meaningfully(rec.bounds, bounds):
-            covered_indices.add(idx)
+    covered_indices: set[int] = set()
+    rendered_gray: Image.Image | None = None
+    try:
+        for cover in path_covers:
+            matched_indices: list[int] = []
+            matched_records: list[_TextRecord] = []
+            for idx, rec in enumerate(seen_texts):
+                if rec.order >= cover.order:
+                    break
+                if idx in covered_indices or rec.render_mode == _TEXT_RENDER_INVISIBLE:
+                    continue
+                if _overlaps_meaningfully(rec.bounds, cover.bounds):
+                    matched_indices.append(idx)
+                    matched_records.append(rec)
+            if not matched_records:
+                continue
+            combined, union = _merge_records(matched_records)
+            if not _has_alnum(combined, minimum=2):
+                continue
+            later = [
+                rec
+                for rec in seen_texts
+                if rec.order > cover.order
+                and rec.render_mode != _TEXT_RENDER_INVISIBLE
+                and _overlaps_meaningfully(rec.bounds, cover.bounds)
+            ]
+            if later:
+                later_text, _ = _merge_records(later)
+                if _is_same_text_redraw(combined, [later_text]):
+                    continue
+            elif all(
+                any(
+                    d_order > cover.order and _same_bounds(rec.bounds, d_bounds)
+                    for d_order, d_bounds in dedup_texts
+                )
+                for rec in matched_records
+            ):
+                # PDFium deduplicates identical text redrawn at the exact same coordinates
+                # (returning "" from FPDFTextObj_GetText for the duplicate object).
+                continue
+            elif cover.has_clip:
+                if rendered_gray is None:
+                    with closing(page.render(scale=_CLIP_VERIFY_SCALE)) as bmp:  # pyright: ignore[reportArgumentType]
+                        gray: Image.Image = bmp.to_pil().convert("L")
+                        rendered_gray = gray
+                if rendered_gray is not None and _region_still_shows_text(
+                    rendered_gray, union, height, _CLIP_VERIFY_SCALE
+                ):
+                    continue
+            covered_indices.update(matched_indices)
             hits.append(
                 {
                     "page": page_number,
-                    "covered_text": rec.text[:80],
-                    "bbox": list(norm_bbox(rec.bounds, width, height)),
+                    "covered_text": combined[:80],
+                    "bbox": list(norm_bbox(union, width, height)),
                 }
             )
+    finally:
+        if rendered_gray is not None:
+            rendered_gray.close()
     return hits
 
 
@@ -212,22 +376,29 @@ def _record_image_cover(
     width: float,
     height: float,
 ) -> list[dict[str, Any]]:
-    hits: list[dict[str, Any]] = []
+    matched_indices: list[int] = []
+    matched_records: list[_TextRecord] = []
     for idx, rec in enumerate(seen_texts):
         if idx in image_covered_indices or rec.render_mode == _TEXT_RENDER_INVISIBLE:
             continue
         if _overlaps_meaningfully(rec.bounds, bounds) and _image_patch_is_opaque(
             obj, bounds, rec.bounds
         ):
-            image_covered_indices.add(idx)
-            hits.append(
-                {
-                    "page": page_number,
-                    "covered_text": rec.text[:80],
-                    "bbox": list(norm_bbox(rec.bounds, width, height)),
-                }
-            )
-    return hits
+            matched_indices.append(idx)
+            matched_records.append(rec)
+    if not matched_records:
+        return []
+    combined, union = _merge_records(matched_records)
+    if not _has_alnum(combined, minimum=2):
+        return []
+    image_covered_indices.update(matched_indices)
+    return [
+        {
+            "page": page_number,
+            "covered_text": combined[:80],
+            "bbox": list(norm_bbox(union, width, height)),
+        }
+    ]
 
 
 def _inspect_page_objects(
@@ -237,9 +408,9 @@ def _inspect_page_objects(
     width, height = page.get_size()
     page_area = max(1.0, width * height)
     seen_texts: list[_TextRecord] = []
-    covered_hits: list[dict[str, Any]] = []
+    dedup_texts: list[tuple[int, BBox]] = []
+    path_covers: list[_PathCover] = []
     image_hits: list[dict[str, Any]] = []
-    covered_indices: set[int] = set()
     image_covered_indices: set[int] = set()
     complete = True
 
@@ -255,22 +426,17 @@ def _inspect_page_objects(
             obj_type = int(raw.FPDFPageObj_GetType(obj))
             if obj_type == raw.FPDF_PAGEOBJ_TEXT:
                 text = text_object_text(obj, textpage)
-                if _has_alnum(text):
-                    render_mode = int(raw.FPDFTextObj_GetTextRenderMode(obj))
+                render_mode = int(raw.FPDFTextObj_GetTextRenderMode(obj))
+                if _has_alnum(text, minimum=1):
                     seen_texts.append(
-                        _TextRecord(bounds=bounds, text=text, render_mode=render_mode)
+                        _TextRecord(order=count, bounds=bounds, text=text, render_mode=render_mode)
                     )
+                elif not text and render_mode != _TEXT_RENDER_INVISIBLE:
+                    dedup_texts.append((count, bounds))
             elif obj_type == raw.FPDF_PAGEOBJ_PATH:
                 if _is_opaque_filled_path(obj, bounds, page_area):
-                    covered_hits.extend(
-                        _record_path_cover(
-                            bounds,
-                            seen_texts,
-                            covered_indices,
-                            page_number=page_number,
-                            width=width,
-                            height=height,
-                        )
+                    path_covers.append(
+                        _PathCover(order=count, bounds=bounds, has_clip=_path_has_clip(obj))
                     )
             elif obj_type == raw.FPDF_PAGEOBJ_IMAGE:
                 i_left, i_bottom, i_right, i_top = bounds
@@ -290,6 +456,15 @@ def _inspect_page_objects(
                         )
                     )
 
+    covered_hits = _evaluate_path_covers(
+        page,
+        path_covers,
+        seen_texts,
+        dedup_texts,
+        page_number=page_number,
+        width=width,
+        height=height,
+    )
     annotation_hits = _annotations_over_text(page, page_number, seen_texts)
     return covered_hits, image_hits, annotation_hits, complete
 

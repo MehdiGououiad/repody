@@ -93,15 +93,15 @@ test("UX-203/204 operator launches a case and watches it", async ({ page }) => {
       await page
         .locator("main")
         .getByText(
-          /^(Open|In progress|Waiting maker|Waiting checker|Pending Maker|Waiting Checker|Approved|Rejected|Failed|Cancelled|Queued)$/i,
+          /^(Open|In progress|Waiting maker|Waiting checker|Pending Maker|Waiting Checker|Completed|Done|Approved|Rejected|Failed|Cancelled|Queued)$/i,
         )
         .first()
-        .innerText()
+        .innerText({ timeout: 1000 })
         .catch(() => "?")
     ).trim();
     if (seen.at(-1)?.status !== status)
       seen.push({ s: Math.round((Date.now() - launchedAt) / 1000), status });
-    if (/waiting|pending|approved|rejected|failed/i.test(status)) break;
+    if (/waiting|pending|completed|done|approved|rejected|failed/i.test(status)) break;
     await page.waitForTimeout(3000);
   }
   note("UX-204", "status as the operator sees it, without reloading", seen, seen.length > 1);
