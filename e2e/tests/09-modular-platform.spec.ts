@@ -1,12 +1,13 @@
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
+import { WEB_URL } from "../helpers/env";
 import { loseNextResponse } from "../helpers/ui";
 
-const base = process.env.E2E_COMPOSE_WEB_URL;
+const base = process.env.E2E_COMPOSE_WEB_URL ?? WEB_URL;
 const fraudOnly = process.env.E2E_COMPOSE_MODE === "fraud";
 
-test.skip(!base || process.env.E2E_COMPOSE_MODE === "idp", "Requires the Fraud Compose worker.");
+test.skip(process.env.E2E_COMPOSE_MODE === "idp", "Requires the Fraud Compose worker.");
 
 const invoiceName = "Facture RETOUCHE remplie AVEC TVA.png";
 const invoice = path.join(process.cwd(), "e2e", "fixtures", "documents", invoiceName);
@@ -63,6 +64,7 @@ test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are 
   browser,
   request,
 }) => {
+  test.skip(!process.env.E2E_COMPOSE_WEB_URL, "Requires the dev actor switcher.");
   const core = `${base}/api/core/v1`;
   await page.goto(`${base}/`);
   if (fraudOnly) {
