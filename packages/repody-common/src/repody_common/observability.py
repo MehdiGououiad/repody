@@ -8,7 +8,8 @@ errors without leaking document local variables.
 import logging
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -136,6 +137,17 @@ def _trace_hatchet() -> None:
     from hatchet_sdk.opentelemetry.instrumentor import HatchetInstrumentor
 
     HatchetInstrumentor(enable_hatchet_otel_collector=False).instrument()
+
+
+@contextmanager
+def bind_log_context(**fields: str | int | None) -> Generator[None]:
+    """Bind non-empty correlation IDs to structlog contextvars for the scope of a task."""
+    bound = {key: value for key, value in fields.items() if value is not None and value != ""}
+    if not bound:
+        yield
+        return
+    with structlog.contextvars.bound_contextvars(**bound):
+        yield
 
 
 class RequestIdMiddleware:

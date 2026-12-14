@@ -69,6 +69,13 @@ function resolveSessionToken(request: NextRequest): Promise<TokenResult> {
   return getSessionCookie(request) ? accessToken(request.headers) : Promise.resolve(null);
 }
 
+const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+function resolveRequestId(request: NextRequest): string {
+  const incoming = request.headers.get("x-request-id")?.trim() ?? "";
+  return SAFE_REQUEST_ID.test(incoming) ? incoming : crypto.randomUUID();
+}
+
 function buildUpstreamPath(segments: string[]): string | null {
   if (!segments.length || segments[0] !== "v1") return null;
   if (segments.some((segment) => !segment || segment === "." || segment === "..")) return null;
@@ -85,6 +92,7 @@ async function forwardToCore(
     return NextResponse.json({ detail: "Not found." }, { status: 404 });
   }
 
+  const requestId = resolveRequestId(request);
   const publicRoute = isPublicCorePath(upstreamPath);
   let token: TokenResult = null;
 
@@ -93,6 +101,7 @@ async function forwardToCore(
       logger.warn(
         {
           path: upstreamPath,
+          request_id: requestId,
           origin: request.headers.get("origin"),
           secFetchSite: request.headers.get("sec-fetch-site"),
         },
@@ -120,9 +129,7 @@ async function forwardToCore(
       upstreamHeaders.set(lower, value);
     }
   }
-  if (!upstreamHeaders.has("x-request-id")) {
-    upstreamHeaders.set("x-request-id", crypto.randomUUID());
-  }
+  upstreamHeaders.set("x-request-id", requestId);
   if (token) {
     upstreamHeaders.set("authorization", `Bearer ${token.token}`);
   }
@@ -144,13 +151,13 @@ async function forwardToCore(
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
-      logger.error({ path: upstreamPath }, "core_proxy_timeout");
+      logger.error({ path: upstreamPath, request_id: requestId }, "core_proxy_timeout");
       return NextResponse.json({ detail: "Core request timed out." }, { status: 504 });
     }
     if (error instanceof DOMException && error.name === "AbortError") {
       return NextResponse.json({ detail: "Request aborted." }, { status: 499 });
     }
-    logger.error({ path: upstreamPath, error }, "core_proxy_failed");
+    logger.error({ path: upstreamPath, request_id: requestId, error }, "core_proxy_failed");
     return NextResponse.json({ detail: "Core service is unavailable." }, { status: 502 });
   }
 

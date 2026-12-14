@@ -34,7 +34,7 @@ from repody_common.contracts import (
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
-from repody_common.observability import setup_observability
+from repody_common.observability import bind_log_context, setup_observability
 from repody_common.storage import StorageUnavailableError
 from repody_core.app.approvals import resolve_pipeline_approval
 from repody_core.app.fraud_stage import restore_fraud_evidence
@@ -242,9 +242,18 @@ async def _redispatch(
 
 
 async def read_pipeline_approval(
-    input: PipelineApprovalRequest, _ctx: Context
+    input: PipelineApprovalRequest, ctx: Context
 ) -> PipelineApprovalState:
-    with _fail_fast_on_permanent_errors():
+    with (
+        bind_log_context(
+            pipeline_id=input.checkpoint_pipeline_id,
+            case_id=input.case_id,
+            account_id=input.account_id,
+            approval_id=input.approval_id,
+            workflow_run_id=getattr(ctx, "workflow_run_id", None),
+        ),
+        _fail_fast_on_permanent_errors(),
+    ):
         async with db.account_session(input.account_id) as session:
             state = await resolve_pipeline_approval(SqlCoreStore(session), input)
         check_task_payload(state)
@@ -252,34 +261,46 @@ async def read_pipeline_approval(
 
 
 async def record_pipeline_status(
-    input: PipelineStatusUpdate, _ctx: Context
+    input: PipelineStatusUpdate, ctx: Context
 ) -> PipelineStatusReceipt:
-    async with db.account_session(input.account_id) as session:
-        try:
-            await SqlCoreStore(session).set_pipeline_status(
-                input.pipeline_id,
-                input.status,
-                hatchet_run_id=input.hatchet_run_id,
-                error=input.error,
-                latest_approval_id=input.latest_approval_id,
-            )
-        except ConflictError as exc:
-            log.info(
-                "pipeline_status_conflict",
-                pipeline_id=input.pipeline_id,
-                attempted=input.status,
-                detail=exc.detail,
-            )
-            return PipelineStatusReceipt(accepted=False)
-        except NotFoundError as exc:
-            raise NonRetryableError(str(exc)) from exc
-        return PipelineStatusReceipt()
+    with bind_log_context(
+        pipeline_id=input.pipeline_id,
+        account_id=input.account_id,
+        workflow_run_id=getattr(ctx, "workflow_run_id", None),
+    ):
+        async with db.account_session(input.account_id) as session:
+            try:
+                await SqlCoreStore(session).set_pipeline_status(
+                    input.pipeline_id,
+                    input.status,
+                    hatchet_run_id=input.hatchet_run_id,
+                    error=input.error,
+                    latest_approval_id=input.latest_approval_id,
+                )
+            except ConflictError as exc:
+                log.info(
+                    "pipeline_status_conflict",
+                    pipeline_id=input.pipeline_id,
+                    attempted=input.status,
+                    detail=exc.detail,
+                )
+                return PipelineStatusReceipt(accepted=False)
+            except NotFoundError as exc:
+                raise NonRetryableError(str(exc)) from exc
+            return PipelineStatusReceipt()
 
 
 async def begin_extraction_credit(
-    input: ExtractionCreditStart, _ctx: Context
+    input: ExtractionCreditStart, ctx: Context
 ) -> PipelineStatusReceipt:
-    with _fail_fast_on_permanent_errors():
+    with (
+        bind_log_context(
+            pipeline_id=input.pipeline_id,
+            account_id=input.account_id,
+            workflow_run_id=getattr(ctx, "workflow_run_id", None),
+        ),
+        _fail_fast_on_permanent_errors(),
+    ):
         async with db.account_session(input.account_id) as session:
             accepted = await SqlCoreStore(session).begin_credit_stage(
                 input.pipeline_id, input.stage_index
@@ -287,8 +308,16 @@ async def begin_extraction_credit(
     return PipelineStatusReceipt(accepted=accepted)
 
 
-async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Context) -> None:
-    with _fail_fast_on_permanent_errors():
+async def record_pipeline_stage_result(input: PipelineStageRecord, ctx: Context) -> None:
+    with (
+        bind_log_context(
+            pipeline_id=input.pipeline_id,
+            case_id=input.case_id,
+            account_id=input.account_id,
+            workflow_run_id=getattr(ctx, "workflow_run_id", None),
+        ),
+        _fail_fast_on_permanent_errors(),
+    ):
         record = (
             await restore_fraud_evidence(input, get_case_storage()) if input.fraud_files else input
         )
@@ -297,10 +326,18 @@ async def record_pipeline_stage_result(input: PipelineStageRecord, _ctx: Context
 
 
 async def finalize_idp_stage_task(
-    input: FinalizeIdpStageInput, _ctx: Context
+    input: FinalizeIdpStageInput, ctx: Context
 ) -> FinalizeIdpStageOutput:
     """Read the IDP reports, apply the rules, and record the stage (a child of the pipeline)."""
-    with _fail_fast_on_permanent_errors():
+    with (
+        bind_log_context(
+            pipeline_id=input.pipeline_id,
+            case_id=input.case_id,
+            account_id=input.account_id,
+            workflow_run_id=getattr(ctx, "workflow_run_id", None),
+        ),
+        _fail_fast_on_permanent_errors(),
+    ):
         async with db.account_session(input.account_id) as session:
             existing = await SqlCoreStore(session).pipelines.get_idp_handoff(input)
         if existing is not None:
@@ -643,56 +680,68 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
                 "pipeline_run_id": pipeline_id,
                 "status": "already_terminal",
             }
-        try:
-            result = await execute_pipeline_stages(
-                input,
-                invoker=agents,
-                wait_for_approval=wait_for_approval,
-                record_stage=save_stage,
-                begin_extraction=begin_extraction,
-                finalize_idp_stage=finalize_idp_stage,
-            )
-        except Exception as exc:
-            # Errors reach Bugsink only at error level. An expected outcome (refused documents, a
-            # 4xx domain error, a passed deadline) stays a warning. Hatchet reports a retryable
-            # failure itself after its last retry, but logs a non-retryable one at info only, so
-            # an unexpected permanent failure is reported here.
-            permanent = _is_permanent_error(exc)
-            report = log.error if permanent and not _is_expected_failure(exc) else log.warning
-            report("pipeline_failed", pipeline_id=pipeline_id, exc_info=exc)
-            await set_status("failed", error=client_error(exc))
-            if permanent:
-                raise NonRetryableError(str(exc)) from exc
-            raise
-        if result["status"] == "cancelled":
+        with bind_log_context(
+            pipeline_id=pipeline_id,
+            case_id=input.case.case_id,
+            account_id=account_id,
+            workflow_run_id=getattr(ctx, "workflow_run_id", None),
+        ):
+            try:
+                result = await execute_pipeline_stages(
+                    input,
+                    invoker=agents,
+                    wait_for_approval=wait_for_approval,
+                    record_stage=save_stage,
+                    begin_extraction=begin_extraction,
+                    finalize_idp_stage=finalize_idp_stage,
+                )
+            except Exception as exc:
+                # Errors reach Bugsink only at error level. An expected outcome (refused documents,
+                # a 4xx domain error, a passed deadline) stays a warning. Hatchet reports a
+                # retryable failure itself after its last retry, but logs a non-retryable one at
+                # info only, so an unexpected permanent failure is reported here.
+                permanent = _is_permanent_error(exc)
+                report = log.error if permanent and not _is_expected_failure(exc) else log.warning
+                report("pipeline_failed", pipeline_id=pipeline_id, exc_info=exc)
+                await set_status("failed", error=client_error(exc))
+                if permanent:
+                    raise NonRetryableError(str(exc)) from exc
+                raise
+            if result["status"] == "cancelled":
+                return result
+            status: PipelineStatus
+            error_msg: str | None = None
+            if result["status"] == "completed":
+                status = "done"
+            elif result["status"] == "rejected":
+                status = "rejected"
+            else:
+                status = "failed"
+                error_msg = f"Pipeline ended with status: {result['status']}."
+            await set_status(status, error=error_msg)
             return result
-        status: PipelineStatus
-        error_msg: str | None = None
-        if result["status"] == "completed":
-            status = "done"
-        elif result["status"] == "rejected":
-            status = "rejected"
-        else:
-            status = "failed"
-            error_msg = f"Pipeline ended with status: {result['status']}."
-        await set_status(status, error=error_msg)
-        return result
 
     @pipeline.on_failure_task(retries=2, execution_timeout=_DB_HELPER_TIMEOUT)
     async def on_pipeline_failure(input: PipelineTaskInput, ctx: Context) -> None:
-        async with db.account_session(input.case.account_id) as session:
-            try:
-                await SqlCoreStore(session).set_pipeline_status(
-                    input.pipeline_run_id,
-                    "failed",
-                    hatchet_run_id=ctx.workflow_run_id,
-                    error="Pipeline execution terminated unexpectedly.",
-                )
-            except ConflictError:
-                log.info(
-                    "pipeline_failure_hook_already_terminal",
-                    pipeline_id=input.pipeline_run_id,
-                )
+        with bind_log_context(
+            pipeline_id=input.pipeline_run_id,
+            case_id=input.case.case_id,
+            account_id=input.case.account_id,
+            workflow_run_id=getattr(ctx, "workflow_run_id", None),
+        ):
+            async with db.account_session(input.case.account_id) as session:
+                try:
+                    await SqlCoreStore(session).set_pipeline_status(
+                        input.pipeline_run_id,
+                        "failed",
+                        hatchet_run_id=ctx.workflow_run_id,
+                        error="Pipeline execution terminated unexpectedly.",
+                    )
+                except ConflictError:
+                    log.info(
+                        "pipeline_failure_hook_already_terminal",
+                        pipeline_id=input.pipeline_run_id,
+                    )
 
     return [
         pipeline,

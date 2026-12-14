@@ -17,7 +17,7 @@ export default function RouteError({
 }) {
   const t = useTranslations("error");
   useEffect(() => {
-    reportClientError(error);
+    reportClientError(error, error.digest ? { digest: error.digest } : undefined);
   }, [error]);
   return (
     <div className="mx-auto flex max-w-md flex-col gap-4 px-6 py-20">

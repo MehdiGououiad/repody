@@ -18,7 +18,7 @@ from repody_common.contracts import (
     FraudInspectFileOutput,
 )
 from repody_common.fairness import per_account_concurrency
-from repody_common.observability import setup_observability
+from repody_common.observability import bind_log_context, setup_observability
 from repody_common.storage import (
     ObjectAccessDeniedError,
     ObjectBucketNotAllowedError,
@@ -65,19 +65,24 @@ def build_inspect_file_workflow(
         ),
     )
     async def inspect_file_task(
-        input: FraudInspectFileInput, _ctx: Context
+        input: FraudInspectFileInput, ctx: Context
     ) -> FraudInspectFileOutput:
-        try:
-            return await _service().inspect(input)
-        except (
-            ValidationError,
-            ObjectNotFoundError,
-            ObjectAccessDeniedError,
-            ObjectTooLargeError,
-            ObjectBucketNotAllowedError,
-        ) as exc:
-            detail = exc.detail if isinstance(exc, ValidationError) else str(exc)
-            raise NonRetryableError(detail) from exc
+        with bind_log_context(
+            account_id=input.account_id,
+            artifact_id=input.source.artifact_id,
+            workflow_run_id=getattr(ctx, "workflow_run_id", None),
+        ):
+            try:
+                return await _service().inspect(input)
+            except (
+                ValidationError,
+                ObjectNotFoundError,
+                ObjectAccessDeniedError,
+                ObjectTooLargeError,
+                ObjectBucketNotAllowedError,
+            ) as exc:
+                detail = exc.detail if isinstance(exc, ValidationError) else str(exc)
+                raise NonRetryableError(detail) from exc
 
     return inspect_file_task
 

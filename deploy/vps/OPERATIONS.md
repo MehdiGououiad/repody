@@ -236,20 +236,26 @@ and the system's stay out), Loki keeps them 30 days, and Grafana shows them at `
 Cloudflare Access. In Grafana, **Drilldown → Logs** or **Explore** with the Loki source:
 
 ```logql
-{service="core-api"} | json                                           # Core Spine API
+{service="core-api"} | json                                              # Core Spine API
 {service=~"core-api|core-worker|idp-worker|fraud-worker", level="error"} # Python service errors
-{service="idp-worker"} |= "Traceback"                                 # a word
-{service=~"core-api|core-worker"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"
+{service="idp-worker"} |= "Traceback"                                    # a word
+{service=~"core-api|core-worker|idp-worker|fraud-worker|web"} | pipeline_id="<id>" # follow a run
+{service=~"core-api|web"} | request_id="<id>"                            # follow a request
 ```
 
-Each line has the labels `service` (compose service), `container`, `environment` and, for the
-API and worker's JSON, `level`. OpenTelemetry SDK tracing is disabled on the VPS (`OTEL_SDK_DISABLED=true`).
+Each line has the labels `service` (compose service), `container`, `environment`, and a canonical
+`level` (`debug`, `info`, `warning`, `error`, `critical`) normalized across both JSON services and
+infrastructure containers (`postgres`, `keycloak`, `hatchet-lite`, `seaweedfs`, `cloudflared`,
+`bugsink`, `loki`, `grafana`). High-cardinality correlation fields (`request_id`, `pipeline_id`,
+`case_id`, `account_id`, `artifact_id`, `approval_id`, `workflow_run_id`, `logger`, `trace_id`)
+are attached as Loki 3.x structured metadata. OpenTelemetry SDK tracing is disabled on the VPS
+(`OTEL_SDK_DISABLED=true`).
 
 Grafana also provisions three alert rules from `compose.yaml`: **No good backup in 26 hours** (set
-`BACKUP_ALERT_PAUSED=true` in `.env` on stacks without off-site backups, such as staging) and
-**Error-level log lines** (any `error` or `critical` line in the last 5 minutes), and **A Postgres
-process was killed** (Postgres's own "was terminated by signal" line, for example the kernel's OOM
-killer: Postgres then restarts every session). All three notify
+`BACKUP_ALERT_PAUSED=true` in `.env` on stacks without off-site backups, such as staging),
+**Error-level log lines** (any `error` or `critical` line from any service except Postgres in the
+last 5 minutes), and **A Postgres process crashed or was killed** (Postgres `was terminated by
+signal` or `PANIC:` lines, so routine handled constraint errors don't false-alert). All three notify
 Grafana's default contact point (**Alerting → Contact points**).
 
 Setting it up: [SETUP.md, step 10](SETUP.md#10-logs-once-per-stack).
