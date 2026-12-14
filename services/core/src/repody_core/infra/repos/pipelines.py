@@ -82,6 +82,29 @@ def _request_cancellation(run: PipelineRun, run_id: str) -> None:
         run.hatchet_check_at = datetime.now(UTC)
 
 
+def _parse_inspected_at(out: dict[str, Any], fallback: datetime) -> datetime:
+    raw = out.get("inspected_at")
+    if isinstance(raw, str):
+        try:
+            return datetime.fromisoformat(raw)
+        except ValueError:
+            return fallback
+    return fallback
+
+
+def _reuse_fields(out: dict[str, Any], fallback: datetime) -> dict[str, Any]:
+    raw_idx = out.get("reused_from_stage_index")
+    raw_kind = out.get("reused_from_stage_kind")
+    return {
+        "inspected_at": _parse_inspected_at(out, fallback),
+        "reused_inspection": bool(out.get("reused_inspection", False)),
+        "reused_from_stage_index": raw_idx
+        if isinstance(raw_idx, int) and not isinstance(raw_idx, bool)
+        else None,
+        "reused_from_stage_kind": raw_kind if isinstance(raw_kind, str) else None,
+    }
+
+
 def _stage_row_to_fraud_summary(row: PipelineStageResult) -> FraudAnalysisSummary:
     out = row.output or {}
     findings = out.get("findings") or []
@@ -102,6 +125,7 @@ def _stage_row_to_fraud_summary(row: PipelineStageResult) -> FraudAnalysisSummar
         policy_version=out.get("policy_version"),
         decision_band=out.get("decision_band"),
         score_breakdown=out.get("score_breakdown"),
+        **_reuse_fields(out, row.created_at),
     )
 
 
@@ -126,6 +150,7 @@ def _stage_row_to_fraud_detail(row: PipelineStageResult) -> FraudAnalysisDetail:
         policy_version=out.get("policy_version"),
         decision_band=out.get("decision_band"),
         score_breakdown=out.get("score_breakdown"),
+        **_reuse_fields(out, row.created_at),
         created_at=row.created_at,
     )
 
@@ -521,6 +546,18 @@ class PipelinesRepo:
             )
         )
 
+    async def _resolve_fraud_inspected_at(
+        self, pipeline_id: str, output: dict[str, Any], now: datetime
+    ) -> str:
+        reused_idx = output.get("reused_from_stage_index")
+        if isinstance(reused_idx, int) and not isinstance(reused_idx, bool):
+            origin = await self._stage_receipt(pipeline_id, reused_idx)
+            if origin is not None:
+                origin_ts = (origin.output or {}).get("inspected_at")
+                return origin_ts if isinstance(origin_ts, str) else origin.created_at.isoformat()
+        existing_ts = output.get("inspected_at")
+        return existing_ts if isinstance(existing_ts, str) else now.isoformat()
+
     @staticmethod
     def _idp_handoff(row: PipelineStageResult, kind: str) -> FinalizeIdpStageOutput:
         if row.stage_kind != kind or row.idp_handoff is None:
@@ -556,6 +593,11 @@ class PipelinesRepo:
             # Serialize artifact positions across independent runs of one case.
             await self._session.get(Case, run.case_id, with_for_update={"key_share": True})
         now = datetime.now(UTC)
+        stage_output = dict(record.output)
+        if record.stage_kind in _FRAUD_STAGE_KINDS:
+            stage_output["inspected_at"] = await self._resolve_fraud_inspected_at(
+                record.pipeline_id, stage_output, now
+            )
         row = PipelineStageResult(
             id=new_id("stg"),
             pipeline_run_id=record.pipeline_id,
@@ -568,7 +610,7 @@ class PipelinesRepo:
             risk_score=record.risk_score,
             severity=record.severity,
             requires_four_eyes=record.requires_four_eyes,
-            output=record.output,
+            output=stage_output,
             idp_handoff=summary.model_dump(mode="json") if summary else None,
             created_at=now,
         )

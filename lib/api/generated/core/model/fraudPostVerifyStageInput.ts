@@ -6,7 +6,7 @@
  */
 
 /**
- * Run post-extraction Fraud Shield logic and visual localization.
+ * Reuse or run Fraud Shield file inspection after extraction; does not verify extracted fields against the file.
  */
 export interface FraudPostVerifyStageInput {
   kind?: 'fraud_post_verify';

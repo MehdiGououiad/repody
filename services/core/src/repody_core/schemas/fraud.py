@@ -43,6 +43,10 @@ class FraudAnalysisSummary(ApiModel):
     policy_version: str | None = None
     decision_band: str | None = None
     score_breakdown: dict[str, Any] | None = None
+    inspected_at: datetime | None = None
+    reused_inspection: bool = False
+    reused_from_stage_index: int | None = None
+    reused_from_stage_kind: str | None = None
 
 
 class FraudAnalysisListResponse(ApiModel):
@@ -73,4 +77,8 @@ class FraudAnalysisDetail(ApiModel):
     policy_version: str | None = None
     decision_band: str | None = None
     score_breakdown: dict[str, Any] | None = None
+    inspected_at: datetime | None = None
+    reused_inspection: bool = False
+    reused_from_stage_index: int | None = None
+    reused_from_stage_kind: str | None = None
     created_at: datetime

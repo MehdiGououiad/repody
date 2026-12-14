@@ -89,7 +89,7 @@ class FraudPreCheckStage(ApiModel):
 
 
 class FraudPostVerifyStage(ApiModel):
-    """Run post-extraction Fraud Shield logic and visual localization."""
+    """Reuse or run Fraud Shield file inspection after extraction; does not verify extracted fields against the file."""
 
     kind: Literal["fraud_post_verify"] = "fraud_post_verify"
     document_type: str = Field(default="generic", max_length=80)

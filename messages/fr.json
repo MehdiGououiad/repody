@@ -772,6 +772,9 @@
     "resizePanels": "Redimensionner la visionneuse forensique et le panneau des anomalies",
     "riskScore": "Score de risque forensique",
     "fourEyesRequired": "Revue Quatre-Yeux requise",
+    "inspectedAt": "Inspecté le {time}",
+    "reusedInspectionBadge": "Inspection réutilisée",
+    "reusedInspectionNotice": "Inspection du fichier source réutilisée depuis une étape précédente. Les valeurs extraites ou modifiées n'ont pas été revérifiées par rapport au document.",
     "escalateToCases": "Escalader vers Pipelines & Approbations",
     "viewLinkedCase": "Ouvrir le dossier lié",
     "noFindings": "Aucun indicateur de falsification ou d'anomalie détecté.",
@@ -781,7 +784,7 @@
     "mode": {
       "standalone": "Autonome",
       "pre_check": "Pré-contrôle",
-      "post_verify": "Post-vérification"
+      "post_verify": "Inspection post-étape"
     },
     "severity": {
       "clean": "Sain",
@@ -869,9 +872,8 @@
     "activeStagesCount": "{count, plural, =0 {0 active} one {1 active} other {# actives}}",
     "noStagesSelected": "Sans étape sélectionnée, le dossier est créé avec les informations saisies.",
     "moduleUnlicensed": "Non inclus",
-    "stageFraudPre": "Pré-contrôle Fraude",
+    "stageFraudPre": "Inspection Fraude",
     "stageIdp": "Extraction & Validation IDP",
-    "stageFraudPost": "Post-vérification Fraude",
     "stageFourEyes": "Porte d'approbation Quatre-Yeux",
     "launchCase": "Lancer le pipeline",
     "launching": "Lancement…",

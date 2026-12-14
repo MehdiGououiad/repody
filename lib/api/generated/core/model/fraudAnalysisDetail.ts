@@ -34,5 +34,9 @@ export interface FraudAnalysisDetail {
   policy_version: string | null;
   decision_band: string | null;
   score_breakdown: FraudAnalysisDetailScoreBreakdown;
+  inspected_at: string | null;
+  reused_inspection: boolean;
+  reused_from_stage_index: number | null;
+  reused_from_stage_kind: string | null;
   created_at: string;
 }

@@ -63,6 +63,11 @@ function AnalysisRow({ item, index }: { item: FraudAnalysisSummary; index: numbe
         <span className="flex min-w-0 flex-col gap-0.5 md:flex-row md:items-baseline md:gap-2">
           <span className="truncate font-medium text-ink">{title}</span>
           <span className="shrink-0 font-mono text-xs text-ink-3">{shortAnalysisId(item.id)}</span>
+          {item.reused_inspection ? (
+            <span className="inline-flex h-4 w-fit shrink-0 items-center rounded bg-warn-wash px-1.5 text-2xs font-medium text-warn-ink">
+              {t("reusedInspectionBadge")}
+            </span>
+          ) : null}
         </span>
 
         <span className="hidden md:block">
@@ -102,7 +107,7 @@ function AnalysisRow({ item, index }: { item: FraudAnalysisSummary; index: numbe
         </span>
 
         <span className="text-end text-xs tabular-nums text-ink-3">
-          <RelativeTime value={item.created_at} />
+          <RelativeTime value={item.inspected_at ?? item.created_at} />
         </span>
       </Link>
     </motion.li>
@@ -336,7 +341,11 @@ export function FraudWorkspace() {
               </div>
               <ul className="divide-y divide-line">
                 {visibleItems.map((item, idx) => (
-                  <AnalysisRow key={item.id} item={item} index={idx} />
+                  <AnalysisRow
+                    key={`${item.id}-${item.mode}-${item.created_at}`}
+                    item={item}
+                    index={idx}
+                  />
                 ))}
               </ul>
             </div>

@@ -6928,6 +6928,45 @@
             ],
             "title": "Score Breakdown"
           },
+          "inspected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inspected At"
+          },
+          "reused_inspection": {
+            "type": "boolean",
+            "title": "Reused Inspection",
+            "default": false
+          },
+          "reused_from_stage_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused From Stage Index"
+          },
+          "reused_from_stage_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused From Stage Kind"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6952,6 +6991,10 @@
           "policy_version",
           "decision_band",
           "score_breakdown",
+          "inspected_at",
+          "reused_inspection",
+          "reused_from_stage_index",
+          "reused_from_stage_kind",
           "created_at"
         ],
         "title": "FraudAnalysisDetail",
@@ -7109,6 +7152,45 @@
               }
             ],
             "title": "Score Breakdown"
+          },
+          "inspected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inspected At"
+          },
+          "reused_inspection": {
+            "type": "boolean",
+            "title": "Reused Inspection",
+            "default": false
+          },
+          "reused_from_stage_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused From Stage Index"
+          },
+          "reused_from_stage_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused From Stage Kind"
           }
         },
         "type": "object",
@@ -7127,7 +7209,11 @@
           "document_type",
           "policy_version",
           "decision_band",
-          "score_breakdown"
+          "score_breakdown",
+          "inspected_at",
+          "reused_inspection",
+          "reused_from_stage_index",
+          "reused_from_stage_kind"
         ],
         "title": "FraudAnalysisSummary",
         "description": "Lightweight Fraud Shield report row for paginated history views."
@@ -7293,7 +7379,7 @@
         },
         "type": "object",
         "title": "FraudPostVerifyStage",
-        "description": "Run post-extraction Fraud Shield logic and visual localization."
+        "description": "Reuse or run Fraud Shield file inspection after extraction; does not verify extracted fields against the file."
       },
       "FraudPostVerifyStage-Output": {
         "properties": {
@@ -7316,7 +7402,7 @@
           "document_type"
         ],
         "title": "FraudPostVerifyStage",
-        "description": "Run post-extraction Fraud Shield logic and visual localization."
+        "description": "Reuse or run Fraud Shield file inspection after extraction; does not verify extracted fields against the file."
       },
       "FraudPreCheckStage-Input": {
         "properties": {

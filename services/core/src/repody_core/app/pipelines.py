@@ -363,7 +363,7 @@ async def execute_pipeline_stages(
     artifacts = [artifact for artifact in case.artifacts if artifact.kind == "source_document"]
     idp_report_ids: list[str] = []
     latest_analysis_id: str | None = None
-    inspected_files: list[FraudInspectFileOutput] | None = None
+    inspected_by_type: dict[str, tuple[list[FraudInspectFileOutput], int, str]] = {}
     reviewed_analyses: set[str] = set()
 
     def finish(status: str) -> dict[str, Any]:
@@ -406,18 +406,26 @@ async def execute_pipeline_stages(
         gate: FourEyesGateStage | None = None
         stage_id = f"{pipeline_id}:{position}"
         if isinstance(stage, (FraudPreCheckStage, FraudPostVerifyStage, FraudScanStage)):
-            # All fraud stages in a run inspect the same immutable case sources.
-            if inspected_files is None:
-                inspected_files = await inspect_sources(
+            # Reuse an earlier source inspection in this run only when the document type matches.
+            doc_type_key = stage.document_type.strip().lower() or "generic"
+            cached = inspected_by_type.get(doc_type_key)
+            reused_from: tuple[int, str] | None = None
+            if cached is None:
+                ordered = await inspect_sources(
                     artifacts, case.account_id, stage.document_type, invoker, stage_id=stage_id
                 )
+                inspected_by_type[doc_type_key] = (ordered, position, stage.kind)
+            else:
+                ordered, source_index, source_kind = cached
+                reused_from = (source_index, source_kind)
             record = fraud_stage_record(
                 case=case,
                 artifacts=artifacts,
                 stage=stage,
                 pipeline_id=pipeline_id,
                 stage_index=position,
-                ordered=inspected_files,
+                ordered=ordered,
+                reused_from=reused_from,
             )
             await record_stage(record)
             latest_analysis_id = record.analysis_id

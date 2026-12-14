@@ -37,11 +37,12 @@ from repody_core.app.pipelines import (
     check_task_payload,
     execute_pipeline_stages,
 )
-from repody_core.app.ports import CaseArtifactStorage, StageInvoker
+from repody_core.app.ports import CaseArtifactStorage, CoreStore, StageInvoker
 from repody_core.domain.errors import CoreError, DocumentsRefusedError, IncompleteExtractionError
 from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.queue import APPROVAL_DECIDED_EVENT, HatchetStageInvoker, _run_each
 from repody_core.main import create_app
+from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
     FinalizeIdpStageOutput,
@@ -443,6 +444,175 @@ async def test_execute_pipeline_chains_stages_and_caches_fraud_inspection(
     # Fraud inspection ran once in pre-check and was cached for post-verify on the same file.
     assert invoker.calls == ["fraud_inspect", "idp_documents"]
     assert waits == ["pipe-2:review:3"]
+    assert records[0].output["reused_inspection"] is False
+    assert "reused_from_stage_index" not in records[0].output
+    assert records[2].output["reused_inspection"] is True
+    assert records[2].output["reused_from_stage_index"] == 0
+    assert records[2].output["reused_from_stage_kind"] == "fraud_pre_check"
+
+
+async def test_fraud_inspection_reruns_for_different_document_type() -> None:
+    invoker = _FakeStageInvoker()
+    records: list[PipelineStageRecord] = []
+
+    async def no_review(_request: PipelineApprovalRequest) -> PipelineApprovalState:
+        raise AssertionError("no review expected")
+
+    result = await _run_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-doc-types",
+            case=CaseRef(case_id="case-doc-types", artifacts=[_SOURCE]),
+            stages=[
+                FraudPreCheckStage(document_type="invoice"),
+                FraudPostVerifyStage(document_type="payslip"),
+            ],
+        ),
+        invoker=invoker,
+        wait_for_approval=no_review,
+        records=records,
+    )
+    assert result["status"] == "completed"
+    assert invoker.calls == ["fraud_inspect", "fraud_inspect"]
+    assert [batch[0].document_type for batch in invoker.inspect_inputs] == ["invoice", "payslip"]
+    assert records[0].analysis_id != records[1].analysis_id
+    assert records[0].output["reused_inspection"] is False
+    assert records[1].output["reused_inspection"] is False
+    assert "reused_from_stage_index" not in records[1].output
+
+
+async def test_fraud_reuse_after_edited_extracted_values_is_explicit(
+    core_storage: CaseArtifactStorage,
+) -> None:
+    invoker = _FakeStageInvoker(extraction=await _stored_extraction(core_storage))
+    records: list[PipelineStageRecord] = []
+    seen_payloads: list[dict[str, Any]] = []
+
+    async def approve_with_override(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        assert request.initial_payload is not None
+        seen_payloads.append(dict(request.initial_payload))
+        if len(seen_payloads) == 1:
+            assert request.initial_payload["extracted_data"] == {"invoice_1": {"total": 100}}
+            return PipelineApprovalState(
+                status="approved",
+                payload_snapshot={
+                    **request.initial_payload,
+                    "extracted_data": {"invoice_1": {"total": 999}},
+                },
+            )
+        return PipelineApprovalState(status="approved")
+
+    result = await _run_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-edited",
+            case=CaseRef(case_id="case-edited", artifacts=[_SOURCE]),
+            stages=[
+                FraudPreCheckStage(),
+                _EXTRACTION_STAGE,
+                FourEyesGateStage(),
+                FraudPostVerifyStage(),
+                FourEyesGateStage(),
+            ],
+        ),
+        invoker=invoker,
+        wait_for_approval=approve_with_override,
+        storage=core_storage,
+        records=records,
+    )
+    assert result["status"] == "completed"
+    assert invoker.calls == ["fraud_inspect", "idp_documents"]
+    assert records[0].output["reused_inspection"] is False
+    assert records[2].stage_kind == "fraud_post_verify"
+    assert records[2].output["reused_inspection"] is True
+    assert records[2].output["reused_from_stage_index"] == 0
+    assert records[2].output["reused_from_stage_kind"] == "fraud_pre_check"
+    assert seen_payloads[1]["extracted_data"] == {"invoice_1": {"total": 999}}
+    assert seen_payloads[1]["fraud_analysis_id"] == records[2].analysis_id
+
+
+async def test_reused_fraud_stage_preserves_original_inspected_at_in_store(
+    core_store: CoreStore,
+) -> None:
+    case = await core_store.create_case(
+        case_id="case-reuse-1",
+        actor_sub="alice",
+        request=CreateCaseRequest(
+            account_id="acc-reuse",
+            external_ref="CASE-REUSE",
+            input_payload={},
+            artifacts=[],
+        ),
+    )
+    task_input = PipelineTaskInput(
+        pipeline_run_id="pipe-reuse-1",
+        case=CaseRef(case_id=case.id, account_id="acc-reuse", artifacts=[]),
+        stages=[FraudPreCheckStage(), FraudPostVerifyStage()],
+    )
+    run = await core_store.create_pipeline_run(
+        pipeline_id="pipe-reuse-1",
+        case_id=case.id,
+        account_id="acc-reuse",
+        stages=[{"kind": "fraud_pre_check"}, {"kind": "fraud_post_verify"}],
+        actor_sub="alice",
+        dispatch_input=task_input,
+    )
+    await core_store.record_stage_result(
+        PipelineStageRecord(
+            pipeline_id=run.id,
+            case_id=case.id,
+            account_id="acc-reuse",
+            stage_index=0,
+            stage_kind="fraud_pre_check",
+            analysis_id="frd-pre-0",
+            risk_score=10,
+            severity="clean",
+            requires_four_eyes=False,
+            output={
+                "analysis_id": "frd-pre-0",
+                "document_type": "generic",
+                "source_filenames": ["invoice.pdf"],
+                "reused_inspection": False,
+            },
+        )
+    )
+    await core_store.record_stage_result(
+        PipelineStageRecord(
+            pipeline_id=run.id,
+            case_id=case.id,
+            account_id="acc-reuse",
+            stage_index=1,
+            stage_kind="fraud_post_verify",
+            analysis_id="frd-post-1",
+            risk_score=10,
+            severity="clean",
+            requires_four_eyes=False,
+            output={
+                "analysis_id": "frd-post-1",
+                "document_type": "generic",
+                "source_filenames": ["invoice.pdf"],
+                "reused_inspection": True,
+                "reused_from_stage_index": 0,
+                "reused_from_stage_kind": "fraud_pre_check",
+            },
+        )
+    )
+
+    first = await core_store.get_fraud_analysis("frd-pre-0", account="acc-reuse")
+    reused = await core_store.get_fraud_analysis("frd-post-1", account="acc-reuse")
+    assert first is not None
+    assert reused is not None
+    assert first.inspected_at is not None
+    assert first.reused_inspection is False
+    assert first.reused_from_stage_index is None
+    assert reused.reused_inspection is True
+    assert reused.reused_from_stage_index == 0
+    assert reused.reused_from_stage_kind == "fraud_pre_check"
+    assert reused.inspected_at == first.inspected_at
+
+    listed = await core_store.list_fraud_analyses(account="acc-reuse")
+    by_id = {item.id: item for item in listed.items}
+    assert by_id["frd-pre-0"].reused_inspection is False
+    assert by_id["frd-post-1"].reused_inspection is True
+    assert by_id["frd-post-1"].inspected_at == first.inspected_at
 
 
 @pytest.mark.parametrize("status", ["rejected", "returned_to_maker", "timed_out", "invalid"])

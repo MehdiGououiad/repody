@@ -89,10 +89,17 @@ async def inspect_sources(
 
 
 def _fraud_analysis_id(
-    account_id: str | None, policy_version: str, artifacts: list[ArtifactRef]
+    account_id: str | None,
+    policy_version: str,
+    artifacts: list[ArtifactRef],
+    document_type: str = "generic",
 ) -> str:
     files = sorted(f"{ref.artifact_id}:{ref.sha256.lower()}" for ref in artifacts)
-    key = "\n".join([policy_version, account_id or "", *files])
+    normalized_type = document_type.strip().lower() or "generic"
+    parts = [policy_version, account_id or "", *files]
+    if normalized_type != "generic":
+        parts.append(f"type:{normalized_type}")
+    key = "\n".join(parts)
     return "frd_" + hashlib.sha256(key.encode()).hexdigest()[:40]
 
 
@@ -104,10 +111,13 @@ def fraud_stage_record(
     pipeline_id: str,
     stage_index: int,
     ordered: list[FraudInspectFileOutput],
+    reused_from: tuple[int, str] | None = None,
 ) -> PipelineStageRecord:
     policy_version = ordered[0].policy_version
     resolved_doc_type = ordered[0].document_type
-    analysis_id = _fraud_analysis_id(case.account_id, policy_version, artifacts)
+    analysis_id = _fraud_analysis_id(
+        case.account_id, policy_version, artifacts, document_type=stage.document_type
+    )
 
     findings: list[FraudFinding] = []
     previews: list[ArtifactRef] = []
@@ -151,7 +161,11 @@ def fraud_stage_record(
         "source_filenames": [ref.storage_key.rsplit("/", 1)[-1] for ref in artifacts],
         "findings": [f.model_dump(mode="json") for f in findings],
         "generated_artifacts": [p.model_dump(mode="json") for p in previews],
+        "reused_inspection": reused_from is not None,
     }
+    if reused_from is not None:
+        output["reused_from_stage_index"] = reused_from[0]
+        output["reused_from_stage_kind"] = reused_from[1]
     return PipelineStageRecord(
         pipeline_id=pipeline_id,
         case_id=case.case_id,
