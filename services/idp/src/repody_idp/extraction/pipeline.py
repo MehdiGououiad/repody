@@ -213,12 +213,13 @@ async def _checked(
         )
 
     text = _PrintedText()
+    confirmed: dict[str, ValueCheck] = {}
     try:
         async with asyncio.timeout(wait_seconds):
             text = await reading
             found = await check(text)
-            missed = any(value.status != "confirmed" for value in found.values())
-            if not (missed and text.pages_left_to_ocr):
+            confirmed = {key: one for key, one in found.items() if one.status == "confirmed"}
+            if len(confirmed) == len(found) or not text.pages_left_to_ocr:
                 return found
             log.info("values_missing_from_pdf_text", pages_to_ocr=len(text.pages_left_to_ocr))
             more = await _in_pool(_OCR_POOL, partial(_ocr_pages, source, text.pages_left_to_ocr))
@@ -227,7 +228,7 @@ async def _checked(
         log.warning("printed_text_timed_out", wait_seconds=wait_seconds)
     except Exception:
         log.warning("printed_text_failed", exc_info=True)
-    return await check(text)
+    return await check(text) | confirmed
 
 
 async def extract(

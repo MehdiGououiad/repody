@@ -39,7 +39,7 @@ class IdpWorkerSettings(S3Settings):
     # at a time for the whole worker. Past these bounds the values are reported as not checked.
     ocr_threads: PositiveInt = 2
     ocr_max_pages: PositiveInt = 20
-    check_wait_seconds: PositiveFloat = 60.0  # after the model has answered
+    check_wait_seconds: PositiveFloat = 100.0  # after the model has answered
 
     # Hatchet worker
     worker_concurrency: PositiveInt = 4

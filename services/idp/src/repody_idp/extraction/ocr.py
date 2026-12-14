@@ -4,6 +4,7 @@ RapidOCR's defaults are this model on ONNX Runtime, with its files inside the wh
 downloaded at run time. It reads Latin script, not Arabic.
 """
 
+import os
 from functools import cache
 
 from PIL import Image
@@ -16,6 +17,10 @@ from repody_idp.settings import get_settings
 
 @cache
 def _engine() -> RapidOCR:
+    # ONNX Runtime's official builds send usage events to Microsoft unless this is set before it
+    # loads, which RapidOCR does on first use. Documents' processing must not report anywhere.
+    # https://github.com/microsoft/onnxruntime/blob/main/docs/Privacy.md#disabling-telemetry
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     threads = get_settings().ocr_threads
     return RapidOCR(
         params={

@@ -63,10 +63,6 @@ WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 COPY --chmod=755 services/idp/scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
 
-# ONNX Runtime's official builds send usage events to Microsoft unless this is set
-# (https://github.com/microsoft/onnxruntime/blob/main/docs/Privacy.md#disabling-telemetry).
-ENV ORT_DISABLE_TELEMETRY=1
-
 ENV HATCHET_CLIENT_WORKER_HEALTHCHECK_ENABLED=true
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=3 \

@@ -70,9 +70,9 @@ Stateless Hatchet worker (`pool=idp`: zero database credentials, zero HTTP API).
 | `IDP_INFERENCE_MODEL`               | `nuextract3-q8_0`                     | Served model id (`numind/NuExtract3` on Modal)                                                          |
 | `IDP_INFERENCE_TIMEOUT_SECONDS`     | `180`                                 | Per model call timeout (`600` on VPS); must fit within `IDP_RUN_TIMEOUT_MINUTES`                        |
 | `IDP_INFERENCE_CONCURRENCY`         | `2`                                   | Model calls in flight per worker process (`4` on VPS, matching Modal `MAX_INPUTS`)                      |
-| `IDP_OCR_THREADS`                   | `2`                                   | CPU threads for PP-OCRv6, which reads one page at a time per worker process                             |
+| `IDP_OCR_THREADS`                   | `2` (`3` on VPS)                      | CPU threads for PP-OCRv6, which reads one page at a time per worker process                             |
 | `IDP_OCR_MAX_PAGES`                 | `20`                                  | Pages of one document OCR may read for the check; above it, its values are `not_checked`                |
-| `IDP_CHECK_WAIT_SECONDS`            | `60`                                  | Time the check may still take after the model answered; with the call timeout, must fit the run timeout |
+| `IDP_CHECK_WAIT_SECONDS`            | `100`                                 | Time the check may still take after the model answered; with the call timeout, must fit the run timeout |
 | `IDP_INFERENCE_CONTEXT_TOKENS`      | `32768` local / `131072` VPS          | Model context length (`LLAMACPP_CONTEXT` locally, `131072` on Modal) for upfront token budget checks    |
 | `IDP_MAX_PAGES_PER_DOCUMENT`        | `99`                                  | Max pages sent per document (match vLLM `--limit-mm-per-prompt`)                                        |
 | `IDP_MAX_OUTPUT_TOKENS`             | `16384`                               | Max model completion tokens                                                                             |

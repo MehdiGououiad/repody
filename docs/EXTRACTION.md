@@ -90,8 +90,8 @@ A hidden text layer is never trusted: it can say something else than the page sh
 
 **OCR** (`extraction/ocr.py`). [RapidOCR](https://github.com/RapidAI/RapidOCR) runs PP-OCRv6 small on
 ONNX Runtime with the model files inside the image. One page is read at a time per worker, while the
-model works. It does not read Arabic script or Eastern Arabic digits. The image turns ONNX Runtime's
-telemetry off (`ORT_DISABLE_TELEMETRY`): keep it set wherever the worker runs.
+model works. It does not read Arabic script or Eastern Arabic digits. The worker turns ONNX
+Runtime's telemetry off.
 
 **Checks** (`extraction/checks.py`). Each value that can be looked up gets one entry in the report,
 by its key. Rows have one per value:
@@ -129,6 +129,12 @@ with rules, such as subtotal + tax = total.
 A check never fails or repeats a paid extraction: when it breaks, times out
 (`IDP_CHECK_WAIT_SECONDS`) or has too many pages to OCR (`IDP_OCR_MAX_PAGES`), its values are
 `not_checked`.
+
+**Measured** (14 December 2026, saved model answers replayed through this code). On 100 French invoice
+images it caught 19 of 19 wrong amounts (the second read by the same model: 10) and flagged 0.3 % of
+right values. On 58 Arabic and English documents with Western digits it caught 37 of 55 wrong values
+it could check; the other 18 are printed on the page but belong to another field. Documents with
+Eastern Arabic digits all go to review.
 
 ### Endpoint check
 
