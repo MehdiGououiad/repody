@@ -33,27 +33,20 @@ describe("theme generation", () => {
         // WCAG AA for body text, tertiary metadata on selected rows, and accent/status inks on washes.
         expect(wcagContrast(hex(theme["--ink"]), panel)).toBeGreaterThanOrEqual(7);
         expect(wcagContrast(hex(theme["--ink-2"]), panel)).toBeGreaterThanOrEqual(4.5);
-        expect(
-          wcagContrast(hex(theme["--ink-3"]), blendOver(theme["--selected"], surface)),
-        ).toBeGreaterThanOrEqual(4.5);
-        expect(
-          wcagContrast(hex(theme["--accent-ink"]), blendOver(theme["--accent-wash"], surface)),
-        ).toBeGreaterThanOrEqual(4.5);
-        expect(
-          wcagContrast(hex(theme["--pass-ink"]), blendOver(theme["--pass-wash"], surface)),
-        ).toBeGreaterThanOrEqual(4.5);
-        expect(
-          wcagContrast(hex(theme["--warn-ink"]), blendOver(theme["--warn-wash"], surface)),
-        ).toBeGreaterThanOrEqual(4.5);
-        expect(
-          wcagContrast(hex(theme["--fail-ink"]), blendOver(theme["--fail-wash"], surface)),
-        ).toBeGreaterThanOrEqual(4.5);
-        for (let i = 1; i <= 8; i++) {
+        const washPairs: readonly [string, string][] = [
+          ["--ink-3", "--selected"],
+          ["--accent-ink", "--accent-wash"],
+          ["--pass-ink", "--pass-wash"],
+          ["--warn-ink", "--warn-wash"],
+          ["--fail-ink", "--fail-wash"],
+          ...Array.from({ length: 8 }, (_, i): [string, string] => [
+            `--doc-${i + 1}-ink`,
+            `--doc-${i + 1}-wash`,
+          ]),
+        ];
+        for (const [inkToken, washToken] of washPairs) {
           expect(
-            wcagContrast(
-              hex(theme[`--doc-${i}-ink`]),
-              blendOver(theme[`--doc-${i}-wash`], surface),
-            ),
+            wcagContrast(hex(theme[inkToken]), blendOver(theme[washToken], surface)),
           ).toBeGreaterThanOrEqual(4.5);
         }
         // Text on the accent fill picks white or near-black, whichever reads.

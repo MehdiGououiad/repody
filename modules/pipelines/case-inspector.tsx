@@ -306,11 +306,12 @@ export function CaseInspector({
     retry: (failures, error) => failures < 2 && isTransientApiError(error),
   });
 
-  const activePayload =
-    approval?.payload_snapshot ??
-    (hasInputPayload
-      ? caseRecord.input_payload
-      : (extractedQuery.data?.payload ?? caseRecord.input_payload));
+  let activePayload = caseRecord.input_payload;
+  if (approval?.payload_snapshot) {
+    activePayload = approval.payload_snapshot;
+  } else if (!hasInputPayload && extractedQuery.data?.payload) {
+    activePayload = extractedQuery.data.payload;
+  }
   const extractedMarkdowns = extractedQuery.data?.markdowns ?? [];
   const flattened = useMemo(() => flattenPayload(activePayload), [activePayload]);
   const crossLinks = useMemo(() => extractCrossModuleLinks(caseRecord), [caseRecord]);
