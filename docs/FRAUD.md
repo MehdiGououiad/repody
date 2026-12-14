@@ -22,9 +22,9 @@ returns the existing job even when the account is at its limit. See the
 
 Fraud Shield is a stateless Hatchet worker pool (`pool=fraud`, no HTTP API, zero DB credentials) orchestrated by Core ([ADR 002](./adr/002-core-owns-api-and-data.md)). Core exposes the Fraud routes (`/v1/fraud/scans`, `/v1/fraud/analyses`) and schedules per-file inspection via one Hatchet task (`fraud.inspect_file.v1`) across standalone scans, pre-checks before IDP, and post-verifications after IDP (reusing the pre-check's analysis when the pipeline already ran one).
 
-Fraud keeps no state ([ADR 002](./adr/002-core-owns-api-and-data.md)): Core stores every result. A scan's analysis id comes from the files it read and the check version, so scanning the same files again (a retry, or the post-verify after a pre-check) gives the same id and Core reviews it once.
+Core stores the results. The [analysis ID](../services/core/src/repody_core/app/fraud_stage.py) includes the account, policy version, source artifact IDs and content hashes. Reusing the same artifacts can reproduce the ID. Uploading identical bytes as new artifacts can produce another ID. Use the original submission key to recover an unconfirmed upload.
 
-Fraud answers one question: **is this file genuine and unmodified?** Each file first passes intake, then the PDF or image detectors below run in isolation. It never rejects a document. It decides only whether a person should look, and Core routes those cases to Four-Eyes review.
+**Which findings need human review, and what could we inspect?** The checks below answer that question. A pass cannot establish that the issuer created the document or that its contents are true. Fraud never rejects a document. Core routes flagged cases to Four-Eyes review.
 
 | Check          | What it finds                                                                                                                                                                                                                                                                                                                                                                                           | Sends to review                                                             |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -55,7 +55,7 @@ A document with any of the first four codes is also marked `incomplete_page_cove
 
 All the parsing of one file (intake, previews, checks) runs in its own child process ([`app/sandbox.py`](../services/fraud/src/repody_fraud/app/sandbox.py)) with a virtual address-space ceiling (`FRAUD_SANDBOX_MEMORY_MB`, 4096 MiB), a true resident RSS watchdog (`FRAUD_SANDBOX_RSS_MB`, 768 MiB on VPS / 640 MiB on 2 GiB K8s pods via `/proc/{pid}/statm`), a CPU-time limit (`FRAUD_SANDBOX_CPU_SECONDS`, 60 s), and a wall-clock kill (twice the CPU limit plus 5 s). A hostile file kills its child, not the worker: the file goes to review and the task carries on. A fresh child per file, forked from a fork server that has imported the parsers once, so a crash can't affect another file and container RSS stays bounded (`250 + concurrency * child_rss + 256`). Limits are enforced on Linux only.
 
-Each file is inspected by a single stateless Hatchet task (`fraud.inspect_file.v1`, 3-minute timeout), fanned out in parallel by Core Spine (`aio_run_many`) and deduplicated by `(account_id, sha256, policy_version)`.
+Core sends a separate inspection request for each source artifact, even when two files have identical bytes. In [one pipeline run](../services/core/src/repody_core/app/pipelines.py), later Fraud stages reuse the first inspection and its document type. A post-verification that reuses a pre-check does not independently compare extracted or corrected fields with the file.
 
 Business checks on the extracted data (totals, VAT, dates, the same name or IBAN across documents) are evaluated by `packages/repody-rules` in Core Spine, not Fraud.
 
@@ -68,10 +68,8 @@ Business checks on the extracted data (totals, VAT, dates, the same name or IBAN
 - `risk_score` and `severity` are those of the worst finding: context findings are `low`, an edit between versions is `high`, a broken signature is `critical`.
 - Each finding keeps its evidence (`evidence_data`), and `score_breakdown.review_codes` lists the codes that sent the document to review. `policy_version` names the rule set.
 
-## Adding checks back
+The numeric score is a [fixed mapping from severity](../services/fraud/src/repody_fraud/app/scoring.py), not a probability of fraud. An incomplete inspection can require review even without evidence of tampering.
 
-The checks were cut to these three on 3 December 2026 until accuracy on genuine documents is measured. Earlier detectors (fonts, embedded images, OCR overlays, C2PA, visual copy-move and ELA, template reuse, check digits, arithmetic) are in git history before that date. Add one back only after measuring it:
+## Evaluating changes
 
-1. **Collect genuine documents:** 100–200 per document type from real clients, plus paired altered copies. The [Fraud decision benchmark](../benchmarks/fraud/README.md) runs a corpus through Core's Fraud API.
-2. **Measure each check alone:** false reviews on genuine documents and recall by alteration type.
-3. **Next candidates:** issuer fingerprints (the producer, fonts and structure each issuer normally uses), C2PA "generated by AI" claims, then a pixel-tamper model calibrated on your own documents.
+Use the [decision benchmark](../benchmarks/fraud/README.md) to measure coverage, missed alterations and review workload on authorized documents. The [Document Trust proposal](./architecture/DOCUMENT-TRUST.md) describes candidate checks and the evidence required before deployment.
