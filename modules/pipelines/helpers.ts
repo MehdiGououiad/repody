@@ -286,13 +286,13 @@ export function matchesWorklistFilter(
 
 const FRAUD_ID_KEYS = ["fraud_analysis_id", "fraudAnalysisId", "fraudId"] as const;
 
+/** The fraud analyses the case, or its review, refers to. */
 export function extractCrossModuleLinks(
-  caseRecord: Pick<CaseRecord, "input_payload" | "artifacts">,
+  ...payloads: (Record<string, unknown> | undefined)[]
 ): CrossModuleLink[] {
   const seen = new Set<string>();
   const links: CrossModuleLink[] = [];
-  for (const key of FRAUD_ID_KEYS) {
-    const raw = caseRecord.input_payload[key];
+  for (const raw of payloads.flatMap((payload) => FRAUD_ID_KEYS.map((key) => payload?.[key]))) {
     if (typeof raw !== "string") continue;
     const id = raw.trim();
     if (!id || seen.has(id)) continue;
