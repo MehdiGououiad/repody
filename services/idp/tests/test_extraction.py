@@ -16,13 +16,14 @@ from tests.samples import HIDDEN, VISIBLE, pdf
 
 from repody_common.document_templates import DocumentDef, SchemaField
 from repody_idp.extraction import client as inference_client
-from repody_idp.extraction import nuextract, ocr, pipeline, render
+from repody_idp.extraction import nuextract, ocr, pipeline, render, verify
 from repody_idp.extraction.errors import (
     ModelRequestError,
     PermanentExtractionError,
     UnreadableDocumentError,
 )
 from repody_idp.extraction.printed import Line
+from repody_idp.extraction.source import run_in_pool
 from repody_idp.settings import get_settings
 
 
@@ -147,7 +148,7 @@ async def test_cumulative_pdf_overflow_sends_no_partial_request(
 
 
 async def _render(data: bytes, pages: int) -> list[dict[str, Any]]:
-    return await pipeline._in_pool(
+    return await run_in_pool(
         pipeline._RENDER_POOL,
         lambda stopped: nuextract.page_parts(data, render.PDF, pages=pages, stopped=stopped),
     )
@@ -370,7 +371,7 @@ async def test_a_failed_model_call_stops_the_reading(monkeypatch: pytest.MonkeyP
     finally:
         release.set()
     assert exc_info.value.non_retryable is True
-    await asyncio.get_running_loop().run_in_executor(pipeline._OCR_POOL, lambda: None)
+    await asyncio.get_running_loop().run_in_executor(verify._OCR_POOL, lambda: None)
     assert pages == [1]
 
 
