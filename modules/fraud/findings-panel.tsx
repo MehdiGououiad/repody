@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowUpRight, Eye, Scan } from "lucide-react";
+import { ArrowUpRight, Clock, Eye, Repeat, Scan } from "lucide-react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Meter } from "@/components/ui/meter";
 import { StatusGlyph } from "@/components/ui/status-glyph";
@@ -26,9 +26,11 @@ export function FindingsPanel({
   onSelectFinding: (finding: FraudFinding) => void;
 }) {
   const t = useTranslations("fraud");
+  const format = useFormatter();
   const showModuleSwitcher = useShowModuleSwitcher();
   const findings = analysis.findings ?? [];
   const sorted = sortFindingsBySeverity(findings);
+  const inspectedAt = analysis.inspected_at ?? analysis.created_at;
 
   return (
     <div className="flex flex-col gap-5 p-4 md:p-5">
@@ -65,13 +67,36 @@ export function FindingsPanel({
           <span className="inline-flex h-6 items-center rounded-md bg-selected px-2 text-xs font-medium text-ink-2">
             {t(`mode.${analysis.mode}`)}
           </span>
+          {analysis.reused_inspection ? (
+            <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-warn-wash px-2 text-xs font-medium text-warn-ink">
+              <Repeat className="size-3.5 shrink-0" aria-hidden />
+              {t("reusedInspectionBadge")}
+            </span>
+          ) : null}
           {analysis.requires_four_eyes ? (
             <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-warn-wash px-2 text-xs font-medium text-warn-ink">
               <Eye className="size-3.5 shrink-0" aria-hidden />
               {t("fourEyesRequired")}
             </span>
           ) : null}
+          <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-line bg-panel px-2 text-xs tabular-nums text-ink-3">
+            <Clock className="size-3 shrink-0" aria-hidden />
+            <time dateTime={inspectedAt}>
+              {t("inspectedAt", {
+                time: format.dateTime(new Date(inspectedAt), {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                }),
+              })}
+            </time>
+          </span>
         </div>
+
+        {analysis.reused_inspection ? (
+          <p className="rounded-lg border border-warn/40 bg-warn-wash/60 p-3 text-xs leading-relaxed text-warn-ink">
+            {t("reusedInspectionNotice")}
+          </p>
+        ) : null}
 
         {analysis.explanation ? (
           <p className="rounded-lg border border-line bg-panel p-3 text-[13px] leading-relaxed text-ink-2">

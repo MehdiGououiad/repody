@@ -63,8 +63,7 @@ test("UX-203/204 operator launches a case and watches it", async ({ page }) => {
   const chooser = page.waitForEvent("filechooser");
   await drawer.getByRole("button", { name: /Choose documents/ }).click();
   await (await chooser).setFiles("bulletin.png");
-  await drawer.getByRole("checkbox", { name: /Fraud Pre-Check/ }).uncheck();
-  await drawer.getByRole("checkbox", { name: /Fraud Post-Verify/ }).uncheck();
+  await drawer.getByRole("checkbox", { name: /Fraud Inspection/ }).uncheck();
   await shot(page, "203-filled");
   const launchedAt = Date.now();
   await drawer.getByRole("button", { name: "Launch pipeline" }).click();

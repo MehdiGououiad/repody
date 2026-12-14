@@ -136,7 +136,6 @@ export function NewPipelineDrawer({
   const [workflowKey, setWorkflowKey] = useState<string | null>(null);
   const [enableFraudPre, setEnableFraudPre] = useState(hasFraud && !fraudAnalysisId && !auditId);
   const [enableIdp, setEnableIdp] = useState(hasIdp && !fraudAnalysisId && !auditId);
-  const [enableFraudPost, setEnableFraudPost] = useState(hasFraud && !fraudAnalysisId && !auditId);
   const [enableFourEyes, setEnableFourEyes] = useState(true);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -189,23 +188,15 @@ export function NewPipelineDrawer({
         toggle: (v: boolean) => setEnableIdp(v),
       },
       {
-        id: "fraud-post",
-        index: 3,
-        label: t("stageFraudPost"),
-        enabled: hasFraud && enableFraudPost,
-        licensed: hasFraud,
-        toggle: (v: boolean) => setEnableFraudPost(v),
-      },
-      {
         id: "four-eyes",
-        index: 4,
+        index: 3,
         label: t("stageFourEyes"),
         enabled: enableFourEyes,
         licensed: true,
         toggle: (v: boolean) => setEnableFourEyes(v),
       },
     ],
-    [t, hasFraud, hasIdp, enableFraudPre, enableIdp, enableFraudPost, enableFourEyes],
+    [t, hasFraud, hasIdp, enableFraudPre, enableIdp, enableFourEyes],
   );
 
   const activeStages = stageSteps.filter((step) => step.enabled);
@@ -271,7 +262,7 @@ export function NewPipelineDrawer({
     event.preventDefault();
     if (submitting.current) return;
     setError(null);
-    if ((needsWorkflow || (hasFraud && (enableFraudPre || enableFraudPost))) && !files.length) {
+    if ((needsWorkflow || (hasFraud && enableFraudPre)) && !files.length) {
       setFileError(t("sourceDocumentsRequired"));
       return;
     }
@@ -344,9 +335,6 @@ export function NewPipelineDrawer({
           workflow_version: chosen.version,
           template_ids: assigned,
         });
-      }
-      if (hasFraud && enableFraudPost) {
-        stages.push({ kind: "fraud_post_verify", document_type: "generic" });
       }
 
       if (enableFourEyes) {

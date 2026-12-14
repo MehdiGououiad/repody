@@ -17,10 +17,11 @@ test("recovers a committed review launch after a lost response and reload", asyn
   async function prepareReview() {
     await page.goto(url);
     await reference.fill(name);
-    for (const stage of ["Fraud Pre-Check", "IDP Extract", "Fraud Post-Verify"]) {
+    for (const stage of ["Fraud Inspection", "IDP Extract"]) {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
       if (await toggle.isChecked()) await toggle.press("Space");
     }
+    await expect(drawer.getByRole("checkbox", { name: /Fraud Post-Verify/ })).toHaveCount(0);
   }
   const calls: string[] = [];
   page.on("request", (request) => {
@@ -70,7 +71,7 @@ test("refreshes case status and checkpoint after a temporary pipeline outage and
   const drawer = page.getByRole("dialog", { name: "New pipeline" });
   await page.goto(`${base}/cases?new=1`);
   await drawer.getByLabel("External reference").fill(name);
-  for (const stage of ["Fraud Pre-Check", "IDP Extract", "Fraud Post-Verify"]) {
+  for (const stage of ["Fraud Inspection", "IDP Extract"]) {
     const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
     if (await toggle.isChecked()) await toggle.press("Space");
   }
@@ -146,12 +147,7 @@ test("a standalone upload survives a lost response and reload", async ({ page })
   async function prepare() {
     await page.goto(`${base}/cases?new=1`);
     await drawer.getByLabel("External reference").fill(name);
-    for (const stage of [
-      "Fraud Pre-Check",
-      "IDP Extract",
-      "Fraud Post-Verify",
-      "Four-Eyes Approval Gate",
-    ]) {
+    for (const stage of ["Fraud Inspection", "IDP Extract", "Four-Eyes Approval Gate"]) {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
       if (await toggle.isChecked()) await toggle.press("Space");
     }
@@ -219,7 +215,7 @@ async function prepareLaunch(page: Page, request: APIRequestContext, scenario: s
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByRole("heading", { name: "New pipeline" })).toBeVisible();
   await drawer.getByLabel("External reference").fill("Core workflow browser smoke");
-  for (const stage of ["Fraud Pre-Check", "Fraud Post-Verify", "Four-Eyes Approval Gate"]) {
+  for (const stage of ["Fraud Inspection", "Four-Eyes Approval Gate"]) {
     const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
     if (await toggle.isChecked()) await toggle.press("Space");
   }

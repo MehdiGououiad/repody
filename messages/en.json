@@ -772,6 +772,9 @@
     "resizePanels": "Resize forensic viewer and findings panels",
     "riskScore": "Forensic Risk Score",
     "fourEyesRequired": "Four-Eyes review required",
+    "inspectedAt": "Inspected {time}",
+    "reusedInspectionBadge": "Reused inspection",
+    "reusedInspectionNotice": "Reused source-file inspection from an earlier stage. Extracted or edited field values were not re-verified against the document.",
     "escalateToCases": "Escalate to Pipelines & Approvals",
     "viewLinkedCase": "Open linked case",
     "noFindings": "No tampering indicators or integrity anomalies detected.",
@@ -781,7 +784,7 @@
     "mode": {
       "standalone": "Standalone",
       "pre_check": "Pre-check",
-      "post_verify": "Post-verify"
+      "post_verify": "Post-stage inspection"
     },
     "severity": {
       "clean": "Clean",
@@ -869,9 +872,8 @@
     "activeStagesCount": "{count, plural, =0 {0 active} one {1 active} other {# active}}",
     "noStagesSelected": "With no steps selected, this creates a case with the details you entered.",
     "moduleUnlicensed": "Not licensed",
-    "stageFraudPre": "Fraud Pre-Check",
+    "stageFraudPre": "Fraud Inspection",
     "stageIdp": "IDP Extract & Validate",
-    "stageFraudPost": "Fraud Post-Verify",
     "stageFourEyes": "Four-Eyes Approval Gate",
     "launchCase": "Launch pipeline",
     "launching": "Launching…",
