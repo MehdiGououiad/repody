@@ -476,7 +476,7 @@ export function CaseInspector({
     ({ value }) => !Array.isArray(value) || value.length === 0,
   );
   const checks = checksByPath(activePayload, idpReportIds, reports);
-  const crossLinks = extractCrossModuleLinks(caseRecord);
+  const crossLinks = extractCrossModuleLinks(caseRecord.input_payload, reviewPayload);
 
   const canOfferMakerOverride = approval && evaluateFourEyesGuard(approval, access).canMake;
 

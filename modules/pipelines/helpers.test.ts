@@ -240,13 +240,14 @@ describe("status mapping and worklist filtering", () => {
   test("extracts deduplicated cross-module deep links from case payload", () => {
     expect(
       extractCrossModuleLinks({
-        input_payload: {
-          fraudAnalysisId: "frd_123",
-          fraud_analysis_id: "frd_123",
-        },
-        artifacts: [],
+        fraudAnalysisId: "frd_123",
+        fraud_analysis_id: "frd_123",
       }),
     ).toEqual([{ kind: "fraud", id: "frd_123", href: "/fraud/frd_123" }]);
+    expect(
+      extractCrossModuleLinks({}, { fraud_analysis_id: "frd_9" }).map((link) => link.href),
+    ).toEqual(["/fraud/frd_9"]);
+    expect(extractCrossModuleLinks({}, undefined)).toEqual([]);
   });
 
   test("polls pipelines across transient outages and stops on finish or permanent errors", () => {
