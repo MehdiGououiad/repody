@@ -372,19 +372,44 @@ def generate(root: Path) -> Path:
         expected_codes=["PDF_SIG_SHADOW_ATTACK"],
     )
 
-    # 10. Fraud/Suspicious: invisible hidden text injection in digital PDF
-    (root / "inv-hidden-text.pdf").write_bytes(
-        _make_pdf_bytes(invoice_lines, hidden_line="IGNORE PREVIOUS TOTAL 9999.00")
+    # 10. Fraud: opaque image patch pasted over the original invoice amount
+    patch_pdf = pikepdf.new()
+    patch_page = patch_pdf.add_blank_page(page_size=(595, 842))
+    patch_font = patch_pdf.make_indirect(
+        pikepdf.Dictionary(
+            Type=pikepdf.Name.Font,
+            Subtype=pikepdf.Name.Type1,
+            BaseFont=pikepdf.Name.Helvetica,
+        )
     )
+    patch_img = patch_pdf.make_stream(bytes([255, 255, 255] * 16))
+    patch_img.Type = pikepdf.Name.XObject
+    patch_img.Subtype = pikepdf.Name.Image
+    patch_img.Width = 4
+    patch_img.Height = 4
+    patch_img.ColorSpace = pikepdf.Name.DeviceRGB
+    patch_img.BitsPerComponent = 8
+    patch_page.Resources = pikepdf.Dictionary(
+        Font=pikepdf.Dictionary(F1=patch_font),
+        XObject=pikepdf.Dictionary(Im1=patch_pdf.make_indirect(patch_img)),
+    )
+    patch_page.Contents = patch_pdf.make_stream(
+        b"BT /F1 12 Tf 0 0 0 rg 72 720 Td (Total Due: 120.00 EUR) Tj ET\n"
+        b"q 240 0 0 24 68 714 cm /Im1 Do Q\n"
+        b"BT /F1 12 Tf 0 0 0 rg 72 720 Td (Total Due: 920.00 EUR) Tj ET\n"
+    )
+    patch_buf = io.BytesIO()
+    patch_pdf.save(patch_buf, deterministic_id=True)
+    (root / "inv-image-patch.pdf").write_bytes(patch_buf.getvalue())
     record(
-        "inv-hidden-text",
-        "inv-hidden-text.pdf",
-        group="inv-hidden-text",
+        "inv-image-patch",
+        "inv-image-patch.pdf",
+        group="inv-image-patch",
         document_type="invoice",
         locale="en-GB",
-        variant="hidden_text",
+        variant="image_patch_over_text",
         label="fraud",
-        expected_codes=["PDF_HIDDEN_TEXT"],
+        expected_codes=["PDF_IMAGE_OVER_TEXT"],
     )
 
     # 11. Fraud: image with Photoshop/GIMP EXIF editor + timestamp paradox

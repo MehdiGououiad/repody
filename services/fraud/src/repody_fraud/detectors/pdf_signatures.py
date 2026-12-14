@@ -35,16 +35,30 @@ _MAX_ACROFORM_NODES = 10_000
 _MAX_AP_STREAM_BYTES = 256 * 1024
 
 
+_CERT_SUFFIXES = frozenset({".pem", ".crt", ".cer", ".der"})
+
+
 def _load_trust_roots(trust_store_pem_path: str | None) -> list[Any] | None:
-    """Load optional PEM/DER CA trust roots from an injected filesystem path."""
+    """Load PEM/DER CA trust roots from a file or directory (e.g., DGSSI / Barid eSign bundle)."""
     if not trust_store_pem_path:
         return None
     path = Path(trust_store_pem_path)
-    if not path.is_file():
+    if path.is_file():
+        files = [str(path)]
+    elif path.is_dir():
+        files = sorted(
+            str(entry)
+            for entry in path.iterdir()
+            if entry.is_file() and entry.suffix.lower() in _CERT_SUFFIXES
+        )
+        if not files:
+            log.warning("fraud_trust_store_empty", path=trust_store_pem_path)
+            return None
+    else:
         log.warning("fraud_trust_store_missing", path=trust_store_pem_path)
         return None
     try:
-        certs = list(load_certs_from_pemder([str(path)]))
+        certs = list(load_certs_from_pemder(files))
         if not certs:
             log.warning("fraud_trust_store_empty", path=trust_store_pem_path)
         return certs or None

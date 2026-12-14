@@ -284,15 +284,84 @@ def test_background_box_drawn_before_text_is_not_flagged() -> None:
     assert analyze_pdf_visual(text_pdf(content), max_pages=10) == []
 
 
-def test_hidden_text_invisible_white_and_microfont_are_caught() -> None:
-    invisible = text_pdf(b"BT /F1 12 Tf 3 Tr 72 700 Td (IGNORE TOTAL 9999) Tj ET")
-    assert any(f.code == "PDF_HIDDEN_TEXT" for f in analyze_pdf_visual(invisible, max_pages=10))
+def _pdf_with_image_over_text(*, alpha: int = 255) -> bytes:
+    """Single-page PDF with an RGB or RGBA image patch drawn after text."""
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(595, 842))
+    font = pdf.make_indirect(
+        pikepdf.Dictionary(
+            Type=pikepdf.Name.Font,
+            Subtype=pikepdf.Name.Type1,
+            BaseFont=pikepdf.Name.Helvetica,
+        )
+    )
+    img_stream = pdf.make_stream(bytes([255, 255, 255] * 16))
+    img_stream.Type = pikepdf.Name.XObject
+    img_stream.Subtype = pikepdf.Name.Image
+    img_stream.Width = 4
+    img_stream.Height = 4
+    img_stream.ColorSpace = pikepdf.Name.DeviceRGB
+    img_stream.BitsPerComponent = 8
+    if alpha < 255:
+        smask = pdf.make_stream(bytes([alpha] * 16))
+        smask.Type = pikepdf.Name.XObject
+        smask.Subtype = pikepdf.Name.Image
+        smask.Width = 4
+        smask.Height = 4
+        smask.ColorSpace = pikepdf.Name.DeviceGray
+        smask.BitsPerComponent = 8
+        img_stream.SMask = pdf.make_indirect(smask)
+    page.Resources = pikepdf.Dictionary(
+        Font=pikepdf.Dictionary(F1=font),
+        XObject=pikepdf.Dictionary(Im1=pdf.make_indirect(img_stream)),
+    )
+    page.Contents = pdf.make_stream(
+        b"BT /F1 14 Tf 0 0 0 rg 72 700 Td (Total 1200.00) Tj ET\nq 245 0 0 26 66 694 cm /Im1 Do Q\n"
+    )
+    out = io.BytesIO()
+    pdf.save(out, deterministic_id=True)
+    return out.getvalue()
 
-    white_text = text_pdf(b"BT /F1 12 Tf 1 1 1 rg 72 700 Td (HIDDEN 5000) Tj ET")
-    assert any(f.code == "PDF_HIDDEN_TEXT" for f in analyze_pdf_visual(white_text, max_pages=10))
 
-    micro = text_pdf(b"BT /F1 0.8 Tf 0 0 0 rg 72 700 Td (TINY 1234) Tj ET")
-    assert any(f.code == "PDF_HIDDEN_TEXT" for f in analyze_pdf_visual(micro, max_pages=10))
+def test_opaque_image_patch_over_text_is_caught_while_transparent_stamp_passes() -> None:
+    opaque = _pdf_with_image_over_text(alpha=255)
+    findings = analyze_pdf_visual(opaque, max_pages=10)
+    assert [f.code for f in findings] == ["PDF_IMAGE_OVER_TEXT"]
+    assert "PDF_IMAGE_OVER_TEXT" in REVIEW_CODES
+
+    transparent = _pdf_with_image_over_text(alpha=40)
+    assert analyze_pdf_visual(transparent, max_pages=10) == []
+
+
+def test_ocr_invisible_white_and_microfont_text_do_not_false_positive() -> None:
+    invisible = text_pdf(b"BT /F1 12 Tf 3 Tr 72 700 Td (OCR LAYER 9999) Tj ET")
+    assert analyze_pdf_visual(invisible, max_pages=10) == []
+
+    white_text = text_pdf(b"BT /F1 12 Tf 1 1 1 rg 72 700 Td (BANNER TITLE) Tj ET")
+    assert analyze_pdf_visual(white_text, max_pages=10) == []
+
+    micro = text_pdf(b"BT /F1 0.8 Tf 0 0 0 rg 72 700 Td (SCALED TEXT) Tj ET")
+    assert analyze_pdf_visual(micro, max_pages=10) == []
+
+
+def test_visual_only_revision_edit_is_caught_by_pixel_diff() -> None:
+    # Revision 2 draws an opaque black block over the page without changing any text tokens.
+    base = text_pdf(b"BT /F1 12 Tf 72 720 Td (INVOICE TOTAL 120.00) Tj ET")
+    edited = append_text(base, b"q 0 0 0 rg 300 500 80 40 re f Q")
+    ends = extract_pdf_revision_ends(edited)
+    assert len(ends) == 2
+    findings = analyze_pdf_revisions(edited, ends, max_pages=10)
+    assert [f.code for f in findings] == ["PDF_REVISION_VISUAL_ALTERED"]
+    assert findings[0].bbox is not None
+    assert "PDF_REVISION_VISUAL_ALTERED" in REVIEW_CODES
+
+
+def test_trust_store_directory_loads_ca_bundle(tmp_path: Path) -> None:
+    cert_dir = tmp_path / "ca-bundle"
+    cert_dir.mkdir()
+    cert, key = signing_cert(cert_dir)
+    signed = sign(text_pdf(), cert, key)
+    assert analyze_pdf_signatures(signed, trust_store_pem_path=str(cert_dir)) == []
 
 
 # Fonts: text drawn with a second subset of a font the page already embeds.
@@ -333,7 +402,67 @@ def test_image_editor_metadata_and_timestamp_paradox_are_caught() -> None:
     img.save(jpg_out, format="JPEG", exif=exif.tobytes())
     jpg_codes = {f.code for f in analyze_image_metadata(jpg_out.getvalue())}
     assert {"IMAGE_EDITOR_METADATA", "IMAGE_TIMESTAMP_PARADOX"} <= jpg_codes
-    assert "IMAGE_TIMESTAMP_PARADOX" in REVIEW_CODES
+    # Timestamp skew is context-only (camera/OS timezone drift never routes alone).
+    assert "IMAGE_TIMESTAMP_PARADOX" not in REVIEW_CODES
+
+
+def _jpeg_with_exif_thumbnail(main_img: Image.Image, thumb_img: Image.Image) -> bytes:
+    """Build a minimal valid JPEG containing an EXIF APP1 block with an IFD1 JPEG thumbnail."""
+    import struct
+
+    tb = io.BytesIO()
+    thumb_img.save(tb, format="JPEG", quality=90)
+    thumb_bytes = tb.getvalue()
+
+    # Little-endian TIFF header + IFD0 (1 entry: Software) + IFD1 (2 entries: offset, length).
+    # IFD0 starts at offset 8 (2 + 12 + 4 = 18 bytes -> ends at 26).
+    # IFD1 starts at offset 26 (2 + 2*12 + 4 = 30 bytes -> ends at 56).
+    # Thumbnail JPEG starts at TIFF offset 56.
+    ifd0 = (
+        struct.pack("<H", 1)
+        + struct.pack("<HHII", 0x0131, 2, 4, 0x00004141)
+        + struct.pack("<I", 26)
+    )
+    ifd1 = (
+        struct.pack("<H", 2)
+        + struct.pack("<HHII", 0x0201, 4, 1, 56)
+        + struct.pack("<HHII", 0x0202, 4, 1, len(thumb_bytes))
+        + struct.pack("<I", 0)
+    )
+    tiff = b"II" + struct.pack("<HI", 42, 8) + ifd0 + ifd1 + thumb_bytes
+    exif_payload = b"Exif\x00\x00" + tiff
+    out = io.BytesIO()
+    main_img.save(out, format="JPEG", quality=92, exif=exif_payload)
+    return out.getvalue()
+
+
+def test_localized_exif_thumbnail_mismatch_is_caught_while_matching_or_cropped_passes() -> None:
+    base = Image.new("RGB", (320, 240), (245, 245, 245))
+    thumb = base.resize((160, 120))
+    # Unedited main matches its thumbnail -> no mismatch.
+    clean_jpg = _jpeg_with_exif_thumbnail(base, thumb)
+    assert not any(
+        f.code == "IMAGE_EXIF_THUMBNAIL_MISMATCH" for f in analyze_image_metadata(clean_jpg)
+    )
+
+    # Cropped main has a different aspect ratio -> skipped (no false positive).
+    cropped = base.crop((0, 0, 200, 240))
+    cropped_jpg = _jpeg_with_exif_thumbnail(cropped, thumb)
+    assert not any(
+        f.code == "IMAGE_EXIF_THUMBNAIL_MISMATCH" for f in analyze_image_metadata(cropped_jpg)
+    )
+
+    # Localized black edit on main image without updating thumbnail -> caught with bbox.
+    edited = base.copy()
+    for x in range(180, 250):
+        for y in range(100, 140):
+            edited.putpixel((x, y), (10, 10, 10))
+    tampered_jpg = _jpeg_with_exif_thumbnail(edited, thumb)
+    findings = analyze_image_metadata(tampered_jpg)
+    mismatch = [f for f in findings if f.code == "IMAGE_EXIF_THUMBNAIL_MISMATCH"]
+    assert len(mismatch) == 1
+    assert mismatch[0].bbox is not None
+    assert "IMAGE_EXIF_THUMBNAIL_MISMATCH" in REVIEW_CODES
 
 
 @pytest.mark.parametrize("marker", [b"%%EOF", b"%%EOF\n%%EOF"])
