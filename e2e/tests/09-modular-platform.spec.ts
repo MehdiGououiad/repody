@@ -1,6 +1,8 @@
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
+import { loseNextResponse } from "../helpers/ui";
+
 const base = process.env.E2E_COMPOSE_WEB_URL;
 const fraudOnly = process.env.E2E_COMPOSE_MODE === "fraud";
 
@@ -15,6 +17,46 @@ async function selectReviewActor(page: Page, actor: string) {
   await page.getByRole("button", { name: /Dev mode: simulate actor identity/ }).click();
   await page.getByRole("button", { name: actor, exact: true }).click();
 }
+
+test("recovers a committed scan after both responses disappear and the tab reloads", async ({
+  page,
+}) => {
+  const path = "/api/core/v1/fraud/scans";
+  const scan = page.getByRole("dialog", { name: "New forensic scan" });
+  const retry = scan.getByRole("button", { name: "Retry this scan" });
+  const responses: string[] = [];
+  page.on("response", async (response) => {
+    if (
+      new URL(response.url()).pathname === path &&
+      response.request().method() === "POST" &&
+      response.ok()
+    ) {
+      responses.push((await response.json()).id);
+    }
+  });
+  async function submitInvoice() {
+    await page
+      .getByRole("button", { name: /New forensic scan/ })
+      .first()
+      .click();
+    await scan.locator('input[type="file"]').setInputFiles(invoice);
+    await scan.getByRole("button", { name: "Run forensic scan" }).click();
+  }
+  await page.goto(`${base}/fraud`);
+  await loseNextResponse(page, path, 2);
+  await submitInvoice();
+  await expect(retry).toBeVisible();
+  await expect.poll(() => responses.length).toBe(2);
+  await page.reload();
+  await submitInvoice();
+  await expect(retry).toBeVisible();
+  expect(responses).toHaveLength(2);
+  await retry.click();
+  await expect(page).toHaveURL(/\/fraud\/frd[_-][^/?#]+$/);
+  await expect.poll(() => responses.length).toBe(3);
+  expect(responses[0]).toBeTruthy();
+  expect(new Set(responses).size).toBe(1);
+});
 
 test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are enabled", async ({
   page,

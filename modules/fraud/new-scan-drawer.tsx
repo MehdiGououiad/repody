@@ -61,7 +61,7 @@ export function NewScanDrawer({
   const [fileError, setFileError] = useState<string | null>(null);
   const [extractedJson, setExtractedJson] = useState(initialExtractedJson ?? "");
   const [jsonOpen, setJsonOpen] = useState(Boolean(initialExtractedJson?.trim()));
-  const scan = useFraudScan();
+  const scan = useFraudScan(open);
   const running = scan.running;
 
   const finish = useEffectEvent((analysisId: string) => {
@@ -70,12 +70,18 @@ export function NewScanDrawer({
     onSuccess(analysisId);
   });
   useEffect(() => {
-    if (scan.analysisId) finish(scan.analysisId);
-  }, [scan.analysisId]);
+    if (open && scan.analysisId) finish(scan.analysisId);
+  }, [open, scan.analysisId]);
 
   const jsonValidation = validateExtractedJson(extractedJson);
-  const hasInput = files.length > 0 || Boolean(extractedJson.trim());
+  const hasInput = files.length > 0 || Boolean(caseId?.trim());
   const canSubmit = hasInput && jsonValidation.valid && !running;
+
+  function actionLabel() {
+    if (running) return t("scanning");
+    if (scan.reconnect) return t("reconnectScan");
+    return scan.pending ? t("retryScan") : t("runScan");
+  }
 
   function resetForm() {
     setFiles([]);
@@ -97,7 +103,7 @@ export function NewScanDrawer({
 
   function handleOpenChange(next: boolean) {
     // Closing stops following the scan; the scan itself carries on and lands in the queue.
-    if (!next) scan.reset();
+    if (!next && !scan.reconnect) scan.reset();
     onOpenChange(next);
   }
 
@@ -121,7 +127,7 @@ export function NewScanDrawer({
                   const hasTypeError = rejections.some((r) => r.reasons.includes("file-type"));
                   setFileError(hasTypeError ? t("fileRejectedType") : t("fileRejectedGeneric"));
                 }}
-                disabled={running}
+                disabled={running || scan.reconnect}
               >
                 <FileInputDropzone>
                   <FileUp className="size-5 text-ink-3" aria-hidden />
@@ -180,7 +186,7 @@ export function NewScanDrawer({
                       value={extractedJson}
                       onChange={(e) => setExtractedJson(e.target.value)}
                       placeholder={t("jsonPlaceholder")}
-                      disabled={running}
+                      disabled={running || scan.reconnect}
                       className="min-h-28 font-mono text-xs"
                     />
                     <FieldDescription>{t("jsonDescription")}</FieldDescription>
@@ -195,6 +201,14 @@ export function NewScanDrawer({
               </CollapsibleContent>
             </Collapsible>
 
+            {scan.pending || scan.reconnect ? (
+              <div className="flex flex-col items-start gap-2 text-sm">
+                {scan.pending ? <output>{t("pendingScan")}</output> : null}
+                <Button type="button" variant="secondary" size="sm" onClick={scan.separate}>
+                  {t("separateScan")}
+                </Button>
+              </div>
+            ) : null}
             {scan.error ? (
               <div
                 role="alert"
@@ -217,7 +231,7 @@ export function NewScanDrawer({
             disabled={!canSubmit}
           >
             {running ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
-            <span>{running ? t("scanning") : t("runScan")}</span>
+            <span>{actionLabel()}</span>
           </Button>
         </DrawerFooter>
       </DrawerContent>

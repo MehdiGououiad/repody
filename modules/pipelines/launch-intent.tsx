@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useSubmissionIntent } from "@/lib/hooks/use-submission-intent";
 import { Button } from "@/components/ui/button";
 import { createCaseWithFiles } from "./api";
 import type { CreateCaseRequest, LaunchPipelineRequest } from "@/lib/api/generated/core/model";
@@ -9,26 +9,13 @@ import { launchPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 
 export function useLaunchIntent(draftId?: string) {
   const slot = draftId ? `repody.pendingDraft:${draftId}` : "repody.pendingPipelineLaunch";
-  const [pendingKey, setPendingKey] = useState<string | null>(null);
-
-  function clear() {
-    sessionStorage.removeItem(slot);
-    setPendingKey(null);
-  }
-
+  const { pendingKey, claim, clear } = useSubmissionIntent(slot);
   const pendingStandalone = pendingKey?.startsWith("case:");
 
   async function withKey<T>(standalone: boolean, send: (key: string) => Promise<T>) {
-    // After a reload, ask before replaying. Only the opaque key survives in this tab.
-    const saved = sessionStorage.getItem(slot);
-    if (saved && saved !== pendingKey) {
-      setPendingKey(saved);
-      return null;
-    }
     if (pendingKey && pendingStandalone !== standalone) return null;
-    const key = saved ?? `${standalone ? "case:" : ""}${crypto.randomUUID()}`;
-    sessionStorage.setItem(slot, key);
-    setPendingKey(key);
+    const key = claim(standalone ? "case:" : "");
+    if (!key) return null;
     const result = await send(key);
     clear();
     return result;
