@@ -41,7 +41,7 @@ images:
 
 # Secret holding runtime credentials (create via External Secrets / Vault / SOPS):
 #   REPODY_CORE_DATABASE_URL (NOBYPASSRLS app role),
-#   REPODY_CORE_MIGRATOR_DATABASE_URL (optional DDL owner; falls back to REPODY_CORE_DATABASE_URL),
+#   REPODY_CORE_MIGRATOR_DATABASE_URL (DDL owner for migrations; point migrations.database.secretKey to REPODY_CORE_DATABASE_URL if sharing one role),
 #   HATCHET_CLIENT_TOKEN, IDP_S3_ACCESS_KEY, IDP_S3_SECRET_KEY,
 #   AUTH_SECRET, AUTH_KEYCLOAK_CLIENT_SECRET, and optionally IDP_INFERENCE_API_KEY, BUGSINK_DSN,
 #   KEYCLOAK_ADMIN_CLIENT_SECRET, TURNSTILE_SECRET, REPODY_LICENSE_TOKEN, REPODY_LICENSE_PUBLIC_KEY.

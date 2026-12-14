@@ -46,6 +46,7 @@ spec:
             httpGet: { path: /health, port: 8001 }
             initialDelaySeconds: 30
             periodSeconds: 15
+            timeoutSeconds: 5
             failureThreshold: 4
           resources:
             {{- toYaml $worker.resources | nindent 12 }}

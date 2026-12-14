@@ -60,21 +60,22 @@ docker buildx bake -f docker-bake.hcl idp-only --load      # core, idp, web, key
 
 # 2. Pick the local module set (Core and the web run in all three modes). Compose needs the
 #    generated passwords from `bun run platform setup`: pass `--env-file .env.platform.local`.
-DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=fraud \
+DEPLOYMENT_ENVIRONMENT=development REPODY_ENABLED_MODULES=fraud COMPOSE_PROFILES=fraud \
   docker compose --env-file .env.platform.local -f deploy/compose.modules.yaml up -d
 
-DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=idp \
+DEPLOYMENT_ENVIRONMENT=development REPODY_ENABLED_MODULES=idp COMPOSE_PROFILES=idp \
   docker compose --env-file .env.platform.local -f deploy/compose.modules.yaml up -d
 
-DEPLOYMENT_ENVIRONMENT=development COMPOSE_PROFILES=idp,fraud \
+DEPLOYMENT_ENVIRONMENT=development REPODY_ENABLED_MODULES=idp,fraud COMPOSE_PROFILES=idp,fraud \
   docker compose --env-file .env.platform.local -f deploy/compose.modules.yaml up -d
 ```
 
-Compose uses `COMPOSE_PROFILES` to start containers and tell Core which product modules are
-installed. Core intersects that selection with the signed license. An explicit
-`REPODY_ENABLED_MODULES` overrides the list passed to the application, for example when starting
-profiles through command-line flags. Keep the two selections aligned. When changing an already
-running project, stop the module containers you are disabling. [Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
+Compose uses `COMPOSE_PROFILES` to choose which module and helper containers start, and
+`REPODY_ENABLED_MODULES` tells Core and the web app which product modules (`idp`, `fraud`, or
+`idp,fraud`) are installed. Keep the two aligned (especially when adding the optional `oidc`
+profile, which is a container profile rather than a product module). Core intersects
+`REPODY_ENABLED_MODULES` with the signed license. When changing an already running project, stop
+the module containers you are disabling. [Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
 
 Standalone Fraud scans are orchestrated by Core Spine and executed on the CPU Fraud worker pool
 (`pool=fraud`) via Hatchet ([ADR 002](./adr/002-core-owns-api-and-data.md)). Submit documents or
@@ -124,9 +125,9 @@ them. Ctrl+C stops the web app;
 
 Pass them after `--`: `bun run platform -- --platform-only`.
 
-To run a published release instead of your checkout, set `REPODY_CORE_IMAGE`, `REPODY_IDP_IMAGE`,
-`REPODY_FRAUD_IMAGE`, `REPODY_WEB_IMAGE`, and `REPODY_KEYCLOAK_IMAGE` to its images (GHCR, after
-`docker login ghcr.io`: [deploy/registry/README.md](../deploy/registry/README.md)).
+To run a published release instead of your checkout via `bun run platform`, set
+`REPODY_IMAGE_REGISTRY` (for example `ghcr.io/mehdigououiad`) and `REPODY_IMAGE_TAG` (for example
+`v2.0.0`) after `docker login ghcr.io` ([deploy/registry/README.md](../deploy/registry/README.md)).
 
 ## Troubleshooting
 

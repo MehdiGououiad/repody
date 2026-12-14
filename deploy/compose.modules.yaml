@@ -18,7 +18,8 @@
 #     docker compose -f deploy/compose.modules.yaml --profile idp up -d
 #
 #   # Optional bundled Keycloak OIDC:
-#   docker compose -f deploy/compose.modules.yaml --profile fraud --profile oidc up -d
+#   REPODY_ENABLED_MODULES=fraud \
+#     docker compose -f deploy/compose.modules.yaml --profile fraud --profile oidc up -d
 
 name: repody-modular
 
@@ -50,7 +51,7 @@ x-core-env: &core-env
   REPODY_CORE_OIDC_AUDIENCE: ${OIDC_AUDIENCE:-repody-api}
   REPODY_CORE_KEYCLOAK_INTERNAL_ISSUER: ${OIDC_INTERNAL_ISSUER:-http://keycloak:8080/realms/repody}
   REPODY_CORE_KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
-  REPODY_CORE_ENABLED_MODULES: ${REPODY_ENABLED_MODULES-${COMPOSE_PROFILES-idp,fraud}}
+  REPODY_CORE_ENABLED_MODULES: ${REPODY_ENABLED_MODULES:-idp,fraud}
   REPODY_CORE_LICENSE_TOKEN: ${REPODY_LICENSE_TOKEN:-}
   REPODY_CORE_LICENSE_PUBLIC_KEY_PEM: ${REPODY_LICENSE_PUBLIC_KEY_PEM:-}
   REPODY_CORE_HATCHET_ENABLED: ${HATCHET_ENABLED:-true}
@@ -427,7 +428,7 @@ services:
       AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?set in .env}
       AUTH_KEYCLOAK_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/repody}
       AUTH_KEYCLOAK_INTERNAL_ISSUER: ${OIDC_INTERNAL_ISSUER:-http://keycloak:8080/realms/repody}
-      REPODY_ENABLED_MODULES: ${REPODY_ENABLED_MODULES-${COMPOSE_PROFILES-idp,fraud}}
+      REPODY_ENABLED_MODULES: ${REPODY_ENABLED_MODULES:-idp,fraud}
       INTERNAL_CORE_API_URL: http://core-api:8000
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/auth/ok"]

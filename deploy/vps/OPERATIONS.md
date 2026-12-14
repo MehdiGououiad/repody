@@ -157,9 +157,9 @@ Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 | **Total limits**       | **~10.4 GiB** (~13.1 GiB with profiles) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack                               |
 
 Model calls go to Modal, 4 at a time (`IDP_INFERENCE_CONCURRENCY`, matching Modal `MAX_INPUTS`).
-Every container runs with `no-new-privileges:true` (enforced by `check_compose.py`), and all
-Repody app containers plus `seaweedfs`, `cloudflared`, `loki`, `alloy`, and `bugsink-init` run
-with `cap_drop: [ALL]` and read-only root filesystems.
+Every container runs with `no-new-privileges:true` (enforced by `check_compose.py`); all
+Repody app containers plus `cloudflared` and `bugsink-init` run with `cap_drop: [ALL]` and
+read-only root filesystems, while `loki` and `alloy` run with `cap_drop: [ALL]`.
 
 ## Postgres
 
@@ -243,8 +243,7 @@ Cloudflare Access. In Grafana, **Drilldown → Logs** or **Explore** with the Lo
 ```
 
 Each line has the labels `service` (compose service), `container`, `environment` and, for the
-API and worker's JSON, `level`. Traces, metrics and their tools (Tempo, Prometheus) are for local
-development only (docs/LOCAL.md): tracing is off in production.
+API and worker's JSON, `level`. OpenTelemetry SDK tracing is disabled on the VPS (`OTEL_SDK_DISABLED=true`).
 
 Grafana also provisions three alert rules from `compose.yaml`: **No good backup in 26 hours** (set
 `BACKUP_ALERT_PAUSED=true` in `.env` on stacks without off-site backups, such as staging) and

@@ -65,7 +65,7 @@ Stateless Hatchet worker (`pool=idp`: zero database credentials, zero HTTP API).
 | `IDP_S3_ACCESS_KEY` / `_SECRET_KEY` | dev keys                              | S3 credentials (secret)                                                                                          |
 | `IDP_S3_BUCKET`                     | `audit-documents`                     | Primary artifact/report bucket                                                                                   |
 | `IDP_S3_SOURCE_BUCKETS`             | empty                                 | Comma-separated extra buckets IDP may read (e.g. `fraud-artifacts`)                                              |
-| `IDP_INFERENCE_BASE_URL`            | `http://127.0.0.1:8081/v1`            | OpenAI-compatible vLLM / llama-server endpoint serving NuExtract3                                                |
+| `IDP_INFERENCE_BASE_URL`            | `http://localhost:8081/v1`            | OpenAI-compatible vLLM / llama-server endpoint serving NuExtract3                                                |
 | `IDP_INFERENCE_API_KEY`             | empty                                 | Bearer token / Modal Proxy Token for the inference endpoint (secret)                                             |
 | `IDP_INFERENCE_MODEL`               | `nuextract3-q8_0`                     | Served model id (`numind/NuExtract3` on Modal)                                                                   |
 | `IDP_INFERENCE_TIMEOUT_SECONDS`     | `180`                                 | Per model call timeout (`600` on VPS); must fit within `IDP_RUN_TIMEOUT_MINUTES`                                 |

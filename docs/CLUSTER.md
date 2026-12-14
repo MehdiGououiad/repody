@@ -109,9 +109,12 @@ local Compose stack's (`bun run platform dev`), reached from the cluster at `hos
 kind create cluster --name repody
 kubectl create namespace repody
 kubectl -n repody create secret generic repody-runtime \
-  --from-literal=REPODY_CORE_DATABASE_URL=postgresql+asyncpg://<user>:<password>@host.docker.internal:5432/repody_core \
+  --from-literal=REPODY_CORE_DATABASE_URL=postgresql+asyncpg://<app_user>:<password>@host.docker.internal:5432/repody_core \
+  --from-literal=REPODY_CORE_MIGRATOR_DATABASE_URL=postgresql+asyncpg://<migrator_user>:<password>@host.docker.internal:5432/repody_core \
   --from-literal=HATCHET_CLIENT_TOKEN=<token> \
-  --from-literal=IDP_S3_ACCESS_KEY=<key> --from-literal=IDP_S3_SECRET_KEY=<secret>
+  --from-literal=IDP_S3_ACCESS_KEY=<key> --from-literal=IDP_S3_SECRET_KEY=<secret> \
+  --from-literal=AUTH_SECRET=<32-byte-secret> \
+  --from-literal=AUTH_KEYCLOAK_CLIENT_SECRET=<client-secret>
 helm install repody deploy/helm/repody -n repody --set existingSecret=repody-runtime \
   --set config.IDP_DEPLOYMENT_ENVIRONMENT=development --set ingress.enabled=false
 kubectl -n repody get pods -w
