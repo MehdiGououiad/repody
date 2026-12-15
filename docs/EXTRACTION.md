@@ -170,7 +170,7 @@ page. A `confirmed` value is printed on the document, not proven to be the right
 with rules, such as subtotal + tax = total.
 
 A check never fails or repeats a paid extraction: when it breaks, times out
-(`IDP_CHECK_WAIT_SECONDS`) or has too many pages to OCR (`IDP_OCR_MAX_PAGES`), its values are
+(`IDP_OCR_TIMEOUT_SECONDS`) or has too many pages to OCR (`IDP_OCR_MAX_PAGES`), its values are
 `not_checked`.
 
 **Measured** (14 December 2026, saved model answers replayed through this code). On 100 French invoice

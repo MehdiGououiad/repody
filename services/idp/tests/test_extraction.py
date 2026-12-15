@@ -23,8 +23,8 @@ from repody_idp.extraction.errors import (
     PermanentExtractionError,
     UnreadableDocumentError,
 )
+from repody_idp.extraction.pool import run_in_pool
 from repody_idp.extraction.printed import Line
-from repody_idp.extraction.source import run_in_pool
 from repody_idp.settings import get_settings
 
 
@@ -292,7 +292,7 @@ async def test_a_check_that_cannot_run_keeps_the_paid_answer_for_review(
     monkeypatch.setattr(ocr, "read", read)
     settings = get_settings()
     if trouble == "is slow":
-        monkeypatch.setattr(settings, "check_wait_seconds", 0.05)
+        monkeypatch.setattr(settings, "ocr_timeout_seconds", 0.05)
     if trouble == "has too many pages":
         monkeypatch.setattr(settings, "ocr_max_pages", 1)
     chat = _answers(monkeypatch, '{"total": 250.5}')
@@ -317,7 +317,7 @@ async def test_pages_read_before_time_runs_out_still_count(
         return [Line("Total 250,50", page, "ocr")]
 
     monkeypatch.setattr(ocr, "read", read)
-    monkeypatch.setattr(get_settings(), "check_wait_seconds", 0.5)
+    monkeypatch.setattr(get_settings(), "ocr_timeout_seconds", 0.5)
     doc = DocumentDef(
         id="inv",
         schema=[
