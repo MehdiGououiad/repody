@@ -115,11 +115,12 @@ Two gaps remain, where the PDF's own text is still believed alone: documents wit
 either.
 
 **Turned pages** (`extraction/upright.py`). Scans and photos taken sideways or upside down are turned
-before the model and OCR read them. PaddleOCR's page-direction classifier proposes a quarter turn,
-through [RapidOrientation](https://github.com/RapidAI/RapidOrientation); it is made only when OCR reads
-more level text on the turned page. On 202 upright and 46 turned pages (scans, photos, receipts,
-French, English and Arabic) no page ended up the wrong way round. The classifier alone turned 4 of 302
-upright pages. A smaller tilt is left alone: on twelve real photos, straightening it did not raise the score.
+before the model and OCR read them. PaddleOCR's page-direction model,
+[PP-LCNet_x1_0_doc_ori](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx), proposes a
+quarter turn, and OCR decides between the page as it is, that turn and its opposite: the one where it
+reads the most level text. On 240 upright pages (receipts, invoices, payslips and statements in French,
+English and Arabic) none was turned, though the model alone turned 7. Of 360 turned ones, 357 were put
+upright and 3 upside-down ones were left as they were. A smaller tilt is left alone: on twelve real photos, straightening it did not raise the score.
 The `box` of a value stays in the frame of the uploaded file.
 
 **OCR** (`extraction/ocr.py`). [RapidOCR](https://github.com/RapidAI/RapidOCR) runs PP-OCRv6 small on

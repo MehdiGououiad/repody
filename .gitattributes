@@ -22,6 +22,7 @@ Dockerfile* text eol=lf
 *.woff binary
 *.woff2 binary
 *.gguf binary
+*.onnx binary
 *.tgz binary
 
 # Generated artifacts: collapse in diffs and exclude from language stats.
