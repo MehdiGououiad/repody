@@ -163,6 +163,7 @@ by its key. Rows have one per value:
 the value is printed more than once, and `page` too when that is on several pages.
 
 Checked: numbers, dates, IBANs, and codes (`verbatim-string` values that are at least half digits).
+A number must have the sign the page prints, and an IBAN valid check digits (a 24-digit Moroccan RIB counts too).
 Other `verbatim-string` values, such as names, and whole numbers under 100 are `not_checked` when
 they are not printed: their spelling varies and OCR slips, so they are not called wrong, but a person
 looks. A number that is only part of a date does not count as printed.

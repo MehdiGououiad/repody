@@ -59,6 +59,82 @@ def test_a_misread_amount_is_a_mismatch(value: Any, printed: str) -> None:
     assert _check("number", value, printed) == "mismatch"
 
 
+@pytest.mark.parametrize(
+    "printed",
+    [
+        "-170,21 €",
+        "\u2212170,21",
+        "- 170,21 €",
+        "-€170.21",
+        "170,21-",
+        "170,21- €",
+        "(170,21)",
+        "(170,21 €)",
+        "Avoir - 170,21 €",
+        "2 -85,11 -170,21",
+    ],
+)
+def test_an_amount_must_have_the_sign_the_page_gives_it(printed: str) -> None:
+    assert _check("number", -170.21, printed) == "confirmed"
+    assert _check("number", 170.21, printed) == "mismatch"
+    assert _check("number", "170,21", printed) == "mismatch"
+    # Another place prints it without a minus: both readings are on the page.
+    assert _check("number", 170.21, printed, "Net 170,21") == "confirmed"
+
+
+@pytest.mark.parametrize(
+    ("value", "printed"),
+    [
+        (2024, "Exercice - 2024"),
+        (2024, "INV-2024"),
+        (2024, "Période (2024)"),
+        (170.21, "100,00 - 170,21"),  # a range, or two columns
+        (170.21, "170,21 - 200,00"),
+        (170.21, "REF-170,21"),
+        (170.21, "(soit 170,21 €)"),
+        (20.5, "(20,5 %)"),
+        (12.5, "Remise -12,5 %"),  # a discount is written with or without a minus
+        (-12.5, "Remise 12,5 %"),
+    ],
+)
+def test_a_dash_or_bracket_that_is_no_minus_changes_nothing(value: Any, printed: str) -> None:
+    assert _check("number", value, printed) == "confirmed"
+
+
+def test_a_minus_only_one_source_saw_counts() -> None:
+    schema = [SchemaField(name=name, template_type="number") for name in ("total", "anchor")]
+    lines = [
+        Line("-170,21", 1, "pdf_text", BOX),
+        Line("170,21", 1, "ocr", BOX),  # OCR can lose a thin dash
+        Line("7000", 1, "pdf_text", BOX),
+        Line("7000", 1, "ocr", BOX),
+    ]
+
+    def total(value: float) -> tuple[str, str | None]:
+        values = {"total": value, "anchor": 7000}
+        check = check_values(schema, values, lines, complete=True, ocr_pages={1})["total"]
+        return check.status, check.reason
+
+    assert total(-170.21) == ("confirmed", None)
+    assert total(170.21) == ("mismatch", "sign")
+    assert total(170.22) == ("mismatch", None)
+
+
+@pytest.mark.parametrize(
+    ("value", "status"),
+    [
+        ("FR40 8230 2004 6303 1310 5161 208", "confirmed"),
+        ("MA64 0115 1900 0001 2050 0053 4921", "confirmed"),  # not in the SWIFT registry
+        ("011 519 0000012050005349 21", "confirmed"),  # a RIB
+        ("011 519 0000012050005349 22", "mismatch"),
+        ("FR27514868827", "mismatch"),  # a VAT number
+        ("FR40 8230 2004 6303 1310 5161 209", "mismatch"),
+    ],
+)
+def test_an_iban_needs_valid_check_digits(value: str, status: str) -> None:
+    assert _check("iban", value, f"N° {value}") == status
+
+
 @pytest.mark.parametrize("value", [True, None, "n/a", float("nan")])
 def test_what_is_not_a_number_is_left_out(value: Any) -> None:
     assert _check("number", value, "nothing here") is None
@@ -169,10 +245,28 @@ def test_each_row_value_has_its_own_check_and_place() -> None:
     ]
     checks = check_values(schema, values, lines, complete=True)
     assert {key: check.model_dump() for key, check in checks.items()} == {
-        "rows[0].total": {"status": "confirmed", "source": "pdf_text", "page": 1, "box": BOX},
-        "rows[1].total": {"status": "mismatch", "source": None, "page": None, "box": None},
+        "rows[0].total": {
+            "status": "confirmed",
+            "reason": None,
+            "source": "pdf_text",
+            "page": 1,
+            "box": BOX,
+        },
+        "rows[1].total": {
+            "status": "mismatch",
+            "reason": None,
+            "source": None,
+            "page": None,
+            "box": None,
+        },
         # Printed twice on page 2: the page is known, the place is not.
-        "seller.id": {"status": "confirmed", "source": "ocr", "page": 2, "box": None},
+        "seller.id": {
+            "status": "confirmed",
+            "reason": None,
+            "source": "ocr",
+            "page": 2,
+            "box": None,
+        },
     }
 
 

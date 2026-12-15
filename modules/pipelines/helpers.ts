@@ -143,6 +143,8 @@ export function reviewableFields(payload: Record<string, unknown> | null | undef
 /** One extracted value looked up in the text printed on its document. */
 export type ValueCheck = {
   status: "confirmed" | "mismatch" | "not_checked";
+  /** Why a printed value does not count as confirmed. */
+  reason: "sign" | "check_digits" | null;
   /** The page that prints the value, when only one does. */
   page: number | null;
   /** The printed line, when there is only one. */
@@ -157,16 +159,24 @@ export function isUnconfirmed(check: ValueCheck | undefined): boolean {
   return check !== undefined && check.status !== "confirmed";
 }
 
+/** The message that tells a reviewer what to look at. */
+export function unconfirmedMessage({ status, reason }: ValueCheck) {
+  if (reason === "sign") return "checkSign" as const;
+  if (reason === "check_digits") return "checkDigits" as const;
+  return status === "mismatch" ? ("checkMismatch" as const) : ("checkNotChecked" as const);
+}
+
 function isBox(raw: unknown): raw is ValueBox {
   return Array.isArray(raw) && raw.length === 4 && raw.every((side) => typeof side === "number");
 }
 
 function parseCheck(raw: unknown, documentId: string | null): ValueCheck | null {
   if (!isPlainRecord(raw)) return null;
-  const { status, page, box } = raw;
+  const { status, reason, page, box } = raw;
   if (status !== "confirmed" && status !== "mismatch" && status !== "not_checked") return null;
   return {
     status,
+    reason: reason === "sign" || reason === "check_digits" ? reason : null,
     page: typeof page === "number" ? page : null,
     box: isBox(box) ? box : null,
     documentId,
@@ -182,6 +192,17 @@ export function payloadReportIds(
   if (!Array.isArray(named)) return [...caseReportIds];
   // Core lists its rule reports there too.
   return named.filter((id): id is string => caseReportIds.includes(id as string));
+}
+
+/** The documents whose last pages were not read, with how many pages were. */
+export function partlyReadDocuments(reports: readonly IdpReport[]) {
+  return reports.flatMap(({ id, report }) => {
+    const meta = isPlainRecord(report) ? report.meta : null;
+    if (!isPlainRecord(meta)) return [];
+    const { pagesSent: read, pagesRendered: total } = meta;
+    if (typeof read !== "number" || typeof total !== "number" || read >= total) return [];
+    return [{ id, read, total }];
+  });
 }
 
 /** Each report with the path its fields have in the payload. */

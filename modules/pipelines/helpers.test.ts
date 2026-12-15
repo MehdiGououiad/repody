@@ -20,9 +20,11 @@ import {
   newestApproval,
   newestCase,
   parseOverrideValue,
+  partlyReadDocuments,
   payloadReportIds,
   reviewableFields,
   statusToneClass,
+  unconfirmedMessage,
   type ValueBox,
   type ValueCheck,
 } from "./helpers";
@@ -137,27 +139,63 @@ describe("value checks", () => {
     expect(Object.fromEntries(checksByPath(snapshot, ids, [receipt, invoice]))).toEqual({
       "extracted_data.invoice_1.total": {
         status: "confirmed",
+        reason: null,
         page: 2,
         box: [0.7, 0.8, 0.8, 0.82],
         documentId: "doc-1",
       },
       "extracted_data.invoice_1.seller.id": {
         status: "confirmed",
+        reason: null,
         ...nowhere,
         documentId: "doc-1",
       },
       "extracted_data.invoice_1.line_items.0.unit_price": {
         status: "mismatch",
+        reason: null,
         ...nowhere,
         documentId: "doc-1",
       },
-      "extracted_data.receipt_2.total": { status: "not_checked", ...nowhere, documentId: null },
+      "extracted_data.receipt_2.total": {
+        status: "not_checked",
+        reason: null,
+        ...nowhere,
+        documentId: null,
+      },
     });
   });
 
   test("keeps the other document's checks when one report did not load", () => {
     expect([...checksByPath(snapshot, ids, [receipt]).keys()]).toEqual([
       "extracted_data.receipt_2.total",
+    ]);
+  });
+
+  test("says why a printed value is not confirmed", () => {
+    const check = { status: "mismatch", page: null, box: null };
+    const report = {
+      fields: { total: 170.21, iban: "FR27514868827", date: "2025-01-01" },
+      checks: {
+        total: { ...check, reason: "sign" },
+        iban: { ...check, reason: "check_digits" },
+        date: { ...check, reason: "a later version's" },
+      },
+    };
+    const checks = checksByPath(report.fields, [], [{ id: "art-1", report }]);
+    expect([...checks.values()].map(unconfirmedMessage)).toEqual([
+      "checkSign",
+      "checkDigits",
+      "checkMismatch",
+    ]);
+  });
+
+  test("tells which documents were not read to the end", () => {
+    const read = (id: string, pagesSent: number, pagesRendered: number) => ({
+      id,
+      report: { fields: {}, meta: { pagesSent, pagesRendered } },
+    });
+    expect(partlyReadDocuments([read("a", 30, 250), read("b", 2, 2), invoice])).toEqual([
+      { id: "a", read: 30, total: 250 },
     ]);
   });
 
@@ -175,6 +213,7 @@ describe("value checks", () => {
     const one = mergeIdpReportPayloads([invoice]).payload;
     expect(checksByPath(one, ["art-invoice"], [invoice]).get("line_items.0.unit_price")).toEqual({
       status: "mismatch",
+      reason: null,
       ...nowhere,
       documentId: "doc-1",
     });

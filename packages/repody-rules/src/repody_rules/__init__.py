@@ -21,7 +21,7 @@ from repody_rules.schema import field_key, operators_for
 from repody_rules.validate import validate_definition
 
 # Stored on every result: a result is reproduced by the same engine version.
-RULES_ENGINE_VERSION = "2.1.0"
+RULES_ENGINE_VERSION = "2.2.0"
 
 __all__ = [
     "RULES_ENGINE_VERSION",

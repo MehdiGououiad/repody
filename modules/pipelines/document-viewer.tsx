@@ -15,7 +15,7 @@ import {
   getDownloadCaseArtifactUrl,
 } from "@/lib/api/generated/core/cases/cases";
 import { cn } from "@/lib/utils";
-import { isUnconfirmed, type ValueBox, type ValueLocation } from "./helpers";
+import { isUnconfirmed, unconfirmedMessage, type ValueBox, type ValueLocation } from "./helpers";
 import type { CaseRecord } from "./types";
 
 const PdfPage = dynamic(() => import("./pdf-page"), { ssr: false });
@@ -69,7 +69,7 @@ function TargetNote({ target }: Readonly<{ target: ViewerTarget }>) {
   const unconfirmed = isUnconfirmed(target.check);
   let note = t("viewerFound");
   if (unconfirmed) {
-    note = t(target.check.status === "mismatch" ? "checkMismatch" : "checkNotChecked");
+    note = t(unconfirmedMessage(target.check));
     if (target.rowBoxes.length > 0) note = `${note}. ${t("viewerRowOutlined")}`;
   } else if (!target.check.box) {
     note = t("viewerNoPlace");

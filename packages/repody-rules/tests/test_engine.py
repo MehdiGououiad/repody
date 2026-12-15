@@ -188,6 +188,13 @@ def test_naive_and_aware_date_times_compare_safely():
     [
         ("iban", "FR1420041010050500013M02606", "fr14 2004 1010 0505 0001 3m02 606", "passed"),
         ("iban", "FR1420041010050500013M02607", "x", "error"),
+        (
+            "iban",
+            "MA64011519000001205000534921",
+            "MA64 0115 1900 0001 2050 0053 4921",
+            "passed",
+        ),
+        ("iban", "MA64011519000001205000534922", "x", "error"),
         ("bic", "deutdeff", "DEUTDEFF", "passed"),
         ("vat", "FR 40 303 265 045", "fr40303265045", "passed"),
         ("name", "Dr. José  GARCÍA", "garcia jose", "passed"),

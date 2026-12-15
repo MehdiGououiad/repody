@@ -23,6 +23,7 @@ from babel.numbers import get_group_symbol, parse_decimal
 from pydantic import JsonValue
 from stdnum import bic, ean, iban, isin, lei
 from stdnum.eu import vat
+from stdnum.iso7064 import mod_97_10
 from stdnum.util import get_cc_module
 
 from repody_rules.model import DateUnit, Normaliser
@@ -321,6 +322,17 @@ def _name(text: str) -> str:
     return " ".join(sorted(tokens))
 
 
+def _iban(raw: str) -> str:
+    """python-stdnum knows the countries of the SWIFT registry. Morocco is not in it, but its banks
+    print IBANs: ``MA``, the ISO 7064 check digits and the 24-digit RIB."""
+    number = iban.compact(raw)
+    if not number.startswith("MA"):
+        return iban.validate(number)
+    mod_97_10.validate(number[4:] + number[:4])
+    _validate_ma_rib(number[4:])
+    return number
+
+
 def _validate_ma_rib(raw: str) -> str:
     """Validate a 24-digit Moroccan RIB (Bank Al-Maghrib modulo-97 check key)."""
     digits = re.sub(r"[\s\-]+", "", raw.strip())
@@ -381,7 +393,7 @@ def normalise(value: object, normaliser: Normaliser, scheme: str, reader: Reader
         case "date":
             return reader.date(raw)
         case "iban":
-            return iban.validate(raw)
+            return _iban(raw)
         case "bic":
             return bic.validate(raw)
         case "vat":
