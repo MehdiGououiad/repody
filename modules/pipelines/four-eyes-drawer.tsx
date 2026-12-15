@@ -56,6 +56,17 @@ type StagedOverride = {
   reason: string;
 };
 
+/** What the other person wrote for whoever must act now. */
+function noteToRead({ status, maker_note, checker_note }: ApprovalTask) {
+  if (status === "waiting_checker" && maker_note) {
+    return { title: "makerNoteTitle", text: maker_note } as const;
+  }
+  if (status === "returned_to_maker" && checker_note) {
+    return { title: "checkerNoteTitle", text: checker_note } as const;
+  }
+  return null;
+}
+
 const CUSTOM_FIELD_SENTINEL = "__custom__";
 
 export function FourEyesDrawer({
@@ -311,6 +322,8 @@ export function FourEyesDrawer({
     </div>
   );
 
+  const colleagueNote = noteToRead(approval);
+
   return (
     <section className="flex h-full flex-col gap-4 overflow-y-auto bg-panel p-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
@@ -348,6 +361,15 @@ export function FourEyesDrawer({
           </Tooltip>
         </div>
       </div>
+
+      {colleagueNote ? (
+        <div className="rounded-lg border border-line bg-raised px-3.5 py-2.5 text-xs">
+          <h3 className="font-semibold text-ink">{t(colleagueNote.title)}</h3>
+          <p dir="auto" className="mt-1 whitespace-pre-wrap break-words text-ink-2">
+            {colleagueNote.text}
+          </p>
+        </div>
+      ) : null}
 
       {isTerminal ? (
         <div

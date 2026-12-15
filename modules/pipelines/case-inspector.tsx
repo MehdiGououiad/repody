@@ -81,6 +81,7 @@ import {
   statusToneClass,
 } from "./helpers";
 import { PayloadTable } from "./payload-table";
+import { RuleResults } from "./rule-results";
 import type { ApprovalTask, AuditChainVerification, AuditEventRecord, CaseRecord } from "./types";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
@@ -709,7 +710,9 @@ export function CaseInspector({
   } else {
     reviewPane = (
       <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="max-w-sm text-[13px] font-medium text-ink">{t("noCheckpointTitle")}</p>
+        <p className="max-w-sm text-[13px] font-medium text-ink">
+          {t(pipelineRun?.status === "rejected" ? "rejectedByRuleTitle" : "noCheckpointTitle")}
+        </p>
         <p className="max-w-sm text-xs text-ink-3">
           {t(canOpenCheckpoint ? "noCheckpoint" : "noCheckpointReadOnly")}
         </p>
@@ -730,6 +733,13 @@ export function CaseInspector({
 
   const dossierPane = (
     <section className="flex h-full flex-col gap-4 overflow-y-auto bg-canvas/35 p-5">
+      {pipelineRun ? (
+        <RuleResults
+          caseId={caseRecord.id}
+          run={pipelineRun}
+          corrected={(approval?.overrides ?? []).length > 0}
+        />
+      ) : null}
       <Tabs
         value={tab}
         onValueChange={(next) => {
