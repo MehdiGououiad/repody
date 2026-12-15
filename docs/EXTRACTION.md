@@ -122,6 +122,8 @@ the value is printed more than once, and `page` too when that is on several page
 
 Checked: numbers, dates, IBANs, and codes (`verbatim-string` values that are at least half digits).
 Other `verbatim-string` values, such as names, are located when found and left out when not.
+OCR slips that leave every digit right do not count against a value: `1 418, 90`, a label run into a
+code (`SIRET42074353689602`), a lost first letter (`R67695587568` for `FR67695587568`).
 Not checked: enums, currencies, free text, and whole numbers under 100, which are printed all over a
 page. A `confirmed` value is printed on the document, not proven to be the right field: catch that
 with rules, such as subtotal + tax = total.
@@ -135,6 +137,11 @@ images it caught 19 of 19 wrong amounts (the second read by the same model: 10) 
 right values. On 58 Arabic and English documents with Western digits it caught 37 of 55 wrong values
 it could check; the other 18 are printed on the page but belong to another field. Documents with
 Eastern Arabic digits all go to review.
+
+On 200 French invoice images it had never seen (15 December 2026), given the true values, it flagged
+4 of 3,242, on 3 invoices. Given those values with one character changed or lost, or a misplaced
+decimal mark, it caught all 9,240. On 80 photographed receipts it flagged 29 of 453 right values: OCR
+misses faint or crumpled print, and those go to review.
 
 ### Endpoint check
 

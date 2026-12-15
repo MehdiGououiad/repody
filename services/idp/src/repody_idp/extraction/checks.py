@@ -7,6 +7,9 @@ types, and whole numbers under 100 (printed all over a page), have no check.
 
 A number is compared whole. ``418,90`` is not found in ``1 418,90``: dropping the leading thousands
 is the misreading this check exists for.
+
+OCR slips that leave every digit right do not count against a value: a space after the decimal mark
+(``1 418, 90``), a label run into a code (``SIRET42074353689602``), a lost first letter.
 """
 
 import re
@@ -33,6 +36,12 @@ _CHARACTERS = str.maketrans(
 # Thousands in groups of three with one separator, or plain digits; then the decimals.
 _GROUPED = r"\d{1,3}([ .,'])\d{3}(?:\1\d{3})*(?!\d)(?:[.,]\d+)?"
 _NUMBER = re.compile(rf"(?:{_GROUPED}|\d+(?:[.,]\d+)?)(\s?%)?")
+_SPACED_DECIMALS = re.compile(r"(?<=\d)([.,]) (?=\d\d(?!\d|[.,]\d))")
+# Where OCR ran a label into a code: ``NuméroINV-001598``, ``SIRET42074353689602``. In capitals only
+# (``TVAFR78420743536``) nothing tells where the code starts, and ``R78420743536`` would pass too.
+_LABEL_END = re.compile(r"(?<=[^\W\d_A-Z])(?=[A-Z])|(?<=[^\W\d_]{4})(?=\d)")
+# At least this many digits still tell a code apart when its first letter was not read.
+LONG_CODE_DIGITS = 8
 _DATE_NUMERIC = re.compile(r"(?<!\d)(\d{1,4})\s?[/.\-]\s?(\d{1,2})\s?[/.\-]\s?(\d{1,4})(?!\d)")
 _DATE_WORDS = re.compile(
     r"(?<!\d)(\d{1,2})(?:er|st|nd|rd|th)?[\s\-.,]*([^\W\d_]{3,})\.?[\s\-.,]*(\d{4})(?!\d)"
@@ -115,10 +124,12 @@ class _Printed:
         self._texts: list[tuple[str, str, Line]] = []
         for line in lines:
             text = _normal(line.text)
-            for number in set(_numbers(text)):
+            for number in {*_numbers(text), *_numbers(_SPACED_DECIMALS.sub(r"\1", text))}:
                 self._numbers[number].append(line)
             for day in set(_dates(text)):
                 self._dates[day].append(line)
+            if line.source == "ocr":
+                text = _normal(_LABEL_END.sub(" ", line.text))
             self._texts.append((text, _compact(text), line))
 
     def find(self, kind: str, value: Any) -> tuple[list[Line], bool]:
@@ -134,7 +145,11 @@ class _Printed:
             days = {*_dates(text[:10])}
             return [line for day in days for line in self._dates.get(day, ())], bool(days)
         if kind in _TEXT_TYPES:
-            return self._containing(text), kind == "iban" or _is_code(text)
+            is_code = kind == "iban" or _is_code(text)
+            found = self._containing(text)
+            if not found and is_code:
+                found = self._first_letter_lost(text)
+            return found, is_code
         return [], False
 
     def _containing(self, text: str) -> list[Line]:
@@ -150,6 +165,13 @@ class _Printed:
             for printed, packed, line in self._texts
             if compact in packed and whole.search(printed)
         ]
+
+    def _first_letter_lost(self, code: str) -> list[Line]:
+        """The OCR lines that print a long ``code`` without the first of its leading letters."""
+        compact = _compact(code)
+        if not compact[:2].isalpha() or sum(map(str.isdigit, compact)) < LONG_CODE_DIGITS:
+            return []
+        return [line for line in self._containing(compact[1:]) if line.source == "ocr"]
 
 
 def _normal(text: str) -> str:

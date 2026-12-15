@@ -91,6 +91,41 @@ def test_codes_must_match_whole_and_names_are_only_located() -> None:
     assert _check("verbatim-string", "Klein Charpentier", "Kleln Charpentier") is None
 
 
+@pytest.mark.parametrize(
+    ("kind", "value", "printed"),
+    [
+        ("number", 1455.73, "1 455, 73 €"),
+        ("number", 591.74, "591, 74 € 1 183, 48 €"),
+        ("verbatim-string", "42074353689602", "SIRET42074353689602- TVA"),
+        ("verbatim-string", "INV-001598", "NuméroINV-001598, établie le 16 mai"),
+        ("verbatim-string", "FR67695587568", "R67695587568 |IBAN"),
+    ],
+)
+def test_an_ocr_slip_that_keeps_every_digit_is_not_a_mismatch(
+    kind: str, value: Any, printed: str
+) -> None:
+    assert _check(kind, value, printed) == "confirmed"
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "printed"),
+    [
+        ("number", 455.73, "1 455, 73 €"),
+        ("number", 12.34, "12, 34.50"),
+        ("verbatim-string", "2074353689602", "SIRET42074353689602"),
+        ("verbatim-string", "20240286", "F20240286"),  # a prefix of the code, not a label
+        ("verbatim-string", "BR67695587568", "FR67695587568"),
+        ("verbatim-string", "R67695587568", "TVAFR67695587568"),
+        ("verbatim-string", "R67695587568", "intracommunautaireFR67695587568"),
+        ("iban", "FR34308777525693117S8984180", "FR3430877752569311758984180"),
+    ],
+)
+def test_a_wrong_character_stays_a_mismatch_next_to_ocr_slips(
+    kind: str, value: Any, printed: str
+) -> None:
+    assert _check(kind, value, printed) == "mismatch"
+
+
 def test_types_without_a_printed_form_have_no_check() -> None:
     assert _check("currency", "EUR", "EUR") is None
     assert _check("string", "a summary", "a summary") is None
