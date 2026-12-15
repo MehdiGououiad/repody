@@ -326,30 +326,31 @@ async def test_pages_read_before_time_runs_out_still_count(
 
 async def test_a_short_scan_does_not_wait_for_a_long_one(monkeypatch: pytest.MonkeyPatch) -> None:
     started, release = threading.Event(), threading.Event()
-    finished: list[str] = []
+    pages: list[int] = []
 
     def read(_image: Image.Image, page: int) -> list[Line]:
+        pages.append(page)
         started.set()
         release.wait(10)
         return [Line("Total 250,50", page, "ocr")]
 
-    async def scan(name: str, pages: int) -> None:
-        result = await pipeline.extract(TOTAL, _pdf_bytes(pages=pages))
+    async def scan(length: int) -> None:
+        result = await pipeline.extract(TOTAL, _pdf_bytes(pages=length))
         assert result.unconfirmed == []
-        finished.append(name)
 
     monkeypatch.setattr(ocr, "read", read)
     _answers(monkeypatch, '{"total": 250.5}')
-    long = asyncio.create_task(scan("long", 6))
+    long = asyncio.create_task(scan(6))
     try:
         assert await asyncio.to_thread(started.wait, 5)
-        short = asyncio.create_task(scan("short", 1))
+        short = asyncio.create_task(scan(1))
         while verify._waiting.empty():  # noqa: ASYNC110 - its page joins the queue from a thread
             await asyncio.sleep(0.01)
     finally:
         release.set()
     await asyncio.gather(long, short)
-    assert finished == ["short", "long"]
+    # The short one's only page comes right after the page that was being read.
+    assert pages == [1, 1, 2, 3, 4, 5, 6]
 
 
 async def test_a_cut_off_answer_is_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
