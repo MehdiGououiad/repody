@@ -1,4 +1,5 @@
 import { ApiError, apiErrorMessage } from "@/lib/api/api-error";
+import type { ProblemDetails } from "@/lib/api/generated/core/model";
 import { coreOrigin } from "@/lib/api/backend-origin";
 
 /**
@@ -18,9 +19,14 @@ export async function coreFetch<T>(url: string, init: RequestInit = {}): Promise
   if (!onServer) browserHooks[response.status]?.();
   const body = await readBody(response);
   if (!response.ok) {
-    throw new ApiError(apiErrorMessage(body) || `HTTP ${response.status}`, response.status);
+    const message = apiErrorMessage(body) || `HTTP ${response.status}`;
+    throw new ApiError(message, response.status, problemOf(body));
   }
   return body as T;
+}
+
+function problemOf(body: unknown): Partial<ProblemDetails> | undefined {
+  return body && typeof body === "object" ? body : undefined;
 }
 
 async function readBody(response: Response): Promise<unknown> {

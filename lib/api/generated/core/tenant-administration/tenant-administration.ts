@@ -25,10 +25,10 @@ import type {
 
 import type {
   AuditEventResponse,
-  HTTPValidationError,
   ListEventsParams,
   ListMembersParams,
   ListTenantsParams,
+  ProblemDetails,
   Tenant,
   TenantMember,
   TenantMemberChange,
@@ -122,7 +122,7 @@ export const getListTenantsQueryKey = (params?: ListTenantsParams,) => {
     }
 
 
-export const getListTenantsQueryOptions = <TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<HTTPValidationError>>(params?: ListTenantsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTenants>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getListTenantsQueryOptions = <TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<ProblemDetails>>(params?: ListTenantsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTenants>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -141,14 +141,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListTenantsQueryResult = NonNullable<Awaited<ReturnType<typeof listTenants>>>
-export type ListTenantsQueryError = ErrorType<HTTPValidationError>
+export type ListTenantsQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * List tenant groups in the configured identity realm.
  * @summary List Tenants
  */
-export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<HTTPValidationError>>(
+export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<ProblemDetails>>(
  params: undefined |  ListTenantsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTenants>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listTenants>>,
@@ -162,7 +162,7 @@ export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, 
  * List tenant groups in the configured identity realm.
  * @summary List Tenants
  */
-export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<HTTPValidationError>>(
+export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<ProblemDetails>>(
  params?: ListTenantsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTenants>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listTenants>>,
@@ -176,7 +176,7 @@ export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, 
  * List tenant groups in the configured identity realm.
  * @summary List Tenants
  */
-export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<HTTPValidationError>>(
+export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<ProblemDetails>>(
  params?: ListTenantsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTenants>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -184,7 +184,7 @@ export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, 
  * List tenant groups in the configured identity realm.
  * @summary List Tenants
  */
-export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<HTTPValidationError>>(
+export function useListTenants<TData = Awaited<ReturnType<typeof listTenants>>, TError = ErrorType<ProblemDetails>>(
  params?: ListTenantsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTenants>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -230,7 +230,7 @@ export const ensureTenant = async (accountId: string, options?: Parameters<typeo
 
 export const getEnsureTenantMutationKey = () => ['ensureTenant'] as const;
 
-export const getEnsureTenantMutationOptions = <TError = ErrorType<HTTPValidationError>,
+export const getEnsureTenantMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ensureTenant>>, TError,EnsureTenantMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof ensureTenant>>, TError,EnsureTenantMutationVariables, TContext> => {
 
@@ -259,14 +259,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type EnsureTenantMutationResult = NonNullable<Awaited<ReturnType<typeof ensureTenant>>>
 
-    export type EnsureTenantMutationError = ErrorType<HTTPValidationError>
+    export type EnsureTenantMutationError = ErrorType<ProblemDetails>
     export type EnsureTenantMutationVariables = {accountId: string}
 
     /**
  * Provision a tenant group if it does not already exist.
  * @summary Ensure Tenant
  */
-export const useEnsureTenant = <TError = ErrorType<HTTPValidationError>,
+export const useEnsureTenant = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ensureTenant>>, TError,EnsureTenantMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof ensureTenant>>,
@@ -320,7 +320,7 @@ export const getListMembersQueryKey = (accountId: string,
     }
 
 
-export const getListMembersQueryOptions = <TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<HTTPValidationError>>(accountId: string,
+export const getListMembersQueryOptions = <TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<ProblemDetails>>(accountId: string,
     params?: ListMembersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
@@ -340,14 +340,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListMembersQueryResult = NonNullable<Awaited<ReturnType<typeof listMembers>>>
-export type ListMembersQueryError = ErrorType<HTTPValidationError>
+export type ListMembersQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * Read the members of a tenant group.
  * @summary List Members
  */
-export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<HTTPValidationError>>(
+export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<ProblemDetails>>(
  accountId: string,
     params: undefined |  ListMembersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -362,7 +362,7 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
  * Read the members of a tenant group.
  * @summary List Members
  */
-export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<HTTPValidationError>>(
+export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<ProblemDetails>>(
  accountId: string,
     params?: ListMembersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -377,7 +377,7 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
  * Read the members of a tenant group.
  * @summary List Members
  */
-export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<HTTPValidationError>>(
+export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<ProblemDetails>>(
  accountId: string,
     params?: ListMembersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
@@ -386,7 +386,7 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
  * Read the members of a tenant group.
  * @summary List Members
  */
-export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<HTTPValidationError>>(
+export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<ProblemDetails>>(
  accountId: string,
     params?: ListMembersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
@@ -434,7 +434,7 @@ export const inviteMember = async (accountId: string,
 
 export const getInviteMemberMutationKey = () => ['inviteMember'] as const;
 
-export const getInviteMemberMutationOptions = <TError = ErrorType<HTTPValidationError>,
+export const getInviteMemberMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof inviteMember>>, TError,InviteMemberMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof inviteMember>>, TError,InviteMemberMutationVariables, TContext> => {
 
@@ -463,14 +463,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type InviteMemberMutationResult = NonNullable<Awaited<ReturnType<typeof inviteMember>>>
     export type InviteMemberMutationBody = TenantMemberInvite
-    export type InviteMemberMutationError = ErrorType<HTTPValidationError>
+    export type InviteMemberMutationError = ErrorType<ProblemDetails>
     export type InviteMemberMutationVariables = {accountId: string;data: TenantMemberInvite}
 
     /**
  * Invite a tenant member with a temporary credential.
  * @summary Invite Member
  */
-export const useInviteMember = <TError = ErrorType<HTTPValidationError>,
+export const useInviteMember = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof inviteMember>>, TError,InviteMemberMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof inviteMember>>,
@@ -512,7 +512,7 @@ export const changeMember = async (accountId: string,
 
 export const getChangeMemberMutationKey = () => ['changeMember'] as const;
 
-export const getChangeMemberMutationOptions = <TError = ErrorType<HTTPValidationError>,
+export const getChangeMemberMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeMember>>, TError,ChangeMemberMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof changeMember>>, TError,ChangeMemberMutationVariables, TContext> => {
 
@@ -541,14 +541,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ChangeMemberMutationResult = NonNullable<Awaited<ReturnType<typeof changeMember>>>
     export type ChangeMemberMutationBody = TenantMemberChange
-    export type ChangeMemberMutationError = ErrorType<HTTPValidationError>
+    export type ChangeMemberMutationError = ErrorType<ProblemDetails>
     export type ChangeMemberMutationVariables = {accountId: string;userId: string;data: TenantMemberChange}
 
     /**
  * Set a tenant member's application role or enabled state.
  * @summary Change Member
  */
-export const useChangeMember = <TError = ErrorType<HTTPValidationError>,
+export const useChangeMember = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeMember>>, TError,ChangeMemberMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof changeMember>>,
@@ -589,7 +589,7 @@ export const removeMember = async (accountId: string,
 
 export const getRemoveMemberMutationKey = () => ['removeMember'] as const;
 
-export const getRemoveMemberMutationOptions = <TError = ErrorType<HTTPValidationError>,
+export const getRemoveMemberMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeMember>>, TError,RemoveMemberMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof removeMember>>, TError,RemoveMemberMutationVariables, TContext> => {
 
@@ -618,14 +618,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RemoveMemberMutationResult = NonNullable<Awaited<ReturnType<typeof removeMember>>>
 
-    export type RemoveMemberMutationError = ErrorType<HTTPValidationError>
+    export type RemoveMemberMutationError = ErrorType<ProblemDetails>
     export type RemoveMemberMutationVariables = {accountId: string;userId: string}
 
     /**
  * Disable a tenant member, end their Keycloak sessions, and remove their membership.
  * @summary Remove Member
  */
-export const useRemoveMember = <TError = ErrorType<HTTPValidationError>,
+export const useRemoveMember = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeMember>>, TError,RemoveMemberMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof removeMember>>,
@@ -666,7 +666,7 @@ export const resetMemberPassword = async (accountId: string,
 
 export const getResetMemberPasswordMutationKey = () => ['resetMemberPassword'] as const;
 
-export const getResetMemberPasswordMutationOptions = <TError = ErrorType<HTTPValidationError>,
+export const getResetMemberPasswordMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetMemberPassword>>, TError,ResetMemberPasswordMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof resetMemberPassword>>, TError,ResetMemberPasswordMutationVariables, TContext> => {
 
@@ -695,14 +695,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ResetMemberPasswordMutationResult = NonNullable<Awaited<ReturnType<typeof resetMemberPassword>>>
 
-    export type ResetMemberPasswordMutationError = ErrorType<HTTPValidationError>
+    export type ResetMemberPasswordMutationError = ErrorType<ProblemDetails>
     export type ResetMemberPasswordMutationVariables = {accountId: string;userId: string}
 
     /**
  * Rotate a tenant member's temporary credential and end their Keycloak sessions.
  * @summary Reset Member Password
  */
-export const useResetMemberPassword = <TError = ErrorType<HTTPValidationError>,
+export const useResetMemberPassword = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetMemberPassword>>, TError,ResetMemberPasswordMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof resetMemberPassword>>,
@@ -753,7 +753,7 @@ export const getListEventsQueryKey = (params?: ListEventsParams,) => {
     }
 
 
-export const getListEventsQueryOptions = <TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<HTTPValidationError>>(params?: ListEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getListEventsQueryOptions = <TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ProblemDetails>>(params?: ListEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -772,14 +772,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListEventsQueryResult = NonNullable<Awaited<ReturnType<typeof listEvents>>>
-export type ListEventsQueryError = ErrorType<HTTPValidationError>
+export type ListEventsQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * Read the latest provisioning, onboarding, and grant events.
  * @summary List Events
  */
-export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<HTTPValidationError>>(
+export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ProblemDetails>>(
  params: undefined |  ListEventsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listEvents>>,
@@ -793,7 +793,7 @@ export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TE
  * Read the latest provisioning, onboarding, and grant events.
  * @summary List Events
  */
-export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<HTTPValidationError>>(
+export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ProblemDetails>>(
  params?: ListEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listEvents>>,
@@ -807,7 +807,7 @@ export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TE
  * Read the latest provisioning, onboarding, and grant events.
  * @summary List Events
  */
-export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<HTTPValidationError>>(
+export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ProblemDetails>>(
  params?: ListEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -815,7 +815,7 @@ export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TE
  * Read the latest provisioning, onboarding, and grant events.
  * @summary List Events
  */
-export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<HTTPValidationError>>(
+export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ProblemDetails>>(
  params?: ListEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {

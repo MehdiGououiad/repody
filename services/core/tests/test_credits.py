@@ -26,6 +26,7 @@ from repody_core.api.deps import (
 )
 from repody_core.app.page_count import count_pages
 from repody_core.app.ports import CoreStore, PipelineDispatcher
+from repody_core.domain.errors import CoreError
 from repody_core.infra.auth import CoreUser
 from repody_core.infra.models import PipelineRun
 from repody_core.main import create_app
@@ -357,7 +358,7 @@ def _pdf(pages: int) -> bytes:
     return output.getvalue()
 
 
-def test_page_count_is_unknown_for_a_pdf_that_cannot_be_read() -> None:
+def test_pages_are_counted_at_upload_and_a_locked_pdf_is_refused() -> None:
     assert count_pages(_pdf(3), "application/pdf") == 3
     assert count_pages(b"\xff\xd8\xff", "image/jpeg") == 1
     assert count_pages(b"%PDF-1.7 damaged", "application/pdf") is None
@@ -365,7 +366,9 @@ def test_page_count_is_unknown_for_a_pdf_that_cannot_be_read() -> None:
     locked.encrypt("secret", algorithm="RC4-128")
     output = BytesIO()
     locked.write(output)
-    assert count_pages(output.getvalue(), "application/pdf") is None
+    with pytest.raises(CoreError) as refused:
+        count_pages(output.getvalue(), "application/pdf", "bail.pdf")
+    assert (refused.value.code, refused.value.params) == ("file_locked", {"name": "bail.pdf"})
 
 
 async def test_a_run_holds_the_pages_of_its_documents_up_to_the_limit(

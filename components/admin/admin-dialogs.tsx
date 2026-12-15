@@ -39,7 +39,7 @@ import {
   type TemporaryPassword,
 } from "@/lib/api/core-admin";
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
-import { errorMessage } from "@/lib/query/get-query-client";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 import { cn } from "@/lib/utils";
 
 export const CLIENT_ROLES: ClientRole[] = ["viewer", "operator", "checker", "admin"];
@@ -54,6 +54,7 @@ type DialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
 export function NewClientDialog({ open, onOpenChange }: DialogProps) {
   const t = useTranslations("admin");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const refresh = useRefreshAdmin();
   const [error, setError] = useState<string | null>(null);
   const create = useMutation({
@@ -170,6 +171,7 @@ export function InviteUserDialog({
 }: DialogProps & { account: string; onInvited: (result: TemporaryPassword) => void }) {
   const t = useTranslations("admin");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const refresh = useRefreshAdmin();
   const [error, setError] = useState<string | null>(null);
   const invite = useMutation({
@@ -258,6 +260,7 @@ export function InviteUserDialog({
 export function GrantDialog({ account, open, onOpenChange }: DialogProps & { account: string }) {
   const t = useTranslations("admin");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const refresh = useRefreshAdmin();
   const [amount, setAmount] = useState<number | null>(200);
   const [error, setError] = useState<string | null>(null);

@@ -1,3 +1,5 @@
+import type { ProblemDetails } from "@/lib/api/generated/core/model";
+
 /** Parse RFC 9457 Problem Details (`detail`/`title`) or FastAPI validation error bodies. */
 export function apiErrorMessage(body: unknown): string {
   if (typeof body === "string") {
@@ -25,11 +27,16 @@ export function apiErrorMessage(body: unknown): string {
 /** A failed API call, with its HTTP status so callers can tell 402/404 from outages. */
 export class ApiError extends Error {
   readonly status: number;
+  /** Core's name for a failure the app words itself, with the values of the sentence. */
+  readonly code: ProblemDetails["code"];
+  readonly params: ProblemDetails["params"];
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, problem?: Pick<ProblemDetails, "code" | "params">) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = problem?.code;
+    this.params = problem?.params;
   }
 }
 

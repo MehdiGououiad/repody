@@ -8,6 +8,7 @@ from pydantic import StringConstraints, ValidationError
 from repody_common.contracts import MAX_CASE_FILES
 from repody_core.api.deps import StorageDep, StoreDep, require
 from repody_core.app import cases as app_cases
+from repody_core.domain.errors import CoreError
 from repody_core.domain.identity import CoreUser
 from repody_core.schemas.cases import (
     MAX_INPUT_PAYLOAD_BYTES,
@@ -36,7 +37,7 @@ CaseKey = Annotated[
 ]
 
 
-def detect_upload_mime(data: bytes) -> str:
+def detect_upload_mime(data: bytes, name: str) -> str:
     """Validate uploaded document magic bytes (PDF, PNG, JPEG, WebP)."""
     for prefix, kind in (
         (b"%PDF-", "application/pdf"),
@@ -47,22 +48,33 @@ def detect_upload_mime(data: bytes) -> str:
             return kind
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         return "image/webp"
-    raise HTTPException(415, "Upload a PDF, PNG, JPEG, or WebP document.")
+    raise CoreError(
+        415,
+        "Upload a PDF, PNG, JPEG, or WebP document.",
+        code="file_type",
+        params={"name": name},
+    )
 
 
 async def read_case_uploads(files: list[UploadFile]) -> tuple[app_cases.SourceUpload, ...]:
     remaining = MAX_CASE_BYTES
     uploads = []
     for file in files:
+        name = file.filename or "source"
         data = await file.read(remaining + 1)
         remaining -= len(data)
         if remaining < 0:
-            raise HTTPException(413, "Case documents exceed the 25 MB upload limit.")
+            raise CoreError(
+                413,
+                "Case documents exceed the 25 MB upload limit.",
+                code="files_too_large",
+                params={"limit": MAX_CASE_BYTES // 1024**2},
+            )
         if not data:
-            raise HTTPException(422, "Uploaded file is empty.")
-        uploads.append(
-            app_cases.SourceUpload(file.filename or "source", data, detect_upload_mime(data))
-        )
+            raise CoreError(
+                422, "Uploaded file is empty.", code="file_empty", params={"name": name}
+            )
+        uploads.append(app_cases.SourceUpload(name, data, detect_upload_mime(data, name)))
     return tuple(uploads)
 
 

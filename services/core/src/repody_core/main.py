@@ -29,7 +29,8 @@ from repody_core.api import (
     tenants,
     workflows,
 )
-from repody_core.domain.errors import CoreError, FraudRateLimitError
+from repody_core.domain.errors import CoreError, ErrorCode, FraudRateLimitError
+from repody_core.schemas.problems import ProblemDetails
 from repody_core.settings import get_settings
 
 MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
@@ -39,6 +40,9 @@ def _problem_response(
     status_code: int,
     detail: str,
     headers: Mapping[str, str] | None = None,
+    *,
+    code: ErrorCode | None = None,
+    params: Mapping[str, str | int] | None = None,
 ) -> JSONResponse:
     """Return an RFC 9457 Problem Details JSON response while preserving ``detail``."""
     try:
@@ -51,6 +55,7 @@ def _problem_response(
             "title": title,
             "status": status_code,
             "detail": detail,
+            **({"code": code, "params": params or {}} if code else {}),
         },
         status_code=status_code,
         headers=headers,
@@ -101,6 +106,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         max_body_size=MAX_REQUEST_BODY_BYTES,
         generate_unique_id_function=_operation_id,
+        responses={"default": {"model": ProblemDetails, "description": "The call failed."}},
     )
     bootstrap.wire_dependencies(app)
     settings = get_settings()
@@ -119,7 +125,9 @@ def create_app() -> FastAPI:
         headers = (
             {"Retry-After": str(exc.retry_after)} if isinstance(exc, FraudRateLimitError) else None
         )
-        return _problem_response(exc.status_code, exc.detail, headers=headers)
+        return _problem_response(
+            exc.status_code, exc.detail, headers=headers, code=exc.code, params=exc.params
+        )
 
     @app.exception_handler(StorageUnavailableError)
     async def storage_unavailable(_request: Request, exc: StorageUnavailableError) -> JSONResponse:

@@ -79,7 +79,9 @@ async def _store_source_uploads(
                     sha256=upload.sha256,
                     mime_type=upload.mime_type,
                     byte_size=len(upload.data),
-                    page_count=await to_thread(count_pages, upload.data, upload.mime_type),
+                    page_count=await to_thread(
+                        count_pages, upload.data, upload.mime_type, raw_name
+                    ),
                 )
             )
     except (Exception, CancelledError):

@@ -181,16 +181,18 @@ async def _assert_can_rerun(store: CoreStore, run: PipelineRunResponse, case: Ca
     if run.kind != "pipeline":
         raise ConflictError("Only a pipeline run can be run again.")
     if run.finished_at is None:
-        raise ConflictError("This run is still in progress.")
+        raise ConflictError("This run is still in progress.", code="run_in_progress")
     [latest] = await store.list_case_pipelines(case.id, account=case.account_id, limit=1, offset=0)
     if latest.id != run.id:
-        raise ConflictError("A newer run exists for this case.")
+        raise ConflictError("A newer run exists for this case.", code="newer_run")
     # A rule may reject a case that can be read again; a person's decision is final.
     review = await store.latest_case_approval(case.id)
     if case.status not in ("open", "failed", "rejected", "completed") or (
         review is not None and review.status not in ("approved", "cancelled")
     ):
-        raise ConflictError("A person is reviewing or has decided this case. Start a new one.")
+        raise ConflictError(
+            "A person is reviewing or has decided this case. Start a new one.", code="case_decided"
+        )
 
 
 def _requested_again(stage: PipelineStage) -> RequestedPipelineStage:

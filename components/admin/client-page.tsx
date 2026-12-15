@@ -25,7 +25,7 @@ import {
   type ClientUser,
   type TemporaryPassword,
 } from "@/lib/api/core-admin";
-import { errorMessage } from "@/lib/query/get-query-client";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 import { cn } from "@/lib/utils";
 
 const th = "h-8 px-3 text-start text-xs font-medium text-ink-3";
@@ -33,6 +33,7 @@ const td = "h-9 px-3 text-[13px]";
 
 export function ClientPage({ account }: { account: string }) {
   const t = useTranslations("admin");
+  const errorMessage = useErrorMessage();
   const format = useFormatter();
   const members = useInfiniteQuery({
     queryKey: [ADMIN_QUERY, "members", account],
@@ -174,6 +175,7 @@ function UserRow({
 }) {
   const t = useTranslations("admin");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const refresh = useRefreshAdmin();
   const onError = (e: unknown) => toast.error(errorMessage(e, t("failed")));
   const change = useMutation({

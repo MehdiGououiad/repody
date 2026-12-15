@@ -634,7 +634,7 @@ class PipelinesRepo:
             if run.status == "cancelled":
                 await self._session.commit()
                 return PipelineRunResponse.model_validate(run)
-            raise ConflictError(_TERMINAL_STATE_ERROR)
+            raise ConflictError(_TERMINAL_STATE_ERROR, code="run_finished")
         if run.hatchet_run_id:
             _request_cancellation(run, run.hatchet_run_id)
         await self._update_pipeline_status(run, "cancelled")

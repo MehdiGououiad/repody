@@ -29,7 +29,7 @@ import {
   coreAdmin,
   type TemporaryPassword,
 } from "@/lib/api/core-admin";
-import { errorMessage } from "@/lib/query/get-query-client";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
 const SLUG_LENGTH = 50;
 
@@ -63,6 +63,7 @@ const GLYPH = {
 
 export function RequestsSection() {
   const t = useTranslations("admin");
+  const errorMessage = useErrorMessage();
   const requests = useInfiniteQuery({
     queryKey: [ADMIN_QUERY, "requests"],
     initialPageParam: 0,
@@ -134,6 +135,7 @@ function RequestRow({
 }>) {
   const t = useTranslations("admin");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const format = useFormatter();
   const refresh = useRefreshAdmin();
   const decline = useMutation({
@@ -219,6 +221,7 @@ function ApproveDialog({
 }>) {
   const t = useTranslations("admin");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const refresh = useRefreshAdmin();
   const [error, setError] = useState<string | null>(null);
   const approve = useMutation({

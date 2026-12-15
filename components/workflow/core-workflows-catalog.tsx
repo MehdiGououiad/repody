@@ -22,7 +22,7 @@ import {
   getListWorkflowsQueryKey,
   getListWorkflowsQueryOptions,
 } from "@/lib/api/generated/core/workflows/workflows";
-import { errorMessage } from "@/lib/query/get-query-client";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 import type { CoreWorkflowSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +36,7 @@ export function CoreWorkflowsCatalog({
   const t = useTranslations("workflows");
   const tCore = useTranslations("workflows.builder.core");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const router = useRouter();
   const queryClient = useQueryClient();
   const canEdit = useCan("case:write");
