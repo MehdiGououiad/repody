@@ -23,6 +23,7 @@ from hatchet_sdk.config import EmbeddedHatchetConfig
 from hatchet_sdk.exceptions import FailedTaskRunExceptionGroup, TaskRunError
 from PIL import Image
 
+from repody_common.cancellation import cancel_started_runs, dispatch_label
 from repody_common.contracts import (
     IDP_DOCUMENT_REFUSED_ERROR,
     IDP_EXTRACT_DOCUMENT_TASK,
@@ -72,7 +73,7 @@ async def hatchet() -> AsyncGenerator[Hatchet]:
         client = Hatchet.from_embedded(
             ClientConfig(
                 embedded=EmbeddedHatchetConfig(
-                    database_url=database, start_api=False, ready_timeout=timedelta(seconds=90)
+                    database_url=database, ready_timeout=timedelta(seconds=90)
                 )
             )
         )
@@ -226,3 +227,32 @@ async def test_a_refused_document_keeps_the_type_core_does_not_charge_for(
     assert {one.exc_type for one in errors} == {IDP_DOCUMENT_REFUSED_ERROR}
     assert "could not be opened" in errors[0].exc
     assert not _calls(tmp_path)
+
+
+async def test_cancelling_a_run_stops_the_reading_it_started(
+    hatchet: Hatchet, tmp_path: Path
+) -> None:
+    # Audit 2026-12-15: after a case was cancelled, its four documents were read to the end.
+    document = _document(tmp_path, _pdf(9), "stalls")
+    worker = Worker(hatchet, tmp_path)
+    await worker.start()
+    try:
+        run = await _stub(hatchet).aio_run(
+            document, wait_for_result=False, additional_metadata=dispatch_label()
+        )
+        async with asyncio.timeout(60):
+            while _calls(tmp_path) != ONCE:  # noqa: ASYNC110 - written by another process
+                await asyncio.sleep(0.2)
+        await hatchet.runs.aio_cancel(run.workflow_run_id)
+        await cancel_started_runs(hatchet.runs, run.workflow_run_id)
+        async with asyncio.timeout(60):
+            while await _unfinished(hatchet):  # noqa: ASYNC110 - asked of the engine
+                await asyncio.sleep(0.5)
+    finally:
+        worker.kill()
+    assert _calls(tmp_path) == ONCE
+
+
+async def _unfinished(hatchet: Hatchet) -> list[str]:
+    runs = await hatchet.runs.aio_list(only_tasks=True, include_payloads=False)
+    return [run.display_name for run in runs if run.status in ("QUEUED", "RUNNING")]

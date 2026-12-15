@@ -69,6 +69,8 @@ stateDiagram-v2
 - `POST /v1/pipelines/{id}/cancel` cancels queued, running, or waiting pipelines and forwards
   cancellation to Hatchet. Core commits the target run ID under the pipeline lock before
   signaling. Late and duplicate dispatches add their own targets without replacing the owner.
+  Cancelling a Hatchet run leaves the runs it started running, so each dispatch carries a label
+  that Hatchet copies to all of them, and Core cancels by it too.
 - Every minute, `core.pipeline_reconciliation` checks up to ten pipelines with pending
   cancellations and ten other active pipelines. It rotates targets and releases row locks
   before contacting Hatchet. Only a terminal engine status retires a cancellation target.

@@ -9,6 +9,7 @@ from hatchet_sdk import Hatchet, IdempotencyCollisionError, Standalone
 from hatchet_sdk.exceptions import FailedTaskRunExceptionGroup, TaskRunError
 from pydantic import BaseModel
 
+from repody_common.cancellation import cancel_started_runs, dispatch_label
 from repody_common.contracts import (
     FRAUD_INSPECT_FILE_TASK,
     IDP_DOCUMENT_REFUSED_ERROR,
@@ -61,7 +62,9 @@ class HatchetEventPublisher:
             input_validator=PipelineTaskInput,
         )
         try:
-            ref = await stub.aio_run(task_input, wait_for_result=False)
+            ref = await stub.aio_run(
+                task_input, wait_for_result=False, additional_metadata=dispatch_label()
+            )
         except IdempotencyCollisionError as exc:
             return exc.existing_run_external_id
         log.info(
@@ -74,7 +77,9 @@ class HatchetEventPublisher:
     async def cancel_pipeline(self, hatchet_run_id: str) -> None:
         if not get_settings().hatchet_enabled:
             return
-        await hatchet().runs.aio_cancel(hatchet_run_id)
+        runs = hatchet().runs
+        await runs.aio_cancel(hatchet_run_id)
+        await cancel_started_runs(runs, hatchet_run_id)
         log.info("hatchet_pipeline_cancelled", hatchet_run_id=hatchet_run_id)
 
 
