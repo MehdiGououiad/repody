@@ -4356,6 +4356,18 @@
               }
             ],
             "title": "Page"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
           }
         },
         "type": "object",
@@ -4538,6 +4550,18 @@
             ],
             "title": "Page"
           },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -4568,6 +4592,7 @@
           "byte_size",
           "source_artifact_id",
           "page",
+          "page_count",
           "id",
           "case_id",
           "position",

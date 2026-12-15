@@ -27,6 +27,7 @@ export interface ArtifactResponse {
   byte_size: number;
   source_artifact_id: string | null;
   page: number | null;
+  page_count: number | null;
   id: string;
   case_id: string;
   position: number;

@@ -37,7 +37,7 @@ from repody_core.domain.errors import (
 )
 from repody_core.domain.lifecycle import REVIEW_EVIDENCE_FIELDS
 from repody_core.domain.submission import SubmissionIdentity
-from repody_core.schemas.cases import CaseResponse
+from repody_core.schemas.cases import ArtifactResponse, CaseResponse
 from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
     FinalizeIdpStageOutput,
@@ -215,11 +215,16 @@ async def prepare_pipeline(
             if a.kind == "source_document"
         ],
     )
-    credit_holds = (
-        _estimate_credit_holds(stages, case_ref, settings.credit_page_limit)
+    page_limits = (
+        {
+            artifact.id: _page_limit(artifact, settings.credit_page_limit)
+            for artifact in case.artifacts
+            if artifact.kind == "source_document"
+        }
         if settings.credits_enforced and case.account_id is not None
         else {}
     )
+    credit_holds = _credit_holds(stages, page_limits) if page_limits else {}
     pipeline_id = new_id("pipe")
     task_input = PipelineTaskInput(
         pipeline_run_id=pipeline_id,
@@ -227,6 +232,7 @@ async def prepare_pipeline(
         stages=stages,
         approval_sla_hours=settings.approval_sla_hours,
         idp_page_limit=settings.credit_page_limit if credit_holds else None,
+        idp_document_page_limits=page_limits if credit_holds else {},
     )
     check_task_payload(task_input)
     run = await store.create_pipeline_run(
@@ -248,15 +254,16 @@ async def prepare_pipeline(
     return run, task_input
 
 
-def _estimate_credit_holds(
-    stages: list[PipelineStage], case: CaseRef, page_limit: int
-) -> dict[int, int]:
-    mime_by_id = {artifact.artifact_id: artifact.mime_type for artifact in case.artifacts}
+def _page_limit(artifact: ArtifactResponse, limit: int) -> int:
+    """The pages IDP may read in a document: its own pages, up to the installation's limit."""
+    if artifact.mime_type.startswith("image/"):
+        return 1
+    return min(artifact.page_count or limit, limit)
+
+
+def _credit_holds(stages: list[PipelineStage], page_limits: dict[str, int]) -> dict[int, int]:
     return {
-        position: sum(
-            1 if mime_by_id[document.artifact_id].startswith("image/") else page_limit
-            for document in stage.documents
-        )
+        position: sum(page_limits[document.artifact_id] for document in stage.documents)
         for position, stage in enumerate(stages)
         if isinstance(stage, IdpExtractionStage)
     }
@@ -525,8 +532,9 @@ async def _run_idp_extractions(
             account_id=case.account_id,
             source=(source := by_id[entry.artifact_id]),
             template=entry.template,
-            page_limit=(
-                None if limit is None else 1 if source.mime_type.startswith("image/") else limit
+            page_limit=task_input.idp_document_page_limits.get(
+                source.artifact_id,
+                None if limit is None else 1 if source.mime_type.startswith("image/") else limit,
             ),
             locale=stage.locale,
         )

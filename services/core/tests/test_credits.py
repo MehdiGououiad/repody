@@ -1,12 +1,16 @@
 """Core owns credit grants and records each native extraction debit once."""
 
 import asyncio
+import json
 from collections.abc import Callable
+from io import BytesIO
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from hatchet_sdk import Context, NonRetryableError
 from httpx import ASGITransport, AsyncClient
+from pypdf import PdfWriter
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,7 +18,13 @@ from repody_common.contracts import CaseRef
 from repody_common.entitlements import ModuleId
 from repody_common.ids import new_id
 from repody_common.ports import EntitlementProvider
-from repody_core.api.deps import get_dispatcher, get_entitlement_provider, optional_user
+from repody_core.api.deps import (
+    get_case_storage,
+    get_dispatcher,
+    get_entitlement_provider,
+    optional_user,
+)
+from repody_core.app.page_count import count_pages
 from repody_core.app.ports import CoreStore, PipelineDispatcher
 from repody_core.infra.auth import CoreUser
 from repody_core.infra.models import PipelineRun
@@ -336,3 +346,77 @@ async def test_refused_stage_charges_only_read_pages_once(
         account_id=account, include_all=False, limit=25, offset=0
     )
     assert (usage.balance, usage.held, usage.pages_charged) == (30 - pages, 0, pages)
+
+
+def _pdf(pages: int) -> bytes:
+    writer = PdfWriter()
+    for _ in range(pages):
+        writer.add_blank_page(width=595, height=842)
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def test_page_count_is_unknown_for_a_pdf_that_cannot_be_read() -> None:
+    assert count_pages(_pdf(3), "application/pdf") == 3
+    assert count_pages(b"\xff\xd8\xff", "image/jpeg") == 1
+    assert count_pages(b"%PDF-1.7 damaged", "application/pdf") is None
+    locked = PdfWriter(clone_from=BytesIO(_pdf(2)))
+    locked.encrypt("secret", algorithm="RC4-128")
+    output = BytesIO()
+    locked.write(output)
+    assert count_pages(output.getvalue(), "application/pdf") is None
+
+
+async def test_a_run_holds_the_pages_of_its_documents_up_to_the_limit(
+    core_store: CoreStore,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Callable[[tuple[ModuleId, ...]], EntitlementProvider],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "credits_enforced", True)
+    monkeypatch.setattr(settings, "credit_page_limit", 5)
+    account = "client-fair-credits"
+    await core_store.grant_credits(
+        CreditGrantRequest(account_id=account, amount=12, note="test"),
+        request_key="grant-fair",
+        actor_sub="platform-admin",
+    )
+    app = create_app()
+    app.dependency_overrides[optional_user] = lambda: CoreUser(
+        "maker", frozenset({"operator"}), client=account
+    )
+    app.dependency_overrides[get_dispatcher] = lambda: core_gateway
+    app.dependency_overrides[get_entitlement_provider] = lambda: entitlement_factory(("idp",))
+    app.dependency_overrides[get_case_storage] = lambda: core_storage
+    files = {"short": _pdf(1), "long": _pdf(9), "damaged": b"%PDF-1.7 damaged"}
+    template = {"markdownExtraction": True}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        reply = await client.post(
+            "/v1/pipelines",
+            headers={"Idempotency-Key": "fair-credits"},
+            data={
+                "launch": json.dumps(
+                    {
+                        "stages": [
+                            {
+                                "kind": "idp_draft",
+                                "documents": [{"id": name} | template for name in files],
+                            }
+                        ]
+                    }
+                )
+            },
+            files=[("files", (f"{n}.pdf", data, "application/pdf")) for n, data in files.items()],
+        )
+        assert reply.status_code == 202, reply.text
+        [usage] = (await client.get("/v1/credits/usage")).json()["accounts"]
+    # One page, nine pages cut at the limit, and the limit when the count is unknown.
+    assert usage["held"] == 1 + 5 + 5
+    [task_input] = core_gateway.dispatched
+    assert sorted(task_input.idp_document_page_limits.values()) == [1, 5, 5]
+    assert {a.artifact_id for a in task_input.case.artifacts} == set(
+        task_input.idp_document_page_limits
+    )

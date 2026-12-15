@@ -83,6 +83,7 @@ class CasesRepo:
                     position=pos,
                     source_artifact_id=item.source_artifact_id,
                     page=item.page,
+                    page_count=item.page_count,
                     created_at=now,
                 )
                 for pos, item in enumerate(request.artifacts)
