@@ -40,8 +40,6 @@ _MAX_SIMPLE_COVER_SEGMENTS = 8
 _CLIP_VERIFY_SCALE = 1.5
 _CLIP_VISIBLE_TEXT_STDDEV = 12.0
 _TEXT_RENDER_INVISIBLE = 3
-# A page at least half image is a scan or a photo: no check reads its pixels.
-_SCANNED_PAGE_FRACTION = 0.5
 
 # Drawing annotations that can hide printed text without modifying the content stream.
 _DRAWING_ANNOTS = frozenset(
@@ -403,19 +401,10 @@ def _record_image_cover(
     ]
 
 
-def _visible_area(bounds: BBox, width: float, height: float) -> float:
-    """The area of ``bounds`` that is on the page."""
-    left, bottom, right, top = bounds
-    return max(0.0, min(right, width) - max(left, 0.0)) * max(
-        0.0, min(top, height) - max(bottom, 0.0)
-    )
-
-
 def _inspect_page_objects(
     page: pdfium.PdfPage, page_number: int
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], bool, float]:
-    """Path-cover, image-cover and annotation-cover hits, whether every object was read, and how
-    much of the page is image (over 1 when images overlap)."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Return path-cover, image-cover, and annotation-cover hits, plus completion flag."""
     width, height = page.get_size()
     page_area = max(1.0, width * height)
     seen_texts: list[_TextRecord] = []
@@ -424,7 +413,6 @@ def _inspect_page_objects(
     image_hits: list[dict[str, Any]] = []
     image_covered_indices: set[int] = set()
     complete = True
-    image_fraction = 0.0
 
     with closing(page.get_textpage()) as textpage:
         for count, obj in enumerate(page.get_objects(max_depth=4)):
@@ -451,7 +439,6 @@ def _inspect_page_objects(
                         _PathCover(order=count, bounds=bounds, has_clip=_path_has_clip(obj))
                     )
             elif obj_type == raw.FPDF_PAGEOBJ_IMAGE:
-                image_fraction += _visible_area(bounds, width, height) / page_area
                 i_left, i_bottom, i_right, i_top = bounds
                 area_fraction = (
                     max(0.0, i_right - i_left) * max(0.0, i_top - i_bottom)
@@ -479,7 +466,7 @@ def _inspect_page_objects(
         height=height,
     )
     annotation_hits = _annotations_over_text(page, page_number, seen_texts)
-    return covered_hits, image_hits, annotation_hits, complete, image_fraction
+    return covered_hits, image_hits, annotation_hits, complete
 
 
 def _not_fully_inspected(detail: str, pages: list[int]) -> FraudFinding:
@@ -504,21 +491,16 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
     image_all: list[dict[str, Any]] = []
     annotated_all: list[dict[str, Any]] = []
     capped_pages: list[int] = []
-    scanned_pages: list[int] = []
     try:
         with PDFIUM_LOCK, closing(pdfium.PdfDocument(data)) as doc:
             for index in range(min(len(doc), max_pages)):
                 with closing(doc[index]) as page:
-                    covered, images, annotated, complete, image_fraction = _inspect_page_objects(
-                        page, index + 1
-                    )
+                    covered, images, annotated, complete = _inspect_page_objects(page, index + 1)
                     covered_all.extend(covered)
                     image_all.extend(images)
                     annotated_all.extend(annotated)
                     if not complete:
                         capped_pages.append(index + 1)
-                    if image_fraction >= _SCANNED_PAGE_FRACTION:
-                        scanned_pages.append(index + 1)
     except (pdfium.PdfiumError, ValueError, RuntimeError) as exc:
         return [_not_fully_inspected(f"The visual check could not read the PDF: {exc}", [])]
 
@@ -529,14 +511,6 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
                 f"Page {capped_pages[0]} has more than {_MAX_OBJECTS_PER_PAGE:,} drawing objects; "
                 "the visual check stopped there.",
                 capped_pages,
-            )
-        )
-    if scanned_pages:
-        findings.append(
-            _not_fully_inspected(
-                f"{len(scanned_pages)} page(s) are mostly an image (a scan or a photo); a person "
-                "should review pixel authenticity.",
-                scanned_pages,
             )
         )
     if covered_all:
