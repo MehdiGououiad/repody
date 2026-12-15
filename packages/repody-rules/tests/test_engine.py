@@ -154,6 +154,19 @@ def test_dates():
     assert status({**within, "amount": 58, "unit": "days"}) == "failed"
 
 
+def test_today_is_the_day_the_documents_were_received():
+    today = {"kind": "today"}
+    result = check(cond(field("due"), ">=", today))
+    assert (result.status, result.expression) == ("passed", "due >= today")
+    assert (result.evaluated.left, result.evaluated.right) == ("2024-03-30", "2024-03-30")
+    # 23:30 UTC is already the next day in Paris.
+    assert status(cond(field("due"), ">=", today), timezone="Europe/Paris") == "failed"
+    three_months_ago = {"kind": "date_shift", "value": today, "months": -3}
+    assert status(cond(field("issued"), ">=", three_months_ago)) == "passed"
+    age = {"kind": "date_diff", "unit": "days", "start": field("issued"), "end": today}
+    assert check(cond(age, "<=", lit("30"))).evaluated.left == "59"
+
+
 def test_naive_and_aware_date_times_compare_safely():
     # 10:00 written without an offset is 10:00 UTC; 11:00+01:00 is the same instant.
     assert status(cond(field("at"), "==", field("seen"))) == "passed"

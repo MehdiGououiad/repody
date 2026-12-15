@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { LiteralValueInput } from "@/components/workflow/rules/condition-literal-value-input";
-import { fieldRef, literal } from "@/lib/rules/conditions";
+import { fieldRef, literal, today } from "@/lib/rules/conditions";
 import type { FieldOption } from "@/lib/rules/document-fields";
 import type { LiteralInputKind } from "@/lib/rules/operators";
 import type { ConditionOperand, FieldRef } from "@/lib/types";
@@ -108,20 +108,30 @@ export function OperandPicker({
   inputKind: LiteralInputKind;
 }) {
   const t = useTranslations("workflows.builder.rules.conditions");
+  // A choice already made stays visible when the left side stops being a date; the API says why
+  // the two cannot be compared.
+  const offersToday =
+    inputKind === "date" || inputKind === "datetime-local" || operand.kind === "today";
 
   return (
     <div className="flex flex-wrap items-center gap-1">
-      {fields.length > 0 ? (
+      {fields.length > 0 || offersToday ? (
         <SegmentedControl
           aria-label={t("right")}
           value={operand.kind}
           onValueChange={(kind) => {
             if (kind === "literal") onChange(literal());
+            else if (kind === "today") onChange(today());
             else if (kind === "field") onChange(fieldRef(fields[0]?.name));
           }}
         >
           <SegmentedControlOption value="literal">{t("kinds.value")}</SegmentedControlOption>
-          <SegmentedControlOption value="field">{t("kinds.field")}</SegmentedControlOption>
+          {fields.length > 0 ? (
+            <SegmentedControlOption value="field">{t("kinds.field")}</SegmentedControlOption>
+          ) : null}
+          {offersToday ? (
+            <SegmentedControlOption value="today">{t("kinds.today")}</SegmentedControlOption>
+          ) : null}
         </SegmentedControl>
       ) : null}
       {operand.kind === "literal" ? (
@@ -130,6 +140,8 @@ export function OperandPicker({
           onChange={(value) => onChange(literal(value))}
           inputKind={inputKind}
         />
+      ) : operand.kind === "today" ? (
+        <span className="text-xs text-ink-3">{t("todayHint")}</span>
       ) : (
         <FieldSelect
           value={operand.field}

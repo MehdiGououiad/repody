@@ -7,7 +7,7 @@ is an error, skipped or passed, in that order.
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date, time
+from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation, Overflow, localcontext
 from functools import reduce
 from typing import Any, cast
@@ -43,6 +43,7 @@ from repody_rules.model import (
     RuleResult,
     Status,
     TextEquals,
+    Today,
     Tolerance,
     Value,
     Within,
@@ -130,6 +131,7 @@ class Env:
     scope: Scope
     reader: Reader
     docs: dict[str, list[Document]]
+    today: date
     tolerance: Tolerance | None = None  # set on the condition or the rule
     rows: list[dict[str, Any]] | None = None
     index: int = 0
@@ -137,7 +139,7 @@ class Env:
     def at(self, table: Leaf, rows: list[dict[str, Any]], index: int) -> "Env":
         """This environment on one row of ``table``."""
         scope = Scope(self.scope.schema, self.scope.allowed, table)
-        return Env(scope, self.reader, self.docs, self.tolerance, rows, index)
+        return Env(scope, self.reader, self.docs, self.today, self.tolerance, rows, index)
 
     def but(
         self,
@@ -150,6 +152,7 @@ class Env:
             self.scope,
             self.reader,
             self.docs if docs is None else docs,
+            self.today,
             tolerance or self.tolerance,
             self.rows,
             self.index,
@@ -353,6 +356,8 @@ def _value(node: Value, env: Env, hint: str | None, depth: int = 0) -> Any:
             return _legacy_sum(node, env)
         case Agg():
             return _agg(node, env, depth)
+        case Today():
+            return env.today
         case DateDiff(unit=unit, start=start, end=end):
             first, last = (_date(v, env, depth + 1) for v in (start, end))
             return Decimal(between(first, last, unit))
@@ -618,8 +623,13 @@ def evaluate_rule(rule: Rule, env: Env) -> RuleResult:
     return _result(rule, outcome)
 
 
-def evaluate(definition: Definition, documents: Iterable[Document]) -> list[RuleResult]:
-    """Every rule of the definition on the run's documents (one entry per uploaded file)."""
+def evaluate(
+    definition: Definition, documents: Iterable[Document], *, received_at: datetime
+) -> list[RuleResult]:
+    """Every rule of the definition on the run's documents (one entry per uploaded file).
+
+    ``received_at`` is when the documents were received; its day is what ``today`` means in a rule.
+    """
     schema = Schema.of(definition)
     by_type: dict[str, list[Document]] = {}
     for doc in documents:
@@ -627,12 +637,13 @@ def evaluate(definition: Definition, documents: Iterable[Document]) -> list[Rule
     try:
         locale = locale_name(definition.locale) if definition.locale else None
         reader = Reader(locale, zone(definition.timezone))
+        today = as_date(received_at, reader.tz)
     except (ValueError, KeyError):
         return [
             _result(rule, Outcome("error", "rules.bad_definition", {})) for rule in definition.rules
         ]
     with localcontext(DECIMAL):  # every operation traps, at 28 digits
         return [
-            evaluate_rule(rule, Env(Scope(schema, schema.allowed(rule)), reader, by_type))
+            evaluate_rule(rule, Env(Scope(schema, schema.allowed(rule)), reader, by_type, today))
             for rule in definition.rules
         ]

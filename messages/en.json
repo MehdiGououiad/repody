@@ -432,8 +432,10 @@
             "field": "Field",
             "value": "Value",
             "arithmetic": "Arithmetic",
-            "aggregate": "Table"
-          }
+            "aggregate": "Table",
+            "today": "Today"
+          },
+          "todayHint": "the day the case is received"
         },
         "removeTitle": "Remove {name}?",
         "removeRule": "Remove rule",

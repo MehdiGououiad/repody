@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { conditionFields, isTouched } from "@/lib/rules/conditions";
+import { conditionFields, isComplete, isTouched, today } from "@/lib/rules/conditions";
 import { fieldOptions, tableOptions, typeOf } from "@/lib/rules/document-fields";
 import { fieldKey } from "@/lib/rules/field-key";
 import { literalInputKind, operatorsFor, textComparedWithNumber } from "@/lib/rules/operators";
@@ -48,6 +48,19 @@ describe("field keys", () => {
   it("match the API's field_key", () => {
     expect(fieldKey("Total  Amount")).toBe("total_amount");
     expect(fieldKey(" Invoice.Total ")).toBe("invoice__total");
+  });
+});
+
+describe("today", () => {
+  it("completes a condition and reads no field", () => {
+    const condition: RuleCondition = {
+      ...newCondition(),
+      left: { kind: "field", field: "expiry" },
+      operator: ">=",
+      right: today(),
+    };
+    expect(isComplete(condition)).toBe(true);
+    expect(conditionFields(condition)).toEqual(["expiry"]);
   });
 });
 

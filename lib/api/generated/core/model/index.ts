@@ -196,6 +196,7 @@ export * from './textEqualsInput';
 export * from './textEqualsInputNormaliser';
 export * from './textEqualsOutput';
 export * from './textEqualsOutputNormaliser';
+export * from './today';
 export * from './toleranceInput';
 export * from './toleranceOutput';
 export * from './updateWorkflowDraft';

@@ -16,6 +16,7 @@ import type { DateShiftOutput } from './dateShiftOutput';
 import type { FieldRef } from './fieldRef';
 import type { LiteralValue } from './literalValue';
 import type { RoundOutput } from './roundOutput';
+import type { Today } from './today';
 import type { ToleranceOutput } from './toleranceOutput';
 
 /**
@@ -24,8 +25,8 @@ import type { ToleranceOutput } from './toleranceOutput';
 export interface ConditionOutput {
   /** @maxLength 64 */
   id?: string;
-  left?: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcOutput | AbsOutput | RoundOutput | AggOutput | Column | DateDiffOutput | DateShiftOutput;
+  left?: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcOutput | AbsOutput | RoundOutput | AggOutput | Column | DateDiffOutput | DateShiftOutput | Today;
   operator?: ConditionOutputOperator;
-  right?: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcOutput | AbsOutput | RoundOutput | AggOutput | Column | DateDiffOutput | DateShiftOutput | null;
+  right?: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcOutput | AbsOutput | RoundOutput | AggOutput | Column | DateDiffOutput | DateShiftOutput | Today | null;
   tolerance?: ToleranceOutput | null;
 }

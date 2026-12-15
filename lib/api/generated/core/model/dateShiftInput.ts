@@ -14,10 +14,11 @@ import type { DateDiffInput } from './dateDiffInput';
 import type { FieldRef } from './fieldRef';
 import type { LiteralValue } from './literalValue';
 import type { RoundInput } from './roundInput';
+import type { Today } from './today';
 
 export interface DateShiftInput {
   kind: 'date_shift';
-  value: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput;
+  value: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput | Today;
   days?: number;
   months?: number;
   years?: number;

@@ -1,6 +1,7 @@
 """Multi-module durable pipeline use cases and stage orchestration."""
 
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any
 
 import structlog
@@ -539,6 +540,7 @@ async def _read_stage_reports_and_rules(
     reports: list[ArtifactRef],
     *,
     storage: CaseArtifactStorage,
+    received_at: datetime,
     initial_status: str,
     output: dict[str, Any],
 ) -> tuple[str, dict[str, Any], dict[str, IdpDocumentContext]]:
@@ -574,6 +576,7 @@ async def _read_stage_reports_and_rules(
             rule_documents,
             storage,
             case_id=payload.case_id,
+            received_at=received_at,
             unconfirmed=unconfirmed,
         )
         output.update(rule_counts=counts, rule_report=rule_report.model_dump(mode="json"))
@@ -598,8 +601,11 @@ async def build_idp_stage_record(
     payload: FinalizeIdpStageInput,
     *,
     storage: CaseArtifactStorage,
+    received_at: datetime,
 ) -> tuple[PipelineStageRecord, FinalizeIdpStageOutput]:
-    """Read IDP reports from S3, evaluate Core rules, and build the durable stage record."""
+    """Read IDP reports from S3, evaluate Core rules, and build the durable stage record.
+
+    ``received_at``: when the case was created, the day a rule reads as ``today``."""
     stage = payload.stage
     results = payload.extraction_results
     documents = _validate_idp_reports(stage, results)
@@ -611,7 +617,12 @@ async def build_idp_stage_record(
     }
     initial_status = "warning" if any(item.requires_review for item in results) else "passed"
     status, extracted, contexts = await _read_stage_reports_and_rules(
-        payload, reports, storage=storage, initial_status=initial_status, output=output
+        payload,
+        reports,
+        storage=storage,
+        received_at=received_at,
+        initial_status=initial_status,
+        output=output,
     )
     handoff_fields = extracted if payload.carry_fields or status == "warning" else None
     record = PipelineStageRecord(

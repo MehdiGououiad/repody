@@ -5,6 +5,7 @@ import type {
   LiteralValue as CoreLiteralValue,
   RuleOutput,
 } from "@/lib/api/generated/core/model";
+import { today } from "@/lib/rules/conditions";
 import type {
   Aggregate,
   Arithmetic,
@@ -62,6 +63,7 @@ function editableRule(rule: RuleOutput): WorkflowRule | null {
     if (right != null) {
       if (right.kind === "field") editRight = toFieldRef(right);
       else if (right.kind === "literal") editRight = toLiteral(right);
+      else if (right.kind === "today") editRight = today();
       else return null;
     }
     conditions.push({ id, operator, left: editLeft, right: editRight });

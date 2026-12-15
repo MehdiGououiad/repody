@@ -16,6 +16,7 @@ import type {
   TemplateTypeInfo,
   TenantMember,
   TenantMemberCredential,
+  Today as CoreToday,
   WorkflowDefinitionInput,
   WorkflowResponse,
   WorkflowRuleCheck,
@@ -33,6 +34,7 @@ export type RuleSeverity = NonNullable<RuleOutput["severity"]>;
 export type ComparisonOp = NonNullable<ConditionOutput["operator"]>;
 export type FieldRef = Required<CoreFieldRef>;
 export type LiteralValue = Required<CoreLiteralValue>;
+export type Today = CoreToday;
 export type Arithmetic = {
   kind: "arithmetic";
   op: NonNullable<CoreArithmetic["op"]>;
@@ -42,7 +44,7 @@ export type Arithmetic = {
 export type Aggregate = Required<CoreAggregate>;
 /** The left side of a builder condition: a field, arithmetic on two fields, or a table aggregate. */
 export type ConditionExpression = FieldRef | Arithmetic | Aggregate;
-export type ConditionOperand = FieldRef | LiteralValue;
+export type ConditionOperand = FieldRef | LiteralValue | Today;
 export type ArithmeticOp = Arithmetic["op"];
 export type AggregateFn = Aggregate["fn"];
 export type RuleCondition = {

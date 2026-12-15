@@ -1,6 +1,9 @@
+from datetime import UTC, datetime
 from typing import Any
 
 from repody_rules import Definition, Document, RuleResult, evaluate
+
+RECEIVED_AT = datetime(2024, 3, 30, 23, 30, tzinfo=UTC)
 
 
 def schema(**fields: str | dict[str, str]) -> list[dict[str, Any]]:
@@ -27,7 +30,9 @@ def definition(
 
 def run(defn: Definition, *documents: tuple[str, dict[str, Any]]) -> list[RuleResult]:
     return evaluate(
-        defn, [Document(id=f"d{i}", document_type=t, data=d) for i, (t, d) in enumerate(documents)]
+        defn,
+        [Document(id=f"d{i}", document_type=t, data=d) for i, (t, d) in enumerate(documents)],
+        received_at=RECEIVED_AT,
     )
 
 

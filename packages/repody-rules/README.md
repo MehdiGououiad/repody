@@ -10,7 +10,8 @@ from repody_rules import Definition, Document, evaluate, validate_definition
 
 definition = Definition.model_validate(workflow_json)  # documents, rules, locale?, timezone?
 issues = validate_definition(definition)  # [] when it can be saved
-results = evaluate(definition, [Document(id=artifact_id, document_type="Invoice", data=extracted)])
+document = Document(id=artifact_id, document_type="Invoice", data=extracted)
+results = evaluate(definition, [document], received_at=case.created_at)
 ```
 
 Store a definition with `model_dump(mode="json")`, because tolerances are `Decimal`. A rule saved
@@ -41,16 +42,19 @@ Store `RULES_ENGINE_VERSION` with the results.
 A rule holds `conditions`, and all of them must hold. Rules saved by 1.0 keep their JSON and
 their results (`tests/golden_1_0.json` was recorded with 1.0's engine).
 
-| Kind       | Nodes                                                                                                                                                                                             |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Predicates | condition (`left operator right`, no `kind`, optional `tolerance {abs, rel}`), `all`, `any`, `for_each_row`, `text_equals`, `within`                                                              |
-| Values     | `field`, `literal`, `calc` (n-ary `+ - * /`), `abs`, `round` (`places`, `mode`), `agg` (`sum`, `min`, `max`, `count`, `where`), `column` (`current` or `previous` row), `date_diff`, `date_shift` |
-| 1.0 values | `arithmetic` (two fields), `aggregate` (`sum_rows`, `sum_rows_where`, `count_rows_where`)                                                                                                         |
+| Kind       | Nodes                                                                                                                                                                                                      |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Predicates | condition (`left operator right`, no `kind`, optional `tolerance {abs, rel}`), `all`, `any`, `for_each_row`, `text_equals`, `within`                                                                       |
+| Values     | `field`, `literal`, `calc` (n-ary `+ - * /`), `abs`, `round` (`places`, `mode`), `agg` (`sum`, `min`, `max`, `count`, `where`), `column` (`current` or `previous` row), `date_diff`, `date_shift`, `today` |
+| 1.0 values | `arithmetic` (two fields), `aggregate` (`sum_rows`, `sum_rows_where`, `count_rows_where`)                                                                                                                  |
 
 Numbers are `Decimal`. Without a tolerance, two numbers are equal to the 9th decimal place,
 as in 1.0. Text in a number or date field counts as missing unless the definition has a
 `locale`. With one, `1.250,00` is read in `de-DE`, and text that does not parse is an `error`.
 A date-time without an offset is in the definition's `timezone` (UTC by default).
+
+`today` is the day the documents were received (`received_at`), in the same `timezone`. The engine
+never reads the clock, so checking a case again later returns the same result.
 
 `text_equals` normalisers are `text`, `name`, `amount` (Babel), `date`, `iban`, `bic`, `vat`,
 and `id` (any python-stdnum `scheme`, such as `fr.siren`). Phone numbers are not supported.

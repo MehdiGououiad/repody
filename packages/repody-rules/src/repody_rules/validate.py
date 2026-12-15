@@ -179,7 +179,7 @@ def _value(node: Value, scope: Scope, path: str, depth: int = 0) -> Iterator[Fou
             yield from _typed(end, DATE_TYPES, "date", scope, f"{path}.end", depth + 1)
         case DateShift(value=inner):
             yield from _typed(inner, DATE_TYPES, "date", scope, f"{path}.value", depth + 1)
-        case _:  # a literal
+        case _:  # a literal or today
             return
 
 

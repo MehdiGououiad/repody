@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from helpers import RECEIVED_AT
 
 from repody_rules import Definition, Document, evaluate, validate_definition
 
@@ -65,7 +66,7 @@ def test_rules_valid_in_1_0_are_valid():
 @pytest.mark.parametrize("case", GOLDEN["cases"], ids=lambda case: case["name"])
 def test_results_match_1_0(case: dict[str, Any]):
     documents = [Document.model_validate(d) for d in case["documents"]]
-    results = {r.rule_id: r for r in evaluate(DEFINITION, documents)}
+    results = {r.rule_id: r for r in evaluate(DEFINITION, documents, received_at=RECEIVED_AT)}
     for rule_id, expected in case["results"].items():
         result = results[rule_id]
         got = (result.status, result.fields, result.expression)
