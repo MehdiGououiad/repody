@@ -1,47 +1,67 @@
-"""Extract one document: inspect -> read with the model -> check against the printed text -> report.
+"""The stages of one extraction: plan -> read with the model, and the printed text -> finish.
 
-Every document is inspected via ``render.inspect()`` before calling the GPU: locked PDFs, invalid
-files, and documents exceeding ``IDP_INFERENCE_CONTEXT_TOKENS`` fail fast as permanent errors.
-OCR reads while the model works, so the check adds little time, and nothing that goes wrong with it
-fails or repeats a paid extraction.
+The worker runs each stage as its own Hatchet task, so a failed one is retried without repeating
+the others; ``extract`` runs them in this process. Every document is inspected before calling the
+GPU: locked PDFs, invalid files, and documents exceeding ``IDP_INFERENCE_CONTEXT_TOKENS`` fail fast
+as permanent errors. OCR reads while the model works, so the check adds little time, and nothing
+that goes wrong with it fails or repeats a paid extraction.
 """
 
 import asyncio
-import contextlib
 import io
-import time
-from dataclasses import replace
+from collections.abc import Coroutine, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
 
-from repody_common.contracts import ExtractionMeta, IdpDocumentExtraction, ValueCheck
+from repody_common.contracts import ExtractionMeta, IdpDocumentExtraction
 from repody_common.document_templates import DocumentDef
-from repody_idp.extraction import nuextract, reader, render, verify
-from repody_idp.extraction.errors import PermanentExtractionError, UnreadableDocumentError
+from repody_idp.extraction import reader, render, routing, verify
+from repody_idp.extraction.errors import UnreadableDocumentError
 from repody_idp.extraction.fields import leaf_values
-from repody_idp.extraction.source import Source
-from repody_idp.settings import IdpWorkerSettings, get_settings
+from repody_idp.extraction.plan import Call, Plan, first_calls, in_rounds
+from repody_idp.extraction.reader import Answer
+from repody_idp.extraction.verify import PrintedText
+from repody_idp.settings import get_settings
 
 log = structlog.get_logger(__name__)
 
 MAX_TEXT_CHARS = 80_000
 
 
-def _request(
-    doc: DocumentDef, cfg: IdpWorkerSettings, *, locale: str | None = None
-) -> dict[str, Any]:
-    model, max_tokens = cfg.inference_model, cfg.max_output_tokens
-    if doc.schema_fields:
-        return nuextract.structured_request(doc, model, max_tokens=max_tokens, locale=locale)
-    return nuextract.markdown_request(model, max_tokens=max_tokens)
-
-
-def _inspect(
-    request: dict[str, Any], data: bytes, *, page_limit: int | None, cfg: IdpWorkerSettings
-) -> Source:
-    """Validate source bytes, page limit, and context token budget before invoking the model."""
+async def make_plan(
+    doc: DocumentDef, data: bytes, *, page_limit: int | None = None, locale: str | None = None
+) -> Plan:
+    """Validate the file, and decide how to read it. The bytes decide its type, not a MIME type."""
+    started_at, cfg = datetime.now(UTC), get_settings()
     most = min(cfg.max_pages_per_document, page_limit or cfg.max_pages_per_document)
+    info = await asyncio.to_thread(_inspect, doc, data, most, locale)
+    sent = min(info.pages, most)
+    routes = await asyncio.to_thread(routing.page_routes, data, info.mime, sent)
+    with_text = [route.page for route in routes if route.has_text]
+    pictures = [route.page for route in routes if not route.has_text]
+    log.info(
+        "pages_routed",
+        pages_with_text=len(with_text),
+        pages_to_ocr=len(pictures),
+        reasons=sorted({route.reason for route in routes if route.reason}),
+    )
+    return Plan(
+        started_at=started_at,
+        mime=info.mime,
+        pages=info.pages,
+        pages_sent=sent,
+        page_pixels=list(info.page_pixels),
+        text_pages=with_text,
+        turns=await verify.find_turns(data, info.mime, pictures, cfg.ocr_max_pages),
+        calls=first_calls(doc, sent, cfg.pages_per_call),
+    )
+
+
+def _inspect(doc: DocumentDef, data: bytes, most: int, locale: str | None) -> render.FileInfo:
+    """Validate source bytes, page limit, and context token budget before invoking the model."""
+    cfg = get_settings()
     try:
         info = render.inspect(io.BytesIO(data), max_pages=most)
     except render.LockedPdfError as exc:
@@ -51,67 +71,33 @@ def _inspect(
             "The file could not be opened as a supported PDF, PNG, JPEG, or WebP document."
         )
     if cfg.inference_context_tokens is not None:
+        request = reader.request_for(doc, cfg, locale=locale)
         estimated = reader.request_tokens(request, info.page_pixels)
         if estimated > cfg.inference_context_tokens:
             raise UnreadableDocumentError(
                 f"Document requires ~{estimated} tokens, exceeding the configured "
                 f"{cfg.inference_context_tokens}-token model context limit."
             )
-    return Source(data, info.mime, info.pages, min(info.pages, most), info.page_pixels)
+    return info
 
 
-async def extract(
-    doc: DocumentDef,
-    data: bytes,
-    *,
-    page_limit: int | None = None,
-    locale: str | None = None,
+def finish(
+    doc: DocumentDef, plan: Plan, answers: Sequence[tuple[Call, Answer]], printed: PrintedText
 ) -> IdpDocumentExtraction:
-    """Read one document into its fields, the check of each value, and metadata.
-
-    The bytes decide the file type (``render.inspect``), never a declared MIME type.
-    """
-    cfg = get_settings()
-    started = time.perf_counter()
-    request = _request(doc, cfg, locale=locale)
-    source = await asyncio.to_thread(_inspect, request, data, page_limit=page_limit, cfg=cfg)
-
-    fields: dict[str, Any] = {}
-    found: dict[str, ValueCheck] = {}
-    own = await asyncio.to_thread(verify.own_text, source)
-    source = replace(source, turns=await verify.find_turns(source, own, cfg.ocr_max_pages))
-    if doc.schema_fields:
-        source = replace(source, texts=own.texts)
-        text = verify.PrintedText()
-        reading = asyncio.create_task(verify.read_printed(source, own, cfg.ocr_max_pages, text))
-        try:
-            answer = await reader.read_fields(doc, source, cfg, locale=locale)
-            fields, error = leaf_values(doc.schema_fields, answer.data), answer.error
-            found = await verify.check(
-                doc.schema_fields, fields, text, reading, cfg.check_wait_seconds
-            )
-        finally:
-            reading.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await reading
-        answer_text = answer.text
-    else:
-        reply = await reader.ask(source, request, range(source.pages_sent))
-        error = reader.TRUNCATED if reply.truncated else None
-        if not reply.text:
-            raise PermanentExtractionError("The model returned no Markdown for the document.")
-        answer_text = reply.text
-
-    text_out = answer_text[:MAX_TEXT_CHARS] or None
+    """The document's fields, the check of each value, and metadata."""
+    answer = reader.merged(doc, answers)
+    fields = leaf_values(doc.schema_fields, answer.data) if doc.schema_fields else {}
+    text = answer.text[:MAX_TEXT_CHARS] or None
     meta = ExtractionMeta(
-        extraction_ms=int((time.perf_counter() - started) * 1000),
+        extraction_ms=int((datetime.now(UTC) - plan.started_at).total_seconds() * 1000),
         fields_extracted=sum(value is not None for value in fields.values()),
-        pages_rendered=source.pages,
-        pages_sent=source.pages_sent,
-        raw_text=text_out if doc.schema_fields else None,
-        markdown_text=None if doc.schema_fields else text_out,
-        error=error,
+        pages_rendered=plan.pages,
+        pages_sent=plan.pages_sent,
+        raw_text=text if doc.schema_fields else None,
+        markdown_text=None if doc.schema_fields else text,
+        error=answer.error,
     )
+    found = verify.check(doc.schema_fields, fields, printed) if doc.schema_fields else {}
     result = IdpDocumentExtraction(fields=fields, checks=found, meta=meta)
     log.info(
         "document_extracted",
@@ -119,8 +105,48 @@ async def extract(
         ms=meta.extraction_ms,
         fields=meta.fields_extracted,
         pages=meta.pages_sent,
-        error=error,
+        calls=len(answers),
+        error=meta.error,
         checked=len(found),
         unconfirmed=len(result.unconfirmed),
     )
     return result
+
+
+async def extract(
+    doc: DocumentDef, data: bytes, *, page_limit: int | None = None, locale: str | None = None
+) -> IdpDocumentExtraction:
+    """Every stage in this process."""
+    plan = await make_plan(doc, data, page_limit=page_limit, locale=locale)
+    answers: dict[Call, Answer] = {}
+
+    async def read(calls: list[Call]) -> list[bool]:
+        found = await _together(
+            [reader.read(doc, data, plan, call, locale=locale) for call in calls]
+        )
+        answers.update(zip(calls, found, strict=True))
+        return [answer.cut_off for answer in found]
+
+    async def printed_text() -> PrintedText:
+        return await verify.read_printed(data, plan) if doc.schema_fields else PrintedText()
+
+    calls, printed = await _both(in_rounds(doc, plan, read), printed_text())
+    return await asyncio.to_thread(
+        finish, doc, plan, [(call, answers[call]) for call in calls], printed
+    )
+
+
+async def _both[A, B](one: Coroutine[Any, Any, A], other: Coroutine[Any, Any, B]) -> tuple[A, B]:
+    first, second = await _together([one, other])
+    return first, second
+
+
+async def _together(work: list[Coroutine[Any, Any, Any]]) -> list[Any]:
+    """Run ``work`` at the same time; the first failure cancels the rest and is raised as it is."""
+    tasks = [asyncio.ensure_future(one) for one in work]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

@@ -41,7 +41,7 @@ class IdpWorkerSettings(S3Settings):
     # worker. Past these bounds, what it did not read is not checked by it.
     ocr_threads: PositiveInt = 2
     ocr_max_pages: PositiveInt = 20
-    check_wait_seconds: PositiveFloat = 100.0  # after the model has answered
+    ocr_timeout_seconds: PositiveFloat = 600.0  # for one document, from when the model starts
 
     # Hatchet worker
     worker_concurrency: PositiveInt = 4
@@ -51,10 +51,11 @@ class IdpWorkerSettings(S3Settings):
     queue_timeout_minutes: PositiveInt = 60
 
     @model_validator(mode="after")
-    def _a_run_holds_one_call_and_its_check(self) -> Self:
-        if self.inference_timeout_seconds + self.check_wait_seconds > self.run_timeout_minutes * 60:
+    def _a_run_holds_one_call(self) -> Self:
+        longest = max(self.inference_timeout_seconds, self.ocr_timeout_seconds)
+        if longest >= self.run_timeout_minutes * 60:
             raise ValueError(
-                "IDP_INFERENCE_TIMEOUT_SECONDS + IDP_CHECK_WAIT_SECONDS must fit in "
+                "IDP_INFERENCE_TIMEOUT_SECONDS and IDP_OCR_TIMEOUT_SECONDS must be below "
                 "IDP_RUN_TIMEOUT_MINUTES."
             )
         return self

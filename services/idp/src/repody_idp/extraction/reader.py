@@ -1,31 +1,35 @@
-"""Read a document's fields with the model: one request, or several for a long table.
+"""Read some of a document's fields on some of its pages, with one model request.
 
 The model gets each page as an image, with the text of the pages that carry their own: on five
 digital bank statements that took it from 96.1 % to 99.4 % of rows right. OCR text is never sent: it
 did not help on scans, and it must stay an independent check of what the model read. Pages whose
 text does not fit the model's context beside their images are sent as images only.
 
-One answer can only hold so many rows. Past ``IDP_PAGES_PER_CALL`` pages, or when an answer is cut
-off, each table is read in page ranges, and the other fields in one request over every page.
+``plan`` decides the requests; ``merged`` puts their answers together.
 """
 
-import asyncio
 import json
 import math
-from collections.abc import Coroutine, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from typing import Any
 
 import openai
 import pypdfium2 as pdfium
 import structlog
+from pydantic import Field
 
-from repody_common.document_templates import DocumentDef, SchemaField
-from repody_idp.extraction import client, nuextract
-from repody_idp.extraction.errors import ModelRequestError, UnreadableDocumentError
+from repody_common.document_templates import DocumentDef
+from repody_common.models import ApiModel
+from repody_idp.extraction import client, nuextract, render
+from repody_idp.extraction.errors import (
+    ModelRequestError,
+    PermanentExtractionError,
+    UnreadableDocumentError,
+)
 from repody_idp.extraction.fields import parse_answer
-from repody_idp.extraction.source import Source, run_in_pool
+from repody_idp.extraction.plan import Call, Plan, asked, tables
+from repody_idp.extraction.pool import run_in_pool
 from repody_idp.settings import IdpWorkerSettings, get_settings
 
 log = structlog.get_logger(__name__)
@@ -40,14 +44,18 @@ RENDER_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="idp-render")
 _TRANSIENT_4XX = frozenset({408, 429})
 
 
-@dataclass(frozen=True, slots=True)
-class Answer:
-    data: dict[str, Any]
+class Answer(ApiModel):
+    data: dict[str, Any] = Field(default_factory=dict)
+    markdown: str | None = None
     error: str | None = None  # why the answer is unusable or incomplete
 
     @property
+    def cut_off(self) -> bool:
+        return self.error == TRUNCATED
+
+    @property
     def text(self) -> str:
-        return json.dumps(self.data, ensure_ascii=False)
+        return self.markdown or json.dumps(self.data, ensure_ascii=False)
 
 
 def request_tokens(request: dict[str, Any], page_pixels: Sequence[int]) -> int:
@@ -60,37 +68,63 @@ def request_tokens(request: dict[str, Any], page_pixels: Sequence[int]) -> int:
     return images + text + request["max_tokens"]
 
 
-def _own_text(source: Source, request: dict[str, Any], pages: range) -> str:
-    """The text of ``pages`` that carry their own, if it is certain to fit the model's context.
-
-    A token is at least one byte, so the bytes are never too few: digits take one token each.
-    """
-    text = "\n\n".join(source.texts[page] for page in pages if page in source.texts)
-    limit = get_settings().inference_context_tokens
-    if not text or limit is None:
-        return text
-    images = [source.page_pixels[page] for page in pages]
-    if request_tokens(request, images) + len(text.encode()) <= limit:
-        return text
-    log.info("page_text_left_out", pages=len(pages), characters=len(text))
-    return ""
+def request_for(
+    doc: DocumentDef, cfg: IdpWorkerSettings, *, locale: str | None = None
+) -> dict[str, Any]:
+    """The request without its pages."""
+    model, max_tokens = cfg.inference_model, cfg.max_output_tokens
+    if doc.schema_fields:
+        return nuextract.structured_request(doc, model, max_tokens=max_tokens, locale=locale)
+    return nuextract.markdown_request(model, max_tokens=max_tokens)
 
 
-async def ask(source: Source, request: dict[str, Any], pages: range) -> client.Reply:
+async def read(
+    doc: DocumentDef, data: bytes, plan: Plan, call: Call, *, locale: str | None = None
+) -> Answer:
+    """One request's answer."""
+    part = doc.model_copy(update={"schema_fields": asked(doc, call)})
+    request = request_for(part, get_settings(), locale=locale)
+    reply = await _ask(data, plan, request, call.pages, with_text=bool(doc.schema_fields))
+    if not doc.schema_fields:
+        if not reply.text:
+            raise PermanentExtractionError("The model returned no Markdown for the document.")
+        return Answer(markdown=reply.text, error=TRUNCATED if reply.truncated else None)
+    found, error = parse_answer(reply.text)
+    return Answer(data=found, error=TRUNCATED if reply.truncated else error)
+
+
+def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
+    """Every row of every part, in page order. Equal rows stay: a document can print two."""
+    if len(answers) == 1:
+        return answers[0][1]
+    ordered = [answer for _, answer in sorted(answers, key=lambda one: one[0].start)]
+    data: dict[str, Any] = {}
+    for call, answer in answers:
+        if call.fields == "others":
+            data |= answer.data
+    for table in tables(doc):
+        found = [answer.data.get(table.name) for answer in ordered]
+        data[table.name] = [row for rows in found if isinstance(rows, list) for row in rows]
+    return Answer(data=data, error=next((one.error for one in ordered if one.error), None))
+
+
+async def _ask(
+    data: bytes, plan: Plan, request: dict[str, Any], pages: range, *, with_text: bool
+) -> client.Reply:
     """Send ``pages`` to the model. Rendered once a request may start, to hold few pages at once."""
     async with client.slot():
         try:
             parts = await run_in_pool(
                 RENDER_POOL,
                 lambda stopped: nuextract.page_parts(
-                    source.data, source.mime, pages=pages, turns=source.turns, stopped=stopped
+                    data, plan.mime, pages=pages, turns=plan.turns, stopped=stopped
                 ),
             )
         except (OSError, SyntaxError, pdfium.PdfiumError) as error:
             raise UnreadableDocumentError(
                 f"The document could not be decoded or rendered: {error}"
             ) from error
-        if text := _own_text(source, request, pages):
+        if with_text and (text := await _own_text(data, plan, request, pages)):
             parts.append({"type": "text", "text": text})
         message = {"role": "user", "content": parts}
         try:
@@ -104,74 +138,28 @@ async def ask(source: Source, request: dict[str, Any], pages: range) -> client.R
             ) from error
 
 
-async def read_fields(
-    doc: DocumentDef, source: Source, cfg: IdpWorkerSettings, *, locale: str | None
-) -> Answer:
-    """The document's fields, read in as many requests as its tables need."""
-    pages = range(source.pages_sent)
-    tables = [field for field in doc.schema_fields if field.template_type == "object-array"]
-    others = [field for field in doc.schema_fields if field.template_type != "object-array"]
+async def _own_text(data: bytes, plan: Plan, request: dict[str, Any], pages: range) -> str:
+    """The text of ``pages`` that carry their own, if it is certain to fit the model's context.
 
-    async def read(fields: list[SchemaField], part: range) -> Answer:
-        asked = doc.model_copy(update={"schema_fields": fields})
-        request = nuextract.structured_request(
-            asked, cfg.inference_model, max_tokens=cfg.max_output_tokens, locale=locale
-        )
-        reply = await ask(source, request, part)
-        data, error = parse_answer(reply.text)
-        return Answer(data, TRUNCATED if reply.truncated else error)
-
-    async def read_rows(part: range) -> list[Answer]:
-        answer = await read(tables, part)
-        if answer.error != TRUNCATED or len(part) == 1:
-            return [answer]
-        return await in_halves(part)
-
-    async def in_halves(part: range) -> list[Answer]:
-        middle = len(part) // 2
-        return await _flat(_together([read_rows(part[:middle]), read_rows(part[middle:])]))
-
-    if not tables or len(pages) <= cfg.pages_per_call:
-        answer = await read(doc.schema_fields, pages)
-        if answer.error != TRUNCATED or not tables or len(pages) == 1:
-            return answer
-        log.info("answer_cut_off", pages=len(pages))
-        rows = in_halves(pages)
-    else:
-        size = cfg.pages_per_call
-        parts = [pages[start : start + size] for start in pages[::size]]
-        rows = _flat(_together([read_rows(part) for part in parts]))
-
-    async def read_others() -> list[Answer]:
-        return [await read(others, pages)] if others else []
-
-    head, parts_read = await _together([read_others(), rows])
-    return _merged(head, parts_read, tables)
-
-
-def _merged(head: list[Answer], parts: list[Answer], tables: list[SchemaField]) -> Answer:
-    """Every row of every part, in page order. Equal rows stay: a document can print two."""
-    data = {key: value for answer in head for key, value in answer.data.items()}
-    for table in tables:
-        found = [answer.data.get(table.name) for answer in parts]
-        data[table.name] = [row for rows in found if isinstance(rows, list) for row in rows]
-    errors = [answer.error for answer in (*head, *parts) if answer.error]
-    return Answer(data, errors[0] if errors else None)
-
-
-async def _flat[T](lists: Coroutine[Any, Any, list[list[T]]]) -> list[T]:
-    return [item for items in await lists for item in items]
-
-
-async def _together[T](work: list[Coroutine[Any, Any, T]]) -> list[T]:
-    """Run ``work`` at the same time; the first failure cancels the rest and is raised as it is."""
-    tasks = [asyncio.ensure_future(one) for one in work]
+    A token is at least one byte, so the bytes are never too few: digits take one token each.
+    """
+    carrying = [page for page in pages if page in set(plan.text_pages)]
+    if not carrying:
+        return ""
     try:
-        return await asyncio.gather(*tasks)
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        texts = await run_in_pool(RENDER_POOL, lambda _: render.visible_texts(data, carrying))
+    except Exception:
+        log.warning("pdf_text_failed", exc_info=True)
+        return ""
+    text = "\n\n".join(texts[page] for page in carrying if page in texts)
+    limit = get_settings().inference_context_tokens
+    if not text or limit is None:
+        return text
+    images = [plan.page_pixels[page] for page in pages]
+    if request_tokens(request, images) + len(text.encode()) <= limit:
+        return text
+    log.info("page_text_left_out", pages=len(pages), characters=len(text))
+    return ""
 
 
 def _pages_reached(error: Exception, pages: int) -> int:
