@@ -3,14 +3,17 @@
 Runs strictly offline (``remote_manifest_fetch=False``, ``ocsp_fetch=False``):
 - Missing credentials are neutral (zero findings).
 - Tampered asset hash or broken COSE claim signature emits ``C2PA_INTEGRITY_INVALID`` (hard).
-- Valid manifest declaring generative AI creation (``trainedAlgorithmicMedia``) emits
-  ``C2PA_AI_GENERATED_DISCLOSED`` (contextual disclosure for the reviewer).
+- Valid manifest declaring generative AI emits ``C2PA_AI_GENERATED_DISCLOSED`` and goes to review:
+  ``high`` when the whole media is generated (``trainedAlgorithmicMedia``), ``medium`` when only
+  parts are (``compositeWithTrainedAlgorithmicMedia``: a phone's AI eraser writes it too). Every
+  manifest of the file counts, so re-saving a generated image in an editor does not hide it.
 """
 
 from __future__ import annotations
 
 import io
 import json
+import re
 from typing import Any
 
 import c2pa
@@ -35,10 +38,9 @@ _INTEGRITY_FAILURE_PREFIXES = (
     "signingCredential.revoked",
 )
 
-_AI_SOURCE_MARKERS = (
-    "trainedalgorithmicmedia",
-    "compositewithtrainedalgorithmicmedia",
-)
+# https://cv.iptc.org/newscodes/digitalsourcetype/
+_AI_GENERATED = re.compile(r"\btrainedAlgorithmicMedia\b", re.IGNORECASE)
+_AI_COMPOSITE = re.compile(r"\bcompositeWithTrainedAlgorithmicMedia\b", re.IGNORECASE)
 
 
 def _offline_context() -> c2pa.Context:
@@ -54,12 +56,16 @@ def _offline_context() -> c2pa.Context:
     )
 
 
-def _has_ai_source_assertion(manifest: dict[str, Any]) -> bool:
-    assertions = manifest.get("assertions")
-    if not isinstance(assertions, list):
-        return False
-    serialized = json.dumps(assertions, default=str).lower()
-    return any(marker in serialized for marker in _AI_SOURCE_MARKERS)
+def _ai_manifest(manifests: list[dict[str, Any]], marker: re.Pattern[str]) -> dict[str, Any] | None:
+    """The first manifest whose assertions name this IPTC digital source type."""
+    return next(
+        (
+            manifest
+            for manifest in manifests
+            if marker.search(json.dumps(manifest.get("assertions"), default=str))
+        ),
+        None,
+    )
 
 
 _NEUTRAL_C2PA_ERRORS = frozenset({"_C2paManifestNotFound", "_C2paNotSupported"})
@@ -101,26 +107,33 @@ def _classify_c2pa_store(store: dict[str, Any]) -> list[FraudFinding]:
             )
         ]
 
-    active_id = store.get("active_manifest")
-    manifests = store.get("manifests")
-    if not (isinstance(active_id, str) and isinstance(manifests, dict)):
+    found = store.get("manifests")
+    manifests = (
+        [entry for entry in found.values() if isinstance(entry, dict)]
+        if isinstance(found, dict)
+        else []
+    )
+    generated = _ai_manifest(manifests, _AI_GENERATED)
+    declaring = generated or _ai_manifest(manifests, _AI_COMPOSITE)
+    if declaring is None:
         return []
-    active = manifests.get(active_id)
-    if not (isinstance(active, dict) and _has_ai_source_assertion(active)):
-        return []
-    generator = str(active.get("claim_generator") or "unknown tool")
+    generator = str(declaring.get("claim_generator") or "unknown tool")
     return [
         FraudFinding(
             detector="c2pa",
             code="C2PA_AI_GENERATED_DISCLOSED",
-            severity="low",
-            signal_class="contextual",
+            severity="high" if generated else "medium",
+            signal_class="hard",
             signal_family="c2pa",
             confidence=0.95,
-            title="C2PA manifest discloses generative AI creation or editing",
+            title=(
+                "The file says it was made with AI"
+                if generated
+                else "The file says it was edited with AI"
+            ),
             detail=(
-                f"Valid C2PA Content Credentials from {generator} declare "
-                "generative AI media (trainedAlgorithmicMedia)."
+                f"Its signed Content Credentials (C2PA, from {generator}) declare "
+                f"{'AI-generated' if generated else 'AI-edited'} media. A person should look."
             ),
             evidence_data={
                 "kind": "c2pa_ai_disclosed",

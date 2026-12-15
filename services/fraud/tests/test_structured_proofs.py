@@ -12,7 +12,12 @@ import zxingcpp
 from conftest import text_pdf
 from PIL import Image
 
-from repody_fraud.app.scoring import CONTRADICTION_CODES, INTEGRITY_CODES, REVIEW_CODES
+from repody_fraud.app.scoring import (
+    CONTRADICTION_CODES,
+    INTEGRITY_CODES,
+    REVIEW_CODES,
+    score_findings,
+)
 from repody_fraud.detectors import c2pa_check
 from repody_fraud.detectors.barcodes import analyze_image_barcodes, analyze_pdf_barcodes
 from repody_fraud.detectors.c2pa_check import analyze_c2pa
@@ -265,7 +270,7 @@ def test_c2pa_missing_manifest_is_neutral_and_integrity_or_ai_manifest_is_classi
     assert [f.code for f in bad_findings] == ["C2PA_INTEGRITY_INVALID"]
     assert "C2PA_INTEGRITY_INVALID" in INTEGRITY_CODES
 
-    # Valid AI-generated disclosure -> contextual C2PA_AI_GENERATED_DISCLOSED (not in REVIEW_CODES).
+    # A valid AI disclosure goes to review.
     ai_store = {
         "validation_state": "Valid",
         "active_manifest": "urn:uuid:test",
@@ -291,4 +296,33 @@ def test_c2pa_missing_manifest_is_neutral_and_integrity_or_ai_manifest_is_classi
     monkeypatch.setattr(c2pa_check.c2pa, "Reader", lambda *_a, **_kw: _FakeReader(ai_store))
     ai_findings = analyze_c2pa(buf.getvalue())
     assert [f.code for f in ai_findings] == ["C2PA_AI_GENERATED_DISCLOSED"]
-    assert "C2PA_AI_GENERATED_DISCLOSED" not in REVIEW_CODES
+    assert score_findings(ai_findings) == (60, "high", ["C2PA_AI_GENERATED_DISCLOSED"])
+
+    # Edited with AI in part: a lower severity, still a review.
+    action = ai_store["manifests"]["urn:uuid:test"]["assertions"][0]["data"]["actions"][0]
+    action["digitalSourceType"] = action["digitalSourceType"].replace(
+        "trainedAlgorithmicMedia", "compositeWithTrainedAlgorithmicMedia"
+    )
+    assert score_findings(analyze_c2pa(buf.getvalue())) == (
+        30,
+        "medium",
+        ["C2PA_AI_GENERATED_DISCLOSED"],
+    )
+
+
+def test_an_ai_image_saved_again_by_an_editor_still_goes_to_review(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_type = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+    created = {"label": "c2pa.actions", "data": {"actions": [{"digitalSourceType": source_type}]}}
+    store = {
+        "validation_state": "Valid",
+        "active_manifest": "edited",
+        "manifests": {
+            "edited": {"claim_generator": "Editor/1.0", "assertions": []},
+            "original": {"claim_generator": "Generator/1.0", "assertions": [created]},
+        },
+    }
+    assert [(f.severity, f.evidence_data) for f in c2pa_check._classify_c2pa_store(store)] == [
+        ("high", {"kind": "c2pa_ai_disclosed", "claim_generator": "Generator/1.0"})
+    ]

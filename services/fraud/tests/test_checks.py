@@ -580,3 +580,45 @@ def test_padding_a_page_past_the_object_cap_sends_it_to_review() -> None:
     codes = [f.code for f in analyze_pdf_visual(data, max_pages=10)]
     assert "INCOMPLETE_PAGE_COVERAGE" in codes
     assert "INCOMPLETE_PAGE_COVERAGE" in NOT_INSPECTED
+
+
+def _page_with_image(share: float, text: bytes = b"") -> bytes:
+    """A page whose image covers this share of it, drawn as two strips as some scanners do."""
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(600, 800))
+    image = pdf.make_stream(
+        zlib.compress(b"\xc8" * 100),
+        Type=pikepdf.Name.XObject,
+        Subtype=pikepdf.Name.Image,
+        Width=10,
+        Height=10,
+        ColorSpace=pikepdf.Name.DeviceGray,
+        BitsPerComponent=8,
+        Filter=pikepdf.Name.FlateDecode,
+    )
+    font = pikepdf.Dictionary(
+        Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica
+    )
+    page.Resources = pikepdf.Dictionary(
+        XObject=pikepdf.Dictionary(I=image), Font=pikepdf.Dictionary(F1=pdf.make_indirect(font))
+    )
+    half = 400 * share
+    strips = b"".join(b"q 600 0 0 %f 0 %f cm /I Do Q " % (half, 800 - half * n) for n in (1, 2))
+    page.Contents = pdf.make_stream(strips + text)
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("text", [b"", b"BT /F1 12 Tf 72 72 Td (Page 1 of 1) Tj ET"])
+def test_a_photo_saved_as_a_pdf_goes_to_review(text: bytes) -> None:
+    # Audit 2026-12-15: the photo alone went to review, the PDF around it passed.
+    findings = analyze_pdf_visual(_page_with_image(1.0, text), max_pages=10)
+    assert [f.code for f in findings] == ["INCOMPLETE_PAGE_COVERAGE"]
+    assert findings[0].page == 1
+    assert score_findings(findings)[2] == ["INCOMPLETE_PAGE_COVERAGE"]
+
+
+def test_a_logo_does_not_send_a_digital_pdf_to_review() -> None:
+    logo = _page_with_image(0.2, b"BT /F1 12 Tf 72 72 Td (Total 120.00) Tj ET")
+    assert analyze_pdf_visual(logo, max_pages=10) == []
