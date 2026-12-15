@@ -467,6 +467,8 @@
         "valid": "Prête"
       },
       "toasts": {
+        "ruleFieldMissing": "La règle « {rule} » lit le champ « {field} », qui n’existe plus. Modifiez la règle ou remettez le champ.",
+        "unnamedRule": "Règle sans nom",
         "nameRequired": "Saisissez un nom de workflow avant de lancer un test.",
         "draftSaved": "Brouillon enregistré",
         "draftSavedDetail": "Vos modifications sont sauvegardées localement.",
@@ -485,6 +487,12 @@
       "saved": "Enregistré",
       "unsaved": "Modifications non enregistrées",
       "notSaved": "Non enregistré",
+      "leaveTitle": "Quitter sans enregistrer ?",
+      "leaveHint": "Vos dernières modifications n’ont pas pu être enregistrées. {reason}",
+      "reloadDraft": "Recharger",
+      "leaveSaving": "Vos dernières modifications sont en cours d’enregistrement. Patientez une seconde avant de quitter.",
+      "leaveConfirm": "Quitter sans enregistrer",
+      "leaveStay": "Rester",
       "viewOnly": "Lecture seule",
       "viewOnlyHint": "Votre rôle permet de lire ce workflow, pas de le modifier.",
       "start": {

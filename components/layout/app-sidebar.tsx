@@ -4,12 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts";
 import { PanelLeft, Plus, Search } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useCan } from "@/components/auth/access-context";
 import { UserMenu } from "@/components/auth/user-menu";
+import { AppLink } from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { StatusGlyph } from "@/components/ui/status-glyph";
@@ -125,14 +125,14 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <BrandMark />
         {quickCreate ? (
           <Tooltip label={quickCreate.label} shortcut="C">
-            <Link
+            <AppLink
               href={quickCreate.href}
               onClick={onNavigate}
               aria-label={quickCreate.label}
               className="flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-ink-2 shadow-panel transition-colors duration-100 hover:bg-hover hover:text-ink"
             >
               <Plus className="size-3.5" aria-hidden />
-            </Link>
+            </AppLink>
           </Tooltip>
         ) : null}
       </div>
@@ -153,7 +153,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         {navItems.map(({ href, labelKey, icon: Icon }) => {
           const active = isNavActive(pathname, href);
           return (
-            <Link
+            <AppLink
               key={href}
               href={href}
               onClick={onNavigate}
@@ -177,7 +177,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                   <Count value={pendingMaker} tone="neutral" />
                 )
               ) : null}
-            </Link>
+            </AppLink>
           );
         })}
       </nav>
@@ -189,7 +189,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             const href = `/workflows/${encodeURIComponent(workflow.id)}/edit`;
             const active = pathname.startsWith(`/workflows/${workflow.id}`);
             return (
-              <Link
+              <AppLink
                 key={workflow.id}
                 href={href}
                 onClick={onNavigate}
@@ -206,7 +206,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                     v{workflow.published_version}
                   </span>
                 ) : null}
-              </Link>
+              </AppLink>
             );
           })}
         </div>

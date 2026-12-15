@@ -33,6 +33,7 @@ import { popupItem, popupLabel } from "@/components/ui/popup";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { getListWorkflowsQueryOptions } from "@/lib/api/generated/core/workflows/workflows";
 import { ALL_NAV_ITEMS } from "@/lib/navigation";
+import { canLeave } from "@/lib/navigation-guard";
 import { cn } from "@/lib/utils";
 import {
   useHasCore,
@@ -125,10 +126,15 @@ export function CommandPalette() {
     }
   }
 
+  const go = (href: string) =>
+    void canLeave().then((leave) => {
+      if (leave) router.push(href);
+    });
+
   const actions: Record<string, () => void> = {
-    "new-workflow": () => router.push("/workflows/new"),
-    "new-scan": () => router.push("/fraud?new=1"),
-    "new-pipeline": () => router.push("/cases?new=1"),
+    "new-workflow": () => go("/workflows/new"),
+    "new-scan": () => go("/fraud?new=1"),
+    "new-pipeline": () => go("/cases?new=1"),
     "verify-audit-chain": () => {
       void runVerifyAuditChain();
     },
@@ -145,7 +151,7 @@ export function CommandPalette() {
         <Command
           onAction={(value) => {
             if (actions[value]) actions[value]();
-            else router.push(value);
+            else go(value);
             palette.close();
           }}
         >
