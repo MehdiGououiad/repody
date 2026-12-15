@@ -66,7 +66,7 @@ async def ask(source: Source, request: dict[str, Any], pages: range) -> client.R
             parts = await run_in_pool(
                 RENDER_POOL,
                 lambda stopped: nuextract.page_parts(
-                    source.data, source.mime, pages=pages, stopped=stopped
+                    source.data, source.mime, pages=pages, turns=source.turns, stopped=stopped
                 ),
             )
         except (OSError, SyntaxError, pdfium.PdfiumError) as error:

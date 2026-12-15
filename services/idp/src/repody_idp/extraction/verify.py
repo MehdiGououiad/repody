@@ -7,7 +7,7 @@ are reported as ``not_checked``.
 import asyncio
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import count
 from queue import PriorityQueue
@@ -17,8 +17,8 @@ import structlog
 
 from repody_common.contracts import ValueCheck
 from repody_common.document_templates import SchemaField
-from repody_idp.extraction import checks, ocr, printed, render, routing
-from repody_idp.extraction.source import Source
+from repody_idp.extraction import checks, ocr, printed, render, routing, upright
+from repody_idp.extraction.source import Source, run_in_pool
 
 log = structlog.get_logger(__name__)
 
@@ -27,6 +27,8 @@ type _Page = Callable[[], list[printed.Line]]
 # One page at a time for the whole worker: OCR already uses several threads for one. The document
 # with the fewest pages left goes first, so a one-page scan never waits for a long one to end.
 _OCR_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="idp-ocr")
+# Apart from OCR: the model waits for the direction of the pages.
+_UPRIGHT_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="idp-upright")
 _waiting: PriorityQueue[tuple[int, int, Future[list[printed.Line]], _Page]] = PriorityQueue()
 _arrival = count()
 
@@ -42,10 +44,25 @@ class PrintedText:
 
 def _ocr_page(source: Source, page: int) -> list[printed.Line]:
     lines: list[printed.Line] = []
-    for image in render.page_images(source.data, source.mime, [page]):
+    for image in render.page_images(source.data, source.mime, [page], turns=source.turns):
         with image:
             lines += ocr.read(image, page + 1)
-    return lines
+    turn = source.turns.get(page, 0)
+    return [replace(line, box=_before_turn(line.box, turn)) for line in lines] if turn else lines
+
+
+def _before_turn(box: printed.Box | None, degrees: int) -> printed.Box | None:
+    """Where ``box`` is on the page as it was uploaded, which is what people look at."""
+    if box is None:
+        return None
+    left, top, right, bottom = box
+    match degrees:
+        case 90:
+            return 1 - bottom, left, 1 - top, right
+        case 180:
+            return 1 - right, 1 - bottom, 1 - left, 1 - top
+        case _:
+            return top, 1 - right, bottom, 1 - left
 
 
 def _run_next_page() -> None:
@@ -102,6 +119,23 @@ def _own_text(source: Source) -> OwnText:
     sizes = render.upright_sizes(source.data, source.pages_sent)
     lines = printed.pdf_lines(source.data, [page + 1 for page in with_text], sizes)
     return OwnText(with_text, pictures, lines, render.visible_texts(source.data, with_text))
+
+
+async def find_turns(source: Source, own: OwnText, max_pages: int) -> dict[int, int]:
+    """The pictures that are not upright. When that fails, they are read as they are."""
+    if not own.pictures or len(own.pictures) > max_pages:
+        return {}
+    try:
+        found = await run_in_pool(
+            _UPRIGHT_POOL,
+            lambda stopped: upright.turns(source.data, source.mime, own.pictures, stopped),
+        )
+    except Exception:
+        log.warning("page_direction_failed", exc_info=True)
+        return {}
+    if found:
+        log.info("pages_turned", pages={page + 1: degrees for page, degrees in found.items()})
+    return found
 
 
 async def read_printed(source: Source, own: OwnText, ocr_max_pages: int, text: PrintedText) -> None:

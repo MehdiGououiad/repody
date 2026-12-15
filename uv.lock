@@ -14,6 +14,7 @@ members = [
     "repody-idp",
     "repody-rules",
 ]
+excludes = ["opencv-python"]
 
 [manifest.dependency-groups]
 dev = [
@@ -2498,6 +2499,20 @@ wheels = [
 ]
 
 [[package]]
+name = "rapid-orientation"
+version = "0.0.11"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "onnxruntime" },
+    { name = "pillow" },
+    { name = "pyyaml" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5c/6c/9261a8f8b694353b88c6d26e382555f3933fe85c75d3e959607b056d267f/rapid_orientation-0.0.11-py3-none-any.whl", hash = "sha256:3d69e77c18ac05a3e9a157e9a26ecff49e8ef485913eaa57b0921b0419684be6", size = 6296613, upload-time = "2026-02-03T01:26:19.619Z" },
+]
+
+[[package]]
 name = "rapidocr"
 version = "3.10.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2675,6 +2690,7 @@ source = { editable = "services/idp" }
 dependencies = [
     { name = "hatchet-sdk" },
     { name = "json-repair" },
+    { name = "numpy" },
     { name = "onnxruntime" },
     { name = "openai" },
     { name = "pdf-inspector" },
@@ -2682,6 +2698,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pypdfium2" },
+    { name = "rapid-orientation" },
     { name = "rapidocr" },
     { name = "repody-common", extra = ["hatchet", "observability", "s3"] },
     { name = "structlog" },
@@ -2696,6 +2713,7 @@ otel = [
 requires-dist = [
     { name = "hatchet-sdk", specifier = ">=2.0.2,<3" },
     { name = "json-repair", specifier = ">=0.64.9" },
+    { name = "numpy", specifier = ">=2" },
     { name = "onnxruntime", specifier = ">=1.32.0" },
     { name = "openai", specifier = ">=3.49.0" },
     { name = "pdf-inspector", specifier = ">=1.27.2" },
@@ -2703,6 +2721,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
+    { name = "rapid-orientation", specifier = ">=0.0.11" },
     { name = "rapidocr", specifier = ">=3.10.1" },
     { name = "repody-common", extras = ["hatchet", "observability", "s3"], editable = "packages/repody-common" },
     { name = "repody-common", extras = ["otel"], marker = "extra == 'otel'", editable = "packages/repody-common" },

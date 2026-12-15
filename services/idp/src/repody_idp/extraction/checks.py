@@ -106,16 +106,18 @@ def check_values(
             if found:
                 checks[key] = _located(found)
                 found_count += conclusive
-                if conclusive and all(
-                    line.source == "pdf_text" and line.page in legible for line in found
-                ):
-                    unseen.append(key)
+                unseen += [key] if conclusive and _hidden(found, legible) else []
             elif conclusive:
                 missed.append(key)
     readable = complete and found_count >= len(missed)
     status: CheckStatus = "mismatch" if readable else "not_checked"
     checks |= {key: ValueCheck(status=status) for key in missed}
     return checks | {key: ValueCheck(status="mismatch") for key in unseen if key in checks}
+
+
+def _hidden(found: list[Line], legible: Set[int]) -> bool:
+    """Only the PDF's own text has the value, on pages whose figures OCR can read."""
+    return all(line.source == "pdf_text" and line.page in legible for line in found)
 
 
 def _located(found: list[Line]) -> ValueCheck:

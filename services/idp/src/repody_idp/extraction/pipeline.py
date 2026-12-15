@@ -78,8 +78,9 @@ async def extract(
 
     fields: dict[str, Any] = {}
     found: dict[str, ValueCheck] = {}
+    own = await asyncio.to_thread(verify.own_text, source)
+    source = replace(source, turns=await verify.find_turns(source, own, cfg.ocr_max_pages))
     if doc.schema_fields:
-        own = await asyncio.to_thread(verify.own_text, source)
         source = replace(source, texts=own.texts)
         text = verify.PrintedText()
         reading = asyncio.create_task(verify.read_printed(source, own, cfg.ocr_max_pages, text))

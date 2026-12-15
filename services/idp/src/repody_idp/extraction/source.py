@@ -19,6 +19,8 @@ class Source:
     pages_sent: int
     # (from 0) the own text of each page that has some, all of it visible
     texts: Mapping[int, str] = field(default_factory=dict)
+    # (from 0) the degrees, counter-clockwise, that put a page upright; the others are
+    turns: Mapping[int, int] = field(default_factory=dict)
 
 
 async def run_in_pool[T](pool: ThreadPoolExecutor, work: Callable[[Event], T]) -> T:
