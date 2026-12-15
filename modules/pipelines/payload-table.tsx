@@ -11,6 +11,7 @@ import {
   formatFieldValue,
   isUnconfirmed,
   splitDocumentPath,
+  unconfirmedMessage,
   type FlattenedField,
   type ValueCheck,
 } from "./helpers";
@@ -18,8 +19,7 @@ import type { ApprovalTask } from "./types";
 
 function CheckMark({ check }: Readonly<{ check: ValueCheck }>) {
   const t = useTranslations("cases");
-  let label = t("checkNotChecked");
-  if (check.status === "mismatch") label = t("checkMismatch");
+  let label = t(unconfirmedMessage(check));
   if (check.status === "confirmed") {
     label =
       check.page === null ? t("checkConfirmed") : t("checkConfirmedPage", { page: check.page });

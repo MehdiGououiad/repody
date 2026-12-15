@@ -74,6 +74,7 @@ import {
   mergeIdpReportPayloads,
   newestApproval,
   newestCase,
+  partlyReadDocuments,
   payloadReportIds,
   reviewableFields,
   splitDocumentPath,
@@ -782,6 +783,15 @@ export function CaseInspector({
                 </Button>
               </output>
             ) : null}
+
+            {partlyReadDocuments(reports).map(({ id, read, total }) => (
+              <output
+                key={id}
+                className="rounded-lg border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink"
+              >
+                {t("pagesNotRead", { read, total })}
+              </output>
+            ))}
 
             {payloadSection}
 

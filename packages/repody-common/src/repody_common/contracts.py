@@ -132,6 +132,7 @@ class FraudInspectFileOutput(FraudEvidence):
 
 CheckStatus = Literal["confirmed", "mismatch", "not_checked"]
 CheckSource = Literal["pdf_text", "ocr"]
+CheckReason = Literal["sign", "check_digits"]
 
 
 class ValueCheck(ApiModel):
@@ -144,6 +145,11 @@ class ValueCheck(ApiModel):
     )
     source: CheckSource | None = Field(
         default=None, description="Where the printed text came from: the PDF itself, or OCR."
+    )
+    reason: CheckReason | None = Field(
+        default=None,
+        description="Why a value that is printed does not count as confirmed. ``sign``: with the "
+        "other sign. ``check_digits``: it is not a valid IBAN. None for any other case.",
     )
     page: int | None = Field(
         default=None, ge=1, description="The page that prints the value, when only one does."

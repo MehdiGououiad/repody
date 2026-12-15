@@ -18,6 +18,12 @@ not come back more often than its rarest value is printed.
 A number is compared whole. ``418,90`` is not found in ``1 418,90``: dropping the leading thousands
 is the misreading this check exists for.
 
+The sign counts too: ``170,21`` is not what a credit note printing ``-170,21`` says. A value without
+the minus is wrong when every place that prints it has one, in the PDF's own text or in what OCR saw
+(either can lose a dash). A value with a minus needs one place that has it.
+
+An IBAN must also have valid check digits: a VAT number printed on the page is not one.
+
 OCR slips that leave every digit right do not count against a value: a space after the decimal mark
 (``1 418, 90``), a label run into a code (``SIRET42074353689602``), a lost first letter.
 """
@@ -30,7 +36,10 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from repody_common.contracts import CheckSource, CheckStatus, ValueCheck
+from stdnum import iban
+from stdnum.iso7064 import mod_97_10
+
+from repody_common.contracts import CheckReason, CheckSource, CheckStatus, ValueCheck
 from repody_common.document_templates import SchemaField
 from repody_idp.extraction.fields import cells, leaves
 from repody_idp.extraction.printed import Line
@@ -46,6 +55,14 @@ _CHARACTERS = str.maketrans(
 # Thousands in groups of three with one separator, or plain digits; then the decimals.
 _GROUPED = r"\d{1,3}([ .,'])\d{3}(?:\1\d{3})*(?!\d)(?:[.,]\d+)?"
 _NUMBER = re.compile(rf"(?:{_GROUPED}|\d+(?:[.,]\d+)?)(\s?%)?")
+# What stands before and after a negative amount: ``-170,21``, ``-€170``, ``170,21-``. Only an amount
+# with decimals is negative in brackets or after a dash and a space (``Avoir - 170,21``): before a
+# whole number those are a separator, a list or a year. A dash between two figures is a range.
+_MINUS_BEFORE = re.compile(r"(?:^|[\s(:|€$£])-[€$£]?$")
+_SPACED_MINUS_BEFORE = re.compile(r"(?:^|[^\d\s]\s)-\s(?:[€$£]\s?)?$")
+_MINUS_AFTER = re.compile(r"-(?!\s*\d)(?=$|[\s)|€$£])")
+_BRACKET_BEFORE = re.compile(r"\((?:[€$£]\s?)?$")
+_BRACKET_AFTER = re.compile(r"\s?(?:[€$£]|eur|usd|dh|dhs|mad)?\s?\)")
 _SPACED_DECIMALS = re.compile(r"(?<=\d)([.,]) (?=\d\d(?!\d|[.,]\d))")
 # Where OCR ran a label into a code: ``NuméroINV-001598``, ``SIRET42074353689602``. In capitals only
 # (``TVAFR78420743536``) nothing tells where the code starts, and ``R78420743536`` would pass too.
@@ -99,7 +116,8 @@ def check_values(
     printed = _Printed(lines)
     checks: dict[str, ValueCheck] = {}
     missed: list[str] = []
-    unseen: list[str] = []  # found, but not shown on the page, or not that often
+    reasons: dict[str, CheckReason] = {}
+    unseen: list[str] = []  # found, but not shown on the page, not that often, or not an IBAN
     legible = {page for page in ocr_pages if printed.legible(page)}
     found_count = 0
     for leaf, field, _ in leaves(schema):
@@ -107,18 +125,27 @@ def check_values(
             unseen += _repeated(field, values.get(leaf), leaf, printed)
         for key, kind, value in cells(field, values.get(leaf), leaf):
             found, conclusive = printed.find(kind, value)
+            if kind == "iban" and not _is_account(str(value)):
+                reasons[key] = "check_digits"
             if found:
                 checks[key] = _located(found)
                 found_count += conclusive
-                unseen += [key] if conclusive and _hidden(found, legible) else []
+                if key in reasons or (conclusive and _hidden(found, legible)):
+                    unseen.append(key)
             elif conclusive:
                 missed.append(key)
+                if kind in _NUMBER_TYPES and printed.has_number(value):
+                    reasons[key] = "sign"
             elif not printed.mentions(kind, value):
                 checks[key] = ValueCheck(status="not_checked")
     readable = complete and found_count >= len(missed)
     status: CheckStatus = "mismatch" if readable else "not_checked"
-    checks |= {key: ValueCheck(status=status) for key in missed}
-    return checks | {key: ValueCheck(status="mismatch") for key in unseen if key in checks}
+    checks |= {key: ValueCheck(status=status, reason=reasons.get(key)) for key in missed}
+    return checks | {
+        key: ValueCheck(status="mismatch", reason=reasons.get(key))
+        for key in unseen
+        if key in checks
+    }
 
 
 def _hidden(found: list[Line], legible: Set[int]) -> bool:
@@ -151,6 +178,9 @@ class _Printed:
 
     def __init__(self, lines: Iterable[Line]) -> None:
         self._numbers: dict[Decimal, list[Line]] = defaultdict(list)
+        self._signs: dict[Decimal, dict[CheckSource, set[bool]]] = defaultdict(
+            lambda: defaultdict(set)
+        )
         self._dates: dict[date, list[Line]] = defaultdict(list)
         self._texts: list[tuple[str, str, Line]] = []
         self._words: set[str] = set()
@@ -158,7 +188,11 @@ class _Printed:
         amounts: dict[tuple[CheckSource, int], set[Decimal]] = defaultdict(set)
         for line in lines:
             text = _normal(line.text)
-            for number in {*_numbers(text), *_numbers(_SPACED_DECIMALS.sub(r"\1", text))}:
+            joined = _SPACED_DECIMALS.sub(r"\1", text)
+            signed = {*_signed_numbers(text), *_signed_numbers(joined)}
+            for number, negative in signed:
+                self._signs[number][line.source].add(negative)
+            for number in {number for number, _ in signed}:
                 self._numbers[number].append(line)
                 if not _everywhere(number):
                     amounts[line.source, line.page].add(number)
@@ -188,7 +222,9 @@ class _Printed:
             wanted = {number for number in wanted if number.is_finite()}
             if not wanted or all(map(_everywhere, wanted)):
                 return [], False
-            return [line for number in wanted for line in self._numbers.get(number, ())], True
+            negative = _is_negative(value)
+            same = (number for number in wanted if self._has_sign(number, negative=negative))
+            return [line for number in same for line in self._numbers[number]], True
         if kind in _DATE_TYPES:
             days = {*_dates(text[:10])}
             return [line for day in days for line in self._dates.get(day, ())], bool(days)
@@ -199,6 +235,16 @@ class _Printed:
                 found += self._first_letter_lost(text)
             return found, is_code
         return [], False
+
+    def has_number(self, value: Any) -> bool:
+        """Whether ``value`` is printed, with or without a minus."""
+        return any(abs(number) in self._numbers for number in _numbers(_normal(str(value))))
+
+    def _has_sign(self, number: Decimal, *, negative: bool) -> bool:
+        if number not in self._numbers:
+            return False
+        seen = self._signs[number].values()
+        return any(True in signs for signs in seen) if negative else {True} not in seen
 
     def mentions(self, kind: str, value: Any) -> bool:
         """Whether a value ``find`` did not place may still be printed: a small number, or a text
@@ -286,9 +332,35 @@ def _is_code(text: str) -> bool:
 
 
 def _numbers(text: str) -> Iterator[Decimal]:
-    """Every number printed in ``text``; both readings of one like ``1.234``."""
+    """Every number printed in ``text``, without its sign."""
+    return (number for number, _ in _signed_numbers(text))
+
+
+def _is_negative(value: Any) -> bool:
+    if isinstance(value, str):
+        return any(negative for _, negative in _signed_numbers(_normal(value)))
+    return Decimal(str(value)) < 0
+
+
+def _is_account(text: str) -> bool:
+    """An IBAN, or a Moroccan RIB (24 digits), with valid check digits.
+
+    Not ``stdnum.iban``'s own check: it refuses the countries outside the SWIFT registry, Morocco
+    among them. ISO 13616 gives every IBAN the same form and the same ISO 7064 check digits.
+    """
+    number = iban.compact(text)
+    if re.fullmatch(r"\d{24}", number):
+        return int(number) % 97 == 0
+    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", number):
+        return False
+    return bool(mod_97_10.is_valid(number[4:] + number[:4]))
+
+
+def _signed_numbers(text: str) -> Iterator[tuple[Decimal, bool]]:
+    """Every number printed in ``text`` and whether it has a minus; both readings of ``1.234``."""
     for match in _NUMBER.finditer(text):
         separator, percent = match.groups()
+        negative = _has_minus(text, match)
         digits = match.group().removesuffix(percent or "")
         whole, mark, decimals = digits, "", ""
         if separator is not None:
@@ -296,14 +368,28 @@ def _numbers(text: str) -> Iterator[Decimal]:
             if last > digits.rfind(separator):
                 whole, mark, decimals = digits[:last], ".", digits[last + 1 :]
             elif separator in ".," and digits.count(separator) == 1:
-                yield Decimal(digits.replace(",", "."))
+                yield Decimal(digits.replace(",", ".")), negative
             whole = whole.replace(separator, "")
         else:
             whole = whole.replace(",", ".")
         number = Decimal(f"{whole}{mark}{decimals}")
-        yield number
+        yield number, negative
         if percent:
-            yield number / 100
+            # ``Remise -10 %`` is a discount of 10: its sign is how it is written, not its value.
+            yield number, not negative
+            yield from ((number / 100, sign) for sign in (True, False))
+
+
+def _has_minus(text: str, match: re.Match[str]) -> bool:
+    before, after = text[: match.start()], text[match.end() :]
+    if _MINUS_BEFORE.search(before) or _MINUS_AFTER.match(after):
+        return True
+    if not re.search(r"[.,]\d\d?$", match.group()):
+        return False
+    return bool(
+        _SPACED_MINUS_BEFORE.search(before)
+        or (_BRACKET_BEFORE.search(before) and _BRACKET_AFTER.match(after))
+    )
 
 
 def _dates(text: str) -> Iterator[date]:
