@@ -1,11 +1,12 @@
 """Turn findings into a review decision. Nothing is rejected automatically.
 
-Every finding belongs to one of four mutually exclusive dimensions:
+Every finding belongs to one of five mutually exclusive dimensions:
 - ``INTEGRITY_CODES``: cryptographic proofs failed (invalid signature, post-sign modification,
   shadow attack, invalid timestamp, untrusted signer when a trust store is configured).
 - ``CONTRADICTION_CODES``: deterministic self-contradictions inside the file (text or rendered
   visual changes between saved PDF revisions, opaque vector/image/annotation cover-ups over text,
   localized EXIF thumbnail tampering).
+- ``AI_CODES``: signed provenance in the file declares generative AI.
 - ``NOT_INSPECTED`` (coverage): the file could not be fully checked (unsupported type, encrypted,
   size/page/sandbox limit, unreadable structure, unverified signature or revision).
 - Everything else (editor names, font subsets, benign incremental saves, embedded files/JS,
@@ -53,6 +54,9 @@ CONTRADICTION_CODES = frozenset(
     }
 )
 
+# The file itself says it was made or edited with generative AI.
+AI_CODES = frozenset({"C2PA_AI_GENERATED_DISCLOSED"})
+
 # A document with one of these was not (fully) checked: ``incomplete_page_coverage`` is set.
 NOT_INSPECTED = frozenset(
     {
@@ -68,7 +72,7 @@ NOT_INSPECTED = frozenset(
     }
 )
 
-REVIEW_CODES = INTEGRITY_CODES | CONTRADICTION_CODES | NOT_INSPECTED
+REVIEW_CODES = INTEGRITY_CODES | CONTRADICTION_CODES | AI_CODES | NOT_INSPECTED
 
 _RANK: dict[FraudSeverity, int] = {"clean": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 _SCORE: dict[FraudSeverity, int] = {"clean": 0, "low": 10, "medium": 30, "high": 60, "critical": 80}
