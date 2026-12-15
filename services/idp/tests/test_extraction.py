@@ -339,13 +339,16 @@ async def test_pages_read_before_time_runs_out_still_count(
 
 async def test_a_short_scan_does_not_wait_for_a_long_one(monkeypatch: pytest.MonkeyPatch) -> None:
     reading, release = threading.Barrier(get_settings().ocr_threads + 1), threading.Event()
-    pages: list[int] = []
+    short_read, waited = threading.Event(), list[bool]()
 
     def read(_image: Image.Image, page: int) -> list[Line]:
-        pages.append(page)
         if not release.is_set():
             reading.wait(10)
             release.wait(10)
+        elif page == 1:  # the short one's only page: the long one's was read before the release
+            short_read.set()
+        else:
+            waited.append(short_read.wait(10))
         return [Line("Total 250,50", page, "ocr")]
 
     async def scan(length: int) -> None:
@@ -363,10 +366,8 @@ async def test_a_short_scan_does_not_wait_for_a_long_one(monkeypatch: pytest.Mon
     finally:
         release.set()
     await asyncio.gather(long, short)
-    # The short one's only page comes right after the two that were being read.
-    assert sorted(pages[:2]) == [1, 2]
-    assert pages[2] == 1
-    assert sorted(pages[3:]) == [3, 4, 5, 6]
+    # The long one's other pages saw the short one read: it did not queue behind them.
+    assert waited == [True] * (6 - get_settings().ocr_threads)
 
 
 async def test_a_cut_off_answer_keeps_its_values_and_says_it_is_incomplete(
