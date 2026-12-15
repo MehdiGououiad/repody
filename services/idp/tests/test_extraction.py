@@ -294,6 +294,64 @@ async def test_a_check_that_cannot_run_keeps_the_paid_answer_for_review(
     assert result.unconfirmed == ["total"]
 
 
+async def test_pages_read_before_time_runs_out_still_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    release = threading.Event()
+
+    def read(_image: Image.Image, page: int) -> list[Line]:
+        if page == 2:
+            release.wait(10)
+        return [Line("Total 250,50", page, "ocr")]
+
+    monkeypatch.setattr(ocr, "read", read)
+    monkeypatch.setattr(get_settings(), "check_wait_seconds", 0.5)
+    doc = DocumentDef(
+        id="inv",
+        schema=[
+            SchemaField(name="total", template_type="number"),
+            SchemaField(name="tax", template_type="number"),
+        ],
+    )
+    _answers(monkeypatch, '{"total": 250.5, "tax": 418.9}')
+    try:
+        result = await pipeline.extract(doc, _pdf_bytes(pages=2))
+    finally:
+        release.set()
+    assert {key: check.status for key, check in result.checks.items()} == {
+        "total": "confirmed",
+        "tax": "not_checked",
+    }
+
+
+async def test_a_short_scan_does_not_wait_for_a_long_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    started, release = threading.Event(), threading.Event()
+    finished: list[str] = []
+
+    def read(_image: Image.Image, page: int) -> list[Line]:
+        started.set()
+        release.wait(10)
+        return [Line("Total 250,50", page, "ocr")]
+
+    async def scan(name: str, pages: int) -> None:
+        result = await pipeline.extract(TOTAL, _pdf_bytes(pages=pages))
+        assert result.unconfirmed == []
+        finished.append(name)
+
+    monkeypatch.setattr(ocr, "read", read)
+    _answers(monkeypatch, '{"total": 250.5}')
+    long = asyncio.create_task(scan("long", 6))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        short = asyncio.create_task(scan("short", 1))
+        while verify._waiting.empty():  # noqa: ASYNC110 - its page joins the queue from a thread
+            await asyncio.sleep(0.01)
+    finally:
+        release.set()
+    await asyncio.gather(long, short)
+    assert finished == ["short", "long"]
+
+
 async def test_a_cut_off_answer_is_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     _answers(monkeypatch, '{"total": 1', truncated=True)
     result = await pipeline.extract(TOTAL, pdf((VISIBLE, False)))

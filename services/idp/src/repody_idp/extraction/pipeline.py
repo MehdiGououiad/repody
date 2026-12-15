@@ -149,14 +149,15 @@ async def extract(
     fields: dict[str, Any] = {}
     found: dict[str, ValueCheck] = {}
     if doc.schema_fields:
-        reading = asyncio.create_task(verify.read_printed(source, cfg.ocr_max_pages))
+        text = verify.PrintedText()
+        reading = asyncio.create_task(verify.read_printed(source, cfg.ocr_max_pages, text))
         try:
             reply = await _ask(source, request)
             answer, error = _parsed(reply)
             fields = leaf_values(doc.schema_fields, answer)
             if error is None:
                 found = await verify.check(
-                    doc.schema_fields, fields, source, reading, cfg.check_wait_seconds
+                    doc.schema_fields, fields, source, text, reading, cfg.check_wait_seconds
                 )
         finally:
             reading.cancel()
