@@ -59,9 +59,20 @@ def test_a_misread_amount_is_a_mismatch(value: Any, printed: str) -> None:
     assert _check("number", value, printed) == "mismatch"
 
 
-@pytest.mark.parametrize("value", [0, 3, 99, True, None, "n/a", float("nan")])
-def test_a_number_that_proves_nothing_is_left_out(value: Any) -> None:
+@pytest.mark.parametrize("value", [True, None, "n/a", float("nan")])
+def test_what_is_not_a_number_is_left_out(value: Any) -> None:
     assert _check("number", value, "nothing here") is None
+
+
+@pytest.mark.parametrize(
+    ("printed", "status"),
+    [("10 jours", None), ("de dix jours", "not_checked"), ("le 12/10/2023", "not_checked")],
+)
+def test_a_small_number_printed_nowhere_but_in_a_date_needs_a_person(
+    printed: str, status: str | None
+) -> None:
+    # Found, it proves nothing: small numbers are all over a page.
+    assert _check("integer", 10, printed) == status
 
 
 @pytest.mark.parametrize(
@@ -88,7 +99,13 @@ def test_codes_must_match_whole_and_names_are_only_located() -> None:
     assert _check("iban", iban.replace(" ", ""), f"IBAN : {iban}") == "confirmed"
     assert _check("iban", iban[:-1] + "9", iban) == "mismatch"
     assert _check("verbatim-string", "Société Générale", "SOCIETE GENERALE SA") == "confirmed"
-    assert _check("verbatim-string", "Klein Charpentier", "Kleln Charpentier") is None
+
+
+def test_a_name_printed_nowhere_needs_a_person() -> None:
+    name = "Klein Charpentier"
+    assert _check("verbatim-string", name, "Kleln Charpentier") == "not_checked"
+    assert _check("verbatim-string", name, "M. KLEIN", "Charpentier S.A.") is None  # two lines
+    assert _check("string", name, "nothing here") is None  # not copied from the page
 
 
 @pytest.mark.parametrize(
