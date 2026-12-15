@@ -111,6 +111,9 @@ async def test_another_dispatch_does_not_replace_the_first(core_store: SqlCoreSt
 def engine(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     client = MagicMock()
     client.runs = AsyncMock()
+    client.runs.aio_get.return_value.run = MagicMock(
+        additional_metadata={"repody_dispatch": "label"}, created_at="2026-12-15T10:00:00Z"
+    )
     monkeypatch.setattr(worker, "hatchet", lambda: client)
     return client.runs
 
@@ -151,6 +154,9 @@ async def test_cancel_is_retried_until_terminal_even_after_a_lost_reply(
         await worker.reconcile_runs(None, TASK_CONTEXT)
         await _make_due(db_session)
     assert engine.aio_cancel.await_count == 2
+    # Once the run is over, whatever it started is cancelled too.
+    [cancelled] = engine.aio_bulk_cancel.await_args_list
+    assert cancelled.args[0].filters.additional_metadata == {"repody_dispatch": "label"}
     assert await core_store.pipelines.claim_run_checks(10) == []
     assert await _status(db_session, "p") == ("cancelled", 0, "owner")
 

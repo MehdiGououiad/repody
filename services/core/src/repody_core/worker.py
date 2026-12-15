@@ -25,6 +25,7 @@ from hatchet_sdk import (
 )
 from pydantic import ValidationError
 
+from repody_common.cancellation import cancel_started_runs
 from repody_common.contracts import (
     IDP_REPORT_WRITE_ERROR,
     PIPELINE_WORKFLOW,
@@ -447,6 +448,9 @@ async def _reconcile_run(check: RunCheck) -> None:
             await runs.aio_cancel(check.run_id)
         return
 
+    if check.cancel:
+        # The run is over, so it starts nothing more; what it started before can still be running.
+        await cancel_started_runs(runs, check.run_id)
     async with db.account_session(check.account_id) as session:
         repo = SqlCoreStore(session).pipelines
         if check.cancel:
