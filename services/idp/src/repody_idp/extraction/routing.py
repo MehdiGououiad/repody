@@ -5,7 +5,7 @@ page. Its faster ``classify_pdf`` and ``detect_pdf`` sample eight pages, so they
 page in a long PDF.
 
 A route is a fact about the page, not a promise about its text: a page with visible text can still
-have fonts that decode to the wrong characters.
+have fonts that decode to the wrong characters. So OCR reads those pages too (``verify``).
 """
 
 from dataclasses import dataclass

@@ -3,6 +3,9 @@
 import asyncio
 import hashlib
 import io
+import os
+import subprocess
+import sys
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -379,3 +382,18 @@ async def test_an_unreadable_file_is_refused_before_the_model() -> None:
             ),
             storage=storage,
         )
+
+
+def test_no_document_processing_reports_to_microsoft() -> None:
+    """ONNX Runtime reads the variable when it loads, and a library may load it on import."""
+    code = (
+        "import sys, os, repody_idp; assert 'onnxruntime' not in sys.modules;"
+        "assert os.environ['ORT_DISABLE_TELEMETRY'] == '1'"
+    )
+    env = {key: value for key, value in os.environ.items() if key != "ORT_DISABLE_TELEMETRY"}
+    subprocess.run([sys.executable, "-c", code], env=env, check=True)  # noqa: S603 - fixed code
+
+
+def test_a_call_and_its_check_must_fit_in_a_run() -> None:
+    with pytest.raises(ValueError, match="IDP_RUN_TIMEOUT_MINUTES"):
+        IdpWorkerSettings(run_timeout_minutes=5, inference_timeout_seconds=300)

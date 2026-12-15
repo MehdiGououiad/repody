@@ -57,7 +57,7 @@ def _inspect(
                 f"Document requires ~{estimated} tokens, exceeding the configured "
                 f"{cfg.inference_context_tokens}-token model context limit."
             )
-    return Source(data, info.mime, info.pages, min(info.pages, most))
+    return Source(data, info.mime, info.pages, min(info.pages, most), info.page_pixels)
 
 
 async def extract(

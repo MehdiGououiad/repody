@@ -8,7 +8,6 @@ more level text on the turned page. Measured on 202 upright and 46 turned pages:
 A smaller tilt is left alone: on real photos, straightening it did not help the model.
 """
 
-import os
 from collections.abc import Sequence
 from functools import cache
 from threading import Event
@@ -24,7 +23,6 @@ COMPARED_PIXELS = 1600  # the longest side of the two pages OCR compares
 
 @cache
 def _classifier() -> RapidOrientation:
-    os.environ["ORT_DISABLE_TELEMETRY"] = "1"  # see ocr.py
     return RapidOrientation()
 
 

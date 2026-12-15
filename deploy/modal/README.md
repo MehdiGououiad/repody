@@ -158,17 +158,18 @@ pixels, so the page sizes are:
 | Legal           | ~3,400 | ~33                                                               |
 | A3              | ~5,500 | ~20                                                               |
 
-In-context examples come on top. `IDP_INFERENCE_CONTEXT_TOKENS=131072` makes the backend refuse a
+In-context examples come on top, and so does the text of PDF pages that carry their own (up to about
+1,400 tokens for a page full of figures): pages whose text does not fit are sent as images only. `IDP_INFERENCE_CONTEXT_TOKENS=131072` makes the backend refuse a
 document that would not fit (422, when the run starts), instead of vLLM refusing it on the GPU.
 
 `modal deploy` prints the app's dashboard link. To get the URL itself:
 `python -c "import modal; print(modal.Cls.from_name('repody-nuextract','Vllm')().serve.get_web_url())"`.
 
 A request that waits through a cold start gets a 303 to its result after 150 s. The openai SDK follows
-it. A start that builds a snapshot takes up to about 8.5 minutes, longer than the backend's defaults
-(`IDP_INFERENCE_TIMEOUT_SECONDS=180`, `IDP_RUN_TIMEOUT_MINUTES=5`). So after a deploy, wake the GPU
-with the check below until it answers. Do it once per GPU type that comes up, or raise both settings,
-to `600` and `12`.
+it. A start that builds a snapshot takes up to about 8.5 minutes, within the
+backend's defaults (`IDP_INFERENCE_TIMEOUT_SECONDS=600`, `IDP_RUN_TIMEOUT_MINUTES=12`) but with little
+left for a long document. So after a deploy, wake the GPU with the check below until it answers, once
+per GPU type that comes up.
 
 ## Staging
 

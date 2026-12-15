@@ -23,7 +23,7 @@ IDP_INFERENCE_BASE_URL=http://127.0.0.1:8081/v1
 IDP_INFERENCE_MODEL=nuextract3-q8_0
 IDP_INFERENCE_API_KEY=
 
-IDP_INFERENCE_TIMEOUT_SECONDS=180
+IDP_INFERENCE_TIMEOUT_SECONDS=600
 IDP_MAX_PAGES_PER_DOCUMENT=99            # default: 99
 ```
 
@@ -80,6 +80,7 @@ never sent to the model, so the two cannot copy each other.
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | PDF page with visible text                              | Its image and its own text                                                                               |
 | Scanned page, photo, PNG, JPEG, WebP                    | Its image                                                                                                |
+| PDF pages whose text might not fit the model's context  | Their images (`page_text_left_out` in the logs)                                                          |
 | PDF page that also hides text (invisible, clipped away) | Its image: hidden text can say something else than the page shows                                        |
 | Up to `IDP_PAGES_PER_CALL` pages (4), or without tables | Everything in one request                                                                                |
 | Longer, with tables                                     | The tables in ranges of 4 pages, in parallel; the other fields in one request over every page            |
@@ -206,11 +207,11 @@ Follow the [NuExtract3 guide](https://github.com/numindai/nuextract) - do not ha
 
 ### Troubleshooting (NuExtract)
 
-| Symptom                     | Check                                                                                                                      |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `Repody VLM is unavailable` | Workers reach `$IDP_INFERENCE_BASE_URL/models`                                                                             |
-| 401/403                     | `IDP_INFERENCE_API_KEY`                                                                                                    |
-| Timeout                     | Raise `IDP_RUN_TIMEOUT_MINUTES` and `IDP_INFERENCE_TIMEOUT_SECONDS` (≤ run timeout). VPS Compose defaults to 12 min / 600s |
-| Wrong JSON                  | llama-server started with `--jinja`                                                                                        |
-| Truncated output            | Reduce schema size or set page cap                                                                                         |
-| Digits wrong / extra zeros  | Prefer the Q8_0 GGUF; `verbatim-string` + length/location in description                                                   |
+| Symptom                     | Check                                                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `Repody VLM is unavailable` | Workers reach `$IDP_INFERENCE_BASE_URL/models`                                                         |
+| 401/403                     | `IDP_INFERENCE_API_KEY`                                                                                |
+| Timeout                     | Raise `IDP_RUN_TIMEOUT_MINUTES` and `IDP_INFERENCE_TIMEOUT_SECONDS` together. Defaults: 12 min / 600 s |
+| Wrong JSON                  | llama-server started with `--jinja`                                                                    |
+| Truncated output            | Reduce schema size or set page cap                                                                     |
+| Digits wrong / extra zeros  | Prefer the Q8_0 GGUF; `verbatim-string` + length/location in description                               |

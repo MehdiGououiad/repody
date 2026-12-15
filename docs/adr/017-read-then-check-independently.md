@@ -44,10 +44,11 @@ close without a second path.
 
 Chosen: option 4, with parts only where one answer cannot hold the rows, and OCR as a separate check.
 
-- The model gets each page's image and, for a PDF page with visible text, that text. This is how
-  [Anthropic](https://platform.claude.com/docs/en/build-with-claude/pdf-support) and
-  [OpenAI](https://developers.openai.com/api/docs/guides/file-inputs) feed PDFs to their models. A page that
-  hides text is sent as an image only.
+- The model gets each page's image and, after the images, the text of the PDF pages whose text is
+  visible. [Anthropic](https://platform.claude.com/docs/en/build-with-claude/pdf-support) and
+  [OpenAI](https://developers.openai.com/api/docs/guides/file-inputs) also give their models both. A
+  page that hides text is sent as an image only, and so are pages whose text might not fit the
+  model's context.
 - Up to `IDP_PAGES_PER_CALL` pages go in one request. A longer document with tables is read in page
   ranges; an answer that is cut off is read again in halves.
 - OCR text is never sent to the model. OCR reads the pages as a person sees them, and a value that
