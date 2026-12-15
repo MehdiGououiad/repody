@@ -1,7 +1,9 @@
 """Validate and evaluate the rules of a Core document stage."""
 
 import hashlib
+import re
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from typing import Literal
 
 from pydantic import BaseModel
@@ -15,6 +17,9 @@ from repody_core.schemas.workflows import WorkflowDefinition, WorkflowRuleCheck,
 from repody_rules import RULES_ENGINE_VERSION, Definition, Document, RuleResult, describe, evaluate
 from repody_rules import validate_definition as validate_rule_definition
 from repody_rules.model import DocumentDef as RuleDocumentDef
+from repody_rules.schema import Schema, UnresolvedError, field_key
+
+_ROW = re.compile(r"\[\d+\]")
 
 
 class RuleReport(BaseModel):
@@ -90,15 +95,51 @@ async def read_extraction_report(
     return IdpDocumentExtraction.model_validate_json(data)
 
 
-def _outcome(results: list[RuleResult]) -> Literal["passed", "failed", "warning"]:
-    if any(rule.status == "failed" and rule.action == "reject" for rule in results):
-        return "failed"
+def _outcome(
+    results: list[RuleResult], doubtful_rules: set[str]
+) -> Literal["passed", "failed", "warning"]:
+    """Only a rule that could be checked passes, and only one that failed on values the extraction
+    confirmed rejects. Anything else is for a person."""
     if any(
-        rule.status in ("failed", "error") or (rule.status == "skipped" and rule.action == "reject")
+        rule.status == "failed" and rule.action == "reject" and rule.rule_id not in doubtful_rules
         for rule in results
     ):
+        return "failed"
+    if any(rule.status != "passed" for rule in results):
         return "warning"
     return "passed"
+
+
+def _doubtful_rules(
+    definition: Definition, results: list[RuleResult], unconfirmed: Iterable[tuple[str, str]]
+) -> set[str]:
+    """The rules that read a value the extraction could not confirm.
+
+    ``unconfirmed``: document types with a value's key (``total``, ``lines[0].price``). A rule on a
+    table's rows names only the table, so any doubtful cell of it counts.
+    """
+    doubtful = {(field_key(kind), _ROW.sub("", key)) for kind, key in unconfirmed}
+    if not doubtful:
+        return set()
+    schema = Schema.of(definition)
+    allowed = {rule.id: schema.allowed(rule) for rule in definition.rules}
+
+    def reads_doubt(rule_id: str, name: str) -> bool:
+        try:
+            leaf = schema.resolve(name, allowed[rule_id])
+        except UnresolvedError:
+            return False
+        path = ".".join(leaf.path)
+        return any(
+            kind == leaf.document_type and (key == path or key.startswith(f"{path}."))
+            for kind, key in doubtful
+        )
+
+    return {
+        result.rule_id
+        for result in results
+        if any(reads_doubt(result.rule_id, name) for name in result.fields)
+    }
 
 
 async def evaluate_document_rules(
@@ -107,8 +148,10 @@ async def evaluate_document_rules(
     storage: CaseArtifactStorage,
     *,
     case_id: str,
+    unconfirmed: Iterable[tuple[str, str]] = (),
 ) -> tuple[Literal["passed", "failed", "warning"], dict[str, int], ArtifactRef]:
-    results = evaluate(_definition(stage), documents)
+    definition = _definition(stage)
+    results = evaluate(definition, documents)
     encoded = RuleReport(results=results).model_dump_json().encode()
     digest = hashlib.sha256(encoded).hexdigest()
     artifact_id = hashlib.sha256(f"{case_id}:{digest}".encode()).hexdigest()
@@ -124,4 +167,8 @@ async def evaluate_document_rules(
         byte_size=len(encoded),
         bucket=bucket,
     )
-    return _outcome(results), dict(Counter(r.status for r in results)), ref
+    return (
+        _outcome(results, _doubtful_rules(definition, results, unconfirmed)),
+        dict(Counter(r.status for r in results)),
+        ref,
+    )

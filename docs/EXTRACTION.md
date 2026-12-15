@@ -153,21 +153,23 @@ by its key. Rows have one per value:
 }
 ```
 
-| Status        | Meaning                                                                                 | The run      |
-| ------------- | --------------------------------------------------------------------------------------- | ------------ |
-| `confirmed`   | Printed on the page, whole: `418,90` is not found in `1 418,90`                         | Passes       |
-| `mismatch`    | Nothing printed fits the value, or only the PDF's own text has it and the page does not | Needs review |
-| `not_checked` | The text could not be read in time, or most values were not found in it (Arabic digits) | Needs review |
+| Status        | Meaning                                                                                                                       | The run      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `confirmed`   | Printed on the page, whole: `418,90` is not found in `1 418,90`                                                               | Passes       |
+| `mismatch`    | Nothing printed fits the value, or only the PDF's own text has it and the page does not                                       | Needs review |
+| `not_checked` | The text could not be read in time, most values were not found in it (Arabic digits), or a name or small number was not found | Needs review |
 
 `box` is left, top, right, bottom as shares of the page, from its top left corner. It is empty when
 the value is printed more than once, and `page` too when that is on several pages.
 
 Checked: numbers, dates, IBANs, and codes (`verbatim-string` values that are at least half digits).
-Other `verbatim-string` values, such as names, are located when found and left out when not.
+Other `verbatim-string` values, such as names, and whole numbers under 100 are `not_checked` when
+they are not printed: their spelling varies and OCR slips, so they are not called wrong, but a person
+looks. A number that is only part of a date does not count as printed.
 OCR slips that leave every digit right do not count against a value: `1 418, 90`, a label run into a
 code (`SIRET42074353689602`), a lost first letter (`R67695587568` for `FR67695587568`).
-Not checked: enums, currencies, free text, and whole numbers under 100, which are printed all over a
-page. A `confirmed` value is printed on the document, not proven to be the right field: catch that
+No check: enums, currencies and free text. A whole number under 100 that is printed has no entry
+either: small numbers are all over a page. A `confirmed` value is printed on the document, not proven to be the right field: catch that
 with rules, such as subtotal + tax = total.
 
 A check never fails or repeats a paid extraction: when it breaks, times out
@@ -185,6 +187,14 @@ On 200 French invoice images it had never seen (15 December 2026), given the tru
 decimal mark, it caught all 9,240. On 80 photographed receipts it flagged 29 of 453 right values: OCR
 misses faint or crumpled print, and those go to review. There, 5 of 451 wrong amounts got through: the
 changed amount was printed elsewhere on the receipt.
+
+For names and small numbers (15 December 2026, true values against our OCR): on 25 French invoices
+and 25 payslips it flagged none of the right values, and caught 90 of 93 names given one wrong
+letter. OCR does not read Arabic, so an Arabic name always goes to review.
+
+A case is rejected by a rule only on `confirmed` values: when a rule set to reject fails on a value
+that is not, the case goes to review. A rule that could not be checked, because a value is missing,
+sends it to review too.
 
 ### Endpoint check
 

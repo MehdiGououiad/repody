@@ -140,7 +140,8 @@ class ValueCheck(ApiModel):
 
     status: CheckStatus = Field(
         description="``confirmed``: printed on the document. ``mismatch``: printed nowhere on it. "
-        "``not_checked``: the printed text could not be read. The last two need a review."
+        "``not_checked``: the printed text could not be read, or a name or small number was not "
+        "found in it. The last two need a review."
     )
     source: CheckSource | None = Field(
         default=None, description="Where the printed text came from: the PDF itself, or OCR."
@@ -193,7 +194,7 @@ class IdpDocumentExtraction(ApiModel):
 
     fields: dict[str, JsonValue]
     # By value: ``total``, ``line_items[0].unit_price``. A value without an entry has no check (a
-    # name not found as printed, a choice, a small whole number). Empty in reports made before.
+    # choice, a small whole number printed somewhere on the page). Empty in reports made before.
     checks: dict[str, ValueCheck] = Field(default_factory=dict)
     meta: ExtractionMeta
 

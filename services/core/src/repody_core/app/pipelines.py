@@ -549,6 +549,7 @@ async def _read_stage_reports_and_rules(
     extracted: dict[str, Any] = {}
     contexts: dict[str, IdpDocumentContext] = {}
     rule_documents: list[Document] = []
+    unconfirmed: list[tuple[str, str]] = []
     for position, (entry, ref) in enumerate(zip(stage.documents, reports, strict=True), 1):
         report = await read_extraction_report(storage, ref)
         document_type = entry.template.document_type
@@ -565,10 +566,15 @@ async def _read_stage_reports_and_rules(
             rule_documents.append(
                 Document(id=entry.artifact_id, document_type=document_type, data=report.fields)
             )
+            unconfirmed += ((document_type, key) for key in report.unconfirmed)
     status = initial_status
     if stage.rules:
         outcome, counts, rule_report = await evaluate_document_rules(
-            stage, rule_documents, storage, case_id=payload.case_id
+            stage,
+            rule_documents,
+            storage,
+            case_id=payload.case_id,
+            unconfirmed=unconfirmed,
         )
         output.update(rule_counts=counts, rule_report=rule_report.model_dump(mode="json"))
         reports.append(rule_report)

@@ -1,9 +1,13 @@
 """Check each extracted value against the text printed on the document.
 
 Pure comparison, no I/O. Only values a reader can look up are checked: amounts, dates, IBANs and
-codes such as an invoice number. A value that fits nothing printed is a ``mismatch``. Names are
-located when found, and left out when not: their spelling varies too much to call one wrong. Other
-types, and whole numbers under 100 (printed all over a page), have no check.
+codes such as an invoice number. A value that fits nothing printed is a ``mismatch``.
+
+A name, or a whole number under 100, that is not printed is ``not_checked``: its spelling varies, or
+OCR missed it, so it is not called wrong, but a person must look. Printed, a name is located when
+one line holds it; when its words are on several lines, or the number is small (printed all over a
+page), finding it proves too little and it has no entry. Other types (a choice, a country) have no
+check.
 
 A PDF's own text can say something else than its page shows, and the model reads that text too. So a
 value found there must also be seen by OCR, on pages OCR can read.
@@ -109,6 +113,8 @@ def check_values(
                 unseen += [key] if conclusive and _hidden(found, legible) else []
             elif conclusive:
                 missed.append(key)
+            elif not printed.mentions(kind, value):
+                checks[key] = ValueCheck(status="not_checked")
     readable = complete and found_count >= len(missed)
     status: CheckStatus = "mismatch" if readable else "not_checked"
     checks |= {key: ValueCheck(status=status) for key in missed}
@@ -147,6 +153,8 @@ class _Printed:
         self._numbers: dict[Decimal, list[Line]] = defaultdict(list)
         self._dates: dict[date, list[Line]] = defaultdict(list)
         self._texts: list[tuple[str, str, Line]] = []
+        self._words: set[str] = set()
+        self._small: set[Decimal] = set()
         amounts: dict[tuple[CheckSource, int], set[Decimal]] = defaultdict(set)
         for line in lines:
             text = _normal(line.text)
@@ -154,6 +162,9 @@ class _Printed:
                 self._numbers[number].append(line)
                 if not _everywhere(number):
                     amounts[line.source, line.page].add(number)
+            # The 10 of ``12/10/2023`` is a month, not a number somebody wrote.
+            self._small.update(filter(_everywhere, _numbers(_DATE_NUMERIC.sub(" ", text))))
+            self._words.update(_words(text))
             for day in set(_dates(text)):
                 self._dates[day].append(line)
             if line.source == "ocr":
@@ -188,6 +199,15 @@ class _Printed:
                 found += self._first_letter_lost(text)
             return found, is_code
         return [], False
+
+    def mentions(self, kind: str, value: Any) -> bool:
+        """Whether a value ``find`` did not place may still be printed: a small number, or a text
+        whose words are on several lines. True for the types that have no check."""
+        text = _normal(str(value))
+        if kind in _NUMBER_TYPES and not isinstance(value, bool):
+            small = set(_numbers(text))
+            return not small or not small.isdisjoint(self._small)
+        return kind not in _TEXT_TYPES or self._words.issuperset(_words(text))
 
     def _containing(self, text: str) -> list[Line]:
         compact = _compact(text)
@@ -249,6 +269,10 @@ def _normal(text: str) -> str:
         if not unicodedata.combining(char)
     )
     return " ".join(text.translate(_CHARACTERS).split())
+
+
+def _words(text: str) -> list[str]:
+    return [word for word in re.split(r"[\W_]+", text) if len(word) > 1]
 
 
 def _compact(text: str) -> str:
