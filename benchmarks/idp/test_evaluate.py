@@ -89,3 +89,38 @@ def test_score_outcomes_and_flags() -> None:
         ("line_items.quantity", "wrong", True),
         ("line_items.extra_row", "invented", False),
     }
+
+
+def _line(day: int, debit: float | None = None, credit: float | None = None) -> dict:
+    return {"date": f"2025-01-{day:02}", "debit": debit, "credit": credit}
+
+
+def _printed(day: int, debit: str = "", credit: str = "") -> dict:
+    return {
+        "date": [f"2025-01-{day:02}"],
+        "debit": [debit] if debit else [],
+        "credit": [credit] if credit else [],
+    }
+
+
+def test_one_lost_row_does_not_shift_the_rows_after_it() -> None:
+    expected = {"transactions": [_printed(n, debit=f"{n}00") for n in range(1, 6)]}
+    fields = {"transactions": [_line(n, debit=n * 100) for n in (1, 2, 4, 5)]}
+    outcomes = [(r["field"], r["outcome"]) for r in score(expected, fields, set())]
+    assert outcomes.count(("transactions.date", "correct")) == 4
+    assert outcomes.count(("transactions.date", "missing")) == 1
+    assert not [o for o in outcomes if o[1] in ("wrong", "invented")]
+
+
+def test_a_repeated_row_is_invented_and_an_amount_in_the_wrong_column_counts_twice() -> None:
+    expected = {"transactions": [_printed(1, debit="10"), _printed(2, credit="20")]}
+    fields = {"transactions": [_line(1, debit=10), _line(1, debit=10), _line(2, debit=20)]}
+    outcomes = sorted((r["field"], r["outcome"]) for r in score(expected, fields, set()))
+    assert outcomes == [
+        ("transactions.credit", "missing"),
+        ("transactions.date", "correct"),
+        ("transactions.date", "correct"),
+        ("transactions.debit", "correct"),
+        ("transactions.debit", "invented"),
+        ("transactions.extra_row", "invented"),
+    ]
