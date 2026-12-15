@@ -106,12 +106,7 @@ by its key. Rows have one per value:
       "page": 1,
       "box": [0.71, 0.82, 0.79, 0.84]
     },
-    "line_items[0].unit_price": {
-      "status": "mismatch",
-      "source": null,
-      "page": null,
-      "box": null
-    }
+    "line_items[0].unit_price": { "status": "mismatch", "source": null, "page": null, "box": null }
   }
 }
 ```
@@ -146,7 +141,8 @@ Eastern Arabic digits all go to review.
 On 200 French invoice images it had never seen (15 December 2026), given the true values, it flagged
 4 of 3,242, on 3 invoices. Given those values with one character changed or lost, or a misplaced
 decimal mark, it caught all 9,240. On 80 photographed receipts it flagged 29 of 453 right values: OCR
-misses faint or crumpled print, and those go to review. There, 5 of 451 wrong amounts got through: the changed amount was printed elsewhere on the receipt.
+misses faint or crumpled print, and those go to review. There, 5 of 451 wrong amounts got through: the
+changed amount was printed elsewhere on the receipt.
 
 ### Endpoint check
 
