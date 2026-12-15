@@ -1,6 +1,11 @@
 [tool.uv.workspace]
 members = ["packages/*", "services/*"]
 
+[tool.uv]
+# rapid-orientation asks for the desktop build of OpenCV. rapidocr brings the headless one, with the
+# same cv2 module and no need for the display libraries the images do not have.
+exclude-dependencies = ["opencv-python"]
+
 [dependency-groups]
 dev = [
   "ruff>=0.17.4",

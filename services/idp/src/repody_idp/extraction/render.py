@@ -13,7 +13,7 @@ import base64
 import io
 import math
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import CancelledError
 from contextlib import closing
 from dataclasses import dataclass
@@ -36,6 +36,12 @@ PDF = "application/pdf"
 # Four Hatchet slots retain at most 96 MiB of image URLs.
 MAX_ENCODED_BYTES = 24 * 1024 * 1024
 _PNG_PREFIX = "data:image/png;base64,"
+
+_TURNS = {
+    90: Image.Transpose.ROTATE_90,
+    180: Image.Transpose.ROTATE_180,
+    270: Image.Transpose.ROTATE_270,
+}
 
 _PDFIUM = threading.Lock()
 # Text render modes that paint no glyph: the words of a hidden layer.
@@ -95,16 +101,29 @@ def inspect(file: BinaryIO, *, max_pages: int) -> FileInfo | None:
         file.seek(0)
 
 
+def turned(image: Image.Image, degrees: int) -> Image.Image:
+    """``image`` turned counter-clockwise by a multiple of 90 degrees."""
+    return image.transpose(_TURNS[degrees]) if degrees else image
+
+
 def page_images(
-    data: bytes, mime: str, pages: Sequence[int], stopped: threading.Event | None = None
+    data: bytes,
+    mime: str,
+    pages: Sequence[int],
+    *,
+    turns: Mapping[int, int] | None = None,
+    stopped: threading.Event | None = None,
 ) -> Iterator[Image.Image]:
     """The pages (from 0) as the model sees them, decoded one at a time: close each after use.
 
+    ``turns``: the degrees, counter-clockwise, to turn each page that is not upright.
+
     ``stopped`` ends the work between two pages when its caller was cancelled.
     """
+    turns = turns or {}
     if mime != PDF:
         with open_image(data) as image:
-            yield model_image(image)
+            yield turned(model_image(image), turns.get(0, 0))
         return
     with _PDFIUM:
         pdf = pdfium.PdfDocument(data)
@@ -117,7 +136,7 @@ def page_images(
                 scale = _scale(width, height, PDF_DPI, MIN_MODEL_PIXELS)
                 with closing(page.render(scale=scale)) as bitmap:  # pyright: ignore[reportArgumentType]
                     image = bitmap.to_pil().convert("RGB")
-            yield image
+            yield turned(image, turns.get(index, 0))
     finally:
         with _PDFIUM:
             pdf.close()

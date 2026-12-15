@@ -14,6 +14,8 @@ dependencies = [
   "pypdfium2>=5.15.2",
   "pdf-inspector>=1.27.2",
   "rapidocr>=3.10.1",
+  "rapid-orientation>=0.0.11",
+  "numpy>=2",
   "onnxruntime>=1.32.0",
   "pillow>=13.0.0",
 ]

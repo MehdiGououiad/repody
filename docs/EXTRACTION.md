@@ -113,6 +113,14 @@ Two gaps remain, where the PDF's own text is still believed alone: documents wit
 `IDP_OCR_MAX_PAGES` pages, and pages OCR cannot read (Eastern Arabic digits). Names are not covered
 either.
 
+**Turned pages** (`extraction/upright.py`). Scans and photos taken sideways or upside down are turned
+before the model and OCR read them. PaddleOCR's page-direction classifier proposes a quarter turn,
+through [RapidOrientation](https://github.com/RapidAI/RapidOrientation); it is made only when OCR reads
+more level text on the turned page. On 202 upright and 46 turned pages (scans, photos, receipts,
+French, English and Arabic) no page ended up the wrong way round. The classifier alone turned 4 of 302
+upright pages. A smaller tilt is left alone: on twelve real photos, straightening it did not raise the score.
+The `box` of a value stays in the frame of the uploaded file.
+
 **OCR** (`extraction/ocr.py`). [RapidOCR](https://github.com/RapidAI/RapidOCR) runs PP-OCRv6 small on
 ONNX Runtime with the model files inside the image. One page is read at a time per worker, while the
 model works; the document with the fewest pages left goes first, so a one-page scan does not wait for
