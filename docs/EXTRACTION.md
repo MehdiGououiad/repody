@@ -90,8 +90,9 @@ A hidden text layer is never trusted: it can say something else than the page sh
 
 **OCR** (`extraction/ocr.py`). [RapidOCR](https://github.com/RapidAI/RapidOCR) runs PP-OCRv6 small on
 ONNX Runtime with the model files inside the image. One page is read at a time per worker, while the
-model works. It does not read Arabic script or Eastern Arabic digits. The worker turns ONNX
-Runtime's telemetry off.
+model works; the document with the fewest pages left goes first, so a one-page scan does not wait for
+a long one to end. Pages read before time runs out still count. It does not read Arabic script or
+Eastern Arabic digits. The worker turns ONNX Runtime's telemetry off.
 
 **Checks** (`extraction/checks.py`). Each value that can be looked up gets one entry in the report,
 by its key. Rows have one per value:
