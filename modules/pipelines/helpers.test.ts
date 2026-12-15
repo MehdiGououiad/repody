@@ -20,14 +20,19 @@ import {
   newestApproval,
   newestCase,
   parseOverrideValue,
+  parseRuleResults,
   partlyReadDocuments,
   payloadReportIds,
   reviewableFields,
+  ruleNames,
+  ruleReportId,
   statusToneClass,
   unconfirmedMessage,
+  type RuleResult,
   type ValueBox,
   type ValueCheck,
 } from "./helpers";
+import type { PipelineRunResponse } from "@/lib/api/generated/core/model";
 import type { ApprovalTask, CaseRecord } from "./types";
 
 describe("four-eyes guard", () => {
@@ -187,6 +192,24 @@ describe("value checks", () => {
       "checkDigits",
       "checkMismatch",
     ]);
+  });
+
+  test("finds the rules of the run's last extraction and what they compared", () => {
+    const result = (id: string) => ({ output: id ? { rule_report: { artifact_id: id } } : {} });
+    const run = {
+      stage_results: [result("rules-1"), result("rules-2"), result("")],
+      stages: [{ kind: "idp_documents", rules: [{ id: "r1", name: "Total" }] }, { kind: "x" }],
+    } as unknown as PipelineRunResponse;
+    expect(ruleReportId(run)).toBe("rules-2");
+    expect(ruleReportId({ stage_results: [] })).toBeNull();
+    expect(ruleNames(run).get("r1")).toBe("Total");
+    const failed = { ruleId: "r1", status: "failed", action: "reject", expression: "a == b" };
+    expect(
+      parseRuleResults({
+        results: [{ ...failed, evaluated: { left: "1", right: "2" } }, { status: "failed" }],
+      }),
+    ).toEqual([{ ...failed, left: "1", right: "2" } as RuleResult]);
+    expect(parseRuleResults(null)).toEqual([]);
   });
 
   test("tells which documents were not read to the end", () => {

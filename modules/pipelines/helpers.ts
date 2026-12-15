@@ -194,6 +194,56 @@ export function payloadReportIds(
   return named.filter((id): id is string => caseReportIds.includes(id as string));
 }
 
+export type RuleResult = {
+  ruleId: string;
+  status: "passed" | "failed" | "skipped" | "error";
+  action: "reject" | "flag";
+  expression: string;
+  left: string | null;
+  right: string | null;
+};
+
+/** The report of the rules the run's last extraction was checked with. */
+export function ruleReportId(run: Pick<PipelineRunResponse, "stage_results">): string | null {
+  const reports = (run.stage_results ?? []).flatMap(({ output }) =>
+    isPlainRecord(output?.rule_report) ? [output.rule_report.artifact_id] : [],
+  );
+  const last = reports.at(-1);
+  return typeof last === "string" ? last : null;
+}
+
+export function parseRuleResults(report: unknown): RuleResult[] {
+  if (!isPlainRecord(report) || !Array.isArray(report.results)) return [];
+  return report.results.flatMap((raw: unknown) => {
+    if (!isPlainRecord(raw)) return [];
+    const { ruleId, status, action, expression } = raw;
+    const { left, right } = isPlainRecord(raw.evaluated) ? raw.evaluated : {};
+    if (typeof ruleId !== "string") return [];
+    if (status !== "passed" && status !== "failed" && status !== "skipped" && status !== "error") {
+      return [];
+    }
+    return [
+      {
+        ruleId,
+        status,
+        action: action === "flag" ? ("flag" as const) : ("reject" as const),
+        expression: typeof expression === "string" ? expression : ruleId,
+        left: typeof left === "string" ? left : null,
+        right: typeof right === "string" ? right : null,
+      },
+    ];
+  });
+}
+
+/** The names people gave the run's rules, by id. */
+export function ruleNames(run: Pick<PipelineRunResponse, "stages">): Map<string, string> {
+  return new Map(
+    run.stages.flatMap((stage) =>
+      "rules" in stage ? (stage.rules ?? []).map(({ id, name }) => [id, name ?? ""] as const) : [],
+    ),
+  );
+}
+
 /** The documents whose last pages were not read, with how many pages were. */
 export function partlyReadDocuments(reports: readonly IdpReport[]) {
   return reports.flatMap(({ id, report }) => {
