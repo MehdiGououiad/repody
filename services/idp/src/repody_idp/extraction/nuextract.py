@@ -1,7 +1,7 @@
 """NuExtract3 requests as OpenAI ``chat.completions.create`` arguments."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from threading import Event
 from typing import Any
 
@@ -17,12 +17,12 @@ _YMD_LANGS = frozenset({"zh", "ja", "ko", "hu", "lt"})
 
 
 def page_parts(
-    data: bytes, mime: str, *, pages: int, stopped: Event | None = None
+    data: bytes, mime: str, *, pages: Sequence[int], stopped: Event | None = None
 ) -> list[dict[str, Any]]:
-    """The first ``pages`` pages as PNG ``image_url`` parts; refuses a set over the request limit."""
+    """``pages`` (from 0) as PNG ``image_url`` parts; refuses a set over the request limit."""
     parts: list[dict[str, Any]] = []
     remaining = render.MAX_ENCODED_BYTES
-    for image in render.page_images(data, mime, range(pages), stopped):
+    for image in render.page_images(data, mime, pages, stopped):
         with image:
             part = render.image_part(image, remaining=remaining)
         remaining -= len(part["image_url"]["url"])

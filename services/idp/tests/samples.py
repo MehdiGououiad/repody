@@ -4,6 +4,7 @@ import io
 import zlib
 
 VISIBLE, HIDDEN = 0, 3  # PDF text render modes
+MIXED = -1  # visible lines, then one hidden
 
 
 def pdf(*pages: tuple[int | None, bool]) -> bytes:
@@ -20,7 +21,8 @@ def pdf(*pages: tuple[int | None, bool]) -> bytes:
         content = "q 595 0 0 842 0 0 cm /Im Do Q\n" if scanned else ""
         if mode is not None:
             lines = "".join(f"(Ligne {n} Prestation 1 418,90 EUR) Tj T*\n" for n in range(30))
-            content += f"BT /F 12 Tf 20 TL {mode} Tr 50 800 Td\n{lines}ET"
+            hidden = f"{HIDDEN} Tr (Total 9 999,99 EUR) Tj\n" if mode == MIXED else ""
+            content += f"BT /F 12 Tf 20 TL {max(mode, 0)} Tr 50 800 Td\n{lines}{hidden}ET"
         objects += [
             (
                 f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {5 + 2 * index} 0 R"

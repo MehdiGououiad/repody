@@ -34,10 +34,14 @@ def _slots() -> asyncio.Semaphore:
     return asyncio.Semaphore(get_settings().inference_concurrency)
 
 
+def slot() -> asyncio.Semaphore:
+    """Hold it (``async with``) from rendering a request's pages to its answer."""
+    return _slots()
+
+
 async def chat(request: dict[str, Any]) -> Reply:
     """The first choice of ``chat.completions.create(**request)`` from the NuExtract server."""
-    async with _slots():
-        response = await _client().chat.completions.create(**request)
+    response = await _client().chat.completions.create(**request)
     if not response.choices:
         raise RuntimeError("The model server returned no completion choices.")
     choice = response.choices[0]

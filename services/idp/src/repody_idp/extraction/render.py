@@ -38,6 +38,8 @@ MAX_ENCODED_BYTES = 24 * 1024 * 1024
 _PNG_PREFIX = "data:image/png;base64,"
 
 _PDFIUM = threading.Lock()
+# Text render modes that paint no glyph: the words of a hidden layer.
+_UNSEEN = (pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE, pdfium_c.FPDF_TEXTRENDERMODE_CLIP)
 
 
 class LockedPdfError(ValueError):
@@ -119,6 +121,20 @@ def page_images(
     finally:
         with _PDFIUM:
             pdf.close()
+
+
+def visible_texts(data: bytes, pages: Sequence[int]) -> dict[int, str]:
+    """The text of each of ``pages`` (from 0), leaving out every page that also hides some."""
+    texts: dict[int, str] = {}
+    with _PDFIUM, closing(pdfium.PdfDocument(data)) as pdf:
+        for index in pages:
+            with closing(pdf[index]) as page:
+                written = page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_TEXT])
+                if any(pdfium_c.FPDFTextObj_GetTextRenderMode(one) in _UNSEEN for one in written):
+                    continue
+                with closing(page.get_textpage()) as text:
+                    texts[index] = text.get_text_bounded()
+    return texts
 
 
 def upright_sizes(data: bytes, pages: int) -> dict[int, tuple[float, float]]:

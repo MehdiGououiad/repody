@@ -29,6 +29,8 @@ class IdpWorkerSettings(S3Settings):
     inference_concurrency: PositiveInt = 2
     inference_context_tokens: PositiveInt | None = None
     max_output_tokens: PositiveInt = 16384
+    # Pages of a document with a table sent in one request; a longer one is read in parts.
+    pages_per_call: PositiveInt = 4
 
     # Quality & safety bounds
     max_upload_bytes: PositiveInt = 25 * 1024 * 1024

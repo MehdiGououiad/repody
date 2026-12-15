@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import io
+import json
 import threading
 import tracemalloc
 from typing import Any
@@ -16,7 +17,7 @@ from tests.samples import HIDDEN, VISIBLE, pdf
 
 from repody_common.document_templates import DocumentDef, SchemaField
 from repody_idp.extraction import client as inference_client
-from repody_idp.extraction import nuextract, ocr, pipeline, render, verify
+from repody_idp.extraction import nuextract, ocr, pipeline, reader, render, verify
 from repody_idp.extraction.errors import (
     ModelRequestError,
     PermanentExtractionError,
@@ -108,7 +109,7 @@ def test_pdfium_lock_is_released_before_png_encoding(monkeypatch: pytest.MonkeyP
         return real_image_part(image, remaining=remaining)
 
     monkeypatch.setattr(render, "image_part", spy_image_part)
-    parts = nuextract.page_parts(_pdf_bytes(pages=2), render.PDF, pages=2)
+    parts = nuextract.page_parts(_pdf_bytes(pages=2), render.PDF, pages=range(2))
     assert len(parts) == 2
     assert lock_states == [False, False]
 
@@ -137,7 +138,7 @@ async def test_cumulative_pdf_overflow_sends_no_partial_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     data = _pdf_bytes(pages=2)
-    parts = nuextract.page_parts(data, render.PDF, pages=1)
+    parts = nuextract.page_parts(data, render.PDF, pages=range(1))
     monkeypatch.setattr(render, "MAX_ENCODED_BYTES", len(parts[0]["image_url"]["url"]))
     chat = AsyncMock()
     monkeypatch.setattr(inference_client, "chat", chat)
@@ -149,8 +150,8 @@ async def test_cumulative_pdf_overflow_sends_no_partial_request(
 
 async def _render(data: bytes, pages: int) -> list[dict[str, Any]]:
     return await run_in_pool(
-        pipeline._RENDER_POOL,
-        lambda stopped: nuextract.page_parts(data, render.PDF, pages=pages, stopped=stopped),
+        reader.RENDER_POOL,
+        lambda stopped: nuextract.page_parts(data, render.PDF, pages=range(pages), stopped=stopped),
     )
 
 
@@ -213,6 +214,7 @@ async def test_each_value_is_checked_against_the_printed_text_with_one_model_cal
         ],
     )
     chat = _answers(monkeypatch, '{"total": 1418.9, "tax": 418.9}')
+    monkeypatch.setattr(ocr, "read", lambda _image, page: [Line("1 418,90", page, "ocr")])
 
     result = await pipeline.extract(doc, pdf((VISIBLE, False), (VISIBLE, False)), page_limit=1)
 
@@ -236,7 +238,7 @@ async def test_pages_without_text_go_through_ocr(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(ocr, "read", read)
     _answers(monkeypatch, '{"total": 250.5}')
     result = await pipeline.extract(TOTAL, pdf((VISIBLE, False), (None, True), (HIDDEN, True)))
-    assert pages == [2, 3]
+    assert pages == [2, 3, 1]  # then the page with its own text, to see what it shows
     assert result.checks["total"].source == "ocr"
     assert result.unconfirmed == []
 
@@ -251,18 +253,28 @@ async def test_a_value_missing_from_the_pdf_text_is_looked_up_in_the_picture(
         return [Line("Total 250,50", page, "ocr")] if page == 2 else []
 
     monkeypatch.setattr(ocr, "read", read)
-    data = pdf((VISIBLE, False), (VISIBLE, True))
-
-    _answers(monkeypatch, '{"total": 1418.9}')
-    result = await pipeline.extract(TOTAL, data)
-    assert result.checks["total"].source == "pdf_text"
-    assert pages == []
-
     _answers(monkeypatch, '{"total": 250.5}')
-    result = await pipeline.extract(TOTAL, data)
+    result = await pipeline.extract(TOTAL, pdf((VISIBLE, False), (VISIBLE, True)))
     assert pages == [1, 2]
     check = result.checks["total"]
     assert (check.status, check.source, check.page) == ("confirmed", "ocr", 2)
+
+
+async def test_a_value_the_page_does_not_show_is_a_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The file's text says 1 418,90 and the page shows 250,50: both cannot be what a person saw."""
+    doc = DocumentDef(
+        id="inv",
+        schema=[
+            SchemaField(name="total", template_type="number"),
+            SchemaField(name="tax", template_type="number"),
+        ],
+    )
+    monkeypatch.setattr(ocr, "read", lambda _image, page: [Line("Total 250,50", page, "ocr")])
+    _answers(monkeypatch, '{"total": 1418.9, "tax": 250.5}')
+    result = await pipeline.extract(doc, pdf((VISIBLE, False)))
+    assert result.unconfirmed == ["total"]
 
 
 @pytest.mark.parametrize("trouble", ["fails", "is slow", "has too many pages"])
@@ -353,12 +365,98 @@ async def test_a_short_scan_does_not_wait_for_a_long_one(monkeypatch: pytest.Mon
     assert pages == [1, 1, 2, 3, 4, 5, 6]
 
 
-async def test_a_cut_off_answer_is_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
-    _answers(monkeypatch, '{"total": 1', truncated=True)
-    result = await pipeline.extract(TOTAL, pdf((VISIBLE, False)))
-    assert result.meta.error == pipeline.TRUNCATED
-    assert result.fields == {"total": None}
-    assert result.checks == {}
+async def test_a_cut_off_answer_keeps_its_values_and_says_it_is_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    doc = DocumentDef(
+        id="inv",
+        schema=[
+            SchemaField(name="total", template_type="number"),
+            SchemaField(name="tax", template_type="number"),
+        ],
+    )
+    _answers(monkeypatch, '{"total": 1418.9, "tax"', truncated=True)
+    result = await pipeline.extract(doc, pdf((VISIBLE, False)))
+    assert result.meta.error == reader.TRUNCATED
+    assert result.fields == {"total": 1418.9, "tax": None}
+    assert result.checks["total"].status == "confirmed"
+
+
+STATEMENT = DocumentDef(
+    id="statement",
+    document_type="Bank statement",
+    schema=[
+        SchemaField(name="bank", template_type="verbatim-string"),
+        SchemaField(
+            name="lines",
+            template_type="object-array",
+            children=[SchemaField(name="label", template_type="verbatim-string")],
+        ),
+    ],
+)
+
+
+def _statement_model(monkeypatch: pytest.MonkeyPatch, most_pages: int) -> list[tuple[str, int]]:
+    """A model that reads one row a page, and is cut off past ``most_pages`` of rows."""
+    asked: list[tuple[str, int]] = []
+
+    async def chat(request: dict[str, Any]) -> inference_client.Reply:
+        wanted = json.loads(request["extra_body"]["chat_template_kwargs"]["template"])
+        pages = sum(part["type"] == "image_url" for part in request["messages"][-1]["content"])
+        asked.append(("+".join(wanted), pages))
+        # The first part answers last: the rows still come out in page order.
+        await asyncio.sleep(0.05 if len(asked) == 2 else 0)
+        data = {"bank": "Atlas", "lines": [{"label": "CB"}] * min(pages, most_pages)}
+        text = json.dumps({key: data[key] for key in wanted})
+        return inference_client.Reply(text, truncated="lines" in wanted and pages > most_pages)
+
+    monkeypatch.setattr(inference_client, "chat", chat)
+    monkeypatch.setattr(ocr, "read", lambda _image, _page: [])
+    return asked
+
+
+async def test_a_long_table_is_read_in_parts_and_keeps_equal_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "pages_per_call", 2)
+    asked = _statement_model(monkeypatch, most_pages=2)
+    result = await pipeline.extract(STATEMENT, _pdf_bytes(pages=5))
+    assert sorted(asked) == [("bank", 5), ("lines", 1), ("lines", 2), ("lines", 2)]
+    assert result.fields == {"bank": "Atlas", "lines": [{"label": "CB"}] * 5}
+    assert result.meta.error is None
+    assert result.meta.pages_sent == 5  # each page counts once
+
+
+async def test_a_table_cut_off_is_read_again_in_halves(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _statement_model(monkeypatch, most_pages=1)
+    result = await pipeline.extract(STATEMENT, _pdf_bytes(pages=3))
+    assert asked[0] == ("bank+lines", 3)
+    assert sorted(asked[1:]) == [
+        ("bank", 3),
+        ("lines", 1),
+        ("lines", 1),
+        ("lines", 1),
+        ("lines", 2),
+    ]
+    assert result.fields["lines"] == [{"label": "CB"}] * 3
+    assert result.meta.error is None
+
+
+async def test_the_model_gets_the_own_text_of_pages_that_hide_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ocr, "read", lambda _image, page: [Line("Total 250,50", page, "ocr")])
+    chat = _answers(monkeypatch, '{"total": 250.5}')
+
+    def sent() -> list[str]:
+        content = chat.call_args.args[0]["messages"][-1]["content"]
+        return [part["text"] for part in content if part["type"] == "text"]
+
+    await pipeline.extract(TOTAL, pdf((VISIBLE, False), (None, True)))
+    (text,) = sent()
+    assert text.count("Ligne") == 30
+    await pipeline.extract(TOTAL, pdf((None, True), (HIDDEN, True)))
+    assert sent() == []
 
 
 async def test_extract_markdown_and_caps_pages_to_page_limit(
@@ -443,7 +541,8 @@ async def test_concurrent_documents_stay_within_the_image_budget(
 
     async def fake_chat(req: dict[str, Any]) -> inference_client.Reply:
         content = req["messages"][-1]["content"]
-        encoded_sizes.append(sum(len(part["image_url"]["url"]) for part in content))
+        images = [part for part in content if part["type"] == "image_url"]
+        encoded_sizes.append(sum(len(part["image_url"]["url"]) for part in images))
         await asyncio.sleep(0.01)
         return inference_client.Reply(text='{"total": 420.0}', truncated=False)
 

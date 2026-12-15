@@ -37,7 +37,7 @@ class PrintedText:
 
     lines: list[printed.Line] = field(default_factory=list)
     complete: bool = False  # every page sent to the model was read
-    pages_left_to_ocr: tuple[int, ...] = ()  # (from 0) read from the PDF's own text only
+    ocr_pages: set[int] = field(default_factory=set)  # (from 1) the pages OCR has read
 
 
 def _ocr_page(source: Source, page: int) -> list[printed.Line]:
@@ -65,10 +65,29 @@ async def _ocr_pages(source: Source, pages: Sequence[int], text: PrintedText) ->
         _waiting.put((len(pages) - done, next(_arrival), result, partial(_ocr_page, source, page)))
         _OCR_POOL.submit(_run_next_page)
         text.lines += await asyncio.wrap_future(result)
+        text.ocr_pages.add(page + 1)
 
 
-def _own_text(source: Source) -> tuple[list[int], list[int], list[printed.Line]]:
-    """The pages with visible text, the pages that are only a picture, and the text of the first."""
+@dataclass(frozen=True, slots=True)
+class OwnText:
+    """What a document says about itself, before any OCR. Pages are from 0."""
+
+    pages: list[int]  # with visible text
+    pictures: list[int]
+    lines: list[printed.Line]
+    texts: dict[int, str]  # the text of ``pages``, without those that also hide some
+
+
+def own_text(source: Source) -> OwnText:
+    """Read the PDF's own text. When that fails, every page is a picture."""
+    try:
+        return _own_text(source)
+    except Exception:
+        log.warning("pdf_text_failed", exc_info=True)
+        return OwnText([], list(range(source.pages_sent)), [], {})
+
+
+def _own_text(source: Source) -> OwnText:
     routes = routing.page_routes(source.data, source.mime, source.pages_sent)
     with_text = [route.page for route in routes if route.has_text]
     pictures = [route.page for route in routes if not route.has_text]
@@ -79,57 +98,47 @@ def _own_text(source: Source) -> tuple[list[int], list[int], list[printed.Line]]
         reasons=sorted({route.reason for route in routes if route.reason}),
     )
     if not with_text:
-        return with_text, pictures, []
+        return OwnText(with_text, pictures, [], {})
     sizes = render.upright_sizes(source.data, source.pages_sent)
     lines = printed.pdf_lines(source.data, [page + 1 for page in with_text], sizes)
-    return with_text, pictures, lines
+    return OwnText(with_text, pictures, lines, render.visible_texts(source.data, with_text))
 
 
-async def read_printed(source: Source, ocr_max_pages: int, text: PrintedText) -> None:
-    """Fill ``text`` from the pages sent to the model: each page's own when it has some, else OCR."""
-    with_text, pictures, lines = await asyncio.to_thread(_own_text, source)
-    text.lines += lines
-    if len(pictures) > ocr_max_pages:
+async def read_printed(source: Source, own: OwnText, ocr_max_pages: int, text: PrintedText) -> None:
+    """Fill ``text`` from the pages sent to the model: their own text, then what OCR sees on them.
+
+    OCR also reads the pages with their own text: that text can differ from what the page shows, and
+    a value missing from it can be inside a picture, or in a font that decodes to other characters.
+    """
+    text.lines += own.lines
+    if len(own.pictures) > ocr_max_pages:
         return
-    await _ocr_pages(source, pictures, text)
-    if len(with_text) + len(pictures) <= ocr_max_pages:
-        text.pages_left_to_ocr = tuple(with_text)
+    await _ocr_pages(source, own.pictures, text)
+    if len(own.pictures) + len(own.pages) <= ocr_max_pages:
+        await _ocr_pages(source, own.pages, text)
     text.complete = True
 
 
 async def check(
     schema: list[SchemaField],
     fields: dict[str, Any],
-    source: Source,
     text: PrintedText,
     reading: asyncio.Task[None],
     wait_seconds: float,
 ) -> dict[str, ValueCheck]:
-    """Check the values against whatever printed text could be read in time.
-
-    A value missing from a PDF's own text can still be on the page: inside a picture, or in a font
-    that decodes to the wrong characters. OCR then reads those pages too before it is called wrong.
-    """
-
-    async def against_text() -> dict[str, ValueCheck]:
-        return await asyncio.to_thread(
-            checks.check_values, schema, fields, text.lines, complete=text.complete
-        )
-
-    confirmed: dict[str, ValueCheck] = {}
+    """Check the values against whatever printed text could be read in time."""
     try:
         async with asyncio.timeout(wait_seconds):
             await reading
-            found = await against_text()
-            confirmed = {key: one for key, one in found.items() if one.status == "confirmed"}
-            if len(confirmed) == len(found) or not text.pages_left_to_ocr:
-                return found
-            log.info("values_missing_from_pdf_text", pages_to_ocr=len(text.pages_left_to_ocr))
-            text.complete = False
-            await _ocr_pages(source, text.pages_left_to_ocr, text)
-            text.complete = True
     except TimeoutError:
         log.warning("printed_text_timed_out", wait_seconds=wait_seconds)
     except Exception:
         log.warning("printed_text_failed", exc_info=True)
-    return await against_text() | confirmed
+    return await asyncio.to_thread(
+        checks.check_values,
+        schema,
+        fields,
+        text.lines,
+        complete=text.complete,
+        ocr_pages=text.ocr_pages,
+    )

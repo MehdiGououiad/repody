@@ -65,28 +65,53 @@ Put `IDP_INFERENCE_API_KEY` in the runtime secret when the endpoint requires aut
 ### How a document is read and checked
 
 ```text
-inspect ──► NuExtract3 reads the page images ─────────────► fields ─┐
-   │                                                                 ├─► checks ──► report JSON
-   └──────► printed text: the PDF's own, OCR for the other pages ────┘
+inspect ─► text ─► read ────────────────────────► fields ─┐
+              │    page images + the PDF's own text        ├─► checks ─► report JSON
+              └──► OCR of the pages, as a person sees them ┘
 ```
 
-The model extracts; a second, independent reader verifies. Reading again with the same model catches
-little, because it repeats its own mistakes.
+The model extracts; a second, independent reader verifies ([ADR 017](./adr/017-read-then-check-independently.md)).
+Reading again with the same model catches little, because it repeats its own mistakes. OCR text is
+never sent to the model, so the two cannot copy each other.
+
+**What the model gets** (`extraction/reader.py`)
+
+| Document                                                | Sent to NuExtract3                                                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| PDF page with visible text                              | Its image and its own text                                                                               |
+| Scanned page, photo, PNG, JPEG, WebP                    | Its image                                                                                                |
+| PDF page that also hides text (invisible, clipped away) | Its image: hidden text can say something else than the page shows                                        |
+| Up to `IDP_PAGES_PER_CALL` pages (4), or without tables | Everything in one request                                                                                |
+| Longer, with tables                                     | The tables in ranges of 4 pages, in parallel; the other fields in one request over every page            |
+| An answer cut off at its token limit                    | Its tables again, in two halves; a single page that does not fit keeps its rows and reports `meta.error` |
+
+Rows keep the order of their pages, and equal rows stay: a statement can print the same one twice.
+But in a long answer the model can write the same rows again, so a row that comes back more often
+than its rarest value is printed is a `mismatch`. A table part does not see the first page, so a value printed only there (a year, a currency) can be
+missing from its rows.
+
+When Hatchet retries a document, every part is read again: parts are not stored in between.
 
 **Page routing** (`extraction/routing.py`).
 [pdf-inspector](https://github.com/firecrawl/pdf-inspector/blob/main/docs/python.md) tells which
-pages of a PDF carry visible text and which are a picture of it. NuExtract3 sees every page as an
-image either way; the route decides where the printed text comes from.
+pages of a PDF carry visible text and which are a picture of it. It decides which pages are sent
+with their text, and which pages OCR reads first.
 
-| Page                                                  | Printed text read by                                          |
-| ----------------------------------------------------- | ------------------------------------------------------------- |
-| PDF page with visible text                            | pdf-inspector: the PDF's own characters                       |
-| Scanned page, hidden text layer, blank page           | PP-OCRv6 small, on the CPU                                    |
-| PNG, JPEG, WebP (`image_file`)                        | PP-OCRv6 small                                                |
-| A PDF pdf-inspector refuses but PDFium opens (damage) | PP-OCRv6 small (`inspection_failed`)                          |
-| PDF page with visible text, but a value is missing    | PP-OCRv6 small too: the value may be in a picture on the page |
+| Page                                                  | Printed text for the check                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------ |
+| PDF page with visible text                            | pdf-inspector (the PDF's own characters), and PP-OCRv6 small |
+| Scanned page, hidden text layer, blank page           | PP-OCRv6 small, on the CPU                                   |
+| PNG, JPEG, WebP (`image_file`)                        | PP-OCRv6 small                                               |
+| A PDF pdf-inspector refuses but PDFium opens (damage) | PP-OCRv6 small (`inspection_failed`)                         |
 
-A hidden text layer is never trusted: it can say something else than the page shows.
+A PDF's own text can differ from what its page shows
+([25 ways](https://arxiv.org/abs/2606.15020)), and the model reads that text. So a value found only
+there is a `mismatch` when OCR can read the page. OCR is taken to read a page when it finds at least
+half as many figures as the PDF's own text.
+
+Two gaps remain, where the PDF's own text is still believed alone: documents with more than
+`IDP_OCR_MAX_PAGES` pages, and pages OCR cannot read (Eastern Arabic digits). Names are not covered
+either.
 
 **OCR** (`extraction/ocr.py`). [RapidOCR](https://github.com/RapidAI/RapidOCR) runs PP-OCRv6 small on
 ONNX Runtime with the model files inside the image. One page is read at a time per worker, while the
@@ -107,7 +132,12 @@ by its key. Rows have one per value:
       "page": 1,
       "box": [0.71, 0.82, 0.79, 0.84]
     },
-    "line_items[0].unit_price": { "status": "mismatch", "source": null, "page": null, "box": null }
+    "line_items[0].unit_price": {
+      "status": "mismatch",
+      "source": null,
+      "page": null,
+      "box": null
+    }
   }
 }
 ```
@@ -115,7 +145,7 @@ by its key. Rows have one per value:
 | Status        | Meaning                                                                                 | The run      |
 | ------------- | --------------------------------------------------------------------------------------- | ------------ |
 | `confirmed`   | Printed on the page, whole: `418,90` is not found in `1 418,90`                         | Passes       |
-| `mismatch`    | Nothing printed fits the value                                                          | Needs review |
+| `mismatch`    | Nothing printed fits the value, or only the PDF's own text has it and the page does not | Needs review |
 | `not_checked` | The text could not be read in time, or most values were not found in it (Arabic digits) | Needs review |
 
 `box` is left, top, right, bottom as shares of the page, from its top left corner. It is empty when
