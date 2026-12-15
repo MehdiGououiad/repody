@@ -81,6 +81,16 @@ class ApprovalsRepo:
         )
         return ApprovalTaskResponse.model_validate(task) if task else None
 
+    async def latest_case_approval(self, case_id: str) -> ApprovalTaskResponse | None:
+        task = await self._session.scalar(
+            select(ApprovalTask)
+            .options(selectinload(ApprovalTask.overrides))
+            .where(ApprovalTask.case_id == case_id)
+            .order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc())
+            .limit(1)
+        )
+        return ApprovalTaskResponse.model_validate(task) if task else None
+
     async def list_approvals(
         self,
         *,

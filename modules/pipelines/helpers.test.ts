@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { casePipelinePollInterval } from "./api";
 import { parseAcceptedLaunchPath } from "./launch-intent";
 import {
+  canRunAgain,
   caseStatusToGlyph,
   checksByPath,
   derivePipelineStages,
@@ -210,6 +211,17 @@ describe("value checks", () => {
       }),
     ).toEqual([{ ...failed, left: "1", right: "2" } as RuleResult]);
     expect(parseRuleResults(null)).toEqual([]);
+  });
+
+  test("offers to run again until a person reviews or decides the case", () => {
+    const run = { kind: "pipeline", finished_at: "2026-12-15T10:00:00Z" } as const;
+    expect(canRunAgain(run, { status: "failed" }, null)).toBe(true);
+    expect(canRunAgain(run, { status: "open" }, { status: "cancelled" })).toBe(true);
+    expect(canRunAgain(run, { status: "rejected" }, { status: "approved" })).toBe(true);
+    expect(canRunAgain(run, { status: "rejected" }, { status: "rejected" })).toBe(false);
+    expect(canRunAgain(run, { status: "failed" }, { status: "waiting_maker" })).toBe(false);
+    expect(canRunAgain(run, { status: "approved" }, { status: "approved" })).toBe(false);
+    expect(canRunAgain({ ...run, finished_at: null }, { status: "open" }, null)).toBe(false);
   });
 
   test("tells which documents were not read to the end", () => {

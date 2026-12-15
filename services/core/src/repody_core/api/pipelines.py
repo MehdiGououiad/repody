@@ -128,6 +128,37 @@ async def get_pipeline(
     )
 
 
+@router.post(
+    "/pipelines/{pipeline_id}/rerun",
+    status_code=202,
+    responses={
+        402: {"description": "The account cannot reserve credits for extraction."},
+        409: {"description": "The run is in progress, or a person decided the case."},
+        429: FRAUD_LIMIT_RESPONSE,
+    },
+)
+async def rerun_pipeline(
+    pipeline_id: ResourceId,
+    store: StoreDep,
+    dispatcher: DispatcherDep,
+    entitlements: EntitlementDep,
+    user: Annotated[CoreUser, require("case:write")],
+) -> PipelineRunResponse:
+    """Run a finished pipeline again on the same documents, with the workflow published now.
+
+    A run is run again once: repeating the call returns the run it started.
+    """
+    return await workflow_runs.rerun_pipeline(
+        store,
+        dispatcher,
+        entitlements,
+        pipeline_id=pipeline_id,
+        actor_sub=user.subject,
+        account_id=user.account,
+        is_platform_admin=user.is_platform_admin,
+    )
+
+
 @router.post("/pipelines/{pipeline_id}/cancel")
 async def cancel_pipeline(
     pipeline_id: ResourceId,

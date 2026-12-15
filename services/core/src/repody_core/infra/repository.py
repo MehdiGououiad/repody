@@ -69,6 +69,7 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.create_approval = self.approvals.create_approval
         self.open_pipeline_approval = self.pipelines.open_pipeline_approval
         self.get_approval = self.approvals.get_approval
+        self.latest_case_approval = self.approvals.latest_case_approval
         self.list_approvals = self.approvals.list_approvals
         self.apply_maker_review = self.approvals.apply_maker_review
         self.apply_checker_decision = self.approvals.apply_checker_decision

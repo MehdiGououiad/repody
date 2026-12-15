@@ -203,6 +203,20 @@ export type RuleResult = {
   right: string | null;
 };
 
+/** Core's own rule: a finished run whose case no person is reviewing or has decided. */
+export function canRunAgain(
+  run: Pick<PipelineRunResponse, "kind" | "finished_at">,
+  caseRecord: Pick<CaseRecord, "status">,
+  approval: Pick<ApprovalTask, "status"> | null,
+): boolean {
+  return (
+    run.kind === "pipeline" &&
+    run.finished_at !== null &&
+    ["open", "failed", "rejected", "completed"].includes(caseRecord.status) &&
+    (approval === null || approval.status === "approved" || approval.status === "cancelled")
+  );
+}
+
 /** The report of the rules the run's last extraction was checked with. */
 export function ruleReportId(run: Pick<PipelineRunResponse, "stage_results">): string | null {
   const reports = (run.stage_results ?? []).flatMap(({ output }) =>

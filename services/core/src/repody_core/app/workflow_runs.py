@@ -9,6 +9,7 @@ from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispat
 from repody_core.app.submissions import find_pipeline_submission, scoped_key, submission_identity
 from repody_core.domain.errors import (
     CommitUnconfirmedError,
+    ConflictError,
     CoreError,
     DuplicatePipelineSubmissionError,
     ForbiddenError,
@@ -17,11 +18,14 @@ from repody_core.domain.submission import SubmissionIdentity
 from repody_core.schemas.cases import CaseResponse, CreateCaseRequest
 from repody_core.schemas.pipelines import (
     DraftWorkflowStage,
+    FourEyesGateStage,
     IdpDocumentAssignment,
     IdpDocumentsStage,
     IdpWorkflowStageRequest,
     LaunchPipelineRequest,
     PipelineRunResponse,
+    PipelineStage,
+    PublishedWorkflowStage,
     RequestedPipelineStage,
     StartPipelineRequest,
     UploadedWorkflowStage,
@@ -135,6 +139,75 @@ async def launch_pipeline(
         submission=submission,
         request=request,
     )
+
+
+async def rerun_pipeline(
+    store: CoreStore,
+    dispatcher: PipelineDispatcher,
+    entitlements: EntitlementProvider,
+    *,
+    pipeline_id: str,
+    actor_sub: str,
+    account_id: str | None,
+    is_platform_admin: bool,
+) -> PipelineRunResponse:
+    """Start a finished run's stages again on its case, once however often it is asked."""
+    run = await pipelines.get_pipeline(store, pipeline_id=pipeline_id, account_id=account_id)
+    case = await cases.get_case(store, case_id=run.case_id, account_id=account_id)
+    submission = submission_identity(scoped_key("rerun", case.account_id, "", run.id), ())
+    existing = await find_pipeline_submission(
+        store, kind="pipeline", account=case.account_id, submission=submission
+    )
+    if existing is not None:
+        return existing
+    await _assert_can_rerun(store, run, case)
+    try:
+        new_run, task_input = await pipelines.prepare_pipeline(
+            store,
+            entitlements,
+            case_id=case.id,
+            actor_sub=actor_sub,
+            account_id=account_id,
+            request=StartPipelineRequest(stages=[_requested_again(s) for s in run.stages]),
+            submission=submission,
+            is_platform_admin=is_platform_admin,
+        )
+    except DuplicatePipelineSubmissionError as exc:
+        return exc.existing
+    return await pipelines.dispatch_prepared_pipeline(store, dispatcher, new_run, task_input)
+
+
+async def _assert_can_rerun(store: CoreStore, run: PipelineRunResponse, case: CaseResponse) -> None:
+    if run.kind != "pipeline":
+        raise ConflictError("Only a pipeline run can be run again.")
+    if run.finished_at is None:
+        raise ConflictError("This run is still in progress.")
+    [latest] = await store.list_case_pipelines(case.id, account=case.account_id, limit=1, offset=0)
+    if latest.id != run.id:
+        raise ConflictError("A newer run exists for this case.")
+    # A rule may reject a case that can be read again; a person's decision is final.
+    review = await store.latest_case_approval(case.id)
+    if case.status not in ("open", "failed", "rejected", "completed") or (
+        review is not None and review.status not in ("approved", "cancelled")
+    ):
+        raise ConflictError("A person is reviewing or has decided this case. Start a new one.")
+
+
+def _requested_again(stage: PipelineStage) -> RequestedPipelineStage:
+    if isinstance(stage, PublishedWorkflowStage):
+        # No version: a rule corrected since the first run applies.
+        return IdpWorkflowStageRequest(
+            workflow_id=stage.workflow_id,
+            documents=[
+                WorkflowSourceAssignment(
+                    artifact_id=entry.artifact_id, template_id=entry.template.id
+                )
+                for entry in stage.documents
+            ],
+        )
+    if isinstance(stage, FourEyesGateStage):
+        return stage.model_copy(update={"approval_id": None})
+    return stage
 
 
 def _bind_sources(request: LaunchPipelineRequest, case: CaseResponse) -> StartPipelineRequest:

@@ -103,6 +103,8 @@ class CreditStore(Protocol):
 class ApprovalReader(Protocol):
     async def get_approval(self, approval_id: str) -> ApprovalTaskResponse | None: ...
 
+    async def latest_case_approval(self, case_id: str) -> ApprovalTaskResponse | None: ...
+
 
 class ApprovalCheckpointStore(ApprovalReader, Protocol):
     """Atomic opening and read-only resumption of a pipeline review."""

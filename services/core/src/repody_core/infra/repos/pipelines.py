@@ -5,7 +5,7 @@ from math import ceil
 from typing import Any, NamedTuple
 
 import structlog
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload, undefer
@@ -155,6 +155,12 @@ class PipelinesRepo:
         self._session.add(run)
         try:
             await self._session.flush()
+            # A case run again is no longer failed or rejected: its new run decides.
+            await self._session.execute(
+                update(Case)
+                .where(Case.id == case_id, Case.status.in_(("failed", "rejected")))
+                .values(status="open", updated_at=now)
+            )
             if account_id is not None and (fraud_hourly_limit or credit_holds):
                 await self._admit_run(pipeline_id, account_id, fraud_hourly_limit, credit_holds)
             if record_case_created_audit:
