@@ -1,10 +1,10 @@
 """An inspected document, and how blocking work on its pages runs off the event loop."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from threading import Event
 
@@ -17,6 +17,8 @@ class Source:
     mime: str
     pages: int
     pages_sent: int
+    # (from 0) the own text of each page that has some, all of it visible
+    texts: Mapping[int, str] = field(default_factory=dict)
 
 
 async def run_in_pool[T](pool: ThreadPoolExecutor, work: Callable[[Event], T]) -> T:

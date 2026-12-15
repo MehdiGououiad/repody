@@ -164,3 +164,58 @@ def test_text_that_cannot_be_trusted_never_calls_a_value_wrong() -> None:
     assert _check("number", 1418.9, "418,90", complete=False) == "not_checked"
     # More values missed than found: a script the OCR cannot read, or scrambled fonts.
     assert _check("number", 1418.9, "اطظخ", others=0) == "not_checked"
+
+
+def _check_digital(seen: list[str], *, ocr_pages: frozenset[int] = frozenset({1})) -> str:
+    """The status of a total the PDF's own text has, when OCR reads ``seen`` on its page."""
+    own = ["Total 1 418,90", "HT 1 182,42", "TVA 236,48"]
+    lines = [Line(text, 1, "pdf_text", BOX) for text in own]
+    lines += [Line(text, 1, "ocr", BOX) for text in seen]
+    schema = [SchemaField(name="total", template_type="number")]
+    checks = check_values(schema, {"total": 1418.9}, lines, complete=True, ocr_pages=ocr_pages)
+    return checks["total"].status
+
+
+def test_the_pdf_text_alone_does_not_confirm_a_value_on_a_page_ocr_can_read() -> None:
+    assert _check_digital(["Total 1 418,90", "HT 1 182,42", "TVA 236,48"]) == "confirmed"
+    assert _check_digital(["Total 9 418,90", "HT 1 182,42", "TVA 236,48"]) == "mismatch"
+    # Every figure differs from what the page shows.
+    assert _check_digital(["Total 9 418,90", "HT 7 848,25", "TVA 1 570,65"]) == "mismatch"
+
+
+def test_the_pdf_text_counts_where_ocr_proves_nothing() -> None:
+    assert _check_digital(["Total", "HT"]) == "confirmed"  # figures OCR cannot read
+    assert _check_digital([], ocr_pages=frozenset()) == "confirmed"  # a page it did not read
+
+
+def test_an_ocr_slip_in_a_code_does_not_count_against_the_pdf_text() -> None:
+    lines = [
+        Line("TVA FR78420743536", 1, "pdf_text", BOX),
+        Line("TVA R78420743536", 1, "ocr", BOX),
+    ]
+    schema = [SchemaField(name="vat", template_type="verbatim-string")]
+    values = {"vat": "FR78420743536"}
+    checks = check_values(schema, values, lines, complete=True, ocr_pages={1})
+    assert (checks["vat"].status, checks["vat"].source) == ("confirmed", "pdf_text")
+
+
+def test_rows_that_come_back_more_often_than_printed_are_a_mismatch() -> None:
+    rows = SchemaField(
+        name="rows",
+        template_type="object-array",
+        children=[
+            SchemaField(name="label", template_type="verbatim-string"),
+            SchemaField(name="debit", template_type="number"),
+        ],
+    )
+    cash, card = {"label": "CASH", "debit": 150.5}, {"label": "CARD", "debit": 250.5}
+    # The statement prints CASH twice and CARD once; both readings saw every line.
+    lines = [
+        Line(text, 1, source, BOX)
+        for source in ("pdf_text", "ocr")
+        for text in ("CASH", "150,50", "CARD", "250,50", "CASH", "150,50")
+    ]
+    values = {"rows": [cash, card, cash, cash, card]}
+    checks = check_values([rows], values, lines, complete=True, ocr_pages={1})
+    wrong = {key for key, check in checks.items() if check.status == "mismatch"}
+    assert wrong == {"rows[3].label", "rows[3].debit", "rows[4].label", "rows[4].debit"}

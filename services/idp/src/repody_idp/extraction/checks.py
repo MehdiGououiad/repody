@@ -5,6 +5,12 @@ codes such as an invoice number. A value that fits nothing printed is a ``mismat
 located when found, and left out when not: their spelling varies too much to call one wrong. Other
 types, and whole numbers under 100 (printed all over a page), have no check.
 
+A PDF's own text can say something else than its page shows, and the model reads that text too. So a
+value found there must also be seen by OCR, on pages OCR can read.
+
+In a long answer the model can write the same rows twice, each value of them printed. So a row may
+not come back more often than its rarest value is printed.
+
 A number is compared whole. ``418,90`` is not found in ``1 418,90``: dropping the leading thousands
 is the misreading this check exists for.
 
@@ -14,13 +20,13 @@ OCR slips that leave every digit right do not count against a value: a space aft
 
 import re
 import unicodedata
-from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator, Set
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from repody_common.contracts import CheckStatus, ValueCheck
+from repody_common.contracts import CheckSource, CheckStatus, ValueCheck
 from repody_common.document_templates import SchemaField
 from repody_idp.extraction.fields import cells, leaves
 from repody_idp.extraction.printed import Line
@@ -71,38 +77,55 @@ _MONTHS = {
 
 
 def check_values(
-    schema: list[SchemaField], values: dict[str, Any], lines: Iterable[Line], *, complete: bool
+    schema: list[SchemaField],
+    values: dict[str, Any],
+    lines: Iterable[Line],
+    *,
+    complete: bool,
+    ocr_pages: Set[int] = frozenset(),
 ) -> dict[str, ValueCheck]:
     """One check per value that can be looked up, by its key (``total``, ``lines[0].total``).
 
     ``complete``: every page sent to the model was read. Otherwise, or when fewer than half of the
     values are found (a script the OCR cannot read, a font that decodes to the wrong characters),
     the printed text proves nothing against a value: it is ``not_checked``.
+
+    ``ocr_pages`` (from 1): the pages OCR has read, whether or not it found text there.
     """
     printed = _Printed(lines)
     checks: dict[str, ValueCheck] = {}
     missed: list[str] = []
+    unseen: list[str] = []  # found, but not shown on the page, or not that often
+    legible = {page for page in ocr_pages if printed.legible(page)}
     found_count = 0
     for leaf, field, _ in leaves(schema):
+        if complete and field.children:
+            unseen += _repeated(field, values.get(leaf), leaf, printed)
         for key, kind, value in cells(field, values.get(leaf), leaf):
             found, conclusive = printed.find(kind, value)
             if found:
                 checks[key] = _located(found)
                 found_count += conclusive
+                if conclusive and all(
+                    line.source == "pdf_text" and line.page in legible for line in found
+                ):
+                    unseen.append(key)
             elif conclusive:
                 missed.append(key)
     readable = complete and found_count >= len(missed)
     status: CheckStatus = "mismatch" if readable else "not_checked"
-    return checks | {key: ValueCheck(status=status) for key in missed}
+    checks |= {key: ValueCheck(status=status) for key in missed}
+    return checks | {key: ValueCheck(status="mismatch") for key in unseen if key in checks}
 
 
 def _located(found: list[Line]) -> ValueCheck:
     """Where the value is printed. Printed twice, its page or box would be a guess."""
+    # The PDF's own text places a value better than OCR, which has read the same line.
+    found = [line for line in found if line.source == "pdf_text"] or found
     pages = {line.page for line in found}
-    sources = {line.source for line in found}
     return ValueCheck(
         status="confirmed",
-        source="pdf_text" if "pdf_text" in sources else "ocr",
+        source=found[0].source,
         page=found[0].page if len(pages) == 1 else None,
         box=_rounded(found[0]) if len(found) == 1 else None,
     )
@@ -122,15 +145,27 @@ class _Printed:
         self._numbers: dict[Decimal, list[Line]] = defaultdict(list)
         self._dates: dict[date, list[Line]] = defaultdict(list)
         self._texts: list[tuple[str, str, Line]] = []
+        amounts: dict[tuple[CheckSource, int], set[Decimal]] = defaultdict(set)
         for line in lines:
             text = _normal(line.text)
             for number in {*_numbers(text), *_numbers(_SPACED_DECIMALS.sub(r"\1", text))}:
                 self._numbers[number].append(line)
+                if not _everywhere(number):
+                    amounts[line.source, line.page].add(number)
             for day in set(_dates(text)):
                 self._dates[day].append(line)
             if line.source == "ocr":
                 text = _normal(_LABEL_END.sub(" ", line.text))
             self._texts.append((text, _compact(text), line))
+
+        self._amounts = {place: len(found) for place, found in amounts.items()}
+
+    def legible(self, page: int) -> bool:
+        """Whether OCR can read this page's figures: it finds half as many as the PDF's own text.
+
+        It cannot read Eastern Arabic digits. How many it finds, not which: they may all differ.
+        """
+        return 2 * self._amounts.get(("ocr", page), 0) >= self._amounts.get(("pdf_text", page), 0)
 
     def find(self, kind: str, value: Any) -> tuple[list[Line], bool]:
         """The lines that print ``value``, and whether finding none counts against it."""
@@ -138,7 +173,7 @@ class _Printed:
         if kind in _NUMBER_TYPES and not isinstance(value, bool):
             wanted = {*_numbers(text)} if isinstance(value, str) else {abs(Decimal(str(value)))}
             wanted = {number for number in wanted if number.is_finite()}
-            if not wanted or all(n < SMALLEST_WHOLE_NUMBER and n == int(n) for n in wanted):
+            if not wanted or all(map(_everywhere, wanted)):
                 return [], False
             return [line for number in wanted for line in self._numbers.get(number, ())], True
         if kind in _DATE_TYPES:
@@ -147,8 +182,8 @@ class _Printed:
         if kind in _TEXT_TYPES:
             is_code = kind == "iban" or _is_code(text)
             found = self._containing(text)
-            if not found and is_code:
-                found = self._first_letter_lost(text)
+            if is_code and not any(line.source == "ocr" for line in found):
+                found += self._first_letter_lost(text)
             return found, is_code
         return [], False
 
@@ -172,6 +207,35 @@ class _Printed:
         if not compact[:2].isalpha() or sum(map(str.isdigit, compact)) < LONG_CODE_DIGITS:
             return []
         return [line for line in self._containing(compact[1:]) if line.source == "ocr"]
+
+
+def _repeated(field: SchemaField, rows: Any, key: str, printed: _Printed) -> Iterator[str]:
+    """The keys of the rows that come back more often than they are printed."""
+    if not isinstance(rows, list):
+        return
+    equal: dict[str, list[int]] = defaultdict(list)
+    for index, row in enumerate(rows):
+        equal[repr(row)].append(index)
+    for places in equal.values():
+        if len(places) == 1:
+            continue
+        found = [
+            printed.find(kind, value) for _, kind, value in cells(field, [rows[places[0]]], key)
+        ]
+        times = [_times_printed(lines) for lines, conclusive in found if lines and conclusive]
+        for index in places[min(times, default=len(places)) :]:
+            for name, _, _ in cells(field, [rows[index]], key):
+                yield name.replace(f"{key}[0]", f"{key}[{index}]", 1)
+
+
+def _times_printed(lines: list[Line]) -> int:
+    """On how many lines, by the source that has most: both can have read the same ones."""
+    return max(Counter(line.source for line in lines).values())
+
+
+def _everywhere(number: Decimal) -> bool:
+    """A small whole number is printed all over a page: finding it proves nothing."""
+    return number < SMALLEST_WHOLE_NUMBER and number == int(number)
 
 
 def _normal(text: str) -> str:

@@ -3,7 +3,7 @@
 import io
 
 from PIL import Image, ImageDraw, ImageFont
-from tests.samples import HIDDEN, VISIBLE, pdf
+from tests.samples import HIDDEN, MIXED, VISIBLE, pdf
 
 from repody_idp.extraction import ocr, printed, render
 
@@ -23,6 +23,12 @@ def test_pdf_text_has_its_place_on_the_page() -> None:
 def test_hidden_pdf_text_is_not_printed_text() -> None:
     data = pdf((HIDDEN, True))
     assert printed.pdf_lines(data, [1], render.upright_sizes(data, 1)) == []
+
+
+def test_the_text_for_the_model_leaves_out_pages_that_hide_some() -> None:
+    texts = render.visible_texts(pdf((VISIBLE, False), (MIXED, False), (HIDDEN, False)), range(3))
+    assert list(texts) == [0]
+    assert texts[0].count("1 418,90") == 30
 
 
 def test_ocr_reads_a_page_image_offline_and_locates_it() -> None:
