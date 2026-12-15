@@ -76,5 +76,5 @@ async def test_a_failure_to_find_the_direction_reads_the_page_as_it_is(
 
     monkeypatch.setattr(upright, "turns", broken)
     own = verify.OwnText([], [0], [], {})
-    source = pipeline.Source(_png(_invoice()), "image/png", 1, 1)
+    source = pipeline.Source(_png(_invoice()), "image/png", 1, 1, (3_000_000,))
     assert await verify.find_turns(source, own, 20) == {}

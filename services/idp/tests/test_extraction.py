@@ -459,6 +459,24 @@ async def test_the_model_gets_the_own_text_of_pages_that_hide_none(
     assert sent() == []
 
 
+async def test_a_text_that_might_not_fit_the_context_is_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ocr, "read", lambda _image, page: [Line("Total 250,50", page, "ocr")])
+    chat = _answers(monkeypatch, '{"total": 250.5}')
+    cfg = get_settings()
+
+    async def kinds() -> list[str]:
+        await pipeline.extract(TOTAL, pdf((VISIBLE, False)))
+        return [part["type"] for part in chat.call_args.args[0]["messages"][-1]["content"]]
+
+    monkeypatch.setattr(cfg, "inference_context_tokens", 8_000)
+    assert await kinds() == ["image_url", "text"]
+    # The page's image still fits.
+    monkeypatch.setattr(cfg, "inference_context_tokens", 3_600)
+    assert await kinds() == ["image_url"]
+
+
 async def test_extract_markdown_and_caps_pages_to_page_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

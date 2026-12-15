@@ -127,8 +127,8 @@ core:
 worker:
   replicas: 2
   concurrency: 1
-  # Above config.IDP_RUN_TIMEOUT_MINUTES (5 minutes default): a rollout lets a run finish.
-  terminationGracePeriodSeconds: 330
+  # Above config.IDP_RUN_TIMEOUT_MINUTES (12 minutes default): a rollout lets a run finish.
+  terminationGracePeriodSeconds: 780
   resources:
     requests: { cpu: 250m, memory: 768Mi, ephemeral-storage: 128Mi }
     limits: { memory: 2Gi, ephemeral-storage: 1Gi }

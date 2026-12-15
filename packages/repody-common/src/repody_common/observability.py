@@ -69,6 +69,9 @@ def setup_observability(
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
+    # Their INFO lines hold full URLs, and a server can put a token in one (Modal's 303 redirects).
+    for name in ("httpx", "httpx2"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     access = logging.getLogger("uvicorn.access")
     if quiet_health_paths and not any(isinstance(f, _QuietHealthChecks) for f in access.filters):
         access.addFilter(_QuietHealthChecks(tuple(quiet_health_paths)))

@@ -1,6 +1,6 @@
 """The text printed on a document, line by line, read without the model that extracts from it.
 
-A PDF page with visible text gives its own (pdf-inspector); every other page goes through OCR.
+A PDF page with visible text gives its own (pdf-inspector), and OCR (``ocr``) reads every page.
 """
 
 from collections.abc import Iterable

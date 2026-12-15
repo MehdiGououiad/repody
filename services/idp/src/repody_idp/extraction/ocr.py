@@ -5,7 +5,6 @@ downloaded at run time. It reads Latin script, not Arabic.
 """
 
 import math
-import os
 from functools import cache
 from typing import Any
 
@@ -19,10 +18,6 @@ from repody_idp.settings import get_settings
 
 @cache
 def _engine(*, turn_lines: bool = True) -> RapidOCR:
-    # ONNX Runtime's official builds send usage events to Microsoft unless this is set before it
-    # loads, which RapidOCR does on first use. Documents' processing must not report anywhere.
-    # https://github.com/microsoft/onnxruntime/blob/main/docs/Privacy.md#disabling-telemetry
-    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     threads = get_settings().ocr_threads
     return RapidOCR(
         params={

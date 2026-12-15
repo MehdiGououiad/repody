@@ -82,3 +82,13 @@ def test_bind_log_context_scopes_correlation_ids(
     assert "pipeline_id" not in outside
     assert "account_id" not in outside
     assert captured == []
+
+
+def test_the_urls_of_outgoing_requests_are_not_logged(
+    captured: list[Envelope], capsys: pytest.CaptureFixture[str]
+) -> None:
+    observability.setup_observability("test", log_json=True, trace_hatchet=False)
+    for name in ("httpx", "httpx2"):
+        logging.getLogger(name).info("HTTP Request: GET https://model.test/?attempt_token=abc")
+    assert "attempt_token" not in capsys.readouterr().err
+    assert captured == []

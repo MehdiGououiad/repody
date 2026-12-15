@@ -2,7 +2,8 @@
 
 The model gets each page as an image, with the text of the pages that carry their own: on five
 digital bank statements that took it from 96.1 % to 99.4 % of rows right. OCR text is never sent: it
-did not help on scans, and it must stay an independent check of what the model read.
+did not help on scans, and it must stay an independent check of what the model read. Pages whose
+text does not fit the model's context beside their images are sent as images only.
 
 One answer can only hold so many rows. Past ``IDP_PAGES_PER_CALL`` pages, or when an answer is cut
 off, each table is read in page ranges, and the other fields in one request over every page.
@@ -25,7 +26,7 @@ from repody_idp.extraction import client, nuextract
 from repody_idp.extraction.errors import ModelRequestError, UnreadableDocumentError
 from repody_idp.extraction.fields import parse_answer
 from repody_idp.extraction.source import Source, run_in_pool
-from repody_idp.settings import IdpWorkerSettings
+from repody_idp.settings import IdpWorkerSettings, get_settings
 
 log = structlog.get_logger(__name__)
 
@@ -59,6 +60,22 @@ def request_tokens(request: dict[str, Any], page_pixels: Sequence[int]) -> int:
     return images + text + request["max_tokens"]
 
 
+def _own_text(source: Source, request: dict[str, Any], pages: range) -> str:
+    """The text of ``pages`` that carry their own, if it is certain to fit the model's context.
+
+    A token is at least one byte, so the bytes are never too few: digits take one token each.
+    """
+    text = "\n\n".join(source.texts[page] for page in pages if page in source.texts)
+    limit = get_settings().inference_context_tokens
+    if not text or limit is None:
+        return text
+    images = [source.page_pixels[page] for page in pages]
+    if request_tokens(request, images) + len(text.encode()) <= limit:
+        return text
+    log.info("page_text_left_out", pages=len(pages), characters=len(text))
+    return ""
+
+
 async def ask(source: Source, request: dict[str, Any], pages: range) -> client.Reply:
     """Send ``pages`` to the model. Rendered once a request may start, to hold few pages at once."""
     async with client.slot():
@@ -73,7 +90,7 @@ async def ask(source: Source, request: dict[str, Any], pages: range) -> client.R
             raise UnreadableDocumentError(
                 f"The document could not be decoded or rendered: {error}"
             ) from error
-        if text := "\n\n".join(source.texts[page] for page in pages if page in source.texts):
+        if text := _own_text(source, request, pages):
             parts.append({"type": "text", "text": text})
         message = {"role": "user", "content": parts}
         try:
