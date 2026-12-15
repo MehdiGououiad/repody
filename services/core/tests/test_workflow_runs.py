@@ -14,6 +14,7 @@ from repody_core.api.deps import (
     get_entitlement_provider,
     optional_user,
 )
+from repody_core.app.ports import CoreStore
 from repody_core.infra.auth import CoreUser
 from repody_core.main import create_app
 from repody_core.settings import get_settings
@@ -325,3 +326,81 @@ async def test_direct_workflow_submission_is_tenant_scoped_atomic_and_idempotent
         actor = operator
         app.dependency_overrides[get_entitlement_provider] = lambda: entitlement_factory(("fraud",))
         assert (await client.post(url, data=assignment, files=files)).status_code == 403
+
+
+async def test_a_finished_run_is_run_again_once_with_the_workflow_published_now(
+    core_store: CoreStore,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Any,
+) -> None:
+    app = _submission_app(core_gateway, core_storage, entitlement_factory(("idp",)))
+    actor = CoreUser("maker", frozenset({"operator"}), "tenant-a")
+    app.dependency_overrides[optional_user] = lambda: actor
+    definition = {"documents": [{"id": "receipt", "markdownExtraction": True}]}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+        async def case_status(case_id: str) -> str:
+            return (await client.get(f"/v1/cases/{case_id}")).json()["status"]
+
+        workflow = (
+            await client.post("/v1/workflows", json={"name": "Receipts", "definition": definition})
+        ).json()
+        publish = f"/v1/workflows/{workflow['id']}/publish"
+        assert (await client.post(publish, json={"expected_revision": 1})).status_code == 200
+        first = (
+            await client.post(
+                f"/v1/workflows/{workflow['id']}/runs",
+                data={"documents": ["receipt"]},
+                files=[("files", ("a.pdf", b"%PDF-receipt", "application/pdf"))],
+            )
+        ).json()
+        rerun = f"/v1/pipelines/{first['id']}/rerun"
+        assert (await client.post(rerun)).status_code == 409  # still in progress
+
+        await core_store.set_pipeline_status(first["id"], "failed", error="unreadable")
+        assert await case_status(first["case_id"]) == "failed"
+        changed = await client.put(
+            f"/v1/workflows/{workflow['id']}/draft",
+            json={
+                "name": "Receipts",
+                "definition": definition | {"locale": "fr"},
+                "expected_revision": 1,
+            },
+        )
+        assert changed.status_code == 200, changed.text
+        revision = changed.json()["revision"]
+        assert (await client.post(publish, json={"expected_revision": revision})).is_success
+
+        actor = CoreUser("other", frozenset({"operator"}), "tenant-b")
+        assert (await client.post(rerun)).status_code == 404
+        actor = CoreUser("maker", frozenset({"operator"}), "tenant-a")
+        replies = await asyncio.gather(client.post(rerun), client.post(rerun))
+        assert [reply.status_code for reply in replies] == [202, 202]
+        [second, repeated] = [reply.json() for reply in replies]
+        assert second["id"] == repeated["id"] != first["id"]
+        assert second["case_id"] == first["case_id"]
+        [stage] = second["stages"]
+        assert (stage["workflow_version"], stage["locale"]) == (2, "fr")
+        assert (
+            stage["documents"][0]["artifact_id"]
+            == (first["stages"][0]["documents"][0]["artifact_id"])
+        )
+        assert await case_status(first["case_id"]) == "open"
+
+        # A rule rejected it: it can be run again. A person rejected it: it cannot.
+        await core_store.set_pipeline_status(second["id"], "rejected")
+        third = await client.post(f"/v1/pipelines/{second['id']}/rerun")
+        assert third.status_code == 202, third.text
+        await core_store.set_pipeline_status(third.json()["id"], "failed")
+        await core_store.create_approval(
+            approval_id="apv-manual",
+            case_id=first["case_id"],
+            stage_name="four_eyes_gate",
+            payload_snapshot={},
+            payload_sha256="a" * 64,
+            actor_sub="maker",
+            account_id="tenant-a",
+        )
+        refused = await client.post(f"/v1/pipelines/{third.json()['id']}/rerun")
+        assert refused.status_code == 409, refused.text

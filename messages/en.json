@@ -1048,6 +1048,8 @@
     "pipelineElapsed": "Elapsed: {elapsed}",
     "pipelineColdStartHint": "Waking the extraction GPU model — the first run after idle can take a few minutes. Subsequent runs complete in seconds.",
     "cancelRun": "Cancel run",
+    "runAgain": "Run again",
+    "runAgainStarted": "Running again on the same documents.",
     "cancellingRun": "Cancelling…",
     "pipelineCancelled": "Pipeline run cancelled.",
     "deleteCase": "Delete case",

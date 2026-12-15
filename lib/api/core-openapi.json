@@ -931,6 +931,74 @@
         }
       }
     },
+    "/v1/pipelines/{pipeline_id}/rerun": {
+      "post": {
+        "tags": [
+          "pipelines"
+        ],
+        "summary": "Rerun Pipeline",
+        "description": "Run a finished pipeline again on the same documents, with the workflow published now.\n\nA run is run again once: repeating the call returns the run it started.",
+        "operationId": "rerun_pipeline",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Pipeline Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRunResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The account cannot reserve credits for extraction."
+          },
+          "409": {
+            "description": "The run is in progress, or a person decided the case."
+          },
+          "429": {
+            "description": "Hourly fraud scan limit reached for this account.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until capacity is available.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/pipelines/{pipeline_id}/cancel": {
       "post": {
         "tags": [

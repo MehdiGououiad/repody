@@ -1048,6 +1048,8 @@
     "pipelineElapsed": "Temps écoulé : {elapsed}",
     "pipelineColdStartHint": "Démarrage du modèle GPU d’extraction — la première exécution après inactivité peut prendre quelques minutes. Les suivantes se terminent en quelques secondes.",
     "cancelRun": "Annuler l’exécution",
+    "runAgain": "Relancer",
+    "runAgainStarted": "Nouvelle exécution lancée sur les mêmes documents.",
     "cancellingRun": "Annulation…",
     "pipelineCancelled": "Exécution du pipeline annulée.",
     "deleteCase": "Supprimer le dossier",

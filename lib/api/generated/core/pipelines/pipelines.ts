@@ -471,7 +471,86 @@ export function useGetPipeline<TData = Awaited<ReturnType<typeof getPipeline>>, 
 
 
 
-export const getCancelPipelineUrl = (pipelineId: string,) => {
+export const getRerunPipelineUrl = (pipelineId: string,) => {
+
+
+
+
+  return `/v1/pipelines/${encodeURIComponent(String(pipelineId))}/rerun`
+}
+
+/**
+ * Run a finished pipeline again on the same documents, with the workflow published now.
+ *
+ * A run is run again once: repeating the call returns the run it started.
+ * @summary Rerun Pipeline
+ */
+export const rerunPipeline = async (pipelineId: string, options?: Parameters<typeof coreFetch>[1]): Promise<PipelineRunResponse> => {
+
+  return coreFetch<PipelineRunResponse>(getRerunPipelineUrl(pipelineId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRerunPipelineMutationKey = () => ['rerunPipeline'] as const;
+
+export const getRerunPipelineMutationOptions = <TError = ErrorType<void | HTTPValidationError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rerunPipeline>>, TError,RerunPipelineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof rerunPipeline>>, TError,RerunPipelineMutationVariables, TContext> => {
+
+const mutationKey = getRerunPipelineMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rerunPipeline>>, RerunPipelineMutationVariables> = (props) => {
+          const {pipelineId} = props ?? {};
+
+          return  rerunPipeline(pipelineId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RerunPipelineMutationResult = NonNullable<Awaited<ReturnType<typeof rerunPipeline>>>
+
+    export type RerunPipelineMutationError = ErrorType<void | HTTPValidationError>
+    export type RerunPipelineMutationVariables = {pipelineId: string}
+
+    /**
+ * Run a finished pipeline again on the same documents, with the workflow published now.
+ *
+ * A run is run again once: repeating the call returns the run it started.
+ * @summary Rerun Pipeline
+ */
+export const useRerunPipeline = <TError = ErrorType<void | HTTPValidationError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rerunPipeline>>, TError,RerunPipelineMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof rerunPipeline>>,
+        TError,
+        RerunPipelineMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRerunPipelineMutationOptions(options), queryClient);
+    }
+    export const getCancelPipelineUrl = (pipelineId: string,) => {
 
 
 

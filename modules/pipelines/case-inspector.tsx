@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Paperclip,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
@@ -54,12 +55,13 @@ import {
   getListCasesQueryKey,
 } from "@/lib/api/generated/core/cases/cases";
 import type { PipelineRunResponse } from "@/lib/api/generated/core/model";
-import { cancelPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
+import { cancelPipeline, rerunPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
 import { getGetPlatformSummaryQueryKey } from "@/lib/api/generated/core/platform/platform";
 import { casePipelinePollInterval, fetchCaseIdpReports, fetchCasePipeline } from "./api";
 import { DocumentViewer } from "./document-viewer";
 import { FourEyesDrawer } from "./four-eyes-drawer";
 import {
+  canRunAgain,
   caseStatusToGlyph,
   checksByPath,
   derivePipelineStages,
@@ -412,6 +414,7 @@ export function CaseInspector({
   const [rawJsonOpen, setRawJsonOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
   const access = use(AccessProvider);
   const canOpenCheckpoint = Boolean(access.subject) && access.permissions.includes("approval:make");
   const canCancelPipeline = Boolean(access.subject) && access.permissions.includes("case:write");
@@ -454,13 +457,16 @@ export function CaseInspector({
   });
 
   const caseRecord = newestCase(caseQuery.data ?? initialCase, pipelineQuery.data?.caseRecord);
+  const pipelineRun = pipelineQuery.data?.run;
+  // A case run again keeps its earlier reviews and reports; the screen shows the current run's.
+  const ofThisRun = <T extends { created_at: string }>(item: T | null | undefined) =>
+    item && (!pipelineRun || item.created_at >= pipelineRun.created_at) ? item : null;
   const approval = newestApproval(
-    initialApproval,
-    approvalQuery.data,
-    localApproval,
+    ofThisRun(initialApproval),
+    ofThisRun(approvalQuery.data),
+    ofThisRun(localApproval),
     pipelineQuery.data?.checkpoint,
   );
-  const pipelineRun = pipelineQuery.data?.run;
   const waitingForPipeline = Boolean(pipelineId && !pipelineRun?.finished_at);
   const failedPipeline = pipelineRun?.status === "failed" ? pipelineRun : null;
 
@@ -468,7 +474,7 @@ export function CaseInspector({
   const idpReportIds = payloadReportIds(
     reviewPayload,
     (caseRecord.artifacts ?? [])
-      .filter((art) => art.module === "idp" && art.kind === "json_report")
+      .filter((art) => art.module === "idp" && art.kind === "json_report" && ofThisRun(art))
       .map((art) => art.id),
   );
   const hasInputPayload = Object.keys(caseRecord.input_payload ?? {}).length > 0;
@@ -574,6 +580,27 @@ export function CaseInspector({
       toast.error(errorMessage(err, t("actionFailed")));
     } finally {
       setCancelling(false);
+    }
+  }
+
+  async function handleRunAgain() {
+    if (!pipelineRun) return;
+    setRerunning(true);
+    try {
+      const next = await rerunPipeline(pipelineRun.id);
+      setPickedTab(null);
+      setPickedValue(null);
+      void queryClient.invalidateQueries({ queryKey: getGetCaseQueryKey(initialCase.id) });
+      void queryClient.invalidateQueries({ queryKey: getListCasesQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getGetPlatformSummaryQueryKey() });
+      router.replace(
+        `/cases/${encodeURIComponent(next.case_id)}?pipelineId=${encodeURIComponent(next.id)}`,
+      );
+      toast.success(t("runAgainStarted"));
+    } catch (err) {
+      toast.error(errorMessage(err, t("actionFailed")));
+    } finally {
+      setRerunning(false);
     }
   }
 
@@ -939,6 +966,17 @@ export function CaseInspector({
             >
               <ShieldCheck className="size-3.5 text-pass-ink" aria-hidden />
               <span>{t("verifyAuditChain")}</span>
+            </Button>
+          ) : null}
+          {canCancelPipeline && pipelineRun && canRunAgain(pipelineRun, caseRecord, approval) ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={rerunning}
+              onClick={() => void handleRunAgain()}
+            >
+              <RotateCcw className={cn("size-3.5", rerunning && "animate-spin")} aria-hidden />
+              <span>{t("runAgain")}</span>
             </Button>
           ) : null}
           {canOpenCheckpoint && !approval && !waitingForPipeline ? (
