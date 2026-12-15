@@ -1,7 +1,9 @@
 """Unit tests for the shared S3ObjectStore adapter."""
 
 import io
-from typing import Any
+from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
+from typing import Any, Self
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError, ReadTimeoutError
@@ -28,6 +30,7 @@ class _FakeS3Client:
         self.last_body: _FakeBody | None = None
         self.reported_length: int | None = None
         self.denied_key: str | None = None
+        self.written: dict[str, datetime] = {}
 
     def head_bucket(self, **kwargs: Any) -> None:
         bucket = str(kwargs["Bucket"])
@@ -55,6 +58,18 @@ class _FakeS3Client:
         if bucket not in self.buckets:
             raise ClientError({"Error": {"Code": "NoSuchBucket"}}, "DeleteObject")
         self.objects.pop((bucket, key), None)
+
+    def get_paginator(self, operation: str) -> Self:
+        assert operation == "list_objects_v2"
+        return self
+
+    def paginate(self, **kwargs: Any) -> Generator[dict[str, Any]]:
+        """One object a page, and an empty last one."""
+        for bucket, key in sorted(self.objects):
+            if bucket == kwargs["Bucket"] and key.startswith(kwargs["Prefix"]):
+                written = self.written.get(key, datetime.now(UTC))
+                yield {"Contents": [{"Key": key, "LastModified": written}]}
+        yield {}
 
     def get_object(self, **kwargs: Any) -> dict[str, Any]:
         bucket = str(kwargs["Bucket"])
@@ -184,3 +199,17 @@ async def test_get_bytes_maps_missing_and_access_denied_errors(
         await store.get_bytes("missing.pdf")
     with pytest.raises(storage_mod.ObjectAccessDeniedError):
         await store.get_bytes("secret.pdf")
+
+
+async def test_only_old_objects_under_the_prefix_are_deleted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, fake = _make_store(monkeypatch)
+    for key in ("work/old-1", "work/old-2", "work/new", "reports/old"):
+        await store.put_bytes(key, b"x", "application/json")
+        if "old" in key:
+            fake.written[key] = datetime.now(UTC) - timedelta(days=2)
+    assert await store.delete_older_than("work/", timedelta(days=1)) == 2
+    assert sorted(key for _, key in fake.objects) == ["reports/old", "work/new"]
+    with pytest.raises(ValueError, match="prefix"):
+        await store.delete_older_than("", timedelta(days=1))

@@ -180,7 +180,9 @@ jobs:
           REPODY_TEST_HATCHET_EMBEDDED=1 \
             uv run --no-sync --no-build --directory services/core pytest -q --tb=short
           uv run --no-sync --no-build --directory services/fraud pytest -q --tb=short
-          uv run --no-sync --no-build --directory services/idp pytest -q --tb=short
+          REPODY_TEST_POSTGRES_URL=postgresql+asyncpg://repody@localhost:5432/postgres \
+          REPODY_TEST_HATCHET_EMBEDDED=1 \
+            uv run --no-sync --no-build --directory services/idp pytest -q --tb=short
 
   # ── Frontend (Next.js 16, repository root) ─────────────────────────────────────────────────
 

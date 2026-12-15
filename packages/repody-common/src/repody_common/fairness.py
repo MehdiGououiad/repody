@@ -31,3 +31,14 @@ def per_account_concurrency(name: str, max_runs: int) -> list[ConcurrencyStrateg
             is_tenant_scoped=True,
         )
     ]
+
+
+def at_most(name: str, max_runs: int) -> ConcurrencyStrategy:
+    """At most ``max_runs`` runs in progress in all, whatever the account."""
+    return ConcurrencyStrategy(
+        expression=f"'{name}'",
+        max_runs=max_runs,
+        strategy="GROUP_ROUND_ROBIN",
+        name=name,
+        is_tenant_scoped=True,
+    )

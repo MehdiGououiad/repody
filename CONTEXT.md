@@ -69,11 +69,11 @@ sequenceDiagram
     end
   end
   CW->>HT: Spawn idp.extract_document.v1 per source
-  HT->>IW: Assign extraction with page and token limits
+  HT->>IW: Run each step as its own task: plan, model requests, OCR, finish
   IW->>S3: Read source
   IW->>VLM: OpenAI-compatible vision chat completion
   VLM-->>IW: Structured JSON fields
-  IW->>S3: Write extraction report
+  IW->>S3: Write each step's result, then the extraction report
   IW-->>HT: Report reference and page count
   HT-->>CW: Return extraction results
   CW->>HT: Spawn core.finalize_idp_stage

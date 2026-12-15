@@ -263,15 +263,15 @@ containers log to journald; they have no role on Kubernetes.
 
 ### Timeouts (extract pool)
 
-| Env var                                | Default | Rule                                                                     |
-| -------------------------------------- | ------- | ------------------------------------------------------------------------ |
-| `IDP_RUN_TIMEOUT_MINUTES`              | 12      | Hatchet's execution timeout: a longer run is cancelled and failed        |
-| `IDP_INFERENCE_TIMEOUT_SECONDS`        | 600     | Per model call; with the check's wait, <= run timeout (checked at start) |
-| `worker.terminationGracePeriodSeconds` | 780     | >= worker timeout in seconds                                             |
+| Env var                                | Default | Rule                                                                             |
+| -------------------------------------- | ------- | -------------------------------------------------------------------------------- |
+| `IDP_RUN_TIMEOUT_MINUTES`              | 12      | Hatchet's execution timeout of one step: a longer one is stopped and tried again |
+| `IDP_INFERENCE_TIMEOUT_SECONDS`        | 600     | Per model call; below the step timeout (checked at start)                        |
+| `worker.terminationGracePeriodSeconds` | 780     | >= worker timeout in seconds                                                     |
 
 ### Connection budget
 
-Defaults: `core.database.poolSize=10`, `IDP_WORKER_CONCURRENCY=1` (runs per IDP worker pod; IDP
+Defaults: `core.database.poolSize=10`, `IDP_WORKER_CONCURRENCY=1` (steps per IDP worker pod, besides model requests; IDP
 and Fraud workers hold zero database connections).
 
 ```

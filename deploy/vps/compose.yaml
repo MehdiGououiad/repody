@@ -422,7 +422,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
-    stop_grace_period: 13m # above IDP_RUN_TIMEOUT_MINUTES (12): a deploy lets a run finish
+    stop_grace_period: 13m # above IDP_RUN_TIMEOUT_MINUTES (12): a deploy lets a step finish
     deploy:
       resources:
         limits: { memory: 1536M }
