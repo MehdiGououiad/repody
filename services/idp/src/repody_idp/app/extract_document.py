@@ -18,6 +18,7 @@ from repody_common.contracts import (
     IdpExtractDocumentOutput,
 )
 from repody_common.models import ApiModel
+from repody_common.storage_keys import idp_report_prefix
 from repody_idp.app.ports import ReportStorage
 from repody_idp.extraction import pipeline, reader, verify
 from repody_idp.extraction.errors import PermanentExtractionError, UnreadableDocumentError
@@ -111,7 +112,7 @@ async def finish_document(step: FinishInput, *, storage: ReportStorage) -> IdpEx
         raise PermanentExtractionError("The extraction report exceeds the 2 MiB report limit.")
     digest = hashlib.sha256(encoded).hexdigest()
     artifact_id = hashlib.sha256(f"{source.artifact_id}:{digest}".encode()).hexdigest()
-    key = f"idp-reports/{source.artifact_id}/{digest}.json"
+    key = f"{idp_report_prefix(source.artifact_id)}{digest}.json"
     bucket = await _store_report(storage, key, encoded)
     return IdpExtractDocumentOutput(
         report=ArtifactRef(

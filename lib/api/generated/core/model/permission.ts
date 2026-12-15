@@ -11,6 +11,7 @@ export type Permission = typeof Permission[keyof typeof Permission];
 export const Permission = {
   'case:read': 'case:read',
   'case:write': 'case:write',
+  'case:delete': 'case:delete',
   'workflow:delete': 'workflow:delete',
   'credits:read': 'credits:read',
   'credits:grant': 'credits:grant',

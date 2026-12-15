@@ -6,6 +6,7 @@ from typing import Literal
 type Permission = Literal[
     "case:read",
     "case:write",
+    "case:delete",
     "workflow:delete",
     "credits:read",
     "credits:grant",
@@ -31,10 +32,10 @@ CORE_PERMISSIONS: dict[str, frozenset[Permission]] = {
     "viewer": _READ,
     "operator": _READ | _MAKE,
     "checker": _READ | _grant("approval:check"),
-    "admin": _READ | _MAKE | _grant("approval:check", "workflow:delete"),
+    "admin": _READ | _MAKE | _grant("approval:check", "case:delete", "workflow:delete"),
     "platform_admin": _READ
     | _MAKE
-    | _grant("approval:check", "workflow:delete", "credits:grant", "clients:manage"),
+    | _grant("approval:check", "case:delete", "workflow:delete", "credits:grant", "clients:manage"),
 }
 
 

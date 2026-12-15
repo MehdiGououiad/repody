@@ -880,7 +880,7 @@ async def test_large_fraud_batch_restores_verified_evidence_in_order(
             ref = FraudEvidenceRef(
                 bucket="audit-documents", sha256=hashlib.sha256(data).hexdigest()
             )
-            await core_storage.put(ref.storage_key(case.account_id), data, "application/json")
+            await core_storage.put(ref.storage_key(source.artifact_id), data, "application/json")
             item.evidence_ref = ref
         files.append(item)
     record = fraud_stage_record(
@@ -912,10 +912,14 @@ async def test_large_fraud_batch_restores_verified_evidence_in_order(
         with pytest.raises(ValueError, match="read limit"):
             await restore_fraud_evidence(record, core_storage)
     wrong_file = files[2].model_copy(update={"evidence_ref": first})
+    data = await core_storage.get(first.storage_key(files[1].source_artifact_id))
+    await core_storage.put(first.storage_key(wrong_file.source_artifact_id), data, "")
     mismatched = record.model_copy(update={"fraud_files": [wrong_file]})
     with pytest.raises(ValueError, match="different source"):
         await restore_fraud_evidence(mismatched, core_storage)
-    await core_storage.put(first.storage_key(case.account_id), b"{}", "application/json")
+    await core_storage.put(
+        first.storage_key(files[1].source_artifact_id), b"{}", "application/json"
+    )
     with pytest.raises(ValueError, match="digest mismatch"):
         await restore_fraud_evidence(record, core_storage)
 

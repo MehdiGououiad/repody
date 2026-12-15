@@ -96,7 +96,8 @@ class S3Settings(BaseSettings):
     s3_access_key: str = "repody"
     s3_secret_key: SecretStr = SecretStr("")
     s3_bucket: str = "audit-documents"
-    s3_source_buckets: str = ""  # comma-separated buckets this service may also read
+    # Comma-separated buckets this service may also read (Core also deletes a case's files there).
+    s3_source_buckets: str = ""
 
 
 class S3ObjectStore:
@@ -228,17 +229,46 @@ class S3ObjectStore:
         with _translate_outage():
             return await asyncio.to_thread(_get)
 
-    async def delete_key(self, key: str, *, ignore_missing_bucket: bool = True) -> None:
-        """Delete one object from the configured bucket."""
+    async def delete_key(
+        self, key: str, *, bucket: str | None = None, ignore_missing_bucket: bool = True
+    ) -> None:
+        """Delete one object from the configured bucket, or from ``bucket`` when it is allowed."""
+        target = bucket or self._bucket
+        if target not in self._source_buckets:
+            raise ObjectBucketNotAllowedError(
+                "Artifact bucket is not configured for this deployment."
+            )
         try:
             with _translate_outage():
-                await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=key)
+                await asyncio.to_thread(self._client.delete_object, Bucket=target, Key=key)
         except ClientError as exc:
             if (
                 not ignore_missing_bucket
                 or exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET_CODES
             ):
                 raise
+
+    async def delete_prefix(self, prefix: str) -> int:
+        """Delete every object under ``prefix``, in the configured bucket and the source buckets."""
+        if not prefix:
+            raise ValueError("Deleting needs a prefix.")
+
+        def _delete() -> int:
+            deleted = 0
+            pages = self._client.get_paginator("list_objects_v2")
+            for bucket in sorted(self._source_buckets):
+                try:
+                    for page in pages.paginate(Bucket=bucket, Prefix=prefix):
+                        for item in page.get("Contents", []):
+                            self._client.delete_object(Bucket=bucket, Key=item["Key"])
+                            deleted += 1
+                except ClientError as exc:
+                    if exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET_CODES:
+                        raise
+            return deleted
+
+        with _translate_outage():
+            return await asyncio.to_thread(_delete)
 
     async def delete_older_than(self, prefix: str, age: timedelta) -> int:
         """Delete the objects under ``prefix`` last written more than ``age`` ago."""

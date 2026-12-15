@@ -193,7 +193,7 @@ async def restore_fraud_evidence(
         evidence: FraudEvidence = item
         if ref := item.evidence_ref:
             data = await storage.get(
-                ref.storage_key(record.account_id),
+                ref.storage_key(item.source_artifact_id),
                 bucket=ref.bucket,
                 max_bytes=min(remaining, MAX_FRAUD_EVIDENCE_BYTES),
             )

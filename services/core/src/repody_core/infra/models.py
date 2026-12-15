@@ -139,6 +139,23 @@ class Case(Base):
     )
 
 
+class DeletedCase(Base):
+    """A case whose rows are gone and whose runs and files still have to go. Core's worker does that
+    and then removes this row."""
+
+    __tablename__ = "deleted_cases"
+
+    case_id: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[str | None]
+    file_prefixes: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    # Recorded files stored outside those prefixes: ``{"bucket": …, "key": …}``.
+    other_files: Mapped[list[dict[str, str | None]]] = mapped_column(JSONB)
+    hatchet_run_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    deleted_at: Mapped[UtcDateTime]
+    runs_stopped_at: Mapped[UtcDateTime | None]
+    last_attempt_at: Mapped[UtcDateTime | None]
+
+
 class Artifact(Base):
     """S3-backed immutable artifact attached to a case by any module."""
 

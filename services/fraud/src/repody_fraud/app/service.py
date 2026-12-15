@@ -37,6 +37,7 @@ from repody_common.contracts import (
     FraudInspectFileInput,
     FraudInspectFileOutput,
 )
+from repody_common.storage_keys import fraud_prefix
 from repody_fraud.app.ports import ArtifactStorage
 from repody_fraud.app.sandbox import SandboxFailure, SandboxLimits, inspect_isolated
 from repody_fraud.app.scoring import INCOMPLETE_COVERAGE, NOT_INSPECTED, score_findings
@@ -68,12 +69,6 @@ log = structlog.get_logger(__name__)
 
 # The stage includes preview metadata twice and needs room for routing and case metadata.
 _INLINE_REPORT_BYTES = MAX_TASK_PAYLOAD_BYTES // (3 * MAX_CASE_FILES)
-
-
-def preview_storage_prefix(account_id: str | None, file_sha256: str) -> str:
-    """Tenant-scoped, content-addressed S3 prefix so repeated inspections are idempotent."""
-    scope = hashlib.sha256((account_id or "__default__").encode()).hexdigest()[:16]
-    return f"fraud/{POLICY_VERSION}/{scope}/{file_sha256[:16]}/"
 
 
 def _coverage_finding(doc: Document, detail: str) -> FraudFinding:
@@ -281,13 +276,13 @@ class FraudService:
 
     async def _store_preview(
         self,
-        prefix: str,
         item: GeneratedEvidence,
         source: ArtifactRef,
         page: int,
     ) -> ArtifactRef:
         digest = hashlib.sha256(item.data).hexdigest()
-        key = f"{prefix}{source.artifact_id}/{digest}/{item.file_name}"
+        # Content-addressed, so repeated inspections store the same object.
+        key = f"{fraud_prefix(source.artifact_id)}{POLICY_VERSION}/{digest}/{item.file_name}"
         await self._storage.put_bytes(key, item.data, item.mime_type)
         return ArtifactRef(
             artifact_id="art-" + hashlib.sha256(key.encode()).hexdigest()[:32],
@@ -325,11 +320,10 @@ class FraudService:
         raw = await self._download_verified(ref)
         inspection = await self._inspect(ref, raw, max_pages=settings.max_pages)
         findings = inspection.findings
-        prefix = preview_storage_prefix(payload.account_id, ref.sha256.lower())
         previews = list(
             await asyncio.gather(
                 *(
-                    self._store_preview(prefix, item, ref, page)
+                    self._store_preview(item, ref, page)
                     for page, item in enumerate(inspection.previews, start=1)
                 )
             )
@@ -371,7 +365,7 @@ class FraudService:
                 bucket=get_settings().s3_bucket, sha256=hashlib.sha256(data).hexdigest()
             )
             await self._storage.put_bytes(
-                ref.storage_key(payload.account_id), data, "application/json"
+                ref.storage_key(payload.source.artifact_id), data, "application/json"
             )
             result = result.model_copy(update={"findings": [], "previews": [], "evidence_ref": ref})
         if len(result.model_dump_json().encode()) > MAX_TASK_PAYLOAD_BYTES:

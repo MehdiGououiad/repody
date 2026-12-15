@@ -1,6 +1,5 @@
 """Versioned cross-service and Hatchet orchestration contracts."""
 
-import hashlib
 from datetime import datetime
 from typing import Any, Literal, Self
 
@@ -8,6 +7,7 @@ from pydantic import Field, JsonValue, model_validator
 
 from repody_common.document_templates import DocumentDef
 from repody_common.models import ApiModel, CamelModel
+from repody_common.storage_keys import fraud_prefix
 
 CONTRACT_VERSION = "1.0"
 
@@ -109,9 +109,8 @@ class FraudEvidenceRef(ApiModel):
     bucket: str = Field(min_length=1)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
-    def storage_key(self, account_id: str | None) -> str:
-        scope = hashlib.sha256((account_id or "__default__").encode()).hexdigest()
-        return f"fraud/evidence/{scope}/{self.sha256}.json"
+    def storage_key(self, source_artifact_id: str) -> str:
+        return f"{fraud_prefix(source_artifact_id)}evidence/{self.sha256}.json"
 
 
 class FraudInspectFileOutput(FraudEvidence):

@@ -82,6 +82,10 @@ stateDiagram-v2
   usage. A concurrent terminal write always wins. This repairs new cancellation requests
   and already acknowledged active runs. Earlier lost cancellation targets are not backfilled.
 
+- `DELETE /v1/cases/{id}` removes a case and its pipelines in any state. `deleted_cases` keeps the
+  runs to stop and the files to delete until `core.clean_deleted_cases` has done both
+  ([ADR 015](./adr/015-personal-data-retention.md)).
+
 ## Four-Eyes approval
 
 ```mermaid
