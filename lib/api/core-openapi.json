@@ -459,6 +459,47 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "cases"
+        ],
+        "summary": "Delete Case",
+        "description": "Delete a case, its documents and everything read from them. This cannot be undone.\n\nA run still in progress is stopped. The files are removed in the background within minutes;\nthe audit trail keeps who deleted the case, when, and the documents' hashes.",
+        "operationId": "delete_case",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Case Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/cases/{case_id}/artifacts/{artifact_id}": {
@@ -8102,6 +8143,7 @@
         "enum": [
           "case:read",
           "case:write",
+          "case:delete",
           "workflow:delete",
           "credits:read",
           "credits:grant",

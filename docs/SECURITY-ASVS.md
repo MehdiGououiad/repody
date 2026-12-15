@@ -20,7 +20,7 @@ external verification before regulated production onboarding.
 
 ## Open gaps (require owner decisions or external review)
 
-1. **Case and artifact retention / deletion / legal holds (P1.7 / ADR 015):** Access-request pruning exists, but automated case, source-document, preview, and backup retention policies require owner-defined windows and legal-hold rules before implementation.
+1. **Case and artifact retention / deletion / legal holds (P1.7 / ADR 015):** Access-request pruning and audited deletion of a case on request exist, but automated case, source-document, preview, and backup retention policies require owner-defined windows and legal-hold rules before implementation.
 2. **Operational alerting & notification delivery (P1.7):** Alert contact points, routing, and escalation targets are not yet configured for production incidents.
 3. **Recovery objectives and live rollback rehearsal (P1.7):** RPO/RTO targets need owner sign-off; a live rollback drill with database migrations and a scheduled production `backup.sh restore-test` cadence remain to be recorded.
 4. **Independent penetration test & formal ASVS certification:** Automated SAST (CodeQL, SonarCloud) and container scanning (Trivy) run on every PR, but no third-party penetration test or formal ASVS L2 attestation has been performed.

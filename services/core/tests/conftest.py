@@ -176,9 +176,15 @@ class InMemoryCaseStorage:
             raise ValueError("Artifact exceeds the read limit.")
         return data
 
-    async def delete(self, key: str) -> None:
+    async def delete_prefix(self, prefix: str) -> int:
+        found = [item for item in self.objects if item[1].startswith(prefix)]
+        for item in found:
+            del self.objects[item]
+        return len(found)
+
+    async def delete(self, key: str, *, bucket: str | None = None) -> None:
         self.deleted_keys.append(key)
-        self.objects.pop((self.bucket, key), None)
+        self.objects.pop((bucket or self.bucket, key), None)
 
 
 class StaticEntitlementProvider:

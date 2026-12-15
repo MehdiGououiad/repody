@@ -114,6 +114,20 @@ async def get_case(
     return await app_cases.get_case(store, case_id=case_id, account_id=user.account)
 
 
+@router.delete("/{case_id}", status_code=204)
+async def delete_case(
+    case_id: ResourceId,
+    store: StoreDep,
+    user: Annotated[CoreUser, require("case:delete")],
+) -> None:
+    """Delete a case, its documents and everything read from them. This cannot be undone.
+
+    A run still in progress is stopped. The files are removed in the background within minutes;
+    the audit trail keeps who deleted the case, when, and the documents' hashes.
+    """
+    await store.delete_case(case_id, account=user.account, actor_sub=user.subject)
+
+
 @router.get("/{case_id}/artifacts/{artifact_id}", responses={503: STORAGE_UNAVAILABLE})
 async def download_case_artifact(
     case_id: ResourceId,

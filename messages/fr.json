@@ -1033,6 +1033,12 @@
     "cancelRun": "Annuler l’exécution",
     "cancellingRun": "Annulation…",
     "pipelineCancelled": "Exécution du pipeline annulée.",
+    "deleteCase": "Supprimer le dossier",
+    "deletingCase": "Suppression…",
+    "deleteTitle": "Supprimer {name} ?",
+    "deleteHint": "Les documents, les valeurs lues et les revues sont supprimés définitivement. Le journal d’audit garde qui a supprimé le dossier et quand.",
+    "deleteHintRunning": "L’exécution en cours est arrêtée. Les documents, les valeurs lues et les revues sont supprimés définitivement. Le journal d’audit garde qui a supprimé le dossier et quand.",
+    "caseDeleted": "Dossier supprimé. Ses fichiers sont effacés d’ici quelques minutes.",
     "stageKinds": {
       "fraud_pre_check": "Pré-vérification fraude",
       "fraud_post_verify": "Vérification fraude",

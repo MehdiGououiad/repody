@@ -201,6 +201,23 @@ async def test_get_bytes_maps_missing_and_access_denied_errors(
         await store.get_bytes("secret.pdf")
 
 
+async def test_deleting_a_prefix_covers_the_source_buckets_and_nothing_else(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, fake = _make_store(monkeypatch, source_buckets=("previews",))
+    for key in ("cases/1/a.pdf", "cases/1/rules/b.json", "cases/10/a.pdf"):
+        await store.put_bytes(key, b"x", "application/json")
+    fake.buckets.add("previews")
+    fake.objects[("previews", "cases/1/preview.webp")] = fake.objects[
+        (store.bucket, "cases/1/a.pdf")
+    ]
+    assert await store.delete_prefix("cases/1/") == 3
+    assert [key for _, key in fake.objects] == ["cases/10/a.pdf"]
+    assert await store.delete_prefix("cases/1/") == 0
+    with pytest.raises(ValueError, match="prefix"):
+        await store.delete_prefix("")
+
+
 async def test_only_old_objects_under_the_prefix_are_deleted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

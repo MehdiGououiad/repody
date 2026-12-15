@@ -22,8 +22,12 @@ class S3CaseStorage:
     ) -> bytes:
         return await self._store.get_bytes(key, bucket=bucket, max_bytes=max_bytes)
 
-    async def delete(self, key: str) -> None:
-        await self._store.delete_key(key, ignore_missing_bucket=False)
+    async def delete_prefix(self, prefix: str) -> int:
+        """Delete every file under ``prefix``, in Core's bucket and the modules' buckets."""
+        return await self._store.delete_prefix(prefix)
+
+    async def delete(self, key: str, *, bucket: str | None = None) -> None:
+        await self._store.delete_key(key, bucket=bucket, ignore_missing_bucket=False)
 
 
 @cache

@@ -130,6 +130,10 @@ class ApprovalStore(ApprovalReader, Protocol):
     ) -> ApprovalTaskResponse: ...
 
 
+class CaseDeletionStore(Protocol):
+    async def delete_case(self, case_id: str, *, account: str | None, actor_sub: str) -> None: ...
+
+
 class SubmissionLookup(Protocol):
     async def find_pipeline_by_idempotency_key(
         self,
@@ -140,7 +144,9 @@ class SubmissionLookup(Protocol):
     ) -> PipelineRunResponse | None: ...
 
 
-class CoreStore(CreditStore, WorkflowStore, ApprovalStore, SubmissionLookup, Protocol):
+class CoreStore(
+    CreditStore, WorkflowStore, ApprovalStore, CaseDeletionStore, SubmissionLookup, Protocol
+):
     async def consume_access_request_quota(
         self, *, network_key: str, hourly_limit: int
     ) -> int | None: ...

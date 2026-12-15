@@ -3,15 +3,16 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from repody_common.ids import new_id
-from repody_core.domain.errors import CommitUnconfirmedError
+from repody_common.storage_keys import case_file_prefixes
+from repody_core.domain.errors import CommitUnconfirmedError, NotFoundError
 from repody_core.domain.submission import SubmissionIdentity
-from repody_core.infra.models import ApprovalTask, Artifact, Case
+from repody_core.infra.models import ApprovalTask, Artifact, Case, DeletedCase, PipelineRun
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import (
@@ -124,6 +125,108 @@ class CasesRepo:
             stmt = stmt.where(Case.account_id == account)
         case = await self._session.scalar(stmt)
         return CaseResponse.model_validate(case) if case else None
+
+    async def delete_case(self, case_id: str, *, account: str | None, actor_sub: str) -> None:
+        """Delete a case with everything recorded on it. The audit trail and the credit ledger stay;
+        ``deleted_cases`` holds what the worker still has to stop and remove."""
+        # Runs before the case: the order every status write locks them in.
+        runs = (
+            await self._session.execute(
+                select(PipelineRun.hatchet_run_id, PipelineRun.pending_cancellations)
+                .where(PipelineRun.case_id == case_id)
+                .where(PipelineRun.account_id == account if account is not None else true())
+                .where(
+                    or_(
+                        PipelineRun.finished_at.is_(None),
+                        PipelineRun.pending_cancellations.is_not(None),
+                    )
+                )
+                .order_by(PipelineRun.id)
+                .with_for_update()
+            )
+        ).all()
+        stmt = (
+            select(Case)
+            .options(selectinload(Case.artifacts))
+            .where(Case.id == case_id)
+            .with_for_update(of=Case)
+            .execution_options(populate_existing=True)
+        )
+        if account is not None:
+            stmt = stmt.where(Case.account_id == account)
+        case = await self._session.scalar(stmt)
+        if case is None:
+            raise NotFoundError(f"Case {case_id} was not found.")
+        sources = [a for a in case.artifacts if a.kind == "source_document"]
+        prefixes = case_file_prefixes(case_id, [a.id for a in sources])
+        self._session.add(
+            DeletedCase(
+                case_id=case_id,
+                account_id=case.account_id,
+                file_prefixes=prefixes,
+                # What a module stored before its files were grouped by document.
+                other_files=[
+                    {"bucket": a.bucket, "key": a.storage_key}
+                    for a in case.artifacts
+                    if a.source_artifact_id and not a.storage_key.startswith(tuple(prefixes))
+                ],
+                hatchet_run_ids=sorted(
+                    {key for run_id, late in runs for key in (run_id, *(late or [])) if key}
+                ),
+                deleted_at=datetime.now(UTC),
+            )
+        )
+        account_id, documents = case.account_id, [a.sha256 for a in sources]
+        await self._session.execute(delete(Case).where(Case.id == case_id))
+        await self._audit.append(
+            actor_sub=actor_sub,
+            account_id=account_id,
+            module="core",
+            action="case.deleted",
+            resource_id=case_id,
+            detail={"document_sha256": documents},
+        )
+        await self._session.commit()
+
+    async def claim_deleted_cases(self, limit: int) -> list[DeletedCase]:
+        """The deleted cases to clean up, the longest waiting first."""
+        rows = (
+            await self._session.scalars(
+                select(DeletedCase)
+                .order_by(DeletedCase.last_attempt_at.asc().nulls_first(), DeletedCase.deleted_at)
+                .limit(limit)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+        for row in rows:
+            row.last_attempt_at = datetime.now(UTC)
+        await self._session.commit()
+        return list(rows)
+
+    async def record_runs_stopped(self, case_id: str) -> None:
+        """Note when the last run of a deleted case was first seen to be over."""
+        await self._session.execute(
+            update(DeletedCase)
+            .where(DeletedCase.case_id == case_id, DeletedCase.runs_stopped_at.is_(None))
+            .values(runs_stopped_at=datetime.now(UTC))
+        )
+        await self._session.commit()
+
+    async def finish_deleted_case(self, case_id: str, *, files: int) -> None:
+        """Record that the files are gone, and forget the case."""
+        row = await self._session.get(DeletedCase, case_id, with_for_update=True)
+        if row is None:
+            return
+        await self._audit.append(
+            actor_sub="system",
+            account_id=row.account_id,
+            module="core",
+            action="case.files_deleted",
+            resource_id=case_id,
+            detail={"file_count": files},
+        )
+        await self._session.delete(row)
+        await self._session.commit()
 
     async def get_artifact(
         self,

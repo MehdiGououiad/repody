@@ -54,7 +54,7 @@ async def test_large_evidence_is_content_addressed_only_for_capable_callers(
     assert ref is not None
     assert not compact.findings
     assert compact.risk_score == inline.risk_score
-    data = storage.objects[ref.storage_key(payload.account_id)]
+    data = storage.objects[ref.storage_key(payload.source.artifact_id)]
     assert hashlib.sha256(data).hexdigest() == ref.sha256
     assert FraudEvidence.model_validate_json(data).findings == [finding]
     assert ref.storage_key("other") not in storage.objects
@@ -139,11 +139,14 @@ async def test_changed_render_preserves_both_versions_of_the_same_page(
         assert ref.sha256 == hashlib.sha256(data).hexdigest()
 
 
-async def test_another_account_gets_isolated_preview_storage_keys(
+async def test_previews_are_stored_under_the_document_they_show(
     service: FraudService, storage: InMemoryStorage
 ) -> None:
     data = text_pdf()
-    mine = await service.inspect(_input(storage, data, account_id="acct-1"))
-    theirs = await service.inspect(_input(storage, data, account_id="acct-2"))
-    assert mine.previews[0].storage_key != theirs.previews[0].storage_key
-    assert mine.previews[0].artifact_id != theirs.previews[0].artifact_id
+    first, second = _input(storage, data), _input(storage, data)
+    second.source = second.source.model_copy(update={"artifact_id": "art-other"})
+    mine, other = await service.inspect(first), await service.inspect(second)
+    for payload, output in ((first, mine), (second, other)):
+        [preview] = output.previews
+        assert preview.storage_key.startswith(f"fraud/{payload.source.artifact_id}/")
+    assert mine.previews[0].artifact_id != other.previews[0].artifact_id

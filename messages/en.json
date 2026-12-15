@@ -1033,6 +1033,12 @@
     "cancelRun": "Cancel run",
     "cancellingRun": "Cancelling…",
     "pipelineCancelled": "Pipeline run cancelled.",
+    "deleteCase": "Delete case",
+    "deletingCase": "Deleting…",
+    "deleteTitle": "Delete {name}?",
+    "deleteHint": "The documents, the values read from them and the reviews are deleted for good. The audit trail keeps who deleted the case and when.",
+    "deleteHintRunning": "The run in progress is stopped. The documents, the values read from them and the reviews are deleted for good. The audit trail keeps who deleted the case and when.",
+    "caseDeleted": "Case deleted. Its files are removed within a few minutes.",
     "stageKinds": {
       "fraud_pre_check": "Fraud pre-check",
       "fraud_post_verify": "Fraud verification",

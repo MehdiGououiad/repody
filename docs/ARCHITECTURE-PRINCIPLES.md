@@ -135,9 +135,9 @@ tenant has a retention period after which a case's files and extracted values ar
 can be deleted on request; deletions are audited. A decision with effect on a person keeps a human
 review path (the Four-Eyes gate).
 
-- Check: to define (a retention test, a deletion endpoint test).
-- Today: **not met**. Core prunes decided access requests; cases, their files in S3 and their
-  results are kept with no limit, and there is no way to delete a case.
+- Check: `services/core/tests/test_case_deletion.py`; a retention test is still to define.
+- Today: **partly**. An administrator can delete a case with its files and results, and the deletion
+  is audited ([ADR 015](./adr/015-personal-data-retention.md)). Nothing is deleted after a period yet.
 
 **A16 A security baseline we can name.** The platform targets
 [OWASP ASVS 5.0](https://owasp.org/www-project-application-security-verification-standard/)

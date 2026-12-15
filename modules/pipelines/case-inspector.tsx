@@ -10,13 +10,16 @@ import {
   Paperclip,
   RefreshCw,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { use, useEffect, useState } from "react";
 import { AccessProvider, useCan } from "@/components/auth/access-context";
 import { Crumb, Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/overlays";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ResizableGroup, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -45,6 +48,7 @@ import {
   verifyAuditChain,
 } from "@/lib/api/generated/core/audit/audit";
 import {
+  deleteCase,
   getGetCaseQueryKey,
   getGetCaseQueryOptions,
   getListCasesQueryKey,
@@ -393,7 +397,9 @@ export function CaseInspector({
   oidcEnabled: boolean;
 }) {
   const t = useTranslations("cases");
+  const tCommon = useTranslations("common");
   const errorMessage = useErrorMessage();
+  const router = useRouter();
   const locale = useLocale();
   const queryClient = useQueryClient();
   const isDesktop = useMediaQuery("(min-width: 1024px)");
@@ -408,6 +414,8 @@ export function CaseInspector({
   const canOpenCheckpoint = Boolean(access.subject) && access.permissions.includes("approval:make");
   const canCancelPipeline = Boolean(access.subject) && access.permissions.includes("case:write");
   const canVerifyChain = useCan("audit:verify");
+  const canDelete = useCan("case:delete");
+  const [deleting, setDeleting] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [chainStatus, setChainStatus] = useState<AuditChainVerification | null>(null);
   const [selectedOverrideField, setSelectedOverrideField] = useState<{
@@ -565,6 +573,29 @@ export function CaseInspector({
     } finally {
       setCancelling(false);
     }
+  }
+
+  async function handleDelete() {
+    const confirmed = await confirmAction({
+      title: t("deleteTitle", { name: caseDisplayTitle }),
+      description: t(waitingForPipeline ? "deleteHintRunning" : "deleteHint"),
+      confirmLabel: t("deleteCase"),
+      cancelLabel: tCommon("cancel"),
+      danger: true,
+    });
+    if (!confirmed) return;
+    setDeleting(true);
+    try {
+      await deleteCase(initialCase.id);
+    } catch (err) {
+      toast.error(errorMessage(err, t("actionFailed")));
+      setDeleting(false);
+      return;
+    }
+    toast.success(t("caseDeleted"));
+    void queryClient.invalidateQueries({ queryKey: getListCasesQueryKey() });
+    void queryClient.invalidateQueries({ queryKey: getGetPlatformSummaryQueryKey() });
+    router.replace("/cases");
   }
 
   async function handleVerifyChain() {
@@ -868,6 +899,17 @@ export function CaseInspector({
       }
       actions={
         <>
+          {canDelete ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={deleting}
+              onClick={() => void handleDelete()}
+            >
+              <Trash2 className="size-3.5 text-fail-ink" aria-hidden />
+              <span>{deleting ? t("deletingCase") : t("deleteCase")}</span>
+            </Button>
+          ) : null}
           {canVerifyChain ? (
             <Button
               variant="secondary"

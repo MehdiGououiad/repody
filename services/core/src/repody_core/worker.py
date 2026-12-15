@@ -48,6 +48,7 @@ from repody_core.app.pipelines import (
 from repody_core.app.ports import EventPublisher, PipelineDispatcher, StageInvoker
 from repody_core.domain.errors import ConflictError, CoreError, NotFoundError
 from repody_core.infra import db
+from repody_core.infra.models import DeletedCase
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
     HatchetEventPublisher,
@@ -477,6 +478,59 @@ async def _reconcile_run(check: RunCheck) -> None:
         )
 
 
+# A task that was told to stop may still store a file it had already made.
+_FILES_SETTLE = timedelta(minutes=2)
+# A run the engine cannot find or stop for this long does not hold back the deletion of the files.
+_STOP_RUNS_LIMIT = timedelta(hours=1)
+
+
+async def clean_deleted_cases(_input: None, _ctx: Context) -> None:
+    """Stop the runs of deleted cases, then remove their files."""
+    async with db.system_session() as session:
+        claimed = await SqlCoreStore(session).cases.claim_deleted_cases(limit=10)
+    for case in claimed:
+        try:
+            await _clean_deleted_case(case)
+        except Exception as exc:  # noqa: BLE001 - the next minute retries; one case never blocks another
+            log.warning("deleted_case_pending", case_id=case.case_id, reason=type(exc).__name__)
+
+
+async def _clean_deleted_case(case: DeletedCase) -> None:
+    """One step a minute: stop the runs, let their last writes land, delete the files."""
+    now = datetime.now(UTC)
+    stopped = all([await _stop_run(run_id) for run_id in case.hatchet_run_ids])
+    if not stopped and now - case.deleted_at < _STOP_RUNS_LIMIT:
+        return
+    if case.runs_stopped_at is None:
+        async with db.system_session() as session:
+            await SqlCoreStore(session).cases.record_runs_stopped(case.case_id)
+        return
+    if now - case.runs_stopped_at < _FILES_SETTLE:
+        return
+    storage = get_case_storage()
+    files = sum([await storage.delete_prefix(prefix) for prefix in case.file_prefixes])
+    for item in case.other_files:
+        await storage.delete(str(item["key"]), bucket=item["bucket"])
+        files += 1
+    async with db.system_session() as session:
+        await SqlCoreStore(session).cases.finish_deleted_case(case.case_id, files=files)
+    log.info("deleted_case_cleaned", case_id=case.case_id, files=files, runs_stopped=stopped)
+
+
+async def _stop_run(run_id: str) -> bool:
+    """Cancel a run and the runs it started; True once it is over."""
+    runs = hatchet().runs
+    try:
+        async with asyncio.timeout(5):
+            if await runs.aio_get_status(run_id) in ("FAILED", "CANCELLED", "COMPLETED"):
+                await cancel_started_runs(runs, run_id)
+                return True
+            await runs.aio_cancel(run_id)
+    except Exception as exc:  # noqa: BLE001 - retried every minute, up to _STOP_RUNS_LIMIT
+        log.warning("deleted_case_run_pending", hatchet_run_id=run_id, reason=type(exc).__name__)
+    return False
+
+
 async def prune_access_requests(_input: None, _ctx: Context) -> None:
     async with db.system_session() as session:
         await SqlCoreStore(session).prune_access_requests(
@@ -516,6 +570,13 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         concurrency=_single_run("core-pipeline-reconciliation"),
         desired_worker_labels=_CORE_POOL,
     )(reconcile_runs)
+    clean = client.task(
+        name="core.clean_deleted_cases",
+        on_crons=["* * * * *"],
+        execution_timeout=timedelta(minutes=5),
+        concurrency=_single_run("core-clean-deleted-cases"),
+        desired_worker_labels=_CORE_POOL,
+    )(clean_deleted_cases)
     prune = client.task(
         name="core.prune_access_requests",
         on_crons=["13 3 * * *"],
@@ -763,6 +824,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
         finalize_idp,
         upkeep,
         reconcile,
+        clean,
         prune,
         anchor,
     ]

@@ -383,7 +383,88 @@ export function useGetCase<TData = Awaited<ReturnType<typeof getCase>>, TError =
 
 
 
-export const getDownloadCaseArtifactUrl = (caseId: string,
+export const getDeleteCaseUrl = (caseId: string,) => {
+
+
+
+
+  return `/v1/cases/${encodeURIComponent(String(caseId))}`
+}
+
+/**
+ * Delete a case, its documents and everything read from them. This cannot be undone.
+ *
+ * A run still in progress is stopped. The files are removed in the background within minutes;
+ * the audit trail keeps who deleted the case, when, and the documents' hashes.
+ * @summary Delete Case
+ */
+export const deleteCase = async (caseId: string, options?: Parameters<typeof coreFetch>[1]): Promise<void> => {
+
+  return coreFetch<void>(getDeleteCaseUrl(caseId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteCaseMutationKey = () => ['deleteCase'] as const;
+
+export const getDeleteCaseMutationOptions = <TError = ErrorType<HTTPValidationError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCase>>, TError,DeleteCaseMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteCase>>, TError,DeleteCaseMutationVariables, TContext> => {
+
+const mutationKey = getDeleteCaseMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteCase>>, DeleteCaseMutationVariables> = (props) => {
+          const {caseId} = props ?? {};
+
+          return  deleteCase(caseId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteCaseMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCase>>>
+
+    export type DeleteCaseMutationError = ErrorType<HTTPValidationError>
+    export type DeleteCaseMutationVariables = {caseId: string}
+
+    /**
+ * Delete a case, its documents and everything read from them. This cannot be undone.
+ *
+ * A run still in progress is stopped. The files are removed in the background within minutes;
+ * the audit trail keeps who deleted the case, when, and the documents' hashes.
+ * @summary Delete Case
+ */
+export const useDeleteCase = <TError = ErrorType<HTTPValidationError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCase>>, TError,DeleteCaseMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteCase>>,
+        TError,
+        DeleteCaseMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteCaseMutationOptions(options), queryClient);
+    }
+    export const getDownloadCaseArtifactUrl = (caseId: string,
     artifactId: string,) => {
 
 
