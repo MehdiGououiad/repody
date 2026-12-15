@@ -14,8 +14,9 @@ import type { DateShiftInput } from './dateShiftInput';
 import type { FieldRef } from './fieldRef';
 import type { LiteralValue } from './literalValue';
 import type { RoundInput } from './roundInput';
+import type { Today } from './today';
 
 export interface AbsInput {
   kind: 'abs';
-  value: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput;
+  value: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput | Today;
 }

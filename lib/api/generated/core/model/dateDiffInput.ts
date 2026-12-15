@@ -15,6 +15,7 @@ import type { DateShiftInput } from './dateShiftInput';
 import type { FieldRef } from './fieldRef';
 import type { LiteralValue } from './literalValue';
 import type { RoundInput } from './roundInput';
+import type { Today } from './today';
 
 /**
  * Whole ``unit``s from ``start`` to ``end`` (negative when ``end`` is earlier).
@@ -22,6 +23,6 @@ import type { RoundInput } from './roundInput';
 export interface DateDiffInput {
   kind: 'date_diff';
   unit?: DateDiffInputUnit;
-  start: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput;
-  end: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput;
+  start: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput | Today;
+  end: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput | Today;
 }

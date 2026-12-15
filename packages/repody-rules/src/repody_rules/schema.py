@@ -32,6 +32,7 @@ from repody_rules.model import (
     Rule,
     SchemaField,
     TextEquals,
+    Today,
     Value,
     Within,
 )
@@ -185,6 +186,8 @@ def static_type(node: Value, scope: Scope, depth: int = 0) -> str | None:
         case Column(column=name):
             found = scope.column(name)
             return found[1] if found else None
+        case Today():
+            return "date"
         case DateShift(value=inner):
             return static_type(inner, scope, depth + 1) or "date"
         case LiteralValue():
@@ -219,5 +222,5 @@ def field_names(node: Value | Predicate | None, depth: int = 0) -> Iterator[str]
         ):
             yield from field_names(a, depth + 1)
             yield from field_names(b, depth + 1)
-        case _:  # a literal, a column or nothing: no field
+        case _:  # a literal, today, a column or nothing: no field
             return

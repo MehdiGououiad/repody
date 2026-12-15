@@ -16,6 +16,7 @@ import type { FieldRef } from './fieldRef';
 import type { LiteralValue } from './literalValue';
 import type { RoundInput } from './roundInput';
 import type { TextEqualsInputNormaliser } from './textEqualsInputNormaliser';
+import type { Today } from './today';
 
 /**
  * Both sides are the same once normalised (``scheme`` names the python-stdnum module of
@@ -25,8 +26,8 @@ export interface TextEqualsInput {
   kind: 'text_equals';
   /** @maxLength 64 */
   id?: string;
-  left: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput;
-  right: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput;
+  left: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput | Today;
+  right: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput | Today;
   normaliser?: TextEqualsInputNormaliser;
   /** @maxLength 200 */
   scheme?: string;

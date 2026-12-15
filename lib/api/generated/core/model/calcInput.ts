@@ -15,6 +15,7 @@ import type { DateShiftInput } from './dateShiftInput';
 import type { FieldRef } from './fieldRef';
 import type { LiteralValue } from './literalValue';
 import type { RoundInput } from './roundInput';
+import type { Today } from './today';
 
 /**
  * ``args[0] op args[1] op …`` from left to right.
@@ -26,5 +27,5 @@ export interface CalcInput {
      * @minItems 2
      * @maxItems 20
      */
-  args: (FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput)[];
+  args: (FieldRef | LiteralValue | Arithmetic | Aggregate | CalcInput | AbsInput | RoundInput | AggInput | Column | DateDiffInput | DateShiftInput | Today)[];
 }

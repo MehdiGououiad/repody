@@ -14,8 +14,9 @@ import type { DateShiftOutput } from './dateShiftOutput';
 import type { FieldRef } from './fieldRef';
 import type { LiteralValue } from './literalValue';
 import type { RoundOutput } from './roundOutput';
+import type { Today } from './today';
 
 export interface AbsOutput {
   kind: 'abs';
-  value: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcOutput | AbsOutput | RoundOutput | AggOutput | Column | DateDiffOutput | DateShiftOutput;
+  value: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcOutput | AbsOutput | RoundOutput | AggOutput | Column | DateDiffOutput | DateShiftOutput | Today;
 }

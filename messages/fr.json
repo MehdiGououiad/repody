@@ -432,8 +432,10 @@
             "field": "Champ",
             "value": "Valeur",
             "arithmetic": "Calcul",
-            "aggregate": "Tableau"
-          }
+            "aggregate": "Tableau",
+            "today": "Aujourd’hui"
+          },
+          "todayHint": "le jour de réception du dossier"
         },
         "removeTitle": "Supprimer {name} ?",
         "removeRule": "Supprimer la règle",

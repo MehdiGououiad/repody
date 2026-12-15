@@ -1,6 +1,7 @@
 """Core evaluates the case's stored IDP reports with the shared rule engine."""
 
 import hashlib
+from datetime import UTC, datetime
 from typing import Literal
 
 import pytest
@@ -16,6 +17,8 @@ from repody_core.app.ports import CaseArtifactStorage
 from repody_core.domain.errors import CoreError
 from repody_core.schemas.pipelines import IdpDocumentsStage
 from repody_rules import RULES_ENGINE_VERSION, Document
+
+RECEIVED_AT = datetime(2026, 3, 30, tzinfo=UTC)
 
 
 def stage_with_rule(*, action: str = "reject", field: str = "Total") -> IdpDocumentsStage:
@@ -95,6 +98,7 @@ async def test_document_rule_report_preserves_result_and_disposition(
         [Document(id="source", document_type="Invoice", data=verified.fields)],
         core_storage,
         case_id="case",
+        received_at=RECEIVED_AT,
         unconfirmed=[("Invoice", key) for key in verified.unconfirmed],
     )
     assert (actual, counts) == (outcome, {rule_status: 1})
@@ -159,6 +163,11 @@ async def test_only_a_doubtful_value_the_rule_reads_holds_back_a_rejection(
         Document(id=name, document_type=name, data=data) for name in ("Invoice", "Receipt")
     ]
     actual, _, _ = await evaluate_document_rules(
-        stage, documents, core_storage, case_id="case", unconfirmed=unconfirmed
+        stage,
+        documents,
+        core_storage,
+        case_id="case",
+        received_at=RECEIVED_AT,
+        unconfirmed=unconfirmed,
     )
     assert actual == outcome

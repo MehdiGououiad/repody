@@ -15,10 +15,11 @@ import type { DateShiftOutput } from './dateShiftOutput';
 import type { FieldRef } from './fieldRef';
 import type { LiteralValue } from './literalValue';
 import type { RoundOutputMode } from './roundOutputMode';
+import type { Today } from './today';
 
 export interface RoundOutput {
   kind: 'round';
-  value: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcOutput | AbsOutput | RoundOutput | AggOutput | Column | DateDiffOutput | DateShiftOutput;
+  value: FieldRef | LiteralValue | Arithmetic | Aggregate | CalcOutput | AbsOutput | RoundOutput | AggOutput | Column | DateDiffOutput | DateShiftOutput | Today;
   /**
      * @minimum 0
      * @maximum 10

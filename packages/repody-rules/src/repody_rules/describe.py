@@ -28,6 +28,7 @@ from repody_rules.model import (
     Round,
     Rule,
     TextEquals,
+    Today,
     Tolerance,
     Value,
     Within,
@@ -101,6 +102,8 @@ def _value(node: Value, nested: bool, depth: int = 0) -> str:
         case DateShift():
             text = _shift(node, depth)
             return f"({text})" if nested else text
+        case Today():
+            return "today"
 
 
 def _predicate(node: Predicate, depth: int = 0) -> str:

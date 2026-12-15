@@ -4,6 +4,7 @@ RFC 9457 errors, per-account audit chains, and non-durable IDP stage finalizatio
 import asyncio
 import hashlib
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -304,10 +305,16 @@ async def idp_payload(core_storage: Any, monkeypatch: pytest.MonkeyPatch) -> Fin
     )
 
 
-@pytest.mark.usefixtures("db_session")
 async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
-    core_storage: Any, idp_payload: FinalizeIdpStageInput
+    core_store: SqlCoreStore,
+    core_storage: Any,
+    idp_payload: FinalizeIdpStageInput,
 ) -> None:
+    await core_store.create_case(
+        case_id=idp_payload.case_id,
+        actor_sub="maker",
+        request=CreateCaseRequest(account_id=idp_payload.account_id),
+    )
     await core_storage.put("idp/report.json", b"{}", "application/json")
     with pytest.raises(NonRetryableError, match="does not match"):
         await finalize_idp_stage_task(idp_payload, TASK_CONTEXT)
@@ -336,7 +343,9 @@ async def test_idp_redelivery_returns_committed_fields_and_debit(
             stages=[payload.stage],
         ),
     )
-    record, _ = await build_idp_stage_record(payload, storage=core_storage)
+    record, _ = await build_idp_stage_record(
+        payload, storage=core_storage, received_at=datetime.now(UTC)
+    )
     first = await finalize_idp_stage_task(payload, TASK_CONTEXT)
     assert first.status == "passed"
     assert first.extracted_data == {"invoice_1": {"total": 42}}

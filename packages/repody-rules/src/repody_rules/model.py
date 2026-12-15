@@ -169,9 +169,16 @@ class DateShift(Model):
     years: int = 0
 
 
+class Today(Model):
+    """The day the documents were received, in the definition's time zone. The caller gives it, so
+    checking a case again later returns the same result."""
+
+    kind: Literal["today"]
+
+
 Value = Annotated[
     FieldRef | LiteralValue | Arithmetic | Aggregate | Calc | Abs | Round | Agg | Column
-    | DateDiff | DateShift,
+    | DateDiff | DateShift | Today,
     Field(discriminator="kind"),
 ]  # fmt: skip
 

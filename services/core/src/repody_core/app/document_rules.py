@@ -4,6 +4,7 @@ import hashlib
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -148,10 +149,11 @@ async def evaluate_document_rules(
     storage: CaseArtifactStorage,
     *,
     case_id: str,
+    received_at: datetime,
     unconfirmed: Iterable[tuple[str, str]] = (),
 ) -> tuple[Literal["passed", "failed", "warning"], dict[str, int], ArtifactRef]:
     definition = _definition(stage)
-    results = evaluate(definition, documents)
+    results = evaluate(definition, documents, received_at=received_at)
     encoded = RuleReport(results=results).model_dump_json().encode()
     digest = hashlib.sha256(encoded).hexdigest()
     artifact_id = hashlib.sha256(f"{case_id}:{digest}".encode()).hexdigest()

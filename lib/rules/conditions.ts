@@ -5,10 +5,13 @@ import type {
   FieldRef,
   LiteralValue,
   RuleCondition,
+  Today,
 } from "@/lib/types";
 
 export const fieldRef = (field = ""): FieldRef => ({ kind: "field", field });
 export const literal = (value = ""): LiteralValue => ({ kind: "literal", value });
+/** The day the case was received. */
+export const today = (): Today => ({ kind: "today" });
 
 export function arithmetic(left = ""): Arithmetic {
   return { kind: "arithmetic", op: "+", left: fieldRef(left), right: fieldRef() };
@@ -51,6 +54,7 @@ export function isComplete(condition: RuleCondition): boolean {
   const right = condition.right;
   const rightDone =
     !right ||
+    right.kind === "today" ||
     (right.kind === "literal" ? Boolean(right.value.trim()) : Boolean(right.field.trim()));
   return leftDone && rightDone;
 }
@@ -63,6 +67,7 @@ export function hasCompleteConditions(conditions: readonly RuleCondition[]): boo
 export function isTouched(condition: RuleCondition): boolean {
   return (
     conditionFields(condition).length > 0 ||
+    condition.right?.kind === "today" ||
     (condition.right?.kind === "literal" && Boolean(condition.right.value.trim()))
   );
 }

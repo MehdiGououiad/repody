@@ -340,12 +340,18 @@ async def finalize_idp_stage_task(
         _fail_fast_on_permanent_errors(),
     ):
         async with db.account_session(input.account_id) as session:
-            existing = await SqlCoreStore(session).pipelines.get_idp_handoff(input)
-        if existing is not None:
-            return existing
+            store = SqlCoreStore(session)
+            existing = await store.pipelines.get_idp_handoff(input)
+            if existing is not None:
+                return existing
+            case = await store.get_case(input.case_id, account=input.account_id)
+        if case is None:
+            raise NotFoundError("Case not found.")
         # Release the read transaction before accessing storage. Two simultaneous
         # attempts may both compute, so return the winner under the pipeline lock.
-        record, summary = await build_idp_stage_record(input, storage=get_case_storage())
+        record, summary = await build_idp_stage_record(
+            input, storage=get_case_storage(), received_at=case.created_at
+        )
         async with db.account_session(record.account_id) as session:
             return await SqlCoreStore(session).pipelines.record_idp_stage(record, summary)
 

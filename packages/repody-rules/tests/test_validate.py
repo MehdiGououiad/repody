@@ -44,6 +44,11 @@ def plus(a: str, b: str) -> dict[str, Any]:
             cond(field("name"), ">", lit("A")),
             "> compares numbers or dates; the left side is verbatim-string.",
         ),
+        (cond(field("due"), ">=", {"kind": "today"}), None),
+        (
+            cond(field("ttc"), ">=", {"kind": "today"}),
+            "Cannot compare number with date using >=.",
+        ),
         (cond(field("ttc"), "==", lit("six")), "'six' is not a number value."),
         (cond(field("due"), ">", lit("banana")), "'banana' is not a date value."),
         (

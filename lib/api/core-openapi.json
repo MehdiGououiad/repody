@@ -3271,6 +3271,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Value",
@@ -3287,7 +3290,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           }
@@ -3340,6 +3344,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Value",
@@ -3356,7 +3363,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           }
@@ -4868,6 +4876,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DateShift-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/Today"
                 }
               ],
               "discriminator": {
@@ -4883,7 +4894,8 @@
                   "date_shift": "#/components/schemas/DateShift-Input",
                   "field": "#/components/schemas/FieldRef",
                   "literal": "#/components/schemas/LiteralValue",
-                  "round": "#/components/schemas/Round-Input"
+                  "round": "#/components/schemas/Round-Input",
+                  "today": "#/components/schemas/Today"
                 }
               }
             },
@@ -4954,6 +4966,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DateShift-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/Today"
                 }
               ],
               "discriminator": {
@@ -4969,7 +4984,8 @@
                   "date_shift": "#/components/schemas/DateShift-Output",
                   "field": "#/components/schemas/FieldRef",
                   "literal": "#/components/schemas/LiteralValue",
-                  "round": "#/components/schemas/Round-Output"
+                  "round": "#/components/schemas/Round-Output",
+                  "today": "#/components/schemas/Today"
                 }
               }
             },
@@ -5399,6 +5415,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Left",
@@ -5415,7 +5434,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -5472,6 +5492,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DateShift-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Today"
                   }
                 ],
                 "discriminator": {
@@ -5487,7 +5510,8 @@
                     "date_shift": "#/components/schemas/DateShift-Input",
                     "field": "#/components/schemas/FieldRef",
                     "literal": "#/components/schemas/LiteralValue",
-                    "round": "#/components/schemas/Round-Input"
+                    "round": "#/components/schemas/Round-Input",
+                    "today": "#/components/schemas/Today"
                   }
                 }
               },
@@ -5554,6 +5578,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Left",
@@ -5570,7 +5597,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -5627,6 +5655,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DateShift-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Today"
                   }
                 ],
                 "discriminator": {
@@ -5642,7 +5673,8 @@
                     "date_shift": "#/components/schemas/DateShift-Output",
                     "field": "#/components/schemas/FieldRef",
                     "literal": "#/components/schemas/LiteralValue",
-                    "round": "#/components/schemas/Round-Output"
+                    "round": "#/components/schemas/Round-Output",
+                    "today": "#/components/schemas/Today"
                   }
                 }
               },
@@ -5917,6 +5949,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Start",
@@ -5933,7 +5968,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -5971,6 +6007,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "End",
@@ -5987,7 +6026,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           }
@@ -6052,6 +6092,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Start",
@@ -6068,7 +6111,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -6106,6 +6150,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "End",
@@ -6122,7 +6169,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           }
@@ -6177,6 +6225,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Value",
@@ -6193,7 +6244,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -6261,6 +6313,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Value",
@@ -6277,7 +6332,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -8491,6 +8547,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Value",
@@ -8507,7 +8566,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -8581,6 +8641,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Value",
@@ -8597,7 +8660,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -9388,6 +9452,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Left",
@@ -9404,7 +9471,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -9442,6 +9510,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Right",
@@ -9458,7 +9529,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -9540,6 +9612,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Left",
@@ -9556,7 +9631,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -9594,6 +9670,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Right",
@@ -9610,7 +9689,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -9644,6 +9724,21 @@
         ],
         "title": "TextEquals",
         "description": "Both sides are the same once normalised (``scheme`` names the python-stdnum module of\nthe ``id`` normaliser, e.g. ``fr.siren``)."
+      },
+      "Today": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "today",
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "Today",
+        "description": "The day the documents were received, in the definition's time zone. The caller gives it, so\nchecking a case again later returns the same result."
       },
       "Tolerance-Input": {
         "properties": {
@@ -9862,6 +9957,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Left",
@@ -9878,7 +9976,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -9916,6 +10015,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Input"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Right",
@@ -9932,7 +10034,8 @@
                 "date_shift": "#/components/schemas/DateShift-Input",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Input"
+                "round": "#/components/schemas/Round-Input",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -10009,6 +10112,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Left",
@@ -10025,7 +10131,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           },
@@ -10063,6 +10170,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateShift-Output"
+              },
+              {
+                "$ref": "#/components/schemas/Today"
               }
             ],
             "title": "Right",
@@ -10079,7 +10189,8 @@
                 "date_shift": "#/components/schemas/DateShift-Output",
                 "field": "#/components/schemas/FieldRef",
                 "literal": "#/components/schemas/LiteralValue",
-                "round": "#/components/schemas/Round-Output"
+                "round": "#/components/schemas/Round-Output",
+                "today": "#/components/schemas/Today"
               }
             }
           },

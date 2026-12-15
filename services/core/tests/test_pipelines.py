@@ -264,7 +264,9 @@ async def _run_stages(
 
     async def finalize_idp_stage(payload: FinalizeIdpStageInput) -> FinalizeIdpStageOutput:
         assert storage is not None
-        record, summary = await build_idp_stage_record(payload, storage=storage)
+        record, summary = await build_idp_stage_record(
+            payload, storage=storage, received_at=datetime.now(UTC)
+        )
         saved.append(record)
         return summary
 
