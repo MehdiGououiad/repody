@@ -15,6 +15,7 @@ fictional; no real layout or logo is copied. Types:
 - `ma-invoice`: French and Arabic on one page, ICE / IF / RC / Patente, TVA 20 %, amounts in
   Western or Eastern Arabic digits.
 - `ma-statement`: Arabic headers and labels, Western and Eastern Arabic digits mixed.
+- `fr-long-statement`, `ma-long-statement`: the same with 500-900 rows, over 13-25 pages.
 
 Writes `<out>/html/<id>.html` and `<out>/truth/<id>.json` (`workflow` and `expected`, in the
 manifest format of build_idp.py).
@@ -27,7 +28,7 @@ import html
 import json
 import random
 import string
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -282,7 +283,9 @@ def fr_payslip(rng: random.Random, index: int) -> Doc:
     return Doc(f"gen-fr-payslip-{index:03d}", "payslip", "fr", body, expected)
 
 
-def statement(rng: random.Random, index: int, moroccan: bool) -> Doc:
+def statement(
+    rng: random.Random, index: int, moroccan: bool, rows_between: tuple[int, int] = (60, 300)
+) -> Doc:
     eastern = moroccan and rng.random() < 0.5
     first, last = rng.choice(MA_NAMES) if moroccan else (rng.choice(FR_FIRST), rng.choice(FR_NAMES))
     holder = f"{first} {last}"
@@ -292,7 +295,7 @@ def statement(rng: random.Random, index: int, moroccan: bool) -> Doc:
     opening = money(Decimal(rng.uniform(-800, 25000)))
     balance, credits, debits, rows, transactions = opening, Decimal(0), Decimal(0), [], []
     day = start
-    for _ in range(rng.randint(60, 300)):
+    for _ in range(rng.randint(*rows_between)):
         day = min(end, day + timedelta(days=rng.choice([0, 0, 1, 2])))
         is_credit = rng.random() < 0.22
         amount = money(Decimal(rng.uniform(200, 4000) if is_credit else rng.uniform(3, 900)))
@@ -312,9 +315,10 @@ def statement(rng: random.Random, index: int, moroccan: bool) -> Doc:
         )
         transactions.append(
             {
-                "date": day.isoformat(),
-                "debit": None if is_credit else str(amount),
-                "credit": str(amount) if is_credit else None,
+                "date": [day.isoformat()],
+                "label": [label],
+                "debit": [] if is_credit else [str(amount)],
+                "credit": [str(amount)] if is_credit else [],
             }
         )
     fmt = (lambda v: ma_amount(v, eastern)) if moroccan else (lambda v: fr_amount(v, ""))
@@ -338,11 +342,18 @@ IBAN : {iban_spaced(iban)}<br>Du {fr_date(start)} au {fr_date(end)}</div><p>Anci
         "period_start": [start.isoformat()], "period_end": [end.isoformat()],
         "opening_balance": [str(opening)], "closing_balance": [str(balance)],
         "total_debits": [str(debits)], "total_credits": [str(credits)],
+        "transactions": transactions,
     }  # fmt: skip
     kind = "ma-statement" if moroccan else "fr-statement"
     return Doc(
         f"gen-{kind}-{index:03d}", "bank_statement", "ar" if moroccan else "fr", body, expected
     )
+
+
+def long_statement(rng: random.Random, index: int, moroccan: bool) -> Doc:
+    """More rows than one model answer can hold."""
+    doc = statement(rng, index, moroccan, rows_between=(500, 900))
+    return replace(doc, id=doc.id.replace("statement", "long-statement"))
 
 
 def ma_invoice(rng: random.Random, index: int) -> Doc:
@@ -402,6 +413,8 @@ KINDS = {
     "fr-statement": lambda rng, i: statement(rng, i, moroccan=False),
     "ma-invoice": ma_invoice,
     "ma-statement": lambda rng, i: statement(rng, i, moroccan=True),
+    "fr-long-statement": lambda rng, i: long_statement(rng, i, moroccan=False),
+    "ma-long-statement": lambda rng, i: long_statement(rng, i, moroccan=True),
 }
 
 

@@ -1,5 +1,5 @@
 {
-  "name": "Test plan: bank statement",
+  "name": "Test plan: bank statement with transactions",
   "definition": {
     "documents": [
       {
@@ -60,6 +60,38 @@
             "name": "total_credits",
             "templateType": "number",
             "description": "Sum of all credits in the period"
+          },
+          {
+            "id": "f-transactions",
+            "name": "transactions",
+            "templateType": "object-array",
+            "description": "Every transaction line, in the printed order",
+            "children": [
+              {
+                "id": "f-t-date",
+                "name": "date",
+                "templateType": "date",
+                "description": "The transaction's date"
+              },
+              {
+                "id": "f-t-label",
+                "name": "label",
+                "templateType": "verbatim-string",
+                "description": "The transaction's description"
+              },
+              {
+                "id": "f-t-debit",
+                "name": "debit",
+                "templateType": "number",
+                "description": "Amount taken out (débit, مدين), else null"
+              },
+              {
+                "id": "f-t-credit",
+                "name": "credit",
+                "templateType": "number",
+                "description": "Amount paid in (crédit, دائن), else null"
+              }
+            ]
           }
         ]
       }

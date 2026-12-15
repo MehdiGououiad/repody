@@ -4,7 +4,8 @@
 Each document is uploaded as a case and extracted by a pipeline with the frozen workflow its sample
 names (benchmarks/idp/workflows/), exactly as a client's would be. Every labelled field is scored:
 
-- correct / wrong / missing (nothing read) / invented is not possible here (only labelled fields);
+- correct / wrong / missing (nothing read) / invented (a value where the document prints none, or a
+  row it does not have). Rows are paired in the printed order, so one lost row counts as one;
 - flagged: the value was not found in the printed text, so a reviewer sees it;
 - a **silent error** is a wrong value that was not flagged, and it is worst when the run passed
   with no review at all.
@@ -51,8 +52,10 @@ NUMBER_FIELDS = {
     "closing_balance",
     "total_debits",
     "total_credits",
+    "debit",
+    "credit",
 }
-DATE_FIELDS = {"issue_date", "due_date", "period_start", "period_end"}
+DATE_FIELDS = {"date", "issue_date", "due_date", "period_start", "period_end"}
 ID_FIELDS = {"invoice_number", "seller_tax_id", "seller_iban", "iban", "employee_id", "currency"}
 
 
@@ -161,51 +164,93 @@ def unconfirmed(report: dict[str, Any]) -> list[str]:
     return sorted(key for key, check in checks.items() if check["status"] != "confirmed")
 
 
+def _right_cells(column_values: dict[str, list[Any]], row: Any) -> int:
+    """How many cells of ``row`` are right, an empty one included."""
+    if not isinstance(row, dict):
+        return 0
+    return sum(
+        matches(column, row.get(column), accepted)
+        if accepted
+        else row.get(column) in (None, "", [])
+        for column, accepted in column_values.items()
+    )
+
+
+def pair_rows(
+    want: list[dict[str, list[Any]]], got: list[Any]
+) -> list[tuple[int | None, int | None]]:
+    """Pair printed and returned rows in order, for the most right cells (global alignment)."""
+    start = 0
+    while start < min(len(want), len(got)) and _right_cells(want[start], got[start]) == len(
+        want[start]
+    ):
+        start += 1
+    rest_want, rest_got = want[start:], got[start:]
+    width, height = len(rest_got) + 1, len(rest_want) + 1
+    best = [[0] * width for _ in range(height)]
+    cells = [[_right_cells(w, g) for g in rest_got] for w in rest_want]
+    for i in range(height - 2, -1, -1):
+        for j in range(width - 2, -1, -1):
+            best[i][j] = max(cells[i][j] + best[i + 1][j + 1], best[i + 1][j], best[i][j + 1])
+    pairs: list[tuple[int | None, int | None]] = [(n, n) for n in range(start)]
+    i = j = 0
+    while i < height - 1 and j < width - 1:
+        if best[i][j] == cells[i][j] + best[i + 1][j + 1]:
+            pairs.append((start + i, start + j))
+            i, j = i + 1, j + 1
+        elif best[i][j] == best[i + 1][j]:
+            pairs.append((start + i, None))
+            i += 1
+        else:
+            pairs.append((None, start + j))
+            j += 1
+    pairs += [(start + n, None) for n in range(i, height - 1)]
+    pairs += [(None, start + n) for n in range(j, width - 1)]
+    return pairs
+
+
 def score(expected: dict[str, Any], fields: dict[str, Any], flagged: set[str]) -> list[dict]:
-    """One row per labelled field (per cell for `line_items`)."""
+    """One row per labelled field, per cell for a table such as `line_items`."""
     rows: list[dict[str, Any]] = []
 
     def one(key: str, accepted: list[Any], got: Any, check_key: str) -> None:
-        outcome = (
-            "missing"
-            if got in (None, "", [])
-            else ("correct" if matches(key, got, accepted) else "wrong")
-        )
+        empty = got in (None, "", [])
+        if not accepted:
+            if empty:
+                return
+            outcome = "invented"
+        else:
+            outcome = "missing" if empty else "correct" if matches(key, got, accepted) else "wrong"
         rows.append(
             {
                 "field": key,
                 "outcome": outcome,
                 "flagged": check_key in flagged,
                 "got": got,
-                "expected": accepted[0],
+                "expected": accepted[0] if accepted else None,
             }
         )
 
     for key, want in expected.items():
-        if key == "line_items":
-            value = fields.get(key)
-            got_rows: list[Any] = value if isinstance(value, list) else []
-            for index, want_row in enumerate(want):
-                got_row = got_rows[index] if index < len(got_rows) else {}
-                got_row = got_row if isinstance(got_row, dict) else {}
-                for column, accepted in want_row.items():
-                    if accepted:
-                        one(
-                            f"{key}.{column}",
-                            accepted,
-                            got_row.get(column),
-                            f"{key}[{index}].{column}",
-                        )
-            rows.extend(
-                {
-                    "field": f"{key}.extra_row",
-                    "outcome": "invented",
-                    "flagged": any(name.startswith(f"{key}[{index}].") for name in flagged),
-                }
-                for index in range(len(want), len(got_rows))
-            )
-        else:
+        if not (want and isinstance(want[0], dict)):
             one(key, want, fields.get(key), key)
+            continue
+        value = fields.get(key)
+        got_rows: list[Any] = value if isinstance(value, list) else []
+        for wanted, returned in pair_rows(want, got_rows):
+            if wanted is None:
+                rows.append(
+                    {
+                        "field": f"{key}.extra_row",
+                        "outcome": "invented",
+                        "flagged": any(name.startswith(f"{key}[{returned}].") for name in flagged),
+                    }
+                )
+                continue
+            row = got_rows[returned] if returned is not None else None
+            row = row if isinstance(row, dict) else {}
+            for column, accepted in want[wanted].items():
+                one(f"{key}.{column}", accepted, row.get(column), f"{key}[{returned}].{column}")
     return rows
 
 
@@ -344,14 +389,14 @@ def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "correct": share(lambda r: r["outcome"] == "correct"),
         "wrong": share(lambda r: r["outcome"] == "wrong"),
         "missing": share(lambda r: r["outcome"] == "missing"),
-        "invented_rows": share(lambda r: r["outcome"] == "invented"),
+        "invented": share(lambda r: r["outcome"] == "invented"),
         "wrong_flagged": share(lambda r: r["outcome"] == "wrong" and r["flagged"]),
-        "silent_errors": share(lambda r: r["outcome"] in ("wrong", "missing") and not r["flagged"]),
+        "silent_errors": share(lambda r: r["outcome"] != "correct" and not r["flagged"]),
         "silent_errors_in_passed_runs": sum(
             1
             for s in passed
             for r in s.get("scores", [])
-            if r["outcome"] in ("wrong", "missing") and not r["flagged"]
+            if r["outcome"] != "correct" and not r["flagged"]
         ),
         "right_values_flagged": share(lambda r: r["outcome"] == "correct" and r["flagged"]),
         # documents whose printed figures do not add up, and whether a rule caught them

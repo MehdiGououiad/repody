@@ -72,12 +72,16 @@ def test_payslip_net_adds_up() -> None:
         assert x["period_start"][0] < x["period_end"][0]
 
 
-@pytest.mark.parametrize("kind", ["fr-statement", "ma-statement"])
+@pytest.mark.parametrize("kind", [kind for kind in KINDS if kind.endswith("statement")])
 def test_statement_balances_carry(kind: str) -> None:
     for doc in docs(kind):
         x = doc.expected
         closing = first(x["opening_balance"]) + first(x["total_credits"]) - first(x["total_debits"])
         assert closing == first(x["closing_balance"])
+        for column, total in (("debit", "total_debits"), ("credit", "total_credits")):
+            assert sum(first(row[column]) for row in x["transactions"] if row[column]) == first(
+                x[total]
+            )
         assert iban_ok(x["iban"][0])
 
 
