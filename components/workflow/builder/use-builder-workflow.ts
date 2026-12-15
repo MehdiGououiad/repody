@@ -14,7 +14,7 @@ import {
   publishWorkflow,
 } from "@/lib/api/generated/core/workflows/workflows";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
-import { errorMessage } from "@/lib/query/get-query-client";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 import { hasCompleteConditions } from "@/lib/rules/conditions";
 import type { DocumentDef, Workflow, WorkflowRule } from "@/lib/types";
 
@@ -65,6 +65,7 @@ function saveStateOf(state: {
 export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "edit") {
   const t = useTranslations("workflows.builder");
   const tCommon = useTranslations("common");
+  const errorMessage = useErrorMessage();
   const canEdit = useCan("case:write");
   const router = useRouter();
   const queryClient = useQueryClient();

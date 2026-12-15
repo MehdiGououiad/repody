@@ -73,12 +73,14 @@ async def publish_workflow(
 ) -> WorkflowVersionResponse:
     draft = await store.get_workflow(workflow_id, account=account)
     if draft.revision != expected_revision:
-        raise ConflictError("The draft changed. Reload before publishing.")
+        raise ConflictError("The draft changed. Reload before publishing.", code="draft_changed")
     if not draft.definition.documents or any(
         not d.wants_extraction for d in draft.definition.documents
     ):
         raise CoreError(
-            422, "Include at least one document, with fields or Markdown in every template."
+            422,
+            "Include at least one document, with fields or Markdown in every template.",
+            code="workflow_incomplete",
         )
     _validate_draft(draft.definition)
     return await store.publish_workflow(
@@ -92,7 +94,9 @@ def assigned_workflow_templates(
     templates = {document.id: document for document in definition.documents}
     if set(templates) != set(template_ids):
         raise CoreError(
-            422, "Assign at least one source to each template in the published workflow."
+            422,
+            "Assign at least one source to each template in the published workflow.",
+            code="template_without_file",
         )
     return templates
 

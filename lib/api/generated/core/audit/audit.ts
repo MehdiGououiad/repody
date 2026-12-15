@@ -22,8 +22,8 @@ import type {
 import type {
   AuditChainVerificationResponse,
   AuditEventResponse,
-  HTTPValidationError,
-  ListAuditEventsParams
+  ListAuditEventsParams,
+  ProblemDetails
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
@@ -90,7 +90,7 @@ export const getListAuditEventsQueryKey = (params?: ListAuditEventsParams,) => {
     }
 
 
-export const getListAuditEventsQueryOptions = <TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<HTTPValidationError>>(params?: ListAuditEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAuditEvents>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getListAuditEventsQueryOptions = <TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<ProblemDetails>>(params?: ListAuditEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAuditEvents>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -109,14 +109,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListAuditEventsQueryResult = NonNullable<Awaited<ReturnType<typeof listAuditEvents>>>
-export type ListAuditEventsQueryError = ErrorType<HTTPValidationError>
+export type ListAuditEventsQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * List hash-chained regulatory audit events visible to the caller.
  * @summary List Audit Events
  */
-export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<HTTPValidationError>>(
+export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<ProblemDetails>>(
  params: undefined |  ListAuditEventsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAuditEvents>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listAuditEvents>>,
@@ -130,7 +130,7 @@ export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEv
  * List hash-chained regulatory audit events visible to the caller.
  * @summary List Audit Events
  */
-export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<HTTPValidationError>>(
+export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<ProblemDetails>>(
  params?: ListAuditEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAuditEvents>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listAuditEvents>>,
@@ -144,7 +144,7 @@ export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEv
  * List hash-chained regulatory audit events visible to the caller.
  * @summary List Audit Events
  */
-export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<HTTPValidationError>>(
+export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<ProblemDetails>>(
  params?: ListAuditEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAuditEvents>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -152,7 +152,7 @@ export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEv
  * List hash-chained regulatory audit events visible to the caller.
  * @summary List Audit Events
  */
-export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<HTTPValidationError>>(
+export function useListAuditEvents<TData = Awaited<ReturnType<typeof listAuditEvents>>, TError = ErrorType<ProblemDetails>>(
  params?: ListAuditEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAuditEvents>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -203,7 +203,7 @@ export const getVerifyAuditChainQueryKey = () => {
     }
 
 
-export const getVerifyAuditChainQueryOptions = <TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<HTTPValidationError>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verifyAuditChain>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getVerifyAuditChainQueryOptions = <TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<ProblemDetails>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verifyAuditChain>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -222,14 +222,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type VerifyAuditChainQueryResult = NonNullable<Awaited<ReturnType<typeof verifyAuditChain>>>
-export type VerifyAuditChainQueryError = ErrorType<HTTPValidationError>
+export type VerifyAuditChainQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * Verify SHA-256 hash-chain integrity across all stored audit events.
  * @summary Verify Audit Chain
  */
-export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<HTTPValidationError>>(
+export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<ProblemDetails>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof verifyAuditChain>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof verifyAuditChain>>,
@@ -243,7 +243,7 @@ export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAudi
  * Verify SHA-256 hash-chain integrity across all stored audit events.
  * @summary Verify Audit Chain
  */
-export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<HTTPValidationError>>(
+export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<ProblemDetails>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verifyAuditChain>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof verifyAuditChain>>,
@@ -257,7 +257,7 @@ export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAudi
  * Verify SHA-256 hash-chain integrity across all stored audit events.
  * @summary Verify Audit Chain
  */
-export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<HTTPValidationError>>(
+export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<ProblemDetails>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verifyAuditChain>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -265,7 +265,7 @@ export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAudi
  * Verify SHA-256 hash-chain integrity across all stored audit events.
  * @summary Verify Audit Chain
  */
-export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<HTTPValidationError>>(
+export function useVerifyAuditChain<TData = Awaited<ReturnType<typeof verifyAuditChain>>, TError = ErrorType<ProblemDetails>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verifyAuditChain>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {

@@ -230,9 +230,12 @@ async def submit_checker_decision(
     """Record the Checker's independent decision and resume Hatchet if waiting."""
     task, case = await _load(store, approval_id, account_id)
     if task.status != "waiting_checker" or task.maker_sub is None:
-        raise ConflictError("Approval is not ready for Checker review.")
+        raise ConflictError("Approval is not ready for Checker review.", code="approval_not_ready")
     if request.expected_updated_at is not None and request.expected_updated_at != task.updated_at:
-        raise ConflictError("Approval changed during review. Reload it before trying again.")
+        raise ConflictError(
+            "Approval changed during review. Reload it before trying again.",
+            code="approval_changed",
+        )
     if checker_sub == task.maker_sub:
         raise FourEyesViolationError()
 

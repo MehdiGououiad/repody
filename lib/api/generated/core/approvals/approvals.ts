@@ -28,9 +28,9 @@ import type {
   ApprovalTaskResponse,
   CheckerDecisionRequest,
   CreateApprovalRequest,
-  HTTPValidationError,
   ListApprovalsParams,
-  MakerSubmitRequest
+  MakerSubmitRequest,
+  ProblemDetails
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
@@ -117,7 +117,7 @@ export const getListApprovalsQueryKey = (params?: ListApprovalsParams,) => {
     }
 
 
-export const getListApprovalsQueryOptions = <TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<HTTPValidationError>>(params?: ListApprovalsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listApprovals>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getListApprovalsQueryOptions = <TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<ProblemDetails>>(params?: ListApprovalsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listApprovals>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -136,14 +136,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListApprovalsQueryResult = NonNullable<Awaited<ReturnType<typeof listApprovals>>>
-export type ListApprovalsQueryError = ErrorType<HTTPValidationError>
+export type ListApprovalsQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * List Four-Eyes approval tasks scoped to the caller's account ordered newest first.
  * @summary List Approvals
  */
-export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<HTTPValidationError>>(
+export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<ProblemDetails>>(
  params: undefined |  ListApprovalsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listApprovals>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listApprovals>>,
@@ -157,7 +157,7 @@ export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals
  * List Four-Eyes approval tasks scoped to the caller's account ordered newest first.
  * @summary List Approvals
  */
-export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<HTTPValidationError>>(
+export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<ProblemDetails>>(
  params?: ListApprovalsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listApprovals>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listApprovals>>,
@@ -171,7 +171,7 @@ export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals
  * List Four-Eyes approval tasks scoped to the caller's account ordered newest first.
  * @summary List Approvals
  */
-export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<HTTPValidationError>>(
+export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<ProblemDetails>>(
  params?: ListApprovalsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listApprovals>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -179,7 +179,7 @@ export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals
  * List Four-Eyes approval tasks scoped to the caller's account ordered newest first.
  * @summary List Approvals
  */
-export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<HTTPValidationError>>(
+export function useListApprovals<TData = Awaited<ReturnType<typeof listApprovals>>, TError = ErrorType<ProblemDetails>>(
  params?: ListApprovalsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listApprovals>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -225,7 +225,7 @@ export const createApproval = async (createApprovalRequest: CreateApprovalReques
 
 export const getCreateApprovalMutationKey = () => ['createApproval'] as const;
 
-export const getCreateApprovalMutationOptions = <TError = ErrorType<HTTPValidationError>,
+export const getCreateApprovalMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createApproval>>, TError,CreateApprovalMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createApproval>>, TError,CreateApprovalMutationVariables, TContext> => {
 
@@ -254,14 +254,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateApprovalMutationResult = NonNullable<Awaited<ReturnType<typeof createApproval>>>
     export type CreateApprovalMutationBody = CreateApprovalRequest
-    export type CreateApprovalMutationError = ErrorType<HTTPValidationError>
+    export type CreateApprovalMutationError = ErrorType<ProblemDetails>
     export type CreateApprovalMutationVariables = {data: CreateApprovalRequest}
 
     /**
  * Open a Four-Eyes approval checkpoint for a case.
  * @summary Create Approval
  */
-export const useCreateApproval = <TError = ErrorType<HTTPValidationError>,
+export const useCreateApproval = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createApproval>>, TError,CreateApprovalMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createApproval>>,
@@ -305,7 +305,7 @@ export const getGetApprovalQueryKey = (approvalId: string,) => {
     }
 
 
-export const getGetApprovalQueryOptions = <TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<HTTPValidationError>>(approvalId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApproval>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetApprovalQueryOptions = <TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<ProblemDetails>>(approvalId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApproval>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -324,14 +324,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetApprovalQueryResult = NonNullable<Awaited<ReturnType<typeof getApproval>>>
-export type GetApprovalQueryError = ErrorType<HTTPValidationError>
+export type GetApprovalQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * Read a Four-Eyes approval task and its audited field overrides.
  * @summary Get Approval
  */
-export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<ProblemDetails>>(
  approvalId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApproval>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getApproval>>,
@@ -345,7 +345,7 @@ export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, 
  * Read a Four-Eyes approval task and its audited field overrides.
  * @summary Get Approval
  */
-export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<ProblemDetails>>(
  approvalId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApproval>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getApproval>>,
@@ -359,7 +359,7 @@ export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, 
  * Read a Four-Eyes approval task and its audited field overrides.
  * @summary Get Approval
  */
-export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<ProblemDetails>>(
  approvalId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApproval>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -367,7 +367,7 @@ export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, 
  * Read a Four-Eyes approval task and its audited field overrides.
  * @summary Get Approval
  */
-export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetApproval<TData = Awaited<ReturnType<typeof getApproval>>, TError = ErrorType<ProblemDetails>>(
  approvalId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApproval>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -414,7 +414,7 @@ export const submitMakerReview = async (approvalId: string,
 
 export const getSubmitMakerReviewMutationKey = () => ['submitMakerReview'] as const;
 
-export const getSubmitMakerReviewMutationOptions = <TError = ErrorType<HTTPValidationError>,
+export const getSubmitMakerReviewMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitMakerReview>>, TError,SubmitMakerReviewMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof submitMakerReview>>, TError,SubmitMakerReviewMutationVariables, TContext> => {
 
@@ -443,14 +443,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SubmitMakerReviewMutationResult = NonNullable<Awaited<ReturnType<typeof submitMakerReview>>>
     export type SubmitMakerReviewMutationBody = MakerSubmitRequest
-    export type SubmitMakerReviewMutationError = ErrorType<HTTPValidationError>
+    export type SubmitMakerReviewMutationError = ErrorType<ProblemDetails>
     export type SubmitMakerReviewMutationVariables = {approvalId: string;data: MakerSubmitRequest}
 
     /**
  * Record Maker review and optional field overrides, advancing to Checker.
  * @summary Submit Maker Review
  */
-export const useSubmitMakerReview = <TError = ErrorType<HTTPValidationError>,
+export const useSubmitMakerReview = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitMakerReview>>, TError,SubmitMakerReviewMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof submitMakerReview>>,
@@ -490,7 +490,7 @@ export const submitCheckerDecision = async (approvalId: string,
 
 export const getSubmitCheckerDecisionMutationKey = () => ['submitCheckerDecision'] as const;
 
-export const getSubmitCheckerDecisionMutationOptions = <TError = ErrorType<HTTPValidationError>,
+export const getSubmitCheckerDecisionMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitCheckerDecision>>, TError,SubmitCheckerDecisionMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof submitCheckerDecision>>, TError,SubmitCheckerDecisionMutationVariables, TContext> => {
 
@@ -519,14 +519,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SubmitCheckerDecisionMutationResult = NonNullable<Awaited<ReturnType<typeof submitCheckerDecision>>>
     export type SubmitCheckerDecisionMutationBody = CheckerDecisionRequest
-    export type SubmitCheckerDecisionMutationError = ErrorType<HTTPValidationError>
+    export type SubmitCheckerDecisionMutationError = ErrorType<ProblemDetails>
     export type SubmitCheckerDecisionMutationVariables = {approvalId: string;data: CheckerDecisionRequest}
 
     /**
  * Record independent Checker decision and notify Hatchet.
  * @summary Submit Checker Decision
  */
-export const useSubmitCheckerDecision = <TError = ErrorType<HTTPValidationError>,
+export const useSubmitCheckerDecision = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitCheckerDecision>>, TError,SubmitCheckerDecisionMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof submitCheckerDecision>>,

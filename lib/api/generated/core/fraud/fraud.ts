@@ -28,8 +28,8 @@ import type {
   FraudAnalysisDetail,
   FraudAnalysisListResponse,
   FraudScanJobResponse,
-  HTTPValidationError,
-  ListFraudAnalysesParams
+  ListFraudAnalysesParams,
+  ProblemDetails
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
@@ -109,7 +109,7 @@ return formData;
 
 export const getSubmitFraudScanMutationKey = () => ['submitFraudScan'] as const;
 
-export const getSubmitFraudScanMutationOptions = <TError = ErrorType<void>,
+export const getSubmitFraudScanMutationOptions = <TError = ErrorType<void | ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitFraudScan>>, TError,SubmitFraudScanMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof submitFraudScan>>, TError,SubmitFraudScanMutationVariables, TContext> => {
 
@@ -138,14 +138,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SubmitFraudScanMutationResult = NonNullable<Awaited<ReturnType<typeof submitFraudScan>>>
     export type SubmitFraudScanMutationBody = BodySubmitFraudScan | undefined
-    export type SubmitFraudScanMutationError = ErrorType<void>
+    export type SubmitFraudScanMutationError = ErrorType<void | ProblemDetails>
     export type SubmitFraudScanMutationVariables = {data?: BodySubmitFraudScan}
 
     /**
  * Scan uploaded documents or reuse source documents already attached to a case.
  * @summary Submit Fraud Scan
  */
-export const useSubmitFraudScan = <TError = ErrorType<void>,
+export const useSubmitFraudScan = <TError = ErrorType<void | ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitFraudScan>>, TError,SubmitFraudScanMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof submitFraudScan>>,
@@ -189,7 +189,7 @@ export const getGetFraudScanJobQueryKey = (jobId: string,) => {
     }
 
 
-export const getGetFraudScanJobQueryOptions = <TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<HTTPValidationError>>(jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudScanJob>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetFraudScanJobQueryOptions = <TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<ProblemDetails>>(jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudScanJob>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -208,14 +208,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetFraudScanJobQueryResult = NonNullable<Awaited<ReturnType<typeof getFraudScanJob>>>
-export type GetFraudScanJobQueryError = ErrorType<HTTPValidationError>
+export type GetFraudScanJobQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * Read the status of a Fraud Shield scan job.
  * @summary Get Fraud Scan Job
  */
-export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<ProblemDetails>>(
  jobId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudScanJob>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFraudScanJob>>,
@@ -229,7 +229,7 @@ export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudSca
  * Read the status of a Fraud Shield scan job.
  * @summary Get Fraud Scan Job
  */
-export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<ProblemDetails>>(
  jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudScanJob>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFraudScanJob>>,
@@ -243,7 +243,7 @@ export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudSca
  * Read the status of a Fraud Shield scan job.
  * @summary Get Fraud Scan Job
  */
-export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<ProblemDetails>>(
  jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudScanJob>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -251,7 +251,7 @@ export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudSca
  * Read the status of a Fraud Shield scan job.
  * @summary Get Fraud Scan Job
  */
-export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetFraudScanJob<TData = Awaited<ReturnType<typeof getFraudScanJob>>, TError = ErrorType<ProblemDetails>>(
  jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudScanJob>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -309,7 +309,7 @@ export const getListFraudAnalysesQueryKey = (params?: ListFraudAnalysesParams,) 
     }
 
 
-export const getListFraudAnalysesQueryOptions = <TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<HTTPValidationError>>(params?: ListFraudAnalysesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFraudAnalyses>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getListFraudAnalysesQueryOptions = <TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<ProblemDetails>>(params?: ListFraudAnalysesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFraudAnalyses>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -328,14 +328,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListFraudAnalysesQueryResult = NonNullable<Awaited<ReturnType<typeof listFraudAnalyses>>>
-export type ListFraudAnalysesQueryError = ErrorType<HTTPValidationError>
+export type ListFraudAnalysesQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * List Fraud Shield reports stored in Core with severity and Four-Eyes facets.
  * @summary List Fraud Analyses
  */
-export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<HTTPValidationError>>(
+export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<ProblemDetails>>(
  params: undefined |  ListFraudAnalysesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFraudAnalyses>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFraudAnalyses>>,
@@ -349,7 +349,7 @@ export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraud
  * List Fraud Shield reports stored in Core with severity and Four-Eyes facets.
  * @summary List Fraud Analyses
  */
-export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<HTTPValidationError>>(
+export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<ProblemDetails>>(
  params?: ListFraudAnalysesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFraudAnalyses>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFraudAnalyses>>,
@@ -363,7 +363,7 @@ export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraud
  * List Fraud Shield reports stored in Core with severity and Four-Eyes facets.
  * @summary List Fraud Analyses
  */
-export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<HTTPValidationError>>(
+export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<ProblemDetails>>(
  params?: ListFraudAnalysesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFraudAnalyses>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -371,7 +371,7 @@ export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraud
  * List Fraud Shield reports stored in Core with severity and Four-Eyes facets.
  * @summary List Fraud Analyses
  */
-export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<HTTPValidationError>>(
+export function useListFraudAnalyses<TData = Awaited<ReturnType<typeof listFraudAnalyses>>, TError = ErrorType<ProblemDetails>>(
  params?: ListFraudAnalysesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFraudAnalyses>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -422,7 +422,7 @@ export const getGetFraudAnalysisQueryKey = (analysisId: string,) => {
     }
 
 
-export const getGetFraudAnalysisQueryOptions = <TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<HTTPValidationError>>(analysisId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudAnalysis>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetFraudAnalysisQueryOptions = <TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<ProblemDetails>>(analysisId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudAnalysis>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -441,14 +441,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetFraudAnalysisQueryResult = NonNullable<Awaited<ReturnType<typeof getFraudAnalysis>>>
-export type GetFraudAnalysisQueryError = ErrorType<HTTPValidationError>
+export type GetFraudAnalysisQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * Fetch a full explainable Fraud Shield report by analysis ID or pipeline ID.
  * @summary Get Fraud Analysis
  */
-export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<ProblemDetails>>(
  analysisId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudAnalysis>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFraudAnalysis>>,
@@ -462,7 +462,7 @@ export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAn
  * Fetch a full explainable Fraud Shield report by analysis ID or pipeline ID.
  * @summary Get Fraud Analysis
  */
-export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<ProblemDetails>>(
  analysisId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudAnalysis>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFraudAnalysis>>,
@@ -476,7 +476,7 @@ export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAn
  * Fetch a full explainable Fraud Shield report by analysis ID or pipeline ID.
  * @summary Get Fraud Analysis
  */
-export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<ProblemDetails>>(
  analysisId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudAnalysis>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -484,7 +484,7 @@ export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAn
  * Fetch a full explainable Fraud Shield report by analysis ID or pipeline ID.
  * @summary Get Fraud Analysis
  */
-export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetFraudAnalysis<TData = Awaited<ReturnType<typeof getFraudAnalysis>>, TError = ErrorType<ProblemDetails>>(
  analysisId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFraudAnalysis>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -538,7 +538,7 @@ export const getDownloadFraudArtifactQueryKey = (analysisId: string,
     }
 
 
-export const getDownloadFraudArtifactQueryOptions = <TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(analysisId: string,
+export const getDownloadFraudArtifactQueryOptions = <TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<void | ProblemDetails>>(analysisId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
@@ -558,14 +558,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type DownloadFraudArtifactQueryResult = NonNullable<Awaited<ReturnType<typeof downloadFraudArtifact>>>
-export type DownloadFraudArtifactQueryError = ErrorType<HTTPValidationError | void>
+export type DownloadFraudArtifactQueryError = ErrorType<void | ProblemDetails>
 
 
 /**
  * Download a forensic heatmap, revision diff, or page preview artifact.
  * @summary Download Fraud Artifact
  */
-export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
+export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<void | ProblemDetails>>(
  analysisId: string,
     artifactId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -580,7 +580,7 @@ export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downl
  * Download a forensic heatmap, revision diff, or page preview artifact.
  * @summary Download Fraud Artifact
  */
-export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
+export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<void | ProblemDetails>>(
  analysisId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -595,7 +595,7 @@ export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downl
  * Download a forensic heatmap, revision diff, or page preview artifact.
  * @summary Download Fraud Artifact
  */
-export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
+export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<void | ProblemDetails>>(
  analysisId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
@@ -604,7 +604,7 @@ export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downl
  * Download a forensic heatmap, revision diff, or page preview artifact.
  * @summary Download Fraud Artifact
  */
-export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<HTTPValidationError | void>>(
+export function useDownloadFraudArtifact<TData = Awaited<ReturnType<typeof downloadFraudArtifact>>, TError = ErrorType<void | ProblemDetails>>(
  analysisId: string,
     artifactId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadFraudArtifact>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient

@@ -28,7 +28,7 @@ import type {
   CreditGrantRequest,
   CreditUsage,
   GetCreditUsageParams,
-  HTTPValidationError
+  ProblemDetails
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
@@ -115,7 +115,7 @@ export const getGetCreditUsageQueryKey = (params?: GetCreditUsageParams,) => {
     }
 
 
-export const getGetCreditUsageQueryOptions = <TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<HTTPValidationError>>(params?: GetCreditUsageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCreditUsage>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+export const getGetCreditUsageQueryOptions = <TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<ProblemDetails>>(params?: GetCreditUsageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCreditUsage>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -134,14 +134,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetCreditUsageQueryResult = NonNullable<Awaited<ReturnType<typeof getCreditUsage>>>
-export type GetCreditUsageQueryError = ErrorType<HTTPValidationError>
+export type GetCreditUsageQueryError = ErrorType<ProblemDetails>
 
 
 /**
  * List account balances and the extraction pages charged by Core.
  * @summary Get Credit Usage
  */
-export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<ProblemDetails>>(
  params: undefined |  GetCreditUsageParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCreditUsage>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCreditUsage>>,
@@ -155,7 +155,7 @@ export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsa
  * List account balances and the extraction pages charged by Core.
  * @summary Get Credit Usage
  */
-export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<ProblemDetails>>(
  params?: GetCreditUsageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCreditUsage>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCreditUsage>>,
@@ -169,7 +169,7 @@ export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsa
  * List account balances and the extraction pages charged by Core.
  * @summary Get Credit Usage
  */
-export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<ProblemDetails>>(
  params?: GetCreditUsageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCreditUsage>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -177,7 +177,7 @@ export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsa
  * List account balances and the extraction pages charged by Core.
  * @summary Get Credit Usage
  */
-export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<HTTPValidationError>>(
+export function useGetCreditUsage<TData = Awaited<ReturnType<typeof getCreditUsage>>, TError = ErrorType<ProblemDetails>>(
  params?: GetCreditUsageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCreditUsage>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -223,7 +223,7 @@ export const grantCredits = async (creditGrantRequest: CreditGrantRequest, optio
 
 export const getGrantCreditsMutationKey = () => ['grantCredits'] as const;
 
-export const getGrantCreditsMutationOptions = <TError = ErrorType<void | HTTPValidationError>,
+export const getGrantCreditsMutationOptions = <TError = ErrorType<void | ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof grantCredits>>, TError,GrantCreditsMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof grantCredits>>, TError,GrantCreditsMutationVariables, TContext> => {
 
@@ -252,14 +252,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type GrantCreditsMutationResult = NonNullable<Awaited<ReturnType<typeof grantCredits>>>
     export type GrantCreditsMutationBody = CreditGrantRequest
-    export type GrantCreditsMutationError = ErrorType<void | HTTPValidationError>
+    export type GrantCreditsMutationError = ErrorType<void | ProblemDetails>
     export type GrantCreditsMutationVariables = {data: CreditGrantRequest}
 
     /**
  * Grant credits and return the original receipt on a matching retry.
  * @summary Grant Credits
  */
-export const useGrantCredits = <TError = ErrorType<void | HTTPValidationError>,
+export const useGrantCredits = <TError = ErrorType<void | ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof grantCredits>>, TError,GrantCreditsMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof grantCredits>>,

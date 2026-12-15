@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ADMIN_QUERY, coreAdmin } from "@/lib/api/core-admin";
 import type { AuditEventResponse } from "@/lib/api/generated/core/model";
-import { errorMessage } from "@/lib/query/get-query-client";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
 const EVENT_LABELS = {
   "tenant.provisioned": "client_created",
@@ -27,6 +27,7 @@ const EVENT_LABELS = {
 
 export function AdminArea() {
   const t = useTranslations("admin");
+  const errorMessage = useErrorMessage();
   const tenants = useInfiniteQuery({
     queryKey: [ADMIN_QUERY, "tenants"],
     initialPageParam: 0,
@@ -94,6 +95,7 @@ export function AdminArea() {
 
 export function EventsSection({ account }: { account?: string }) {
   const t = useTranslations("admin");
+  const errorMessage = useErrorMessage();
   const events = useQuery({
     queryKey: [ADMIN_QUERY, "events", account],
     queryFn: () => coreAdmin.events(account),

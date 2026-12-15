@@ -142,7 +142,9 @@ class ApprovalsRepo:
     ) -> ApprovalTaskResponse:
         task = await self._lock_approval(approval_id, expected_updated_at)
         if task.status not in ("waiting_maker", "returned_to_maker"):
-            raise ConflictError("Approval is not ready for Maker review.")
+            raise ConflictError(
+                "Approval is not ready for Maker review.", code="approval_not_ready"
+            )
         case = await self._session.get(Case, task.case_id)
         if case is None:
             raise NotFoundError(f"Case {task.case_id} was not found.")
@@ -206,7 +208,9 @@ class ApprovalsRepo:
     ) -> ApprovalTaskResponse:
         task = await self._lock_approval(approval_id, expected_updated_at)
         if task.status != "waiting_checker" or task.maker_sub is None:
-            raise ConflictError("Approval is not ready for Checker review.")
+            raise ConflictError(
+                "Approval is not ready for Checker review.", code="approval_not_ready"
+            )
         if task.maker_sub == checker_sub:
             raise FourEyesViolationError()
         case = await self._session.get(Case, task.case_id)
@@ -255,7 +259,10 @@ class ApprovalsRepo:
         if task is None:
             raise NotFoundError(f"Approval {approval_id} was not found.")
         if task.updated_at != expected_updated_at:
-            raise ConflictError("Approval changed during review. Reload it before trying again.")
+            raise ConflictError(
+                "Approval changed during review. Reload it before trying again.",
+                code="approval_changed",
+            )
         return task
 
     async def pending_decision_events(self, limit: int) -> list[FourEyesApprovalEvent]:

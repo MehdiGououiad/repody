@@ -146,7 +146,7 @@ class WorkflowsRepo:
     ) -> WorkflowResponse:
         row = await self._find_workflow(workflow_id, account=account, lock=True)
         if row.revision != draft.expected_revision:
-            raise ConflictError("The draft changed. Reload before saving.")
+            raise ConflictError("The draft changed. Reload before saving.", code="draft_changed")
         row.name = draft.name
         row.draft = draft.definition.model_dump(mode="json")
         row.revision += 1
@@ -160,7 +160,9 @@ class WorkflowsRepo:
     ) -> WorkflowVersionResponse:
         row = await self._find_workflow(workflow_id, account=account, lock=True)
         if row.revision != expected_revision:
-            raise ConflictError("The draft changed. Reload before publishing.")
+            raise ConflictError(
+                "The draft changed. Reload before publishing.", code="draft_changed"
+            )
         if row.published_version is not None:
             latest = await self._session.get_one(WorkflowVersion, (row.id, row.published_version))
             if latest.source_revision == row.revision:
@@ -194,7 +196,9 @@ class WorkflowsRepo:
         )
         chosen = version if version is not None else row.published_version
         if chosen is None:
-            raise ConflictError("Publish the workflow before using it in a pipeline.")
+            raise ConflictError(
+                "Publish the workflow before using it in a pipeline.", code="workflow_not_published"
+            )
         snapshot = await self._session.get(WorkflowVersion, (row.id, chosen))
         if snapshot is None:
             raise NotFoundError("Workflow version was not found.")

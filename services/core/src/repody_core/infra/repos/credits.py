@@ -36,7 +36,10 @@ class CreditsRepo:
         needed = sum(holds.values())
         if available is None or available < needed:
             raise CoreError(
-                402, f"This pipeline needs {needed} credits. Available: {available or 0}."
+                402,
+                f"This pipeline needs {needed} credits. Available: {available or 0}.",
+                code="not_enough_credits",
+                params={"needed": needed, "available": available or 0},
             )
         self._session.add_all(
             CreditReservation(

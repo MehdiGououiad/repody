@@ -1,5 +1,5 @@
 import { environmentManager, MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
-import { ApiError, apiErrorMessage } from "@/lib/api/api-error";
+import { ApiError } from "@/lib/api/api-error";
 import { reportClientError } from "@/lib/report-error";
 
 /** https://tanstack.com/query/latest/docs/framework/react/guides/advanced-ssr */
@@ -36,10 +36,4 @@ export function getQueryClient(): QueryClient {
   if (environmentManager.isServer()) return makeQueryClient();
   browserQueryClient ??= makeQueryClient();
   return browserQueryClient;
-}
-
-/** The message of an error thrown by an `$api` query or mutation (the API's error body). */
-export function errorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error) return error.message || fallback;
-  return apiErrorMessage(error) || fallback;
 }

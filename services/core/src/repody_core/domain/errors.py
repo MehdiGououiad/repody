@@ -1,15 +1,50 @@
 """Pure domain errors mapped to HTTP Problem Details at the API boundary."""
 
-from typing import Any
+from typing import Any, Literal
+
+# What an app can explain to its user in their own language. Each code has a text in the web
+# app's messages (``errors``); a failure only a developer can act on has no code.
+ErrorCode = Literal[
+    "approval_changed",
+    "approval_not_ready",
+    "case_decided",
+    "commit_unconfirmed",
+    "draft_changed",
+    "file_empty",
+    "file_locked",
+    "file_type",
+    "files_too_large",
+    "fraud_limit",
+    "newer_run",
+    "not_enough_credits",
+    "run_finished",
+    "run_in_progress",
+    "self_review",
+    "template_without_file",
+    "workflow_incomplete",
+    "workflow_not_published",
+]
 
 
 class CoreError(Exception):
-    """Base error with HTTP status code and safe user-facing detail."""
+    """Base error with HTTP status code and safe user-facing detail.
 
-    def __init__(self, status_code: int, detail: str) -> None:
+    ``code`` names the failure for the apps, with the values of its sentence in ``params``.
+    """
+
+    def __init__(
+        self,
+        status_code: int,
+        detail: str,
+        *,
+        code: ErrorCode | None = None,
+        params: dict[str, str | int] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.code: ErrorCode | None = code
+        self.params = params or {}
 
 
 class CommitUnconfirmedError(CoreError):
@@ -19,6 +54,7 @@ class CommitUnconfirmedError(CoreError):
         super().__init__(
             503,
             "Could not confirm the commit. Check the case or retry with the same Idempotency-Key.",
+            code="commit_unconfirmed",
         )
 
 
@@ -27,6 +63,8 @@ class FraudRateLimitError(CoreError):
         super().__init__(
             429,
             f"Hourly fraud scan limit reached for this account. Retry in {retry_after} seconds.",
+            code="fraud_limit",
+            params={"minutes": -(-retry_after // 60)},
         )
         self.retry_after = retry_after
 
@@ -41,8 +79,8 @@ class NotFoundError(CoreError):
 class ConflictError(CoreError):
     """Operation is not valid for the resource's current lifecycle state."""
 
-    def __init__(self, detail: str) -> None:
-        super().__init__(409, detail)
+    def __init__(self, detail: str, *, code: ErrorCode | None = None) -> None:
+        super().__init__(409, detail, code=code)
 
 
 class InvalidInputError(CoreError):
@@ -66,7 +104,7 @@ class FourEyesViolationError(CoreError):
         self,
         detail: str = "Four-eyes violation: the Checker must be a different user than the Maker.",
     ) -> None:
-        super().__init__(403, detail)
+        super().__init__(403, detail, code="self_review")
 
 
 class DuplicatePipelineSubmissionError(Exception):
