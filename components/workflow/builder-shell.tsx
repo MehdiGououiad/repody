@@ -34,13 +34,15 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
     rules,
     setRules,
     canEdit,
-    deployed,
+    canPublish,
     publishedVersion,
+    unpublishedChanges,
     sync,
     saveState,
     sampleFiles,
     setSampleFiles,
     setSampleFile,
+    restore,
     handlePublish,
     handleSaveDraft,
   } = useBuilderWorkflow(workflow, mode);
@@ -91,8 +93,8 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
       />
       <BuilderTopbar
         name={name}
-        deployed={deployed}
         publishedVersion={publishedVersion}
+        unpublishedChanges={unpublishedChanges}
         sync={sync}
         saveState={saveState}
         onNameChange={setName}
@@ -102,7 +104,7 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
             step={step}
             documents={documents}
             rules={rules}
-            deployed={deployed}
+            deployed={publishedVersion !== null}
             onStepChange={setStep}
           />
         }
@@ -147,9 +149,11 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
                       files={sampleFiles}
                       onFilesChange={setSampleFiles}
                       canEdit={canEdit}
-                      deployed={deployed}
+                      canPublish={canPublish}
+                      publishedVersion={publishedVersion}
                       sync={sync}
                       onPublish={() => void handlePublish()}
+                      onRestore={restore}
                     />
                   )}
                 </div>

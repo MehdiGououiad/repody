@@ -7,9 +7,11 @@ import { useId } from "react";
 import { Section } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { IngestionSection } from "@/components/workflow/ingestion-section";
+import { useErrorMessage } from "@/lib/hooks/use-error-message";
 import { hasCompleteConditions } from "@/lib/rules/conditions";
-import type { DocumentDef, WorkflowRule } from "@/lib/types";
+import type { DocumentDef, CoreWorkflow, WorkflowRule } from "@/lib/types";
 import { LaunchRecovery, useLaunchIntent } from "@/modules/pipelines/launch-intent";
+import { VersionHistory } from "./version-history";
 import type { BuilderSync } from "./use-builder-workflow";
 
 type DraftTestProps = {
@@ -34,6 +36,7 @@ function DraftTestSection({
   onFilesChange,
 }: Readonly<DraftTestProps>) {
   const t = useTranslations("workflows.builder.core");
+  const errorMessage = useErrorMessage();
   const intent = useLaunchIntent(workflowId);
   const action = intent.pending ? t("retryPreview") : t("previewAction");
   const helpId = useId();
@@ -110,7 +113,7 @@ function DraftTestSection({
       ) : null}
       {preview.error ? (
         <p role="alert" className="text-sm text-fail-ink">
-          {preview.error.message}
+          {errorMessage(preview.error, t("previewFailed"))}
         </p>
       ) : null}
     </Section>
@@ -120,15 +123,19 @@ function DraftTestSection({
 export function CorePublishStep({
   rules,
   canEdit,
-  deployed,
+  canPublish,
+  publishedVersion,
   sync,
   onPublish,
+  onRestore,
   ...testProps
 }: DraftTestProps & {
   canEdit: boolean;
-  deployed: boolean;
+  canPublish: boolean;
+  publishedVersion: number | null;
   sync: BuilderSync;
   onPublish: () => void;
+  onRestore: (name: string, definition: CoreWorkflow["definition"]) => boolean;
 }) {
   const t = useTranslations("workflows.builder.core");
   const helpId = useId();
@@ -145,24 +152,39 @@ export function CorePublishStep({
       {canEdit ? (
         <DraftTestSection key={testProps.workflowId} {...testProps} rules={rules} />
       ) : null}
-      <Section title={t("publishTitle")} hint={t(deployed ? "publishedHint" : "publishHint")}>
-        {canEdit ? (
-          <>
-            <p id={helpId} className="text-xs text-ink-3">
-              {help}
-            </p>
-            <Button
-              variant="primary"
-              onClick={onPublish}
-              disabled={sync !== "idle" || Boolean(unfinishedRule)}
-              focusableWhenDisabled
-              aria-describedby={helpId}
-            >
-              {sync === "deploying" ? t("publishing") : t("publishAction")}
-            </Button>
-          </>
+      <div className="flex flex-col gap-6">
+        <Section
+          title={t("publishTitle")}
+          hint={t(publishedVersion !== null ? "publishedHint" : "publishHint")}
+        >
+          {canPublish ? (
+            <>
+              <p id={helpId} className="text-xs text-ink-3">
+                {help}
+              </p>
+              <Button
+                variant="primary"
+                onClick={onPublish}
+                disabled={sync !== "idle" || Boolean(unfinishedRule)}
+                focusableWhenDisabled
+                aria-describedby={helpId}
+              >
+                {sync === "deploying" ? t("publishing") : t("publishAction")}
+              </Button>
+            </>
+          ) : (
+            <p className="text-sm text-ink-2">{t("publishNeedsAdmin")}</p>
+          )}
+        </Section>
+        {publishedVersion !== null ? (
+          <VersionHistory
+            workflowId={testProps.workflowId}
+            publishedVersion={publishedVersion}
+            canRestore={canEdit && sync === "idle"}
+            onRestore={onRestore}
+          />
         ) : null}
-      </Section>
+      </div>
     </div>
   );
 }

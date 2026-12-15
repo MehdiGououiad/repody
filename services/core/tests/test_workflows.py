@@ -129,8 +129,13 @@ async def test_workflow_lifecycle_preserves_published_history_and_tenant_scope(
         assert created.status_code == 201
         workflow = created.json()
         workflow_url = f"{url}/{workflow['id']}"
+        maker = current_user
+        refused = await client.post(f"{workflow_url}/publish", json={"expected_revision": 1})
+        assert refused.status_code == 403
+        current_user = CoreUser(subject="admin", roles=frozenset({"admin"}), client="tenant-a")
         published = await client.post(f"{workflow_url}/publish", json={"expected_revision": 1})
         assert published.status_code == 200
+        current_user = maker
         oversized = await client.post(f"{workflow_url}/duplicate", json={"name": "a" * 4096})
         assert oversized.status_code == 413
         copy = await client.post(f"{workflow_url}/duplicate", json={"name": "Invoice draft"})
@@ -168,8 +173,21 @@ async def test_workflow_lifecycle_preserves_published_history_and_tenant_scope(
             },
         )
         assert edited.status_code == 200
+        assert edited.json()["unpublished_changes"] is True
+        assert [item["unpublished_changes"] for item in (await client.get(url)).json()].count(
+            True
+        ) == 1
+        republished = await client.post(f"{workflow_url}/publish", json={"expected_revision": 2})
+        assert republished.status_code == 200
+        assert (await client.get(workflow_url)).json()["unpublished_changes"] is False
+        versions = (await client.get(f"{workflow_url}/versions")).json()
+        assert [(item["version"], item["name"]) for item in versions] == [
+            (2, "Future version"),
+            (1, "Invoices"),
+        ]
+        assert "definition" not in versions[0]
         available = (await client.get(f"{url}?published_only=true&for_new_case=true")).json()
-        assert [item["name"] for item in available] == ["Invoices"]
+        assert [item["name"] for item in available] == ["Future version"]
         archived = await client.delete(workflow_url)
         assert archived.status_code == 204
         assert archived.content == b""

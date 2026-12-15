@@ -125,7 +125,10 @@
         "publishHint": "Publiez ce brouillon pour le rendre disponible dans le formulaire de création de dossier.",
         "publishTestWarning": "Vous pouvez publier sans test. Testez d’abord le brouillon pour vérifier l’extraction et les règles.",
         "publishUnfinishedRule": "Complétez les conditions de « {name} » avant de publier.",
-        "ruleNumber": "Règle {number}"
+        "ruleNumber": "Règle {number}",
+        "publishedWithChanges": "Version {version} · modifications non publiées",
+        "publishNeedsAdmin": "Seul un administrateur de votre entreprise peut publier. Votre brouillon est enregistré : demandez-lui de le publier.",
+        "previewFailed": "Le test n’a pas pu démarrer."
       },
       "steps": {
         "navTitle": "Étapes",
@@ -139,7 +142,6 @@
       },
       "namePlaceholder": "Workflow sans titre",
       "backToWorkflows": "Workflows",
-      "statusDraft": "Brouillon",
       "ingestion": {
         "fileHint": "PDF, PNG, JPEG, WebP",
         "noDocsHint": "Nommez d'abord un document à l'étape Champs.",
@@ -471,7 +473,7 @@
         "unnamedRule": "Règle sans nom",
         "nameRequired": "Saisissez un nom de workflow avant de lancer un test.",
         "draftSaved": "Brouillon enregistré",
-        "draftSavedDetail": "Vos modifications sont sauvegardées localement.",
+        "draftSavedDetail": "Vos modifications sont enregistrées sur le serveur.",
         "deployed": "Workflow déployé",
         "deployedDetail": "Le pipeline est désormais actif en production."
       },
@@ -504,6 +506,18 @@
         "documentPlaceholder": "Facture",
         "documentHint": "Le type de document que vous allez déposer, comme Facture ou Bulletin de paie.",
         "create": "Créer le workflow"
+      },
+      "versions": {
+        "title": "Versions publiées",
+        "hint": "Les nouveaux dossiers utilisent la dernière.",
+        "version": "Version {version}",
+        "inUse": "Utilisée",
+        "restore": "Restaurer",
+        "restoreTitle": "Restaurer la version {version}",
+        "restoreHint": "Elle remplace le brouillon actuel. Les nouveaux dossiers ne changent qu’après une publication.",
+        "restored": "La version {version} est de retour dans le brouillon",
+        "notEditable": "Cette version utilise des règles que cet éditeur ne peut pas afficher.",
+        "failed": "Impossible de charger les versions."
       }
     },
     "searchPlaceholder": "Rechercher des workflows…",

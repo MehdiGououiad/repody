@@ -28,6 +28,7 @@ from repody_core.schemas.workflows import (
     WorkflowRuleChecks,
     WorkflowSummary,
     WorkflowVersionResponse,
+    WorkflowVersionSummary,
 )
 
 
@@ -39,6 +40,7 @@ def require_idp(entitlements: EntitlementDep) -> None:
 router = APIRouter(prefix="/workflows", tags=["workflows"], dependencies=[Depends(require_idp)])
 Reader = Annotated[CoreUser, require("case:read")]
 Writer = Annotated[CoreUser, require("case:write")]
+Publisher = Annotated[CoreUser, require("workflow:publish")]
 Archiver = Annotated[CoreUser, require("workflow:delete")]
 WorkflowId = Annotated[str, Path(min_length=1, max_length=128)]
 _DRAFT_BODY_LIMIT = MAX_TASK_PAYLOAD_BYTES + 4096
@@ -120,7 +122,7 @@ async def archive_workflow(workflow_id: WorkflowId, store: StoreDep, user: Archi
 
 @router.post("/{workflow_id}/publish")
 async def publish_workflow(
-    workflow_id: WorkflowId, body: PublishWorkflowRequest, store: StoreDep, user: Writer
+    workflow_id: WorkflowId, body: PublishWorkflowRequest, store: StoreDep, user: Publisher
 ) -> WorkflowVersionResponse:
     return await app_workflows.publish_workflow(
         store,
@@ -189,6 +191,20 @@ async def start_workflow_run(
     # A relative reference also works when the web proxy prefixes Core's paths.
     response.headers["Location"] = f"../../pipelines/{run.id}"
     return run
+
+
+@router.get("/{workflow_id}/versions")
+async def list_workflow_versions(
+    workflow_id: WorkflowId,
+    store: StoreDep,
+    user: Reader,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[WorkflowVersionSummary]:
+    """The published versions of a workflow, newest first."""
+    return await store.list_workflow_versions(
+        workflow_id, account=user.account, limit=limit, offset=offset
+    )
 
 
 @router.get("/{workflow_id}/versions/{version}")

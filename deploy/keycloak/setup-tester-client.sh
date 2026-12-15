@@ -94,9 +94,12 @@ fi
 
 uid=$($kc get "clients/$id/service-account-user" -r repody --fields id --format csv --noquotes)
 require_id "$uid" "tester service account"
-role=$($kc get roles/operator -r repody --fields id,name --format csv --noquotes)
-echo "[{\"id\":\"${role%%,*}\",\"name\":\"operator\"}]" | $kc create "clients/$id/scope-mappings/realm" -r repody -f -
-$kc add-roles -r repody --uid "$uid" --rolename operator
+# On staging it is also an admin of its company: the test plan publishes the workflows it measures.
+for name in operator ${UI_EMAIL:+admin}; do
+  role=$($kc get "roles/$name" -r repody --fields id,name --format csv --noquotes)
+  echo "[{\"id\":\"${role%%,*}\",\"name\":\"$name\"}]" | $kc create "clients/$id/scope-mappings/realm" -r repody -f -
+  $kc add-roles -r repody --uid "$uid" --rolename "$name"
+done
 gid=$($kc get groups -r repody -q search=client-repody-test --fields id,name --format csv --noquotes | grep ',client-repody-test$' | cut -d, -f1 || true)
 if [ -z "$gid" ]; then
   $kc create groups -r repody -s name=client-repody-test >/dev/null

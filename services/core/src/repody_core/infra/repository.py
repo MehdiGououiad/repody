@@ -82,6 +82,7 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.archive_workflow = self.workflows.archive_workflow
         self.update_workflow = self.workflows.update_workflow
         self.publish_workflow = self.workflows.publish_workflow
+        self.list_workflow_versions = self.workflows.list_workflow_versions
         self.get_workflow_version = self.workflows.get_workflow_version
 
         self.list_audit_events = self.audit.list_audit_events

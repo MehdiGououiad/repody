@@ -2,8 +2,9 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, select
+from sqlalchemy import ColumnElement, and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from repody_common.ids import new_id
 from repody_core.domain.errors import ConflictError, NotFoundError
@@ -16,34 +17,52 @@ from repody_core.schemas.workflows import (
     WorkflowResponse,
     WorkflowSummary,
     WorkflowVersionResponse,
+    WorkflowVersionSummary,
 )
 
 
-def _summary(row: Workflow, *, name: str | None = None) -> WorkflowSummary:
+def _summary(
+    row: Workflow, published_revision: int | None, *, name: str | None = None
+) -> WorkflowSummary:
     return WorkflowSummary(
         id=row.id,
         account_id=row.account_id,
         name=name if name is not None else row.name,
         revision=row.revision,
         published_version=row.published_version,
+        unpublished_changes=published_revision not in (None, row.revision),
         updated_at=row.updated_at,
     )
 
 
-def _draft(row: Workflow) -> WorkflowResponse:
+def _draft(row: Workflow, published_revision: int | None) -> WorkflowResponse:
     return WorkflowResponse(
-        **_summary(row).model_dump(), definition=WorkflowDefinition.model_validate(row.draft)
+        **_summary(row, published_revision).model_dump(),
+        definition=WorkflowDefinition.model_validate(row.draft),
     )
 
 
-def _version(row: WorkflowVersion, *, account: str | None) -> WorkflowVersionResponse:
-    return WorkflowVersionResponse(
+def _latest_version() -> ColumnElement[bool]:
+    return and_(
+        WorkflowVersion.workflow_id == Workflow.id,
+        WorkflowVersion.version == Workflow.published_version,
+    )
+
+
+def _version_summary(row: WorkflowVersion, *, account: str | None) -> WorkflowVersionSummary:
+    return WorkflowVersionSummary(
         workflow_id=row.workflow_id,
         account_id=account,
         version=row.version,
         source_revision=row.source_revision,
         name=row.name,
         published_at=row.published_at,
+    )
+
+
+def _version(row: WorkflowVersion, *, account: str | None) -> WorkflowVersionResponse:
+    return WorkflowVersionResponse(
+        **_version_summary(row, account=account).model_dump(),
         definition=WorkflowDefinition.model_validate(row.definition),
     )
 
@@ -73,6 +92,15 @@ class WorkflowsRepo:
             raise NotFoundError("Workflow was not found.")
         return row
 
+    async def _published_revision(self, row: Workflow) -> int | None:
+        """The draft's revision that the published version was made from."""
+        return await self._session.scalar(
+            select(WorkflowVersion.source_revision).where(
+                WorkflowVersion.workflow_id == row.id,
+                WorkflowVersion.version == row.published_version,
+            )
+        )
+
     async def _record_workflow_change(self, row: Workflow, *, action: str, actor_sub: str) -> None:
         await self._audit.append(
             actor_sub=actor_sub,
@@ -100,10 +128,11 @@ class WorkflowsRepo:
         self._session.add(row)
         await self._record_workflow_change(row, action="workflow.created", actor_sub=actor_sub)
         await self._session.commit()
-        return _draft(row)
+        return _draft(row, None)
 
     async def get_workflow(self, workflow_id: str, *, account: str | None) -> WorkflowResponse:
-        return _draft(await self._find_workflow(workflow_id, account=account))
+        row = await self._find_workflow(workflow_id, account=account)
+        return _draft(row, await self._published_revision(row))
 
     async def list_workflows(
         self,
@@ -119,19 +148,20 @@ class WorkflowsRepo:
             query = query.where(Workflow.account_id == account)
         if published_only:
             latest = (
-                query.join(
-                    WorkflowVersion,
-                    and_(
-                        WorkflowVersion.workflow_id == Workflow.id,
-                        WorkflowVersion.version == Workflow.published_version,
-                    ),
-                )
-                .add_columns(WorkflowVersion.name)
+                query.join(WorkflowVersion, _latest_version())
+                .add_columns(WorkflowVersion.source_revision, WorkflowVersion.name)
                 .order_by(WorkflowVersion.published_at.desc(), Workflow.id)
             )
-            return [_summary(row, name=name) for row, name in await self._session.execute(latest)]
-        drafts = query.order_by(Workflow.updated_at.desc(), Workflow.id)
-        return [_summary(row) for row in await self._session.scalars(drafts)]
+            return [
+                _summary(row, revision, name=name)
+                for row, revision, name in await self._session.execute(latest)
+            ]
+        drafts = (
+            query.outerjoin(WorkflowVersion, _latest_version())
+            .add_columns(WorkflowVersion.source_revision)
+            .order_by(Workflow.updated_at.desc(), Workflow.id)
+        )
+        return [_summary(row, revision) for row, revision in await self._session.execute(drafts)]
 
     async def archive_workflow(
         self, workflow_id: str, *, account: str | None, actor_sub: str
@@ -152,8 +182,9 @@ class WorkflowsRepo:
         row.revision += 1
         row.updated_at = datetime.now(UTC)
         await self._record_workflow_change(row, action="workflow.saved", actor_sub=actor_sub)
+        published_revision = await self._published_revision(row)
         await self._session.commit()
-        return _draft(row)
+        return _draft(row, published_revision)
 
     async def publish_workflow(
         self, workflow_id: str, *, expected_revision: int, account: str | None, actor_sub: str
@@ -182,6 +213,20 @@ class WorkflowsRepo:
         await self._record_workflow_change(row, action="workflow.published", actor_sub=actor_sub)
         await self._session.commit()
         return _version(published, account=row.account_id)
+
+    async def list_workflow_versions(
+        self, workflow_id: str, *, account: str | None, limit: int, offset: int
+    ) -> list[WorkflowVersionSummary]:
+        row = await self._find_workflow(workflow_id, account=account)
+        versions = await self._session.scalars(
+            select(WorkflowVersion)
+            .options(defer(WorkflowVersion.definition))
+            .where(WorkflowVersion.workflow_id == row.id)
+            .order_by(WorkflowVersion.version.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return [_version_summary(version, account=row.account_id) for version in versions]
 
     async def get_workflow_version(
         self,

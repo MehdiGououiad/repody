@@ -68,6 +68,7 @@ export type Workflow = {
   rules: WorkflowRule[];
   revision: number | null;
   publishedVersion: number | null;
+  unpublishedChanges: boolean;
   locale?: string | null;
   timezone?: string | null;
 };

@@ -146,7 +146,7 @@ async def test_concurrent_workflow_submissions_with_credits_have_no_deadlock_or_
 
     app = create_app()
     app.dependency_overrides[optional_user] = lambda: CoreUser(
-        "maker-1", frozenset({"operator"}), client=account
+        "maker-1", frozenset({"operator", "admin"}), client=account
     )
     app.dependency_overrides[get_dispatcher] = lambda: core_gateway
     app.dependency_overrides[get_entitlement_provider] = lambda: entitlement_factory(("idp",))

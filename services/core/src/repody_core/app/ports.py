@@ -48,6 +48,7 @@ from repody_core.schemas.workflows import (
     WorkflowResponse,
     WorkflowSummary,
     WorkflowVersionResponse,
+    WorkflowVersionSummary,
 )
 
 
@@ -79,6 +80,10 @@ class WorkflowStore(Protocol):
     async def publish_workflow(
         self, workflow_id: str, *, expected_revision: int, account: str | None, actor_sub: str
     ) -> WorkflowVersionResponse: ...
+
+    async def list_workflow_versions(
+        self, workflow_id: str, *, account: str | None, limit: int, offset: int
+    ) -> list[WorkflowVersionSummary]: ...
 
     async def get_workflow_version(
         self,
