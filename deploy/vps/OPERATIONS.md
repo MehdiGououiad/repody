@@ -143,7 +143,7 @@ Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 | Service                | Limit                                   | Notes                                                                                               |
 | ---------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `fraud-worker`         | 2 GiB                                   | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                     |
-| `idp-worker`           | 1.5 GiB                                 | Renders PDF pages and runs OCR; 756 MiB peak with four scans at once, measured                      |
+| `idp-worker`           | 2 GiB                                   | Renders PDF pages and reads three at once with OCR; 1.3 GiB peak, measured                          |
 | `keycloak`             | 1.5 GiB                                 | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                            |
 | `postgres`             | 2 GiB                                   | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=1280MB`); ~12 MiB a connection, measured |
 | `core-api`             | 768 MiB                                 | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                |
