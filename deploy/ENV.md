@@ -70,7 +70,7 @@ Stateless Hatchet worker (`pool=idp`: zero database credentials, zero HTTP API).
 | `IDP_INFERENCE_MODEL`               | `nuextract3-q8_0`                     | Served model id (`numind/NuExtract3` on Modal)                                                                                                          |
 | `IDP_INFERENCE_TIMEOUT_SECONDS`     | `600`                                 | Per model call timeout. It must be below `IDP_RUN_TIMEOUT_MINUTES`, or the worker does not start. Four dense pages of a table took up to 255 s on an L4 |
 | `IDP_INFERENCE_CONCURRENCY`         | `2`                                   | Model requests at once, for all IDP workers together (`4` on VPS, matching Modal `MAX_INPUTS`)                                                          |
-| `IDP_OCR_THREADS`                   | `2` (`3` on VPS)                      | CPU threads for PP-OCRv6, which reads one page at a time per worker process                                                                             |
+| `IDP_OCR_THREADS`                   | `2` (`3` on VPS)                      | Pages PP-OCRv6 reads at once per worker process, one CPU thread each                                                                                    |
 | `IDP_OCR_MAX_PAGES`                 | `20`                                  | Pages of one document OCR may read for the check. Above it, scanned values are `not_checked`, and a PDF's own text is believed alone                    |
 | `IDP_OCR_TIMEOUT_SECONDS`           | `600`                                 | Time to read one document's printed text for the check, while the model works. What was read by then counts. Below `IDP_RUN_TIMEOUT_MINUTES`            |
 | `IDP_INFERENCE_CONTEXT_TOKENS`      | `32768` local / `131072` VPS          | Model context length (`LLAMACPP_CONTEXT` locally, `131072` on Modal) for upfront token budget checks                                                    |
@@ -80,7 +80,7 @@ Stateless Hatchet worker (`pool=idp`: zero database credentials, zero HTTP API).
 | `IDP_WORKER_CONCURRENCY`            | `4`                                   | Steps of extractions at once per IDP process, besides its model requests                                                                                |
 | `IDP_RUN_TIMEOUT_MINUTES`           | `12`                                  | Hatchet execution timeout of one step (one model request, or OCR of one document)                                                                       |
 | `IDP_RUNS_PER_MINUTE_PER_CLIENT`    | `0`                                   | Optional per-client Hatchet rate limit (`0` = disabled)                                                                                                 |
-| `IDP_RUNS_IN_PROGRESS_PER_CLIENT`   | `2`                                   | Per-client concurrent extraction slots (Hatchet round-robin)                                                                                            |
+| `IDP_RUNS_IN_PROGRESS_PER_CLIENT`   | `4`                                   | Per-client concurrent extraction slots (Hatchet round-robin)                                                                                            |
 
 ### IDP render memory
 
@@ -95,7 +95,7 @@ decoded RGB values. A colored stamp or annotation keeps the page in RGB.
 Budget up to 24 MiB of retained image URLs per active document, or 96 MiB across the
 four default VPS slots. Also allow for the source documents,
 the current decoded image, native buffers, HTTP serialization copies and the runtime.
-The 1,536 MiB VPS container limit covers the entire process. Recheck peak memory
+The 2,048 MiB VPS container limit covers the entire process. Recheck peak memory
 and latency under load before increasing the slot count.
 
 One native thread renders documents per worker process. Cancellation stops a PDF

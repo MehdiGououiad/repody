@@ -238,7 +238,8 @@ async def test_pages_without_text_go_through_ocr(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(ocr, "read", read)
     _answers(monkeypatch, '{"total": 250.5}')
     result = await pipeline.extract(TOTAL, pdf((VISIBLE, False), (None, True), (HIDDEN, True)))
-    assert pages == [2, 3, 1]  # then the page with its own text, to see what it shows
+    assert {*pages[:2]} == {2, 3}  # two at once
+    assert pages[2:] == [1]  # then the page with its own text, to see what it shows
     assert result.checks["total"].source == "ocr"
     assert result.unconfirmed == []
 
@@ -255,7 +256,7 @@ async def test_a_value_missing_from_the_pdf_text_is_looked_up_in_the_picture(
     monkeypatch.setattr(ocr, "read", read)
     _answers(monkeypatch, '{"total": 250.5}')
     result = await pipeline.extract(TOTAL, pdf((VISIBLE, False), (VISIBLE, True)))
-    assert pages == [1, 2]
+    assert sorted(pages) == [1, 2]
     check = result.checks["total"]
     assert (check.status, check.source, check.page) == ("confirmed", "ocr", 2)
 
@@ -337,13 +338,14 @@ async def test_pages_read_before_time_runs_out_still_count(
 
 
 async def test_a_short_scan_does_not_wait_for_a_long_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    started, release = threading.Event(), threading.Event()
+    reading, release = threading.Barrier(get_settings().ocr_threads + 1), threading.Event()
     pages: list[int] = []
 
     def read(_image: Image.Image, page: int) -> list[Line]:
         pages.append(page)
-        started.set()
-        release.wait(10)
+        if not release.is_set():
+            reading.wait(10)
+            release.wait(10)
         return [Line("Total 250,50", page, "ocr")]
 
     async def scan(length: int) -> None:
@@ -354,15 +356,17 @@ async def test_a_short_scan_does_not_wait_for_a_long_one(monkeypatch: pytest.Mon
     _answers(monkeypatch, '{"total": 250.5}')
     long = asyncio.create_task(scan(6))
     try:
-        assert await asyncio.to_thread(started.wait, 5)
+        await asyncio.to_thread(reading.wait, 5)
         short = asyncio.create_task(scan(1))
         while verify._waiting.empty():  # noqa: ASYNC110 - its page joins the queue from a thread
             await asyncio.sleep(0.01)
     finally:
         release.set()
     await asyncio.gather(long, short)
-    # The short one's only page comes right after the page that was being read.
-    assert pages == [1, 1, 2, 3, 4, 5, 6]
+    # The short one's only page comes right after the two that were being read.
+    assert sorted(pages[:2]) == [1, 2]
+    assert pages[2] == 1
+    assert sorted(pages[3:]) == [3, 4, 5, 6]
 
 
 async def test_a_cut_off_answer_keeps_its_values_and_says_it_is_incomplete(
@@ -546,8 +550,14 @@ async def test_a_failed_model_call_stops_the_reading(monkeypatch: pytest.MonkeyP
     finally:
         release.set()
     assert exc_info.value.non_retryable is True
-    await asyncio.get_running_loop().run_in_executor(verify._OCR_POOL, lambda: None)
-    assert pages == [1]
+    # The pages being read end; the third never starts.
+    at_once = get_settings().ocr_threads
+    loop = asyncio.get_running_loop()
+    met = threading.Barrier(at_once)
+    await asyncio.gather(
+        *(loop.run_in_executor(verify._OCR_POOL, met.wait, 10) for _ in range(at_once))
+    )
+    assert set(pages) <= {1, 2}
 
 
 async def test_concurrent_documents_stay_within_the_image_budget(

@@ -15,14 +15,19 @@ from rapidocr.utils.output import RapidOCROutput
 from repody_idp.extraction.printed import Line
 from repody_idp.settings import get_settings
 
+# The longest side text is looked for at. Each line is then read from the full page: looking at 3
+# megapixels takes longer and finds no more values, scans, photos and faxes included.
+DETECTION_SIDE = 1600
+
 
 @cache
-def _engine(*, turn_lines: bool = True) -> RapidOCR:
-    threads = get_settings().ocr_threads
+def _engine(*, threads: int, turn_lines: bool = True) -> RapidOCR:
     return RapidOCR(
         params={
             "Global.log_level": "error",
             "Global.use_cls": turn_lines,
+            "Det.limit_type": "max",
+            "Det.limit_side_len": DETECTION_SIDE,
             "EngineConfig.onnxruntime.intra_op_num_threads": threads,
             "EngineConfig.onnxruntime.inter_op_num_threads": 1,
         }
@@ -30,8 +35,8 @@ def _engine(*, turn_lines: bool = True) -> RapidOCR:
 
 
 def read(image: Image.Image, page: int) -> list[Line]:
-    """The text lines printed on one page image."""
-    result = _engine()(image)
+    """The text lines printed on one page image, on one thread: several pages are read at once."""
+    result = _engine(threads=1)(image)
     if not isinstance(result, RapidOCROutput) or result.txts is None or result.boxes is None:
         return []
     width, height = image.size
@@ -45,7 +50,7 @@ def read(image: Image.Image, page: int) -> list[Line]:
 
 def level_text(image: Image.Image) -> float:
     """How much text reads from left to right on ``image`` as it is, weighted by confidence."""
-    result = _engine(turn_lines=False)(image)
+    result = _engine(threads=get_settings().ocr_threads, turn_lines=False)(image)
     if not isinstance(result, RapidOCROutput) or result.txts is None or result.boxes is None:
         return 0.0
     return sum(

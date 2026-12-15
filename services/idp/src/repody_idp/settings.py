@@ -37,15 +37,15 @@ class IdpWorkerSettings(S3Settings):
     # Quality & safety bounds
     max_upload_bytes: PositiveInt = 25 * 1024 * 1024
     max_pages_per_document: PositiveInt = 99
-    # The check of each value against the printed text. OCR reads one page at a time for the whole
-    # worker. Past these bounds, what it did not read is not checked by it.
+    # The check of each value against the printed text. OCR reads ``ocr_threads`` pages at a
+    # time for the whole worker. Past these bounds, what it did not read is not checked by it.
     ocr_threads: PositiveInt = 2
     ocr_max_pages: PositiveInt = 20
     ocr_timeout_seconds: PositiveFloat = 600.0  # for one document, from when the model starts
 
     # Hatchet worker
     worker_concurrency: PositiveInt = 4
-    runs_in_progress_per_client: PositiveInt = 2
+    runs_in_progress_per_client: PositiveInt = 4
     runs_per_minute_per_client: NonNegativeInt = 0
     run_timeout_minutes: PositiveInt = 12
     queue_timeout_minutes: PositiveInt = 60
