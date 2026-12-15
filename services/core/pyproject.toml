@@ -17,6 +17,7 @@ dependencies = [
   "alembic>=1.20.1",
   "hatchet-sdk>=2.0.2,<3",
   "jcs>=0.2.1",
+  "pypdf>=7.4.0",
   "structlog>=26.1.0",
   "httpx>=0.28.1",
 ]

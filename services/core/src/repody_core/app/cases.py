@@ -2,7 +2,7 @@
 
 import hashlib
 import re
-from asyncio import CancelledError
+from asyncio import CancelledError, to_thread
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -12,6 +12,7 @@ from repody_common.contracts import ArtifactRef
 from repody_common.entitlements import LicenseStatus
 from repody_common.ids import new_id
 from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
+from repody_core.app.page_count import count_pages
 from repody_core.app.ports import CaseArtifactStorage, CoreStore
 from repody_core.app.submissions import scoped_key, submission_identity
 from repody_core.domain.errors import (
@@ -78,6 +79,7 @@ async def _store_source_uploads(
                     sha256=upload.sha256,
                     mime_type=upload.mime_type,
                     byte_size=len(upload.data),
+                    page_count=await to_thread(count_pages, upload.data, upload.mime_type),
                 )
             )
     except (Exception, CancelledError):

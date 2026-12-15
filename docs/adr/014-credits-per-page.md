@@ -22,9 +22,10 @@ actually read.
 Chosen option: 2.
 
 - Credits are an append-only ledger per account (`credit_entries`); the balance is its sum.
-- Starting a pipeline holds credits for each extraction stage: one per image, or the page limit
-  per PDF (`REPODY_CORE_CREDIT_PAGE_LIMIT`). Admission is serialized per account, and a run
-  without enough credits is refused.
+- Starting a pipeline holds credits for each extraction stage: one per image, and for a PDF its
+  pages, counted at upload, up to the page limit (`REPODY_CORE_CREDIT_PAGE_LIMIT`). A PDF whose
+  pages cannot be counted holds the limit. IDP reads no more pages than were held.
+- Admission is serialized per account, and a run without enough credits is refused.
 - Each stage is charged once, for the pages it read, when its result is recorded; the hold is
   released.
 - On failure or cancellation, only validated page counts committed before termination

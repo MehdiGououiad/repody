@@ -173,6 +173,7 @@ class Artifact(Base):
     position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     source_artifact_id: Mapped[str | None] = mapped_column(String(), nullable=True)
     page: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[CreatedAt]
 
     case: Mapped[Case] = relationship(back_populates="artifacts")

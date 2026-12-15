@@ -27,4 +27,5 @@ export interface ArtifactCreate {
   byte_size: number;
   source_artifact_id?: string | null;
   page?: number | null;
+  page_count?: number | null;
 }

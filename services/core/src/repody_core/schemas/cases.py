@@ -48,6 +48,7 @@ class ArtifactCreate(ApiModel):
     byte_size: int = Field(ge=0)
     source_artifact_id: str | None = None
     page: int | None = Field(default=None, ge=1)
+    page_count: int | None = Field(default=None, ge=1)
 
 
 class ArtifactResponse(ArtifactCreate):

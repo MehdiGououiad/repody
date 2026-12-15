@@ -248,6 +248,9 @@ class PipelineTaskInput(ApiModel):
     # Absent on older durable histories, which have no pre-credit clock read.
     approval_sla_hours: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     idp_page_limit: int | None = Field(default=None, ge=1, le=200)
+    # The pages each document may use, by artifact ID: exactly what its stage holds in credits.
+    # Empty on runs started before it existed; they keep ``idp_page_limit`` for every document.
+    idp_document_page_limits: dict[str, int] = Field(default_factory=dict)
 
 
 class ExtractionCreditStart(ApiModel):
