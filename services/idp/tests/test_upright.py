@@ -38,8 +38,17 @@ def test_a_turned_page_is_found_and_an_upright_one_left_alone(shown: int) -> Non
 
 
 def test_a_turn_the_ocr_does_not_confirm_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(upright, "_classifier", lambda: lambda _: ("180", 0.0))
+    monkeypatch.setattr(upright, "_direction", lambda _: 180)
     assert upright.turns(_png(_invoice()), "image/png", [0], Event()) == {}
+
+
+@pytest.mark.parametrize("shown", [90, 270])
+def test_the_wrong_side_is_corrected_by_the_ocr(
+    shown: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(upright, "_direction", lambda _: 360 - shown)
+    data = _png(_invoice().rotate(-shown, expand=True))
+    assert upright.turns(data, "image/png", [0], Event()) == {0: shown}
 
 
 @pytest.mark.parametrize("shown", [90, 180, 270])
