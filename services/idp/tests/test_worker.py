@@ -1,16 +1,16 @@
 """Unit tests for stateless IDP document extraction use case, error mapping, and Hatchet worker."""
 
-import asyncio
 import hashlib
 import io
 import os
 import subprocess
 import sys
+from datetime import timedelta
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 from hatchet_sdk import DesiredWorkerLabel, WorkerLabel
-from hatchet_sdk.exceptions import NonRetryableError
+from hatchet_sdk.exceptions import NonRetryableError, TaskRunError
 from PIL import Image
 from structlog.testing import capture_logs
 
@@ -19,21 +19,24 @@ from repody_common.contracts import (
     IDP_EXTRACT_DOCUMENT_TASK,
     IDP_REPORT_WRITE_ERROR,
     ArtifactRef,
-    CheckStatus,
-    ExtractionMeta,
     IdpDocumentExtraction,
     IdpExtractDocumentInput,
-    ValueCheck,
 )
 from repody_common.document_templates import DocumentDef, SchemaField
 from repody_common.storage import ObjectNotFoundError, StorageUnavailableError
 from repody_idp import worker
-from repody_idp.app.extract_document import extract_source_document
+from repody_idp.app import extract_document as steps
+from repody_idp.extraction import client as inference_client
+from repody_idp.extraction import ocr
 from repody_idp.extraction.errors import (
     ModelRequestError,
     PermanentExtractionError,
     UnreadableDocumentError,
 )
+from repody_idp.extraction.plan import Call, Plan
+from repody_idp.extraction.printed import Line
+from repody_idp.extraction.reader import Answer
+from repody_idp.extraction.verify import PrintedText
 from repody_idp.settings import IdpWorkerSettings
 
 
@@ -64,6 +67,9 @@ class InMemoryReportStorage:
             raise ValueError("Exceeds max_bytes")
         return data
 
+    async def delete_older_than(self, prefix: str, age: timedelta) -> int:
+        raise NotImplementedError
+
 
 def _png_bytes() -> bytes:
     out = io.BytesIO()
@@ -84,204 +90,181 @@ def _source(data: bytes, *, sha256: str | None = None) -> ArtifactRef:
     )
 
 
-@pytest.mark.parametrize("status", ["confirmed", "mismatch", "not_checked"])
-async def test_extract_source_document_persists_immutable_report_and_respects_page_limit(
-    monkeypatch: pytest.MonkeyPatch, status: CheckStatus
-) -> None:
-    storage = InMemoryReportStorage()
-    raw = _png_bytes()
-    src = _source(raw)
-    storage.objects[src.storage_key] = raw
-    seen_limits: list[int | None] = []
-    seen_locales: list[str | None] = []
-
-    async def fake_extract(
-        _template: DocumentDef,
-        _data: bytes,
-        *,
-        page_limit: int | None = None,
-        locale: str | None = None,
-    ) -> IdpDocumentExtraction:
-        seen_limits.append(page_limit)
-        seen_locales.append(locale)
-        return IdpDocumentExtraction(
-            fields={"total": 120.5},
-            checks={"total": ValueCheck(status=status)},
-            meta=ExtractionMeta(
-                extraction_ms=12, fields_extracted=1, pages_rendered=1, pages_sent=1
-            ),
-        )
-
-    monkeypatch.setattr("repody_idp.app.extract_document.extract", fake_extract)
-    template = DocumentDef(id="inv", schema=[SchemaField(name="total", template_type="number")])
-    payload = IdpExtractDocumentInput(
-        account_id="acc-1", source=src, template=template, page_limit=5, locale="fr-MA"
+def _document(
+    storage: InMemoryReportStorage, raw: bytes, template: DocumentDef | None = None
+) -> IdpExtractDocumentInput:
+    source = _source(raw)
+    storage.objects[source.storage_key] = raw
+    return IdpExtractDocumentInput(
+        account_id="acc-1",
+        source=source,
+        template=template
+        or DocumentDef(id="inv", schema=[SchemaField(name="total", template_type="number")]),
+        locale="fr-MA",
     )
 
-    out = await extract_source_document(payload, storage=storage)
-    assert seen_limits == [5]
-    assert seen_locales == ["fr-MA"]
+
+def _finish_input(document: IdpExtractDocumentInput, *, pages: int = 1) -> steps.FinishInput:
+    call = Call(fields="all", start=0, stop=1)
+    return steps.FinishInput(
+        account_id=document.account_id,
+        run_id="run-1",
+        document=document,
+        plan=Plan(
+            mime="image/png",
+            pages=pages,
+            pages_sent=1,
+            page_pixels=[3_000_000],
+            text_pages=[],
+            turns={},
+            calls=[call],
+        ),
+        calls=[call],
+        has_printed_text=True,
+    )
+
+
+def _leave(storage: InMemoryReportStorage, answer: Answer, *lines: Line) -> None:
+    text = PrintedText(lines=list(lines), complete=True, ocr_pages={1})
+    storage.objects["idp-work/run-1/all-0-1.json"] = answer.model_dump_json().encode()
+    storage.objects["idp-work/run-1/printed-text.json"] = text.model_dump_json().encode()
+
+
+async def test_each_step_finds_in_storage_what_the_others_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    storage = InMemoryReportStorage()
+    document = _document(storage, _png_bytes())
+    ask = AsyncMock(return_value=inference_client.Reply('{"total": 120.5}', truncated=False))
+    monkeypatch.setattr(inference_client, "chat", ask)
+    box = (0.1, 0.2, 0.3, 0.4)
+    monkeypatch.setattr(ocr, "read", lambda _, page: [Line("Total 120,50", page, "ocr", box)])
+
+    plan = await steps.plan_document(document, storage=storage)
+    planned = steps.PlannedInput(account_id="acc-1", run_id="run-1", document=document, plan=plan)
+    (call,) = plan.calls
+    read = await steps.read_part(steps.ReadInput(**dict(planned), call=call), storage=storage)
+    assert read.cut_off is False
+    assert (await steps.read_printed_text(planned, storage=storage)).complete
+    out = await steps.finish_document(
+        steps.FinishInput(**dict(planned), calls=[call], has_printed_text=True), storage=storage
+    )
+
+    assert ask.await_args is not None
+    assert "fr-MA" in str(ask.await_args.args[0]["extra_body"])
     assert out.pages_processed == 1
-    assert out.requires_review is (status != "confirmed")
-    assert out.report.module == "idp"
-    assert out.report.kind == "json_report"
-    assert out.report.source_artifact_id == src.artifact_id
+    assert out.requires_review is False
+    assert (out.report.module, out.report.kind) == ("idp", "json_report")
+    assert out.report.source_artifact_id == document.source.artifact_id
     stored = IdpDocumentExtraction.model_validate_json(storage.objects[out.report.storage_key])
     assert stored.fields == {"total": 120.5}
-    assert stored.checks["total"].status == status
+    assert (stored.checks["total"].status, stored.checks["total"].box) == ("confirmed", box)
 
 
-@pytest.mark.parametrize(
-    "outcome", ["accepted", "missing", "mismatch", "oversized", "outage", "cancelled"]
-)
-async def test_report_write_failure_never_restarts_paid_inference(
+@pytest.mark.parametrize("why", ["nothing", "a value is not printed", "pages were left out"])
+async def test_what_sends_a_report_to_review(why: str) -> None:
+    storage = InMemoryReportStorage()
+    document = _document(storage, _png_bytes())
+    printed = "Total 99,10" if why == "a value is not printed" else "Total 120,50"
+    _leave(storage, Answer(data={"total": 120.5}), Line(printed, 1, "ocr"))
+    step = _finish_input(document, pages=25 if why == "pages were left out" else 1)
+    out = await steps.finish_document(step, storage=storage)
+    assert out.requires_review is (why != "nothing")
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "missing", "mismatch", "outage"])
+async def test_a_failed_write_is_believed_only_when_the_report_is_not_there(
     monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     storage = InMemoryReportStorage(bucket="reports")
-    raw = _png_bytes()
-    payload = IdpExtractDocumentInput(
-        source=_source(raw), template=DocumentDef(id="md", markdown_extraction=True)
-    )
-    storage.objects[payload.source.storage_key] = raw
-    infer = AsyncMock(
-        return_value=IdpDocumentExtraction(
-            fields={}, meta=ExtractionMeta(pages_sent=1, pages_rendered=1)
-        )
-    )
-    monkeypatch.setattr("repody_idp.app.extract_document.extract", infer)
-    monkeypatch.setattr(worker, "get_s3_storage", lambda: storage)
-    read = AsyncMock(wraps=storage.get_bytes)
-    monkeypatch.setattr(storage, "get_bytes", read)
+    document = _document(storage, _png_bytes())
+    _leave(storage, Answer(data={"total": 120.5}))
+    get_bytes = storage.get_bytes
 
-    async def uncertain_write(key: str, data: bytes, content_type: str) -> str:
-        if outcome == "cancelled":
-            raise asyncio.CancelledError
-        if outcome == "outage":
-            read.side_effect = StorageUnavailableError()
-        if outcome == "accepted":
-            storage.objects[key] = data
-        if outcome == "mismatch":
-            storage.objects[key] = b"!" + data[1:]
-        if outcome == "oversized":
-            storage.objects[key] = data + b"!"
+    async def read(key: str, *, bucket: str | None = None, max_bytes: int | None = None) -> bytes:
+        if outcome == "outage" and key.startswith("idp-reports/"):
+            raise StorageUnavailableError
+        return await get_bytes(key, bucket=bucket, max_bytes=max_bytes)
+
+    async def uncertain_write(key: str, data: bytes, _content_type: str) -> str:
+        if outcome != "missing":
+            storage.objects[key] = data if outcome == "accepted" else b"!" + data[1:]
         raise TimeoutError("private storage details")
 
-    write = AsyncMock(side_effect=uncertain_write)
-    monkeypatch.setattr(storage, "put_bytes", write)
+    monkeypatch.setattr(storage, "get_bytes", read)
+    monkeypatch.setattr(storage, "put_bytes", uncertain_write)
+    finish = steps.finish_document(_finish_input(document), storage=storage)
     if outcome == "accepted":
-        result = await worker._run_extraction(payload)
-        assert result.pages_processed == 1
-        assert result.report.bucket == storage.bucket
-        assert (
-            result.report.sha256
-            == hashlib.sha256(storage.objects[result.report.storage_key]).hexdigest()
-        )
-    elif outcome == "cancelled":
-        with pytest.raises(asyncio.CancelledError):
-            await worker._run_extraction(payload)
-    else:
-        with pytest.raises(worker.ReportWriteError) as caught:
-            await worker._run_extraction(payload)
-        assert isinstance(caught.value, NonRetryableError)
-        assert type(caught.value).__name__ == IDP_REPORT_WRITE_ERROR
-        assert "private" not in str(caught.value)
-    infer.assert_awaited_once()
-    write.assert_awaited_once()
-    assert read.await_count == (1 if outcome == "cancelled" else 2)
-    if outcome != "cancelled":
-        assert write.await_args is not None
-        key, data, _ = write.await_args.args
-        read.assert_awaited_with(key, bucket=storage.bucket, max_bytes=len(data))
+        output = await finish
+        stored = storage.objects[output.report.storage_key]
+        assert output.report.sha256 == hashlib.sha256(stored).hexdigest()
+        return
+    with pytest.raises(steps.UnconfirmedReportError) as caught:
+        await finish
+    assert "private" not in str(caught.value)
 
 
-async def test_extract_source_document_sends_to_review_when_pages_were_left_out(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_a_file_that_is_not_the_one_uploaded_is_refused() -> None:
+    storage = InMemoryReportStorage()
+    document = _document(storage, _png_bytes())
+    storage.objects[document.source.storage_key] = b"another file"
+    with pytest.raises(UnreadableDocumentError, match="SHA-256 mismatch"):
+        await steps.plan_document(document, storage=storage)
+
+
+async def test_an_unreadable_file_is_refused_before_the_model() -> None:
+    storage = InMemoryReportStorage()
+    document = _document(storage, b"not a document")
+    with pytest.raises(UnreadableDocumentError, match="could not be opened"):
+        await steps.plan_document(document, storage=storage)
+
+
+@pytest.mark.parametrize(
+    ("error", "raised", "reported"),
+    [
+        (UnreadableDocumentError("locked pdf"), worker.DocumentRefusedError, None),
+        (ObjectNotFoundError("gone"), worker.DocumentRefusedError, None),
+        (PermanentExtractionError("no text"), NonRetryableError, "extraction_failed_permanently"),
+        (
+            ModelRequestError("bad request", pages_sent=0, non_retryable=True),
+            NonRetryableError,
+            "model_request_refused",
+        ),
+        (ModelRequestError("upstream 503", pages_sent=1), ModelRequestError, None),
+        (StorageUnavailableError(), StorageUnavailableError, None),
+    ],
+)
+def test_only_a_failure_that_can_pass_is_tried_again(
+    error: Exception, raised: type[Exception], reported: str | None
 ) -> None:
-    storage = InMemoryReportStorage()
-    raw = _png_bytes()
-    src = _source(raw)
-    storage.objects[src.storage_key] = raw
-
-    async def fake_extract(
-        _template: DocumentDef,
-        _data: bytes,
-        *,
-        page_limit: int | None = None,
-        locale: str | None = None,
-    ) -> IdpDocumentExtraction:
-        return IdpDocumentExtraction(
-            fields={"total": 120.5},
-            meta=ExtractionMeta(fields_extracted=1, pages_rendered=25, pages_sent=20),
-        )
-
-    monkeypatch.setattr("repody_idp.app.extract_document.extract", fake_extract)
-    template = DocumentDef(id="inv", schema=[SchemaField(name="total", template_type="number")])
-    out = await extract_source_document(
-        IdpExtractDocumentInput(account_id="acc-1", source=src, template=template, page_limit=20),
-        storage=storage,
+    """A permanent one that is not the client's file reaches Bugsink: it needs an error log."""
+    with (
+        capture_logs() as logs,
+        pytest.raises(raised) as caught,
+        worker._no_useless_retries(),
+        worker._source_errors(),
+    ):
+        raise error
+    assert type(caught.value) is raised
+    assert [e["event"] for e in logs if e["log_level"] == "error"] == (
+        [reported] if reported else []
     )
-    assert out.pages_processed == 20
-    assert out.requires_review is True
 
 
-async def test_extract_source_document_rejects_digest_mismatch() -> None:
-    storage = InMemoryReportStorage()
-    raw = _png_bytes()
-    src = _source(raw, sha256="0" * 64)
-    storage.objects[src.storage_key] = raw
-    template = DocumentDef(id="md", markdown_extraction=True)
-
-    with pytest.raises(PermanentExtractionError, match="SHA-256 mismatch"):
-        await extract_source_document(
-            IdpExtractDocumentInput(source=src, template=template), storage=storage
-        )
-
-
-async def test_worker_maps_permanent_errors_to_non_retryable_and_keeps_5xx_retryable(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("failed_with", "reported_as"),
+    [
+        (worker.DocumentRefusedError, IDP_DOCUMENT_REFUSED_ERROR),
+        (steps.UnconfirmedReportError, IDP_REPORT_WRITE_ERROR),
+        (StorageUnavailableError, "StorageUnavailableError"),
+        (ModelRequestError, "NonRetryableError"),
+    ],
+)
+def test_core_gets_the_failure_of_a_step_under_the_name_it_knows(
+    failed_with: type[Exception], reported_as: str
 ) -> None:
-    raw = _png_bytes()
-    payload = IdpExtractDocumentInput(
-        source=_source(raw), template=DocumentDef(id="md", markdown_extraction=True)
-    )
-    storage = InMemoryReportStorage()
-    monkeypatch.setattr(worker, "get_s3_storage", lambda: storage)
-
-    # Missing S3 object -> NonRetryableError; the client's file, so nothing reported to Bugsink
-    with capture_logs() as logs, pytest.raises(NonRetryableError):
-        await worker._run_extraction(payload)
-    assert not [e for e in logs if e["log_level"] == "error"]
-
-    # PermanentExtractionError -> NonRetryableError, reported (Hatchet logs it at info only)
-    monkeypatch.setattr(
-        worker,
-        "extract_source_document",
-        AsyncMock(side_effect=PermanentExtractionError("locked pdf")),
-    )
-    with capture_logs() as logs, pytest.raises(NonRetryableError, match="locked pdf"):
-        await worker._run_extraction(payload)
-    assert [e["event"] for e in logs if e["log_level"] == "error"] == [
-        "extraction_failed_permanently"
-    ]
-
-    # 4xx ModelRequestError -> NonRetryableError, reported
-    monkeypatch.setattr(
-        worker,
-        "extract_source_document",
-        AsyncMock(side_effect=ModelRequestError("bad request", pages_sent=0, non_retryable=True)),
-    )
-    with capture_logs() as logs, pytest.raises(NonRetryableError, match="bad request"):
-        await worker._run_extraction(payload)
-    assert [e["event"] for e in logs if e["log_level"] == "error"] == ["model_request_refused"]
-
-    # 5xx/timeout ModelRequestError -> retryable (propagates ModelRequestError)
-    monkeypatch.setattr(
-        worker,
-        "extract_source_document",
-        AsyncMock(side_effect=ModelRequestError("upstream 503", pages_sent=1, non_retryable=False)),
-    )
-    with pytest.raises(ModelRequestError, match="upstream 503"):
-        await worker._run_extraction(payload)
+    error = worker._as_reported(TaskRunError("why", failed_with.__name__, "", None))
+    assert type(error).__name__ == reported_as
 
 
 async def test_lifespan_ensures_bucket_and_closes_inference_client(
@@ -305,11 +288,13 @@ def test_worker_registers_the_idp_task_with_observability(
 ) -> None:
     client = Mock()
     client.task.side_effect = lambda **options: lambda _task: options["name"]
+    client.durable_task.side_effect = lambda **options: lambda _task: options["name"]
     obs_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
     settings = IdpWorkerSettings(
         deployment_environment="staging",
         log_json=True,
         worker_concurrency=3,
+        inference_concurrency=4,
         runs_in_progress_per_client=2,
         runs_per_minute_per_client=10,
     )
@@ -326,62 +311,28 @@ def test_worker_registers_the_idp_task_with_observability(
     assert obs_calls[0][1]["log_json"] is True
     config = client.worker.call_args.kwargs
     assert config["labels"] == [WorkerLabel(key="pool", value="idp")]
-    assert config["slots"] == 3
+    assert config["slots"] == 3 + 4  # model requests leave room for the other steps
+    assert config["durable_slots"] == 100
     assert config["lifespan"] is worker.lifespan
-    assert set(config["workflows"]) == {IDP_EXTRACT_DOCUMENT_TASK}
-    task_options = {call.kwargs["name"]: call.kwargs for call in client.task.call_args_list}
-    expected_labels = [DesiredWorkerLabel(key="pool", value="idp", required=True)]
-    assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["desired_worker_labels"] == expected_labels
-    assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["concurrency"][0].max_runs == 2
-    assert task_options[IDP_EXTRACT_DOCUMENT_TASK]["rate_limits"][0].limit == 10
+    (document,) = [call.kwargs for call in client.durable_task.call_args_list]
+    tasks = {call.kwargs["name"]: call.kwargs for call in client.task.call_args_list}
+    assert set(config["workflows"]) == {IDP_EXTRACT_DOCUMENT_TASK, *tasks}
+    assert document["name"] == IDP_EXTRACT_DOCUMENT_TASK
+    assert document["concurrency"][0].max_runs == 2
+    assert document["rate_limits"][0].limit == 10
+    for task in (document, *tasks.values()):
+        assert task["desired_worker_labels"] == [
+            DesiredWorkerLabel(key="pool", value="idp", required=True)
+        ]
+    # A document and its parts in one group would wait for each other for ever.
+    names = [
+        strategy.name
+        for task in (document, tasks["idp.read_part.v1"])
+        for strategy in task["concurrency"]
+    ]
+    assert len(names) == len(set(names)) == 3
+    assert [one.max_runs for one in tasks["idp.read_part.v1"]["concurrency"]] == [4, 4]
     client.worker.return_value.start.assert_called_once_with()
-
-
-async def test_a_refused_document_fails_with_the_type_core_does_not_charge_for(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    raw = _png_bytes()
-    payload = IdpExtractDocumentInput(
-        source=_source(raw), template=DocumentDef(id="md", markdown_extraction=True)
-    )
-    monkeypatch.setattr(worker, "get_s3_storage", InMemoryReportStorage)
-    assert worker.DocumentRefusedError.__name__ == IDP_DOCUMENT_REFUSED_ERROR
-
-    # A missing source object: refused before any page was read.
-    with pytest.raises(worker.DocumentRefusedError):
-        await worker._run_extraction(payload)
-
-    monkeypatch.setattr(
-        worker,
-        "extract_source_document",
-        AsyncMock(side_effect=UnreadableDocumentError("The PDF requires a password to open.")),
-    )
-    with pytest.raises(worker.DocumentRefusedError, match="password"):
-        await worker._run_extraction(payload)
-
-    # A failure after the model was called is not a refusal: it may be charged.
-    monkeypatch.setattr(
-        worker,
-        "extract_source_document",
-        AsyncMock(side_effect=PermanentExtractionError("The model returned no Markdown.")),
-    )
-    with pytest.raises(NonRetryableError) as caught:
-        await worker._run_extraction(payload)
-    assert not isinstance(caught.value, worker.DocumentRefusedError)
-
-
-async def test_an_unreadable_file_is_refused_before_the_model() -> None:
-    storage = InMemoryReportStorage()
-    raw = b"not a document"
-    src = _source(raw)
-    storage.objects[src.storage_key] = raw
-    with pytest.raises(UnreadableDocumentError, match="could not be opened"):
-        await extract_source_document(
-            IdpExtractDocumentInput(
-                source=src, template=DocumentDef(id="md", markdown_extraction=True)
-            ),
-            storage=storage,
-        )
 
 
 def test_no_document_processing_reports_to_microsoft() -> None:
@@ -394,6 +345,6 @@ def test_no_document_processing_reports_to_microsoft() -> None:
     subprocess.run([sys.executable, "-c", code], env=env, check=True)  # noqa: S603 - fixed code
 
 
-def test_a_call_and_its_check_must_fit_in_a_run() -> None:
+def test_a_model_call_must_fit_in_a_step() -> None:
     with pytest.raises(ValueError, match="IDP_RUN_TIMEOUT_MINUTES"):
         IdpWorkerSettings(run_timeout_minutes=5, inference_timeout_seconds=300)

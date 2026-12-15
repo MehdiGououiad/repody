@@ -342,7 +342,7 @@ services:
     image: ${REPODY_IDP_IMAGE:-repody-idp:dev}
     pull_policy: ${REPODY_PULL_POLICY:-missing}
     command: ["python", "-m", "repody_idp.worker"]
-    stop_grace_period: 13m # above IDP_RUN_TIMEOUT_MINUTES (12): a deploy lets a run finish
+    stop_grace_period: 13m # above IDP_RUN_TIMEOUT_MINUTES (12): a deploy lets a step finish
     depends_on:
       hatchet-token:
         condition: service_completed_successfully

@@ -65,7 +65,7 @@ Chosen: option 4, with parts only where one answer cannot hold the rows, and OCR
 - Bad: the fields outside the tables still need every page in one request, so the model's context
   (131,072 tokens) ends at about 30 pages.
 - Bad: the check does not help where OCR and the model misread the same handwriting. Rules on sums do.
-- Bad: a Hatchet retry reads every part again.
+- A Hatchet retry read every part again, until [ADR 018](./018-one-task-per-step-of-an-extraction.md).
 
 ### Confirmation
 

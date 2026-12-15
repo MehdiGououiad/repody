@@ -74,8 +74,8 @@ llama-server -m C:\path\to\NuExtract3-Q8_0.gguf --mmproj C:\path\to\mmproj-NuExt
 
 ## Throughput (`-np`)
 
-Each slot gets its own context window. Match `LLAMACPP_PARALLEL` to the worker concurrency
-(`IDP_WORKER_CONCURRENCY`, Helm `worker.concurrency`): runs beyond it wait in the queue.
+Each slot gets its own context window. Match `LLAMACPP_PARALLEL` to the model requests sent at once
+(`IDP_INFERENCE_CONCURRENCY`, for all workers together): requests beyond it wait in the queue.
 
 ```powershell
 bun run llamacpp:restart

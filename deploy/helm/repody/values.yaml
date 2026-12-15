@@ -71,7 +71,8 @@ config:
   # REPODY_CREDITS_ENFORCED: "false"
   # REPODY_ACCESS_REQUESTS_ENABLED: "false"
   # REPODY_ACCESS_REQUEST_ORIGIN: https://repody.com
-  # IDP_INFERENCE_CONCURRENCY: "1"
+  # Model requests at once, for all IDP pods together: raise it with the model server, not the pods.
+  # IDP_INFERENCE_CONCURRENCY: "2"
   # IDP_INFERENCE_CONTEXT_TOKENS: "131072"
   # IDP_OCR_THREADS: "2"
   # IDP_MAX_PAGES_PER_DOCUMENT: "99"
@@ -127,7 +128,7 @@ core:
 worker:
   replicas: 2
   concurrency: 1
-  # Above config.IDP_RUN_TIMEOUT_MINUTES (12 minutes default): a rollout lets a run finish.
+  # Above config.IDP_RUN_TIMEOUT_MINUTES (12 minutes default): a rollout lets a step finish.
   terminationGracePeriodSeconds: 780
   resources:
     requests: { cpu: 250m, memory: 768Mi, ephemeral-storage: 128Mi }

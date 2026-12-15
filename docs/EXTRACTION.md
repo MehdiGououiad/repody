@@ -91,7 +91,8 @@ But in a long answer the model can write the same rows again, so a row that come
 than its rarest value is printed is a `mismatch`. A table part does not see the first page, so a value printed only there (a year, a currency) can be
 missing from its rows.
 
-When Hatchet retries a document, every part is read again: parts are not stored in between.
+Each step is its own Hatchet task ([ADR 018](./adr/018-one-task-per-step-of-an-extraction.md)): when a
+request fails or the worker restarts, only that request is sent again.
 
 **Page routing** (`extraction/routing.py`).
 [pdf-inspector](https://github.com/firecrawl/pdf-inspector/blob/main/docs/python.md) tells which

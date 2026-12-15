@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Generator, Iterable
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 import boto3
@@ -238,3 +239,22 @@ class S3ObjectStore:
                 or exc.response.get("Error", {}).get("Code") not in MISSING_BUCKET_CODES
             ):
                 raise
+
+    async def delete_older_than(self, prefix: str, age: timedelta) -> int:
+        """Delete the objects under ``prefix`` last written more than ``age`` ago."""
+        if not prefix:
+            raise ValueError("Deleting by age needs a prefix.")
+        written_before = datetime.now(UTC) - age
+
+        def _delete() -> int:
+            deleted = 0
+            pages = self._client.get_paginator("list_objects_v2")
+            for page in pages.paginate(Bucket=self._bucket, Prefix=prefix):
+                for item in page.get("Contents", []):
+                    if item["LastModified"] < written_before:
+                        self._client.delete_object(Bucket=self._bucket, Key=item["Key"])
+                        deleted += 1
+            return deleted
+
+        with _translate_outage():
+            return await asyncio.to_thread(_delete)

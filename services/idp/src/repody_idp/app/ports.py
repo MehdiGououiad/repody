@@ -1,5 +1,6 @@
 """Object storage port for ``repody_idp`` use cases."""
 
+from datetime import timedelta
 from typing import Protocol
 
 
@@ -14,3 +15,5 @@ class ReportStorage(Protocol):
     async def get_bytes(
         self, key: str, *, bucket: str | None = None, max_bytes: int | None = None
     ) -> bytes: ...
+
+    async def delete_older_than(self, prefix: str, age: timedelta) -> int: ...
