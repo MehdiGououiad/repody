@@ -61,9 +61,9 @@ def _wait(api: httpx.Client, url: str, timeout: float) -> dict[str, Any]:
 
 def _workflow(api: httpx.Client) -> tuple[str, int, str]:
     for wf in api.get("/workflows", params={"limit": 100}).json():
-        if wf.get("name") == "Test plan: invoice" and wf.get("published_version"):
+        if wf.get("name") == "Test plan: invoice 2" and wf.get("published_version"):
             return wf["id"], int(wf["published_version"]), "doc-invoice"
-    raise SystemExit("run the IDP harness once first: it publishes 'Test plan: invoice'")
+    raise SystemExit("run the IDP harness once first: it publishes 'Test plan: invoice 2'")
 
 
 def one(

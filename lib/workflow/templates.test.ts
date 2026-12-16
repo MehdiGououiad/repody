@@ -20,10 +20,11 @@ describe("ready-made workflows", () => {
           for (const field of conditionFields(condition)) {
             expect(typeOf(field, fields)).toBeDefined();
           }
-          const { left } = condition;
-          if (left.kind === "aggregate") {
-            const table = tables.find((option) => option.name === left.table);
-            expect(table?.columns.map((column) => column.name)).toContain(left.column);
+          const { left, right } = condition;
+          for (const side of [left, right]) {
+            if (side?.kind !== "aggregate") continue;
+            const table = tables.find((option) => option.name === side.table);
+            expect(table?.columns.map((column) => column.name)).toContain(side.column);
           }
           const type = left.kind === "field" ? typeOf(left.field, fields) : "number";
           if (isSameAccount(condition)) throw new Error("No template compares accounts.");

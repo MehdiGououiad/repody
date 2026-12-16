@@ -44,7 +44,7 @@ export type Arithmetic = {
 export type Aggregate = Required<CoreAggregate>;
 /** The left side of a builder condition: a field, arithmetic on two fields, or a table aggregate. */
 export type ConditionExpression = FieldRef | Arithmetic | Aggregate;
-export type ConditionOperand = FieldRef | LiteralValue | Today;
+export type ConditionOperand = FieldRef | LiteralValue | Today | Aggregate;
 export type ArithmeticOp = Arithmetic["op"];
 export type AggregateFn = Aggregate["fn"];
 export type Comparison = {

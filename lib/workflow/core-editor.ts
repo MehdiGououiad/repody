@@ -67,6 +67,7 @@ function editableRule(rule: RuleOutput): WorkflowRule | null {
       if (right.kind === "field") editRight = toFieldRef(right);
       else if (right.kind === "literal") editRight = toLiteral(right);
       else if (right.kind === "today") editRight = today();
+      else if (right.kind === "aggregate") editRight = toAggregate(right);
       else return null;
     }
     conditions.push(

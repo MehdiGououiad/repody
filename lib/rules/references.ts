@@ -1,7 +1,7 @@
 import { conditionFields } from "@/lib/rules/conditions";
 import { ruleDocuments } from "@/lib/rules/document-fields";
 import { fieldKey } from "@/lib/rules/field-key";
-import type { DocumentDef, RuleCondition, SchemaField, WorkflowRule } from "@/lib/types";
+import type { Aggregate, DocumentDef, RuleCondition, SchemaField, WorkflowRule } from "@/lib/types";
 
 type Field = { doc: DocumentDef; path: string; columns: Map<string, string> };
 
@@ -66,9 +66,29 @@ export function followRenames(
       const found = find(name);
       return found && fieldKey(found.name) !== fieldKey(name) ? found.name : name;
     };
+    const renameTable = (value: Aggregate): Aggregate => {
+      const table = find(value.table);
+      const column = (name: string) => {
+        const id = [...(table?.old.columns ?? [])].find(
+          ([, old]) => fieldKey(old) === fieldKey(name),
+        )?.[0];
+        return (name.trim() && id && table?.current.columns.get(id)?.trim()) || name;
+      };
+      return {
+        ...value,
+        table: rename(value.table),
+        column: column(value.column),
+        filterColumn: column(value.filterColumn),
+      };
+    };
     const conditions = rule.conditions.map((condition): RuleCondition => {
       const { left, right } = condition;
-      const newRight = right?.kind === "field" ? { ...right, field: rename(right.field) } : right;
+      const newRight =
+        right?.kind === "field"
+          ? { ...right, field: rename(right.field) }
+          : right?.kind === "aggregate"
+            ? renameTable(right)
+            : right;
       if (left.kind === "field") {
         return { ...condition, left: { ...left, field: rename(left.field) }, right: newRight };
       }
@@ -84,23 +104,7 @@ export function followRenames(
           right: newRight,
         };
       }
-      const table = find(left.table);
-      const column = (name: string) => {
-        const id = [...(table?.old.columns ?? [])].find(
-          ([, old]) => fieldKey(old) === fieldKey(name),
-        )?.[0];
-        return (name.trim() && id && table?.current.columns.get(id)?.trim()) || name;
-      };
-      return {
-        ...condition,
-        left: {
-          ...left,
-          table: rename(left.table),
-          column: column(left.column),
-          filterColumn: column(left.filterColumn),
-        },
-        right: newRight,
-      };
+      return { ...condition, left: renameTable(left), right: newRight };
     });
     return { ...rule, conditions };
   });

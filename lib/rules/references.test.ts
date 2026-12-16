@@ -53,6 +53,26 @@ describe("rules follow the fields they read", () => {
     expect(followed?.conditions[1]?.left).toEqual(fieldRef("amount due"));
   });
 
+  test("a table added up on the right follows its names too", () => {
+    const compared = {
+      ...newRule([]),
+      conditions: [
+        {
+          ...newCondition(),
+          left: fieldRef("total"),
+          right: { ...aggregate("lines"), column: "price" },
+        },
+      ],
+    };
+    const after = {
+      ...invoice,
+      schema: [total, { ...lines, name: "items", children: [{ ...price, name: "unit price" }] }],
+    };
+    const [followed] = followRenames([compared], [invoice], [after]);
+    expect(followed?.conditions[0]?.right).toMatchObject({ table: "items", column: "unit price" });
+    expect(missingReference([compared], [after])?.field).toBe("lines");
+  });
+
   test("a name being typed again keeps the old one until it is written", () => {
     const empty = [rename(invoice, total.id, "")];
     const [during] = followRenames([rule("total")], [invoice], empty);

@@ -1,5 +1,5 @@
 {
-  "name": "Test plan: invoice",
+  "name": "Test plan: invoice 2",
   "definition": {
     "documents": [
       {
@@ -11,7 +11,7 @@
             "id": "f-number",
             "name": "invoice_number",
             "templateType": "verbatim-string",
-            "description": "The invoice number as printed"
+            "description": "The number of this document as printed; on a credit note its own number, not the number of the invoice it credits"
           },
           {
             "id": "f-issue",
@@ -41,7 +41,7 @@
             "id": "f-seller-iban",
             "name": "seller_iban",
             "templateType": "iban",
-            "description": "The seller's IBAN for payment, if printed"
+            "description": "The seller's bank account for payment as printed: the IBAN, or the 24-digit RIB when no IBAN is printed"
           },
           {
             "id": "f-buyer",
@@ -62,10 +62,36 @@
             "description": "The total before tax (Total HT, subtotal)"
           },
           {
+            "id": "f-rates",
+            "name": "tax_by_rate",
+            "templateType": "object-array",
+            "description": "The tax of each rate: one row per tax rate; when no tax is charged, one row with rate 0 and tax 0",
+            "children": [
+              {
+                "id": "f-r-rate",
+                "name": "rate",
+                "templateType": "number",
+                "description": "The rate in percent"
+              },
+              {
+                "id": "f-r-base",
+                "name": "base",
+                "templateType": "number",
+                "description": "The amount before tax at this rate"
+              },
+              {
+                "id": "f-r-tax",
+                "name": "tax",
+                "templateType": "number",
+                "description": "The tax amount at this rate"
+              }
+            ]
+          },
+          {
             "id": "f-tax",
             "name": "tax_amount",
             "templateType": "number",
-            "description": "The total tax amount (TVA, VAT)"
+            "description": "The total tax amount, all rates together (TVA, VAT)"
           },
           {
             "id": "f-total",
@@ -79,8 +105,16 @@
             "templateType": "object-array",
             "description": "Every invoice line, in order",
             "children": [
-              { "id": "f-line-desc", "name": "description", "templateType": "verbatim-string" },
-              { "id": "f-line-qty", "name": "quantity", "templateType": "number" },
+              {
+                "id": "f-line-desc",
+                "name": "description",
+                "templateType": "verbatim-string"
+              },
+              {
+                "id": "f-line-qty",
+                "name": "quantity",
+                "templateType": "number"
+              },
               {
                 "id": "f-line-price",
                 "name": "unit_price",
@@ -95,26 +129,63 @@
               }
             ]
           }
-        ]
+        ],
+        "expectedKind": "invoice"
       }
     ],
     "rules": [
       {
-        "id": "r-total",
-        "name": "Total = subtotal + tax",
+        "id": "r-tax",
+        "name": "Total - subtotal = tax of every rate",
         "severity": "flag",
-        "tolerance": { "abs": "0.05" },
+        "tolerance": {
+          "abs": "0.05"
+        },
         "conditions": [
           {
-            "left": { "kind": "field", "field": "total" },
+            "left": {
+              "kind": "calc",
+              "op": "-",
+              "args": [
+                {
+                  "kind": "field",
+                  "field": "total"
+                },
+                {
+                  "kind": "field",
+                  "field": "subtotal"
+                }
+              ]
+            },
             "operator": "==",
             "right": {
-              "kind": "calc",
-              "op": "+",
-              "args": [
-                { "kind": "field", "field": "subtotal" },
-                { "kind": "field", "field": "tax_amount" }
-              ]
+              "kind": "aggregate",
+              "fn": "sum_rows",
+              "table": "tax_by_rate",
+              "column": "tax"
+            }
+          }
+        ]
+      },
+      {
+        "id": "r-lines",
+        "name": "The lines add up to the subtotal",
+        "severity": "flag",
+        "tolerance": {
+          "abs": "0.05"
+        },
+        "conditions": [
+          {
+            "left": {
+              "kind": "aggregate",
+              "fn": "sum_rows",
+              "table": "line_items",
+              "column": "line_total"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "field",
+              "field": "subtotal"
             }
           }
         ]

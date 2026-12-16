@@ -126,6 +126,7 @@ export function ConditionRow({
           <OperandPicker
             operand={right}
             fields={fields.filter((field) => field.type !== catalog.tableType)}
+            tables={sameAccount ? [] : tables}
             onChange={(next) => onChange({ ...condition, right: next })}
             inputKind={sameAccount ? "text" : literalInputKind(leftType ?? rightType, catalog)}
           />
