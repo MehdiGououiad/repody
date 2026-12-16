@@ -4,10 +4,11 @@
  * Repody Core
  * OpenAPI spec version: 0.1.0
  */
-import type { ListCasesStatus } from './listCasesStatus';
 
 export type ListCasesParams = {
-  status?: ListCasesStatus;
+  /** Any of these; all cases without it. */
+  status?: ('open' | 'in_progress' | 'waiting_maker' | 'waiting_checker' | 'approved' | 'rejected' | 'failed' | 'completed')[] | null;
+  /** Text of its reference, id or extracted values. */
   q?: string | null;
   /**
    * @minimum 1

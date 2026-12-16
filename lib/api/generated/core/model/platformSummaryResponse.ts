@@ -11,11 +11,12 @@ import type { PlatformSummaryResponseLicenseStatus } from './platformSummaryResp
  */
 export interface PlatformSummaryResponse {
   total_cases: number;
+  /** Waiting for a Maker, returned ones included. */
   pending_maker: number;
   waiting_checker: number;
   approved: number;
   rejected: number;
-  returned_to_maker: number;
+  resolved_cases: number;
   audit_events_total: number;
   license_status: PlatformSummaryResponseLicenseStatus;
 }

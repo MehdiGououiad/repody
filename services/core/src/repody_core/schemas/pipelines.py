@@ -16,6 +16,7 @@ from repody_common.contracts import (
 )
 from repody_common.document_templates import DocumentDef
 from repody_common.models import ApiModel
+from repody_core.domain.case_contents import CaseContents
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import CaseMetadata, PipelineStatus
 from repody_core.schemas.workflows import WorkflowDefinition
@@ -320,6 +321,8 @@ class PipelineStageRecord(ApiModel):
     )
     # The pages an IDP stage charges; other stages are not metered.
     metered_pages: int = Field(default=0, ge=0, le=2**31 - 1)
+    # What an IDP stage read, for the case list and its search.
+    case_contents: CaseContents | None = None
 
 
 class FinalizeIdpStageInput(ApiModel):

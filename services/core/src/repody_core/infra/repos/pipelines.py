@@ -155,11 +155,14 @@ class PipelinesRepo:
         self._session.add(run)
         try:
             await self._session.flush()
-            # A case run again is no longer failed or rejected: its new run decides.
+            # The case follows its new run, from the queue on.
             await self._session.execute(
                 update(Case)
-                .where(Case.id == case_id, Case.status.in_(("failed", "rejected")))
-                .values(status="open", updated_at=now)
+                .where(
+                    Case.id == case_id,
+                    Case.status.in_(("open", "completed", "failed", "rejected")),
+                )
+                .values(status="in_progress", updated_at=now)
             )
             if account_id is not None and (fraud_hourly_limit or credit_holds):
                 await self._admit_run(pipeline_id, account_id, fraud_hourly_limit, credit_holds)
@@ -436,9 +439,7 @@ class PipelinesRepo:
         parent_case = await self._session.get(Case, run.case_id)
         if parent_case is not None:
             next_case_status: CaseStatus | None = None
-            if status == "running" and parent_case.status in ("open", "completed"):
-                next_case_status = "in_progress"
-            elif status == "waiting_approval" and parent_case.status in ("open", "in_progress"):
+            if status == "waiting_approval" and parent_case.status == "in_progress":
                 next_case_status = "waiting_maker"
             elif status == "done" and parent_case.status == "in_progress":
                 # Finished with no review to decide; a reviewed case keeps its decision.
@@ -577,6 +578,13 @@ class PipelinesRepo:
         _set_active_stage(run, next_index if next_index < len(run.stages) else None, now)
         if record.stage_kind in {"idp_documents", "published_idp_workflow"}:
             await self._credits.settle_credit_stage(run, record.stage_index, record.metered_pages)
+
+        if record.case_contents is not None:
+            await self._session.execute(
+                update(Case)
+                .where(Case.id == run.case_id)
+                .values(**record.case_contents.model_dump(mode="json"))
+            )
 
         if record.generated_artifacts:
             existing_ids = set(

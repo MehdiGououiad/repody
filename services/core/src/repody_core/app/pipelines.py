@@ -28,6 +28,7 @@ from repody_core.app.document_rules import (
 from repody_core.app.fraud_stage import fraud_stage_record, inspect_sources
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher, StageInvoker
 from repody_core.app.workflows import resolve_workflow_stage
+from repody_core.domain.case_contents import read_case_contents
 from repody_core.domain.errors import (
     CoreError,
     DocumentsRefusedError,
@@ -553,9 +554,6 @@ async def _read_stage_reports_and_rules(
     output: dict[str, Any],
 ) -> tuple[str, dict[str, Any], dict[str, IdpDocumentContext]]:
     stage = payload.stage
-    if not (stage.rules or payload.carry_fields or initial_status == "warning"):
-        return initial_status, {}, {}
-
     extracted: dict[str, Any] = {}
     contexts: dict[str, IdpDocumentContext] = {}
     rule_documents: list[Document] = []
@@ -644,6 +642,7 @@ async def build_idp_stage_record(
         output=output,
         generated_artifacts=reports,
         metered_pages=pages_processed,
+        case_contents=read_case_contents(extracted),
     )
     summary = FinalizeIdpStageOutput(
         status=status,

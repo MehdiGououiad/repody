@@ -1,5 +1,6 @@
 """Cases and artifacts repository mixin."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from repody_common.ids import new_id
 from repody_common.storage_keys import case_file_prefixes
+from repody_core.domain.case_contents import HeadlineValue, search_terms
 from repody_core.domain.errors import CommitUnconfirmedError, NotFoundError
 from repody_core.domain.submission import SubmissionIdentity
 from repody_core.infra.models import ApprovalTask, Artifact, Case, DeletedCase, PipelineRun
@@ -246,7 +248,7 @@ class CasesRepo:
         self,
         *,
         account: str | None,
-        status: CaseStatus | None = None,
+        statuses: Sequence[CaseStatus] = (),
         q: str | None = None,
         limit: int = 25,
         offset: int = 0,
@@ -254,13 +256,14 @@ class CasesRepo:
         filters: list[Any] = []
         if account is not None:
             filters.append(Case.account_id == account)
-        if status is not None:
-            filters.append(Case.status == status)
+        if statuses:
+            filters.append(Case.status.in_(statuses))
         if q:
             filters.append(
                 or_(
                     Case.external_ref.icontains(q, autoescape=True),
                     Case.id.icontains(q, autoescape=True),
+                    *(Case.search_text.contains(term, autoescape=True) for term in search_terms(q)),
                 )
             )
 
@@ -322,6 +325,7 @@ class CasesRepo:
                 account_id=case.account_id,
                 external_ref=case.external_ref,
                 status=case.status,
+                headline=[HeadlineValue.model_validate(item) for item in case.headline],
                 created_by=case.created_by,
                 created_at=case.created_at,
                 updated_at=case.updated_at,

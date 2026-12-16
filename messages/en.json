@@ -930,19 +930,16 @@
     "filterPendingMaker": "Pending Maker",
     "filterWaitingChecker": "Waiting Checker",
     "filterResolved": "Resolved",
-    "searchPlaceholder": "Search reference or case ID…",
+    "searchPlaceholder": "Reference, supplier, number, amount…",
     "clearSearch": "Clear search",
     "clearFilters": "Clear filters",
     "kpiPendingMaker": "Pending Maker",
     "kpiWaitingChecker": "Waiting Checker",
     "kpiApproved": "Approved",
     "kpiRejected": "Rejected",
-    "colReference": "Reference / Case ID",
-    "colPipelineStatus": "Pipeline",
-    "colApprovalStatus": "Four-Eyes",
+    "colReference": "Reference",
     "colArtifacts": "Artifacts",
     "colUpdated": "Updated",
-    "noApprovalBadge": "No gate",
     "offlineTitle": "Pipelines service unreachable",
     "offlineHint": "Could not reach Repody Core. Check that the core service is running or try again.",
     "retry": "Retry",
@@ -1074,7 +1071,7 @@
       "rejected": "Case rejected and recorded in audit trail."
     },
     "statusLabels": {
-      "open": "Open",
+      "open": "Ready to run",
       "in_progress": "In progress",
       "completed": "Completed",
       "waiting_maker": "Waiting Maker",
@@ -1121,6 +1118,9 @@
     "refreshStatus": "Refresh status",
     "acceptedLaunch": "A recent launch from this tab is already open.",
     "openExistingRun": "Open existing run",
-    "dismissExistingRun": "Dismiss"
+    "dismissExistingRun": "Dismiss",
+    "colHeadline": "Read from the documents",
+    "colStatus": "Status",
+    "nextCase": "Next case"
   }
 }

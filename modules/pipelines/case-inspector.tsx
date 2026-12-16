@@ -5,6 +5,7 @@ import { toast } from "@ui-sdk/react/toast";
 import {
   Check,
   ChevronDown,
+  ChevronRight,
   Copy,
   ExternalLink,
   Paperclip,
@@ -19,6 +20,7 @@ import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { use, useEffect, useState } from "react";
 import { AccessProvider, useCan } from "@/components/auth/access-context";
 import { Crumb, Page } from "@/components/layout/page";
+import { AppLink } from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/overlays";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -53,6 +55,7 @@ import {
   getGetCaseQueryKey,
   getGetCaseQueryOptions,
   getListCasesQueryKey,
+  getListCasesQueryOptions,
 } from "@/lib/api/generated/core/cases/cases";
 import type { PipelineRunResponse } from "@/lib/api/generated/core/model";
 import { cancelPipeline, rerunPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
@@ -60,6 +63,7 @@ import { getGetPlatformSummaryQueryKey } from "@/lib/api/generated/core/platform
 import { casePipelinePollInterval, fetchCaseIdpReports, fetchCasePipeline } from "./api";
 import { DocumentViewer } from "./document-viewer";
 import { FourEyesDrawer } from "./four-eyes-drawer";
+import { caseAfter, caseHref, readWorklist, worklistParams } from "./worklist";
 import {
   canRunAgain,
   caseStatusToGlyph,
@@ -73,6 +77,7 @@ import {
   isExtractionStageKind,
   isUnconfirmed,
   locateValue,
+  shownStatus,
   mergeIdpReportPayloads,
   newestApproval,
   newestCase,
@@ -393,11 +398,14 @@ export function CaseInspector({
   initialCase,
   initialApproval,
   pipelineId,
+  list = "",
   oidcEnabled,
 }: {
   initialCase: CaseRecord;
   initialApproval: ApprovalTask | null;
   pipelineId?: string;
+  /** The address of the filtered list it was opened from. */
+  list?: string;
   oidcEnabled: boolean;
 }) {
   const t = useTranslations("cases");
@@ -428,6 +436,13 @@ export function CaseInspector({
     value: unknown;
     seq: number;
   } | null>(null);
+
+  const listQuery = useQuery({
+    ...getListCasesQueryOptions(worklistParams(readWorklist(new URLSearchParams(list)))),
+    enabled: list !== "",
+  });
+  const nextCase = caseAfter(listQuery.data?.items ?? [], initialCase.id);
+  const listHref = list ? `/cases?${list}` : "/cases";
 
   const caseQuery = useQuery({
     ...getGetCaseQueryOptions(initialCase.id),
@@ -594,7 +609,7 @@ export function CaseInspector({
       void queryClient.invalidateQueries({ queryKey: getListCasesQueryKey() });
       void queryClient.invalidateQueries({ queryKey: getGetPlatformSummaryQueryKey() });
       router.replace(
-        `/cases/${encodeURIComponent(next.case_id)}?pipelineId=${encodeURIComponent(next.id)}`,
+        `/cases/${encodeURIComponent(next.case_id)}?${new URLSearchParams({ pipelineId: next.id, ...(list && { list }) })}`,
       );
       toast.success(t("runAgainStarted"));
     } catch (err) {
@@ -624,7 +639,7 @@ export function CaseInspector({
     toast.success(t("caseDeleted"));
     void queryClient.invalidateQueries({ queryKey: getListCasesQueryKey() });
     void queryClient.invalidateQueries({ queryKey: getGetPlatformSummaryQueryKey() });
-    router.replace("/cases");
+    router.replace(listHref);
   }
 
   async function handleVerifyChain() {
@@ -644,7 +659,10 @@ export function CaseInspector({
     }
   }
 
-  const effectiveStatus = approval?.status ?? caseRecord.status;
+  const effectiveStatus = shownStatus({
+    status: caseRecord.status,
+    approval_status: approval?.status ?? null,
+  });
   const caseDisplayTitle = caseRecord.external_ref || caseRecord.id;
 
   let payloadSection = null;
@@ -929,7 +947,7 @@ export function CaseInspector({
 
   return (
     <Page
-      trail={<Crumb href="/cases">{t("title")}</Crumb>}
+      trail={<Crumb href={listHref}>{t("title")}</Crumb>}
       title={caseDisplayTitle}
       description={<span className="font-mono">{initialCase.id}</span>}
       bleed
@@ -946,6 +964,16 @@ export function CaseInspector({
       }
       actions={
         <>
+          {nextCase ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              render={<AppLink href={caseHref(nextCase, list)} />}
+            >
+              <span>{t("nextCase")}</span>
+              <ChevronRight className="size-3.5" aria-hidden />
+            </Button>
+          ) : null}
           {canDelete ? (
             <Button
               variant="ghost"

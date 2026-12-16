@@ -15,4 +15,3 @@ export type {
 export type CaseStatus = CaseResponse["status"];
 export type ApprovalStatus = ApprovalTaskResponse["status"];
 export type FourEyesDecision = CheckerDecisionRequest["decision"];
-export type WorklistFilter = "all" | "waiting_maker" | "waiting_checker" | "resolved";

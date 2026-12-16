@@ -1,5 +1,6 @@
 """Protocol ports for persistence, durable orchestration, and child stage execution."""
 
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from typing import Any, Protocol
@@ -217,7 +218,7 @@ class CoreStore(
         self,
         *,
         account: str | None,
-        status: CaseStatus | None = None,
+        statuses: Sequence[CaseStatus] = (),
         q: str | None = None,
         limit: int = 25,
         offset: int = 0,

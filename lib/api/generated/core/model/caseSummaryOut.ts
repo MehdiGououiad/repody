@@ -6,6 +6,7 @@
  */
 import type { CaseSummaryOutApprovalStatus } from './caseSummaryOutApprovalStatus';
 import type { CaseSummaryOutStatus } from './caseSummaryOutStatus';
+import type { HeadlineValue } from './headlineValue';
 
 /**
  * Lightweight case list row including latest Four-Eyes approval state.
@@ -18,6 +19,8 @@ export interface CaseSummaryOut {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** The first values read from its documents. */
+  headline: HeadlineValue[];
   artifact_count: number;
   approval_id: string | null;
   approval_status: CaseSummaryOutApprovalStatus;

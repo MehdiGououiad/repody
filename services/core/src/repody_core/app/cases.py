@@ -3,6 +3,7 @@
 import hashlib
 import re
 from asyncio import CancelledError, to_thread
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -205,7 +206,7 @@ async def list_cases(
     store: CoreStore,
     *,
     account_id: str | None,
-    status: CaseStatus | None = None,
+    statuses: Sequence[CaseStatus] = (),
     q: str | None = None,
     limit: int = 25,
     offset: int = 0,
@@ -214,7 +215,7 @@ async def list_cases(
     clean_q = q.strip() if q and q.strip() else None
     return await store.list_cases(
         account=account_id,
-        status=status,
+        statuses=statuses,
         q=clean_q,
         limit=limit,
         offset=offset,
@@ -235,7 +236,7 @@ async def get_platform_summary(
         waiting_checker=counts.waiting_checker,
         approved=counts.approved,
         rejected=counts.rejected,
-        returned_to_maker=counts.returned_to_maker,
+        resolved_cases=counts.resolved_cases,
         audit_events_total=counts.audit_events_total,
         license_status=license_status,
     )

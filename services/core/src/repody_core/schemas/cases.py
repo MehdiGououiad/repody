@@ -8,6 +8,7 @@ from pydantic import ConfigDict, Field, field_validator
 
 from repody_common.contracts import ArtifactKind, ModuleSource
 from repody_common.models import ApiModel
+from repody_core.domain.case_contents import HeadlineValue
 from repody_core.domain.lifecycle import ApprovalState
 
 # A case payload is copied into each agent task; Hatchet messages stop at 4 MB.
@@ -23,6 +24,9 @@ CaseStatus = Literal[
     "failed",
     "completed",  # its pipeline finished with no review to decide
 ]
+
+# Nothing is left to do on them.
+RESOLVED_STATUSES: tuple[CaseStatus, ...] = ("approved", "rejected", "completed", "failed")
 
 
 PipelineStatus = Literal[
@@ -115,6 +119,9 @@ class CaseSummaryOut(ApiModel):
     created_by: str
     created_at: datetime
     updated_at: datetime
+    headline: list[HeadlineValue] = Field(
+        default_factory=list, description="The first values read from its documents."
+    )
     artifact_count: int = 0
     approval_id: str | None = None
     approval_status: ApprovalState | None = None

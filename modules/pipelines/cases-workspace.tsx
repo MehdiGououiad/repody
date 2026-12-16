@@ -1,12 +1,12 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import { ChevronLeft, ChevronRight, Paperclip, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { useCan } from "@/components/auth/access-context";
 import { ListKeysHint, useListKeys } from "@/components/layout/list-keys";
@@ -29,12 +29,20 @@ import {
   getGetPlatformSummaryQueryKey,
   getGetPlatformSummaryQueryOptions,
 } from "@/lib/api/generated/core/platform/platform";
-import { caseStatusToGlyph, matchesWorklistFilter, statusToneClass } from "./helpers";
+import { caseStatusToGlyph, shownStatus, statusToneClass } from "./helpers";
 import { NewPipelineDrawer } from "./new-pipeline-drawer";
-import type { AuditChainVerification, CaseSummaryItem, WorklistFilter } from "./types";
+import type { AuditChainVerification, CaseSummaryItem } from "./types";
+import {
+  caseHref,
+  readWorklist,
+  type Worklist,
+  PAGE_SIZE,
+  worklistParams,
+  type WorklistFilter,
+  worklistSearch,
+} from "./worklist";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
-const PAGE_SIZE = 25;
 const REFRESH_MS = 10_000;
 
 function KpiTile({ label, value, tone }: { label: string; value: number | null; tone?: string }) {
@@ -54,62 +62,58 @@ function KpiTile({ label, value, tone }: { label: string; value: number | null; 
   );
 }
 
-function CaseRow({ item }: { item: CaseSummaryItem }) {
+function CaseRow({
+  item,
+  list,
+  showClient,
+}: {
+  item: CaseSummaryItem;
+  list: string;
+  showClient: boolean;
+}) {
   const t = useTranslations("cases");
-  const effectiveStatus = item.approval_status ?? item.status;
-  const glyph = caseStatusToGlyph(effectiveStatus);
-  const href = item.approval_id
-    ? `/cases/${encodeURIComponent(item.id)}?approvalId=${encodeURIComponent(item.approval_id)}`
-    : `/cases/${encodeURIComponent(item.id)}`;
+  const status = shownStatus(item);
 
-  const needsAttention =
-    effectiveStatus === "waiting_checker" || effectiveStatus === "returned_to_maker";
-  const failed = effectiveStatus === "rejected" || effectiveStatus === "failed";
+  const needsAttention = status === "waiting_checker" || status === "returned_to_maker";
+  const failed = status === "rejected" || status === "failed";
 
   return (
     <li>
       <Link
-        href={href}
+        href={caseHref(item, list)}
         data-row
         className={cn(
-          "group grid min-h-11 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 text-[13px] outline-none transition-colors duration-100 hover:bg-hover focus-visible:bg-selected md:grid-cols-[14px_minmax(0,1.5fr)_136px_156px_72px_96px_16px] md:px-5",
+          "group grid min-h-11 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 text-[13px] outline-none transition-colors duration-100 hover:bg-hover focus-visible:bg-selected md:grid-cols-[14px_minmax(0,1fr)_minmax(0,1.6fr)_148px_48px_96px_16px] md:px-5",
           needsAttention && "bg-warn-wash/30",
           failed && "bg-fail-wash/30",
         )}
       >
-        <StatusGlyph status={glyph} label={t(`statusLabels.${effectiveStatus}`)} />
-        <span className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-2">
+        <StatusGlyph status={caseStatusToGlyph(status)} label={t(`statusLabels.${status}`)} />
+        <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium text-ink">{item.external_ref || item.id}</span>
-          {item.external_ref ? (
-            <span className="truncate font-mono text-xs text-ink-3">{item.id}</span>
+          {showClient && item.account_id ? (
+            <span className="truncate text-xs text-ink-3">{item.account_id}</span>
           ) : null}
+        </span>
+
+        <span className="hidden min-w-0 truncate text-ink-2 md:block">
+          {item.headline.map(({ document, field, value }, index) => (
+            <span key={`${document}.${field}`} title={`${field}: ${value}`}>
+              {index ? <span className="text-ink-4"> · </span> : null}
+              {value}
+            </span>
+          ))}
         </span>
 
         <span className="hidden md:flex">
           <span
             className={cn(
               "inline-flex h-5 items-center rounded-full border px-2 text-2xs font-medium",
-              statusToneClass(item.status),
+              statusToneClass(status),
             )}
           >
-            {t(`statusLabels.${item.status}`)}
+            {t(`statusLabels.${status}`)}
           </span>
-        </span>
-
-        <span className="hidden md:flex">
-          {item.approval_status ? (
-            <span
-              className={cn(
-                "inline-flex h-5 items-center gap-1 rounded-full border px-2 text-2xs font-medium",
-                statusToneClass(item.approval_status),
-              )}
-            >
-              <StatusGlyph status={caseStatusToGlyph(item.approval_status)} className="size-3" />
-              <span className="truncate">{t(`statusLabels.${item.approval_status}`)}</span>
-            </span>
-          ) : (
-            <span className="text-xs text-ink-3">{t("noApprovalBadge")}</span>
-          )}
         </span>
 
         <span className="hidden items-center justify-end gap-1 text-xs tabular-nums text-ink-3 md:flex">
@@ -140,6 +144,7 @@ export function CasesWorkspace() {
   useListKeys(listRef);
 
   const canCreate = useCan("case:write");
+  const seesAllClients = useCan("clients:manage");
   const canVerifyChain = useCan("audit:verify");
   const shouldAutoOpen = canCreate && searchParams.get("new") === "1";
   const initialRef = searchParams.get("ref");
@@ -153,17 +158,18 @@ export function CasesWorkspace() {
     setManualOpen(next);
     if (!next && shouldAutoOpen) setDismissedAutoOpen(true);
   };
-  const [filter, setFilter] = useState<WorklistFilter>("all");
-  const [searchText, setSearchText] = useState("");
-  const [committedQuery, setCommittedQuery] = useState("");
-  const [page, setPage] = useState(1);
+  // The filter, the search and the page live in the address, so that Back finds them again.
+  const { filter, query, page } = readWorklist(searchParams);
+  const list = worklistSearch({ filter, query, page });
+  const show = (next: Partial<Worklist>) => {
+    const search = worklistSearch({ filter, query, page: 1, ...next });
+    window.history.replaceState(null, "", search ? `?${search}` : "/cases");
+  };
+  const [searchText, setSearchText] = useState(query);
   const [verifying, setVerifying] = useState(false);
   const [auditChain, setAuditChain] = useState<AuditChainVerification | null>(null);
 
-  const commitSearch = useDebouncedCallback((value: string) => {
-    setCommittedQuery(value.trim());
-    setPage(1);
-  }, 250);
+  const commitSearch = useDebouncedCallback((value: string) => show({ query: value.trim() }), 250);
 
   const summaryQuery = useQuery({
     ...getGetPlatformSummaryQueryOptions(),
@@ -171,45 +177,25 @@ export function CasesWorkspace() {
     retry: 1,
   });
 
-  const serverStatusParam =
-    filter === "waiting_checker"
-      ? "waiting_checker"
-      : filter === "waiting_maker"
-        ? "waiting_maker"
-        : undefined;
-  const usesClientBucket = filter === "resolved";
-
   const casesQuery = useQuery({
-    ...getListCasesQueryOptions({
-      status: serverStatusParam,
-      q: committedQuery || undefined,
-      limit: usesClientBucket ? 100 : PAGE_SIZE,
-      offset: usesClientBucket ? 0 : (page - 1) * PAGE_SIZE,
-    }),
+    ...getListCasesQueryOptions(worklistParams({ filter, query, page })),
+    placeholderData: keepPreviousData,
     refetchInterval: (q) => (q.state.status === "error" ? false : REFRESH_MS),
     retry: 1,
   });
 
   // Keep the streamed server markup stable until this workspace hydrates.
   const cases = hydrated ? casesQuery.data : undefined;
-  const visibleItems = useMemo(() => {
-    const raw = cases?.items ?? [];
-    if (!usesClientBucket) return raw;
-    return raw.filter((item) => matchesWorklistFilter(item, filter));
-  }, [cases?.items, filter, usesClientBucket]);
-
-  const totalCount = usesClientBucket ? visibleItems.length : (cases?.total ?? 0);
+  const items = cases?.items ?? [];
+  const totalCount = cases?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const pagedItems = usesClientBucket
-    ? visibleItems.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-    : visibleItems;
 
   const summary = hydrated ? summaryQuery.data : undefined;
-  const pendingMakerCount = summary ? summary.pending_maker + summary.returned_to_maker : null;
+  const pendingMakerCount = summary ? summary.pending_maker : null;
   const waitingCheckerCount = summary ? summary.waiting_checker : null;
   const approvedCount = summary ? summary.approved : null;
   const rejectedCount = summary ? summary.rejected : null;
-  const resolvedCount = summary ? summary.approved + summary.rejected : null;
+  const resolvedCount = summary ? summary.resolved_cases : null;
 
   async function handleVerifyAuditChain() {
     setVerifying(true);
@@ -230,13 +216,11 @@ export function CasesWorkspace() {
 
   function handleClearFilters() {
     commitSearch.cancel();
-    setFilter("all");
     setSearchText("");
-    setCommittedQuery("");
-    setPage(1);
+    show({ filter: "all", query: "" });
   }
 
-  const isFiltered = filter !== "all" || committedQuery.length > 0;
+  const isFiltered = filter !== "all" || query.length > 0;
 
   return (
     <>
@@ -291,9 +275,7 @@ export function CasesWorkspace() {
               aria-label={t("filterStatusLabel")}
               value={filter}
               onValueChange={(next) => {
-                if (!next) return;
-                setFilter(next as WorklistFilter);
-                setPage(1);
+                if (next) show({ filter: next as WorklistFilter });
               }}
             >
               <SegmentedControlOption value="all">
@@ -356,11 +338,11 @@ export function CasesWorkspace() {
             />
           </div>
 
-          <div className="hidden h-8 grid-cols-[14px_minmax(0,1.5fr)_136px_156px_72px_96px_16px] items-center gap-3 border-b border-line bg-raised px-5 text-xs font-medium text-ink-3 md:grid">
+          <div className="hidden h-8 grid-cols-[14px_minmax(0,1fr)_minmax(0,1.6fr)_148px_48px_96px_16px] items-center gap-3 border-b border-line bg-raised px-5 text-xs font-medium text-ink-3 md:grid">
             <span />
             <span>{t("colReference")}</span>
-            <span>{t("colPipelineStatus")}</span>
-            <span>{t("colApprovalStatus")}</span>
+            <span>{t("colHeadline")}</span>
+            <span>{t("colStatus")}</span>
             <span className="text-end">{t("colArtifacts")}</span>
             <span className="text-end">{t("colUpdated")}</span>
             <span />
@@ -396,7 +378,7 @@ export function CasesWorkspace() {
                   ) : null}
                 </div>
               </div>
-            ) : pagedItems.length === 0 ? (
+            ) : items.length === 0 ? (
               <div className="bg-ruled flex flex-1 flex-col items-center justify-center gap-2 px-6 py-24 text-center">
                 <p className="text-[13px] font-medium text-ink">
                   {isFiltered ? t("emptyFilteredTitle") : t("emptyTitle")}
@@ -427,8 +409,8 @@ export function CasesWorkspace() {
               </div>
             ) : (
               <ul className="divide-y divide-line">
-                {pagedItems.map((item) => (
-                  <CaseRow key={item.id} item={item} />
+                {items.map((item) => (
+                  <CaseRow key={item.id} item={item} list={list} showClient={seesAllClients} />
                 ))}
               </ul>
             )}
@@ -447,7 +429,7 @@ export function CasesWorkspace() {
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  onClick={() => show({ page: page - 1 })}
                   disabled={page <= 1}
                   aria-label={t("previousPage")}
                 >
@@ -456,7 +438,7 @@ export function CasesWorkspace() {
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  onClick={() => show({ page: page + 1 })}
                   disabled={page >= totalPages}
                   aria-label={t("nextPage")}
                 >
