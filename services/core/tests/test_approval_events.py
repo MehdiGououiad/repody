@@ -58,7 +58,7 @@ async def _decided(
         approval_id=task.id,
         checker_sub="checker",
         account_id=None,
-        request=CheckerDecisionRequest(decision=decision),
+        request=CheckerDecisionRequest(decision=decision, note="Checked"),
     )
     return task.id
 

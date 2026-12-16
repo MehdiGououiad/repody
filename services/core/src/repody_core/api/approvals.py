@@ -14,6 +14,7 @@ from repody_core.schemas.approvals import (
     CheckerDecisionRequest,
     CreateApprovalRequest,
     MakerSubmitRequest,
+    ReviewPreview,
 )
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
@@ -81,6 +82,19 @@ async def submit_maker_review(
         maker_sub=user.subject,
         account_id=user.account,
         request=body,
+    )
+
+
+@router.post("/{approval_id}/preview")
+async def preview_maker_review(
+    approval_id: ApprovalId,
+    body: MakerSubmitRequest,
+    store: StoreDep,
+    user: Annotated[CoreUser, require("approval:make")],
+) -> ReviewPreview:
+    """Check corrections and run the workflow's rules on them, without submitting the review."""
+    return await app_approvals.preview_maker_review(
+        store, approval_id=approval_id, account_id=user.account, request=body
     )
 
 

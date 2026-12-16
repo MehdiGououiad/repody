@@ -366,6 +366,8 @@ class ApprovalTask(Base):
     maker_sub: Mapped[str | None]
     maker_note: Mapped[str] = mapped_column(Text, default="")
     maker_decided_at: Mapped[UtcDateTime | None]
+    # The workflow's rules on the values the Maker submitted.
+    rule_results: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
     checker_sub: Mapped[str | None]
     checker_note: Mapped[str] = mapped_column(Text, default="")
     checker_decided_at: Mapped[UtcDateTime | None]

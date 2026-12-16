@@ -7,6 +7,7 @@
 import type { ApprovalTaskResponsePayloadSnapshot } from './approvalTaskResponsePayloadSnapshot';
 import type { ApprovalTaskResponseStatus } from './approvalTaskResponseStatus';
 import type { FieldOverrideResponse } from './fieldOverrideResponse';
+import type { RuleResult } from './ruleResult';
 
 /**
  * Persisted Four-Eyes approval task state.
@@ -27,4 +28,6 @@ export interface ApprovalTaskResponse {
   created_at: string;
   updated_at: string;
   overrides: FieldOverrideResponse[];
+  /** The workflow's rules on the submitted values, corrections included. None until the Maker submits, and when the review has no extracted document. */
+  rule_results: RuleResult[] | null;
 }

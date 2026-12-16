@@ -110,6 +110,10 @@ stateDiagram-v2
   queued task that reaches such a gate fails without applying the old decision.
 - Makers can correct document fields. The top-level `idp_report_ids` and
   `fraud_analysis_id` references are reserved for Core and cannot be edited.
+- A corrected extracted value must be a field of the document's template and of its type; Core
+  stores it as the extraction would. The workflow's rules run again on the corrected values, the
+  results are kept on the review and their digest goes to the audit trail.
+- Rejecting, returning, and approving while a rule fails or could not be computed need a note.
 - For a run-owned gate, Core locks the pipeline row and commits the review, its audit
   event, the link to the run and the waiting status together. Cancellation takes the
   same lock. It either prevents creation or closes the linked review. Hatchet waits

@@ -7,8 +7,11 @@ from typing import Any, Literal
 ErrorCode = Literal[
     "approval_changed",
     "approval_not_ready",
+    "approval_note_required",
     "case_decided",
     "commit_unconfirmed",
+    "correction_field",
+    "correction_type",
     "draft_changed",
     "file_empty",
     "file_locked",
@@ -88,6 +91,31 @@ class InvalidInputError(CoreError):
 
     def __init__(self, detail: str) -> None:
         super().__init__(422, detail)
+
+
+class InvalidCorrectionError(CoreError):
+    """A correction names a field its document does not have, or a value of another type."""
+
+    def __init__(self, field_path: str, *, expected: str | None = None) -> None:
+        super().__init__(
+            422,
+            f"{field_path!r} takes a value of type {expected}."
+            if expected
+            else f"{field_path!r} is not a field of this review's documents.",
+            code="correction_type" if expected else "correction_field",
+            params={"field": field_path, "type": expected} if expected else {"field": field_path},
+        )
+
+
+class DecisionNoteRequiredError(CoreError):
+    """Rejecting, returning, or approving over a rule that does not pass needs a reason."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            422,
+            "Say why in the note: this decision goes against the document or its rules.",
+            code="approval_note_required",
+        )
 
 
 class ForbiddenError(CoreError):

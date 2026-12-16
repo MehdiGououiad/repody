@@ -75,6 +75,17 @@ export function parseOverrideValue(raw: string, before?: unknown): unknown {
   }
 }
 
+/**
+ * A correction as Core wants it. An extracted value goes as the reviewer typed it, because Core
+ * reads it with the template's type and the workflow's country; only a list or a table is JSON.
+ */
+export function correctionValue(path: string, raw: string, before?: unknown): unknown {
+  if (!path.startsWith("extracted_data.")) return parseOverrideValue(raw, before);
+  const trimmed = raw.trim();
+  if (typeof before === "string" || !/^[[{]/.test(trimmed)) return trimmed;
+  return parseOverrideValue(trimmed);
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -297,6 +308,11 @@ export function parseRuleResults(report: unknown): RuleResult[] {
       },
     ];
   });
+}
+
+/** A rule that says no, or could not be computed: a person must say why they go on. */
+export function isRuleAgainst({ status }: Pick<RuleResult, "status">): boolean {
+  return status === "failed" || status === "error";
 }
 
 /** The names people gave the run's rules, by id. */

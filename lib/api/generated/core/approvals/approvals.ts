@@ -30,7 +30,8 @@ import type {
   CreateApprovalRequest,
   ListApprovalsParams,
   MakerSubmitRequest,
-  ProblemDetails
+  ProblemDetails,
+  ReviewPreview
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
@@ -459,6 +460,82 @@ export const useSubmitMakerReview = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getSubmitMakerReviewMutationOptions(options), queryClient);
+    }
+    export const getPreviewMakerReviewUrl = (approvalId: string,) => {
+
+
+
+
+  return `/v1/approvals/${encodeURIComponent(String(approvalId))}/preview`
+}
+
+/**
+ * Check corrections and run the workflow's rules on them, without submitting the review.
+ * @summary Preview Maker Review
+ */
+export const previewMakerReview = async (approvalId: string,
+    makerSubmitRequest: MakerSubmitRequest, options?: Parameters<typeof coreFetch>[1]): Promise<ReviewPreview> => {
+
+  return coreFetch<ReviewPreview>(getPreviewMakerReviewUrl(approvalId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(makerSubmitRequest)
+  }
+);}
+
+
+
+
+
+export const getPreviewMakerReviewMutationKey = () => ['previewMakerReview'] as const;
+
+export const getPreviewMakerReviewMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewMakerReview>>, TError,PreviewMakerReviewMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewMakerReview>>, TError,PreviewMakerReviewMutationVariables, TContext> => {
+
+const mutationKey = getPreviewMakerReviewMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewMakerReview>>, PreviewMakerReviewMutationVariables> = (props) => {
+          const {approvalId,data} = props ?? {};
+
+          return  previewMakerReview(approvalId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewMakerReviewMutationResult = NonNullable<Awaited<ReturnType<typeof previewMakerReview>>>
+    export type PreviewMakerReviewMutationBody = MakerSubmitRequest
+    export type PreviewMakerReviewMutationError = ErrorType<ProblemDetails>
+    export type PreviewMakerReviewMutationVariables = {approvalId: string;data: MakerSubmitRequest}
+
+    /**
+ * Check corrections and run the workflow's rules on them, without submitting the review.
+ * @summary Preview Maker Review
+ */
+export const usePreviewMakerReview = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewMakerReview>>, TError,PreviewMakerReviewMutationVariables, TContext>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewMakerReview>>,
+        TError,
+        PreviewMakerReviewMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewMakerReviewMutationOptions(options), queryClient);
     }
     export const getSubmitCheckerDecisionUrl = (approvalId: string,) => {
 

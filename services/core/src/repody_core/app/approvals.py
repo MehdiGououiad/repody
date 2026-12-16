@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -9,9 +10,11 @@ import structlog
 
 from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
+from repody_core.app.corrections import read_correction, recheck, reviewed_stage
 from repody_core.app.ports import ApprovalCheckpointStore, CoreStore, EventPublisher
 from repody_core.domain.errors import (
     ConflictError,
+    DecisionNoteRequiredError,
     FourEyesViolationError,
     InvalidInputError,
     NotFoundError,
@@ -33,11 +36,18 @@ from repody_core.schemas.approvals import (
     ApprovalTaskResponse,
     CheckerDecisionRequest,
     CreateApprovalRequest,
+    FieldOverrideInput,
     MakerSubmitRequest,
+    ReviewPreview,
 )
 from repody_core.schemas.audit import AuditChainVerificationResponse, AuditEventResponse
 from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES, CaseResponse, CaseStatus
-from repody_core.schemas.pipelines import PipelineApprovalRequest, PipelineApprovalState
+from repody_core.schemas.pipelines import (
+    PipelineApprovalRequest,
+    PipelineApprovalState,
+    review_checkpoint,
+)
+from repody_rules import RuleResult
 
 log = structlog.get_logger(__name__)
 
@@ -191,30 +201,75 @@ async def submit_maker_review(
 ) -> ApprovalTaskResponse:
     """Apply optional audited overrides as Maker and advance to ``waiting_checker``."""
     task, case = await _load(store, approval_id, account_id)
-    try:
-        assert_approval_transition(task.status, "waiting_checker")
-    except ValueError as exc:
-        raise ConflictError(str(exc)) from exc
-
-    snapshot = deepcopy(task.payload_snapshot)
-    recorded_overrides = []
-    for item in request.overrides:
-        before_value = apply_field_override(snapshot, item.field_path, item.after_value)
-        recorded_overrides.append((item, before_value))
-    if len(json.dumps(snapshot, default=str).encode()) > MAX_INPUT_PAYLOAD_BYTES:
-        raise InvalidInputError("Approval payload snapshot exceeds the 256 KiB limit.")
-
+    review = await _corrected(store, task, case, request.overrides)
     return await store.apply_maker_review(
         approval_id=task.id,
         expected_updated_at=task.updated_at,
         maker_sub=maker_sub,
         next_status="waiting_checker",
         case_status="waiting_checker",
-        updated_snapshot=snapshot,
-        payload_sha256=canonical_sha256(snapshot),
-        overrides=recorded_overrides,
+        updated_snapshot=review.snapshot,
+        payload_sha256=canonical_sha256(review.snapshot),
+        overrides=review.overrides,
+        rule_results=review.rule_results,
         note=request.note,
         account_id=case.account_id,
+    )
+
+
+async def preview_maker_review(
+    store: CoreStore, *, approval_id: str, account_id: str | None, request: MakerSubmitRequest
+) -> ReviewPreview:
+    """Check the corrections and run the rules on them, changing nothing."""
+    task, case = await _load(store, approval_id, account_id)
+    review = await _corrected(store, task, case, request.overrides)
+    return ReviewPreview(rule_results=review.rule_results or [])
+
+
+@dataclass(frozen=True, slots=True)
+class _Review:
+    snapshot: dict[str, Any]
+    overrides: list[tuple[FieldOverrideInput, Any]]  # with the value each one replaced
+    rule_results: list[RuleResult] | None
+
+
+async def _corrected(
+    store: CoreStore,
+    task: ApprovalTaskResponse,
+    case: CaseResponse,
+    corrections: list[FieldOverrideInput],
+) -> _Review:
+    """The values under review with the corrections, and what the workflow's rules say of them."""
+    try:
+        assert_approval_transition(task.status, "waiting_checker")
+    except ValueError as exc:
+        raise ConflictError(str(exc)) from exc
+
+    stage = None
+    if checkpoint := review_checkpoint(task.id):
+        pipeline_id, position = checkpoint
+        stage = reviewed_stage(
+            await store.get_pipeline_run(pipeline_id, account=case.account_id), position
+        )
+    snapshot = deepcopy(task.payload_snapshot)
+    overrides: list[tuple[FieldOverrideInput, Any]] = []
+    for item in corrections:
+        if stage is not None:
+            value = read_correction(stage, item.field_path, item.after_value)
+            item = item.model_copy(update={"after_value": value})
+        overrides.append((item, apply_field_override(snapshot, item.field_path, item.after_value)))
+    if len(json.dumps(snapshot, default=str).encode()) > MAX_INPUT_PAYLOAD_BYTES:
+        raise InvalidInputError("Approval payload snapshot exceeds the 256 KiB limit.")
+    return _Review(
+        snapshot=snapshot,
+        overrides=overrides,
+        rule_results=recheck(stage, snapshot, received_at=case.created_at) if stage else None,
+    )
+
+
+def _needs_note(task: ApprovalTaskResponse, decision: FourEyesDecision) -> bool:
+    return decision != "approved" or any(
+        rule.status in ("failed", "error") for rule in task.rule_results or []
     )
 
 
@@ -238,6 +293,8 @@ async def submit_checker_decision(
         )
     if checker_sub == task.maker_sub:
         raise FourEyesViolationError()
+    if not request.note.strip() and _needs_note(task, request.decision):
+        raise DecisionNoteRequiredError()
 
     try:
         assert_approval_transition(task.status, request.decision)
