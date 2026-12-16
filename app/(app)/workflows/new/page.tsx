@@ -21,7 +21,11 @@ export async function generateMetadata() {
   return { title: t("newWorkflow") };
 }
 
-export default async function NewWorkflowPage({ searchParams }: PageProps<"/workflows/new">) {
+export default async function NewWorkflowPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ template?: string }>;
+}) {
   const [entitlements, actor, { template }] = await Promise.all([
     fetchEntitlements(),
     fetchCoreActor(),
