@@ -109,16 +109,11 @@ const TEMPLATES: Record<TemplateId, Template> = {
         F.taxes,
         "object-array",
         [
-          "The tax of each rate: one row per tax rate; when no tax is charged, one row with rate 0 and tax 0",
-          "La TVA de chaque taux : une ligne par taux ; sans TVA, une ligne avec le taux 0 et la TVA 0",
+          "The tax of each rate as printed: one row per tax rate; when no tax is charged, one row with rate 0 and tax 0",
+          "La TVA de chaque taux, telle qu'imprimée : une ligne par taux ; sans TVA, une ligne avec le taux 0 et la TVA 0",
         ],
         [
           [["Rate", "Taux"], "number", ["The rate in percent", "Le taux en pourcentage"]],
-          [
-            ["Base", "Base HT"],
-            "number",
-            ["The amount before tax at this rate", "Le montant hors taxes à ce taux"],
-          ],
           [F.taxAmount, "number", ["The tax amount at this rate", "Le montant de TVA à ce taux"]],
         ],
       ],
