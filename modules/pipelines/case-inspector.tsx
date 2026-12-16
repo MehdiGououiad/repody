@@ -930,12 +930,12 @@ export function CaseInspector({
               </output>
             ))}
 
-            {bundledInvoices(reports).map(({ id, documentId, count }) => (
+            {bundledInvoices(reports).map(({ id, documentId }) => (
               <output
                 key={id}
                 className="rounded-lg border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink"
               >
-                {t("severalInvoices", { file: fileName(documentId), count })}
+                {t("severalInvoices", { file: fileName(documentId) })}
               </output>
             ))}
 

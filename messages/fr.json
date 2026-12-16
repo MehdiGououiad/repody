@@ -1046,7 +1046,7 @@
     "similarFile": "contient le même fichier ({date})",
     "similarValues": "a été lu avec les mêmes valeurs ({date})",
     "otherKind": "« {file} » a été reconnu comme : {kind}. Ce workflow attend un autre document. Vérifiez que c’est le bon fichier, ou remplacez-le.",
-    "severalInvoices": "« {file} » contient {count} factures. Séparez-les et créez un dossier par facture : les valeurs ci-dessous les mélangent.",
+    "severalInvoices": "« {file} » semble contenir plusieurs factures. Séparez-les et créez un dossier par facture : les valeurs ci-dessous les mélangent.",
     "pagesNotRead": "Seules les {read} premières pages sur {total} ont été lues. Les valeurs des autres pages manquent.",
     "checksSummary": "{unconfirmed, plural, =0 {Aucune valeur à vérifier} one {1 valeur à vérifier} other {# valeurs à vérifier}} · {confirmed, plural, one {# confirmée} other {# confirmées}}",
     "checksHint": "Les valeurs sans marque n'ont pas été recherchées sur le document.",
