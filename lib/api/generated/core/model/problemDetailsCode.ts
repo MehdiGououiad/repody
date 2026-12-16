@@ -11,8 +11,11 @@ export type ProblemDetailsCode = typeof ProblemDetailsCode[keyof typeof ProblemD
 export const ProblemDetailsCode = {
   approval_changed: 'approval_changed',
   approval_not_ready: 'approval_not_ready',
+  approval_note_required: 'approval_note_required',
   case_decided: 'case_decided',
   commit_unconfirmed: 'commit_unconfirmed',
+  correction_field: 'correction_field',
+  correction_type: 'correction_type',
   draft_changed: 'draft_changed',
   file_empty: 'file_empty',
   file_locked: 'file_locked',

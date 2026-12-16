@@ -55,6 +55,7 @@ from repody_core.schemas.workflows import (
     WorkflowVersionResponse,
     WorkflowVersionSummary,
 )
+from repody_rules import RuleResult
 
 
 class WorkflowStore(Protocol):
@@ -363,6 +364,7 @@ class CoreStore(
         updated_snapshot: dict[str, Any],
         payload_sha256: str,
         overrides: list[tuple[FieldOverrideInput, Any]],
+        rule_results: list[RuleResult] | None,
         note: str,
         account_id: str | None,
     ) -> ApprovalTaskResponse: ...

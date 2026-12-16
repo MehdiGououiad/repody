@@ -3547,6 +3547,66 @@
         }
       }
     },
+    "/v1/approvals/{approval_id}/preview": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Preview Maker Review",
+        "description": "Check corrections and run the workflow's rules on them, without submitting the review.",
+        "operationId": "preview_maker_review",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Approval Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakerSubmitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The call failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/approvals/{approval_id}/check": {
       "post": {
         "tags": [
@@ -4654,6 +4714,21 @@
             },
             "type": "array",
             "title": "Overrides"
+          },
+          "rule_results": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RuleResult"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Results",
+            "description": "The workflow's rules on the submitted values, corrections included. None until the Maker submits, and when the review has no extracted document."
           }
         },
         "type": "object",
@@ -4672,7 +4747,8 @@
           "checker_decided_at",
           "created_at",
           "updated_at",
-          "overrides"
+          "overrides",
+          "rule_results"
         ],
         "title": "ApprovalTaskResponse",
         "description": "Persisted Four-Eyes approval task state."
@@ -5901,6 +5977,7 @@
             "type": "string",
             "maxLength": 4000,
             "title": "Note",
+            "description": "Required to reject, to return, and to approve while a rule does not pass.",
             "default": ""
           },
           "expected_updated_at": {
@@ -7339,6 +7416,45 @@
         "title": "EntitlementState",
         "description": "Verified runtime entitlement state exposed by ``repody-core``."
       },
+      "Evaluated": {
+        "properties": {
+          "left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left"
+          },
+          "right": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerance"
+          }
+        },
+        "type": "object",
+        "title": "Evaluated"
+      },
       "FieldOverrideInput": {
         "properties": {
           "field_path": {
@@ -8643,6 +8759,7 @@
         "title": "IdpWorkflowStageRequest",
         "description": "Start the selected version of a saved workflow with explicit source assignments."
       },
+      "JsonValue": {},
       "LaunchPipelineRequest": {
         "properties": {
           "external_ref": {
@@ -9145,8 +9262,11 @@
                 "enum": [
                   "approval_changed",
                   "approval_not_ready",
+                  "approval_note_required",
                   "case_decided",
                   "commit_unconfirmed",
+                  "correction_field",
+                  "correction_type",
                   "draft_changed",
                   "file_empty",
                   "file_locked",
@@ -9287,6 +9407,23 @@
         ],
         "title": "PublishedWorkflowStage",
         "description": "Server-resolved snapshot of a published document workflow."
+      },
+      "ReviewPreview": {
+        "properties": {
+          "rule_results": {
+            "items": {
+              "$ref": "#/components/schemas/RuleResult"
+            },
+            "type": "array",
+            "title": "Rule Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rule_results"
+        ],
+        "title": "ReviewPreview",
+        "description": "What submitting a review would say, without submitting it."
       },
       "Round-Input": {
         "properties": {
@@ -9691,6 +9828,91 @@
         ],
         "title": "Rule",
         "description": "A rule passes when every predicate holds on the documents it applies to.\n\n``each`` names a document type the rule checks once per uploaded document of that type\n(``each payslip``); an intra-document rule is checked per document without it."
+      },
+      "RuleResult": {
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "title": "Ruleid"
+          },
+          "ruleVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ruleversion"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "skipped",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "flag"
+            ],
+            "title": "Action"
+          },
+          "expression": {
+            "type": "string",
+            "title": "Expression"
+          },
+          "evaluated": {
+            "$ref": "#/components/schemas/Evaluated"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "messageKey": {
+            "type": "string",
+            "title": "Messagekey"
+          },
+          "params": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ruleId",
+          "status",
+          "action",
+          "expression",
+          "messageKey"
+        ],
+        "title": "RuleResult"
       },
       "SchemaField-Input": {
         "properties": {

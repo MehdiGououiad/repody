@@ -1,5 +1,6 @@
 """Four-Eyes approvals and field overrides repository mixin."""
 
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any, cast, get_args
 
@@ -13,6 +14,7 @@ from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
 from repody_core.domain.case_contents import HeadlineValue, correct_case_contents
 from repody_core.domain.errors import ConflictError, FourEyesViolationError, NotFoundError
+from repody_core.domain.hashing import canonical_sha256
 from repody_core.infra.models import ApprovalTask, Case, FieldOverride
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.approvals import (
@@ -22,6 +24,21 @@ from repody_core.schemas.approvals import (
     FieldOverrideInput,
 )
 from repody_core.schemas.cases import CaseStatus
+from repody_rules import RuleResult
+
+
+def _dumped(results: list[RuleResult] | None) -> list[dict[str, Any]] | None:
+    return None if results is None else [result.model_dump(mode="json") for result in results]
+
+
+def _rules_audited(results: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """How the rules stood, and the digest of their results: they cannot change unnoticed."""
+    if not results:
+        return {}
+    return {
+        "rule_counts": dict(Counter(result["status"] for result in results)),
+        "rules_sha256": canonical_sha256({"rule_results": results}),
+    }
 
 
 class ApprovalsRepo:
@@ -141,6 +158,7 @@ class ApprovalsRepo:
         updated_snapshot: dict[str, Any],
         payload_sha256: str,
         overrides: list[tuple[FieldOverrideInput, Any]],
+        rule_results: list[RuleResult] | None,
         note: str,
         account_id: str | None,
     ) -> ApprovalTaskResponse:
@@ -160,6 +178,7 @@ class ApprovalsRepo:
         task.maker_sub = maker_sub
         task.maker_note = note
         task.maker_decided_at = now
+        task.rule_results = _dumped(rule_results)
         task.checker_sub = None
         task.checker_note = ""
         task.checker_decided_at = None
@@ -203,6 +222,7 @@ class ApprovalsRepo:
                 "case_id": task.case_id,
                 "override_count": len(overrides),
                 "payload_sha256": payload_sha256,
+                **_rules_audited(task.rule_results),
             },
         )
         await self._session.commit()
@@ -252,6 +272,7 @@ class ApprovalsRepo:
                 "case_id": task.case_id,
                 "decision": decision,
                 "payload_sha256": task.payload_sha256,
+                **_rules_audited(task.rule_results),
             },
         )
         try:

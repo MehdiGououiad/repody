@@ -20,24 +20,28 @@ export function RuleResults({
   caseId,
   run,
   corrected,
+  reviewed,
 }: Readonly<{
   caseId: string;
   run: PipelineRunResponse;
   /** A reviewer changed values since: the rules saw the ones that were read. */
   corrected: boolean;
+  /** The rules on the values the Maker submitted, when Core checked them again. */
+  reviewed: RuleResult[] | null;
 }>) {
   const t = useTranslations("cases");
   const reportId = ruleReportId(run);
   const query = useQuery({
     queryKey: ["case-rule-report", caseId, reportId],
-    queryFn: reportId
-      ? async ({ signal }) =>
-          parseRuleResults(await downloadCaseArtifact(caseId, reportId, { signal }))
-      : skipToken,
+    queryFn:
+      reportId && !reviewed
+        ? async ({ signal }) =>
+            parseRuleResults(await downloadCaseArtifact(caseId, reportId, { signal }))
+        : skipToken,
     staleTime: Number.POSITIVE_INFINITY,
     retry: (failures, error) => failures < 2 && isTransientApiError(error),
   });
-  if (query.isError) {
+  if (query.isError && !reviewed) {
     return (
       <output className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink">
         {t("rulesLoadFailed")}
@@ -47,7 +51,7 @@ export function RuleResults({
       </output>
     );
   }
-  const results = query.data;
+  const results = reviewed ?? query.data;
   if (!results?.length) return null;
 
   const names = ruleNames(run);
@@ -96,7 +100,7 @@ export function RuleResults({
       </ul>
       {corrected ? (
         <p className="border-t border-line px-3.5 py-2 text-xs text-ink-3">
-          {t("rulesBeforeCorrections")}
+          {t(reviewed ? "rulesAfterCorrections" : "rulesBeforeCorrections")}
         </p>
       ) : null}
     </section>

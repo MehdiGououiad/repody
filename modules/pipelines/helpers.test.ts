@@ -8,6 +8,7 @@ import {
   canRunAgain,
   caseStatusToGlyph,
   checksByPath,
+  correctionValue,
   derivePipelineStages,
   documentLabel,
   documentNames,
@@ -349,6 +350,22 @@ describe("value formatting and override parsing", () => {
     expect(parseOverrideValue("12 EUR", 12)).toBe("12 EUR");
     expect(parseOverrideValue("00123456789012345678", "FR76")).toBe("00123456789012345678");
     expect(parseOverrideValue("2026", "2025")).toBe("2026");
+  });
+});
+
+describe("correctionValue", () => {
+  test("sends an extracted value as typed, for Core to read with its template", () => {
+    expect(correctionValue("extracted_data.invoice_1.total", "1 234,50", 12)).toBe("1 234,50");
+    expect(correctionValue("extracted_data.invoice_1.number", "00123", null)).toBe("00123");
+    expect(correctionValue("extracted_data.invoice_1.number", "[12]", "[13]")).toBe("[12]");
+  });
+
+  test("sends a list or a table as JSON", () => {
+    expect(correctionValue("extracted_data.invoice_1.codes", "[1, 2]", [1])).toEqual([1, 2]);
+  });
+
+  test("keeps the type of a value outside the extraction", () => {
+    expect(correctionValue("amount", "12", 1)).toBe(12);
   });
 });
 

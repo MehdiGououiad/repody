@@ -11,6 +11,7 @@ from repody_common.models import ApiModel
 from repody_core.domain.lifecycle import REVIEW_EVIDENCE_FIELDS
 from repody_core.domain.lifecycle import ApprovalState as ApprovalStatus
 from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES, BoundedJson
+from repody_rules import RuleResult
 
 
 class FieldOverrideInput(ApiModel):
@@ -48,11 +49,21 @@ class MakerSubmitRequest(ApiModel):
     note: str = Field(default="", max_length=4000)
 
 
+class ReviewPreview(ApiModel):
+    """What submitting a review would say, without submitting it."""
+
+    rule_results: list[RuleResult]
+
+
 class CheckerDecisionRequest(ApiModel):
     """Independent Checker decision (must be a distinct actor from Maker)."""
 
     decision: FourEyesDecision
-    note: str = Field(default="", max_length=4000)
+    note: str = Field(
+        default="",
+        max_length=4000,
+        description="Required to reject, to return, and to approve while a rule does not pass.",
+    )
     expected_updated_at: datetime | None = None
 
 
@@ -92,6 +103,11 @@ class ApprovalTaskResponse(ApiModel):
     created_at: datetime
     updated_at: datetime
     overrides: list[FieldOverrideResponse] = Field(default_factory=list)
+    rule_results: list[RuleResult] | None = Field(
+        default=None,
+        description="The workflow's rules on the submitted values, corrections included. None "
+        "until the Maker submits, and when the review has no extracted document.",
+    )
 
 
 class ApprovalListResponse(ApiModel):

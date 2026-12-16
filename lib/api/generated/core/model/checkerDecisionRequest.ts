@@ -11,7 +11,10 @@ import type { CheckerDecisionRequestDecision } from './checkerDecisionRequestDec
  */
 export interface CheckerDecisionRequest {
   decision: CheckerDecisionRequestDecision;
-  /** @maxLength 4000 */
+  /**
+     * Required to reject, to return, and to approve while a rule does not pass.
+     * @maxLength 4000
+     */
   note?: string;
   expected_updated_at?: string | null;
 }

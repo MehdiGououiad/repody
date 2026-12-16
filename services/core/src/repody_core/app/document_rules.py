@@ -143,6 +143,12 @@ def _doubtful_rules(
     }
 
 
+def check_rules(
+    stage: IdpExtractionStage, documents: list[Document], *, received_at: datetime
+) -> list[RuleResult]:
+    return evaluate(_definition(stage), documents, received_at=received_at)
+
+
 async def evaluate_document_rules(
     stage: IdpExtractionStage,
     documents: list[Document],
@@ -153,7 +159,7 @@ async def evaluate_document_rules(
     unconfirmed: Iterable[tuple[str, str]] = (),
 ) -> tuple[Literal["passed", "failed", "warning"], dict[str, int], ArtifactRef]:
     definition = _definition(stage)
-    results = evaluate(definition, documents, received_at=received_at)
+    results = check_rules(stage, documents, received_at=received_at)
     encoded = RuleReport(results=results).model_dump_json().encode()
     digest = hashlib.sha256(encoded).hexdigest()
     artifact_id = hashlib.sha256(f"{case_id}:{digest}".encode()).hexdigest()

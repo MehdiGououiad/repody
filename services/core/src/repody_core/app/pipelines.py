@@ -16,7 +16,6 @@ from repody_common.contracts import (
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
-from repody_common.document_templates import field_key
 from repody_common.entitlements import EntitlementState, ModuleId
 from repody_common.ids import new_id
 from repody_common.ports import EntitlementProvider
@@ -58,6 +57,7 @@ from repody_core.schemas.pipelines import (
     PipelineTaskInput,
     PublishedWorkflowStage,
     StartPipelineRequest,
+    document_names,
 )
 from repody_core.settings import get_settings
 from repody_rules import Document
@@ -558,12 +558,9 @@ async def _read_stage_reports_and_rules(
     contexts: dict[str, IdpDocumentContext] = {}
     rule_documents: list[Document] = []
     unconfirmed: list[tuple[str, str]] = []
-    for position, (entry, ref) in enumerate(zip(stage.documents, reports, strict=True), 1):
+    for key, entry, ref in zip(document_names(stage), stage.documents, reports, strict=True):
         report = await read_extraction_report(storage, ref)
         document_type = entry.template.document_type
-        # The ordinal keeps repeated templates distinct in approvals and downstream tasks.
-        name = field_key(document_type or entry.template.id) or "document"
-        key = f"{name}_{position}"
         extracted[key] = report.fields
         contexts[key] = IdpDocumentContext(
             document_type=document_type or None,

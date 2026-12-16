@@ -14,7 +14,7 @@ from repody_common.contracts import (
     IdpDocumentContext,
     IdpExtractDocumentOutput,
 )
-from repody_common.document_templates import DocumentDef
+from repody_common.document_templates import DocumentDef, field_key
 from repody_common.models import ApiModel
 from repody_core.domain.case_contents import CaseContents
 from repody_core.schemas.approvals import ApprovalStatus
@@ -54,6 +54,15 @@ class IdpExtractionStage(ApiModel):
         if len({entry.artifact_id for entry in self.documents}) != len(self.documents):
             raise ValueError("Assign each source document only once per stage.")
         return self
+
+
+def document_names(stage: IdpExtractionStage) -> list[str]:
+    """The key of each document's values in the extracted data. The position keeps two documents
+    of one template apart."""
+    return [
+        f"{field_key(entry.template.document_type or entry.template.id) or 'document'}_{position}"
+        for position, entry in enumerate(stage.documents, 1)
+    ]
 
 
 class IdpDocumentsStage(IdpExtractionStage):
@@ -261,6 +270,14 @@ class ExtractionCreditStart(ApiModel):
     stage_index: int = Field(ge=0)
 
 
+def review_checkpoint(approval_id: str) -> tuple[str, int] | None:
+    """The run that opened a review and the position of its stage; None when a person opened it.
+
+    Run-owned reviews use the same durable key across worker versions."""
+    pipeline_id, _, position = approval_id.rpartition(":review:")
+    return (pipeline_id, int(position)) if pipeline_id and position.isdecimal() else None
+
+
 class PipelineApprovalRequest(ApiModel):
     """Resolve the recorded approval for a single pipeline checkpoint."""
 
@@ -272,9 +289,8 @@ class PipelineApprovalRequest(ApiModel):
 
     @property
     def checkpoint_pipeline_id(self) -> str | None:
-        """Run-owned reviews use the same durable key across worker versions."""
-        pipeline_id, _, position = self.approval_id.rpartition(":review:")
-        return pipeline_id if pipeline_id and position.isdecimal() else None
+        checkpoint = review_checkpoint(self.approval_id)
+        return checkpoint[0] if checkpoint else None
 
 
 class PipelineApprovalState(ApiModel):

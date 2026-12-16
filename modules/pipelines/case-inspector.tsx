@@ -70,6 +70,7 @@ import {
   artifactName,
   canChangeDocuments,
   canRunAgain,
+  parseRuleResults,
   readsDocument,
   readTemplates,
   valuesAnchor,
@@ -780,6 +781,7 @@ export function CaseInspector({
         key={approval.id}
         caseRef={caseDisplayTitle}
         approval={approval}
+        run={pipelineRun}
         oidcEnabled={oidcEnabled}
         selectedOverrideField={selectedOverrideField}
         onUpdated={handleApprovalUpdated}
@@ -858,6 +860,9 @@ export function CaseInspector({
           caseId={caseRecord.id}
           run={pipelineRun}
           corrected={(approval?.overrides ?? []).length > 0}
+          reviewed={
+            approval?.rule_results ? parseRuleResults({ results: approval.rule_results }) : null
+          }
         />
       ) : null}
       <Tabs

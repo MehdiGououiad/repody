@@ -34,16 +34,20 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { cn, shortId } from "@/lib/utils";
+import type { PipelineRunResponse } from "@/lib/api/generated/core/model";
 import {
+  previewMakerReview,
   submitCheckerDecision,
   submitMakerReview,
 } from "@/lib/api/generated/core/approvals/approvals";
 import {
   caseStatusToGlyph,
+  correctionValue,
   evaluateFourEyesGuard,
   reviewableFields,
   formatFieldValue,
-  parseOverrideValue,
+  isRuleAgainst,
+  ruleNames,
   statusToneClass,
 } from "./helpers";
 import { FieldValue } from "./field-value";
@@ -74,12 +78,15 @@ const CUSTOM_FIELD_SENTINEL = "__custom__";
 export function FourEyesDrawer({
   caseRef,
   approval,
+  run,
   oidcEnabled,
   selectedOverrideField,
   onUpdated,
 }: {
   caseRef: string;
   approval: ApprovalTask;
+  /** The run under review, for the names of its rules. */
+  run: PipelineRunResponse | undefined;
   oidcEnabled: boolean;
   selectedOverrideField?: { path: string; value: unknown; seq: number } | null;
   onUpdated: (next: ApprovalTask) => void;
@@ -141,6 +148,7 @@ export function FourEyesDrawer({
 
   const activeFieldPath = selectedPath === CUSTOM_FIELD_SENTINEL ? customPath.trim() : selectedPath;
   const activeBeforeEntry = activeFieldPath ? fieldLookup.get(activeFieldPath) : undefined;
+  const rulesAgainst = (approval.rule_results ?? []).filter(isRuleAgainst).length;
   const isTerminal = approval.status === "approved" || approval.status === "rejected";
 
   async function handleCopyHash() {
@@ -163,7 +171,7 @@ export function FourEyesDrawer({
       setOverrideReasonError(t("overrideReasonRequired"));
       return;
     }
-    const parsedAfter = parseOverrideValue(afterValue, activeBeforeEntry?.value);
+    const parsedAfter = correctionValue(activeFieldPath, afterValue, activeBeforeEntry?.value);
     setStagedOverrides((prev) => [
       ...prev.filter((item) => item.field_path !== activeFieldPath),
       {
@@ -207,18 +215,31 @@ export function FourEyesDrawer({
       }
       pendingOverrides.push({
         field_path: activeFieldPath,
-        after_value: parseOverrideValue(afterValue, activeBeforeEntry?.value),
+        after_value: correctionValue(activeFieldPath, afterValue, activeBeforeEntry?.value),
         reason: overrideReason.trim(),
       });
     }
 
+    const review = { overrides: pendingOverrides, note: makerNote.trim() };
     setBusy(true);
     try {
-      const updated = await submitMakerReview(
-        approval.id,
-        { overrides: pendingOverrides, note: makerNote.trim() },
-        { headers: devHeaders },
-      );
+      const preview = await previewMakerReview(approval.id, review, { headers: devHeaders });
+      const against = preview.rule_results.filter(isRuleAgainst);
+      if (against.length > 0) {
+        const names = run ? ruleNames(run) : null;
+        const yes = await confirmAction({
+          title: t("confirmRulesTitle", { count: against.length }),
+          description: t("confirmRulesDescription", {
+            rules: format.list(
+              against.map(({ ruleId, expression }) => names?.get(ruleId) || expression),
+            ),
+          }),
+          confirmLabel: t("submitToChecker"),
+          cancelLabel: tCommon("cancel"),
+        });
+        if (!yes) return;
+      }
+      const updated = await submitMakerReview(approval.id, review, { headers: devHeaders });
       setStagedOverrides([]);
       setAfterValue("");
       setOverrideReason("");
@@ -239,8 +260,12 @@ export function FourEyesDrawer({
     setCheckerNoteError(null);
 
     const trimmedNote = checkerNote.trim();
-    if ((decision === "returned_to_maker" || decision === "rejected") && !trimmedNote) {
-      setCheckerNoteError(t("checkerNoteRequired"));
+    if ((decision !== "approved" || rulesAgainst > 0) && !trimmedNote) {
+      setCheckerNoteError(
+        decision === "approved"
+          ? t("checkerNoteRules", { count: rulesAgainst })
+          : t("checkerNoteRequired"),
+      );
       return;
     }
 
@@ -735,7 +760,11 @@ export function FourEyesDrawer({
                 placeholder={t("checkerNotePlaceholder")}
                 disabled={!guard.canCheck || busy}
               />
-              <FieldDescription>{t("checkerNoteHint")}</FieldDescription>
+              <FieldDescription>
+                {rulesAgainst > 0
+                  ? t("checkerNoteRules", { count: rulesAgainst })
+                  : t("checkerNoteHint")}
+              </FieldDescription>
               {checkerNoteError ? <FieldError match>{checkerNoteError}</FieldError> : null}
             </Field>
 
