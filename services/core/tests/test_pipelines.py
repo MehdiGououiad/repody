@@ -29,7 +29,7 @@ from repody_common.contracts import (
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
-from repody_common.document_templates import DocumentDef, DocumentKind
+from repody_common.document_templates import DocumentDef
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
 from repody_core.app.fraud_stage import fraud_stage_record, inspect_sources, restore_fraud_evidence
 from repody_core.app.pipelines import (
@@ -285,11 +285,9 @@ async def _stored_extraction(
     storage: CaseArtifactStorage,
     *,
     requires_review: bool = False,
-    other_kind: DocumentKind | None = None,
+    meta: ExtractionMeta | None = None,
 ) -> IdpExtractDocumentOutput:
-    report = IdpDocumentExtraction(
-        fields={"total": 100}, meta=ExtractionMeta(other_kind=other_kind)
-    )
+    report = IdpDocumentExtraction(fields={"total": 100}, meta=meta or ExtractionMeta())
     encoded = report.model_dump_json().encode()
     key = "idp-reports/source/report.json"
     bucket = await storage.put(key, encoded, "application/json")
@@ -1101,9 +1099,16 @@ async def test_an_idp_warning_is_reviewed_before_the_run_can_finish(
     assert result["status"] == "completed"
 
 
-@pytest.mark.parametrize("other_kind", [None, "bank_statement"])
-async def test_a_rule_cannot_reject_another_kind_of_document(
-    core_storage: CaseArtifactStorage, other_kind: DocumentKind | None
+@pytest.mark.parametrize(
+    "meta",
+    [
+        ExtractionMeta(),
+        ExtractionMeta(other_kind="bank_statement"),
+        ExtractionMeta(invoice_count=2),
+    ],
+)
+async def test_a_rule_cannot_reject_another_kind_of_document_or_several_invoices(
+    core_storage: CaseArtifactStorage, meta: ExtractionMeta
 ) -> None:
     rule = {
         "id": "total",
@@ -1133,14 +1138,14 @@ async def test_a_rule_cannot_reject_another_kind_of_document(
         ),
         invoker=_FakeStageInvoker(
             extraction=await _stored_extraction(
-                core_storage, requires_review=bool(other_kind), other_kind=other_kind
+                core_storage, requires_review=meta != ExtractionMeta(), meta=meta
             )
         ),
         wait_for_approval=AsyncMock(return_value=PipelineApprovalState(status="approved")),
         storage=core_storage,
         records=records,
     )
-    assert records[0].status == ("warning" if other_kind else "failed")
+    assert records[0].status == ("warning" if meta != ExtractionMeta() else "failed")
 
 
 def test_only_the_initial_gate_can_reference_an_existing_review() -> None:

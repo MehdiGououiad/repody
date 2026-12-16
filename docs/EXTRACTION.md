@@ -184,6 +184,13 @@ its values. Invoices, credit notes and receipts count as one kind. On 27 files (
 receipts, payslips and bank statements, digital, scanned and photographed), each read once with the right
 template and once with a wrong one, it flagged the 27 wrong readings and none of the right ones.
 
+**Several invoices in one file.** When a template expects an invoice, a credit note or a receipt and the
+file has several pages, the same request also asks which invoice each page belongs to. With more than one
+number, the report says how many (`meta.invoiceCount`), the run needs review, and no rule can reject the
+case on its values. Measured on staging on 16 December 2026 on 118 documents: a file of 20 invoices was
+noticed, and no other file was, among them 10 invoices of 2 to 8 pages. The question is about pages, so
+two invoices on the same page are read as one.
+
 **Measured** (14 December 2026, saved model answers replayed through this code). On 100 French invoice
 images it caught 19 of 19 wrong amounts (the second read by the same model: 10) and flagged 0.3 % of
 right values. On 58 Arabic and English documents with Western digits it caught 37 of 55 wrong values

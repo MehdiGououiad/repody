@@ -130,6 +130,8 @@ async def finish_document(step: FinishInput, *, storage: ReportStorage) -> IdpEx
         requires_review=(
             meta.error is not None
             or meta.other_kind is not None
+            # Its values mix invoices that each need their own case.
+            or meta.invoice_count is not None
             # Pages past the page limit were never read: a value there comes back empty.
             or meta.pages_sent < meta.pages_rendered
             or bool(result.unconfirmed)

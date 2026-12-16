@@ -253,6 +253,39 @@ async def test_another_kind_of_document_is_noticed(
     assert (result.fields, result.meta.fields_extracted) == ({"total": 250.5}, 1)
 
 
+@pytest.mark.parametrize(
+    ("numbers", "count"),
+    [
+        (["A-1", "A-1", "A-2"], 2),
+        (["A-1", "a -1", None], None),
+        (["A-1", "A-2", "A-3"], 3),
+        ([None, None, ""], None),
+    ],
+)
+async def test_several_invoices_in_a_file_are_noticed(
+    monkeypatch: pytest.MonkeyPatch, numbers: list[str | None], count: int | None
+) -> None:
+    rows = [{"page": at, "invoice_number": number} for at, number in enumerate(numbers, 1)]
+    _answers(monkeypatch, json.dumps({"total": 250.5, nuextract.PAGES: rows}))
+    monkeypatch.setattr(ocr, "read", lambda _image, _page: [])
+    doc = TOTAL.model_copy(update={"expected_kind": "invoice"})
+    result = await pipeline.extract(doc, _pdf_bytes(pages=3))
+    assert result.meta.invoice_count == count
+    # The question is not one of the document's fields.
+    assert result.fields == {"total": 250.5}
+
+
+def test_the_invoice_of_each_page_is_asked_only_for_several_pages_of_a_bill() -> None:
+    invoice = TOTAL.model_copy(update={"expected_kind": "invoice"})
+    statement = TOTAL.model_copy(update={"expected_kind": "bank_statement"})
+    assert nuextract.asking_pages(invoice, 1) is invoice
+    assert nuextract.asking_pages(statement, 5) is statement
+    assert nuextract.asking_pages(TOTAL, 5) is TOTAL
+    asked = nuextract.asking_pages(invoice, 2)
+    assert nuextract.PAGES in nuextract.template(asked.schema_fields)
+    assert nuextract.asking_pages(asked, 2) is asked
+
+
 def test_a_credit_note_or_a_receipt_passes_as_an_invoice() -> None:
     doc = TOTAL.model_copy(update={"expected_kind": "invoice"})
     assert nuextract.other_kind(doc, "credit note") is None

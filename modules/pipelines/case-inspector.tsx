@@ -96,6 +96,7 @@ import {
   reviewableFields,
   splitDocumentPath,
   statusToneClass,
+  bundledInvoices,
   unexpectedKinds,
 } from "./helpers";
 import { AddDocument } from "./add-document";
@@ -926,6 +927,15 @@ export function CaseInspector({
                 className="rounded-lg border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink"
               >
                 {t("otherKind", { file: fileName(documentId), kind: kindName(kind) })}
+              </output>
+            ))}
+
+            {bundledInvoices(reports).map(({ id, documentId, count }) => (
+              <output
+                key={id}
+                className="rounded-lg border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink"
+              >
+                {t("severalInvoices", { file: fileName(documentId), count })}
               </output>
             ))}
 

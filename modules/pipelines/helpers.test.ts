@@ -28,6 +28,7 @@ import {
   parseOverrideValue,
   parseRuleResults,
   partlyReadDocuments,
+  bundledInvoices,
   unexpectedKinds,
   payloadReportIds,
   reviewableFields,
@@ -263,6 +264,17 @@ describe("value checks", () => {
     });
     expect(unexpectedKinds([read("a", null), read("b", "payslip"), invoice])).toEqual([
       { id: "b", documentId: "doc-b", kind: "payslip" },
+    ]);
+  });
+
+  test("tells which files hold several invoices", () => {
+    const read = (id: string, invoiceCount: number | null) => ({
+      id,
+      documentId: `doc-${id}`,
+      report: { fields: {}, meta: { invoiceCount } },
+    });
+    expect(bundledInvoices([read("a", null), read("b", 20), invoice])).toEqual([
+      { id: "b", documentId: "doc-b", count: 20 },
     ]);
   });
 

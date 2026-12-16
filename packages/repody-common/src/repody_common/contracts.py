@@ -172,6 +172,11 @@ class ExtractionMeta(CamelModel):
         default=None,
         description="What the file is, when it is not the template's ``expectedKind``.",
     )
+    invoice_count: int | None = Field(
+        default=None,
+        ge=2,
+        description="How many separate invoices the file holds, when it is more than one.",
+    )
     error: str | None = Field(
         default=None, description="Why extraction failed or its answer was unusable."
     )

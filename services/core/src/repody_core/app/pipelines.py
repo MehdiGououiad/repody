@@ -571,8 +571,10 @@ async def _read_stage_reports_and_rules(
             rule_documents.append(
                 Document(id=entry.artifact_id, document_type=document_type, data=report.fields)
             )
-            # Values read on another kind of document can be printed and still mean nothing.
-            doubtful = report.fields if report.meta.other_kind else report.unconfirmed
+            # Values read on another kind of document, or across several invoices, can be printed
+            # and still mean nothing.
+            misread = report.meta.other_kind or report.meta.invoice_count
+            doubtful = report.fields if misread else report.unconfirmed
             unconfirmed += ((document_type, key) for key in doubtful)
     status = initial_status
     if stage.rules:
