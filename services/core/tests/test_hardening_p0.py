@@ -33,13 +33,22 @@ from repody_core.api.deps import (
     get_entitlement_provider,
     optional_user,
 )
-from repody_core.app.approvals import verify_stored_audit_chain
+from repody_core.app.approvals import (
+    create_approval,
+    submit_maker_review,
+    verify_stored_audit_chain,
+)
 from repody_core.app.pipelines import build_idp_stage_record
 from repody_core.app.ports import CoreStore, PipelineDispatcher
 from repody_core.infra import db
 from repody_core.infra.auth import CoreUser
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.main import create_app
+from repody_core.schemas.approvals import (
+    CreateApprovalRequest,
+    FieldOverrideInput,
+    MakerSubmitRequest,
+)
 from repody_core.schemas.cases import CreateCaseRequest
 from repody_core.schemas.credits import CreditGrantRequest
 from repody_core.schemas.pipelines import (
@@ -376,6 +385,38 @@ async def test_idp_redelivery_returns_committed_fields_and_debit(
     case = await core_store.get_case(payload.case_id, account=account)
     assert case is not None
     assert [item.id for item in case.artifacts] == first.generated_artifact_ids
+
+    async def found(query: str) -> list[tuple[str, str]]:
+        cases = await core_store.list_cases(account=account, q=query)
+        return [(value.field, value.value) for item in cases.items for value in item.headline]
+
+    # The list shows what was read and finds it, then what a person corrected.
+    assert await found("42") == [("total", "42")]
+    review = await create_approval(
+        core_store,
+        actor_sub="maker",
+        account_id=account,
+        request=CreateApprovalRequest(
+            case_id=payload.case_id,
+            stage_name="review",
+            payload_snapshot={"extracted_data": first.extracted_data},
+        ),
+    )
+    await submit_maker_review(
+        core_store,
+        approval_id=review.id,
+        maker_sub="maker",
+        account_id=account,
+        request=MakerSubmitRequest(
+            overrides=[
+                FieldOverrideInput(
+                    field_path="extracted_data.invoice_1.total", after_value=57.5, reason="misread"
+                )
+            ]
+        ),
+    )
+    assert await found("42") == []
+    assert await found("57,50") == [("total", "57.5")]
     [usage] = await core_store.list_credit_usage(
         account_id=account, include_all=False, limit=25, offset=0
     )

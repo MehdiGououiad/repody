@@ -65,7 +65,7 @@ async def test_empty_db_list_and_summary_endpoints(
             "waiting_checker": 0,
             "approved": 0,
             "rejected": 0,
-            "returned_to_maker": 0,
+            "resolved_cases": 0,
             "audit_events_total": 0,
             "license_status": "active",
         }
@@ -299,6 +299,11 @@ async def test_cases_approvals_summary_and_case_audit_timeline(
         assert waiting_checker_cases["total"] == 1
         assert waiting_checker_cases["items"][0]["id"] == c3["id"]
 
+        resolved = (
+            await client.get("/v1/cases", params={"status": ["approved", "rejected"]})
+        ).json()
+        assert {item["id"] for item in resolved["items"]} == {c4["id"], c5["id"]}
+
         # Pagination + offset past end.
         page = (await client.get("/v1/cases", params={"limit": 2, "offset": 1})).json()
         assert page["total"] == 5
@@ -351,7 +356,7 @@ async def test_cases_approvals_summary_and_case_audit_timeline(
             "waiting_checker": 1,
             "approved": 1,
             "rejected": 1,
-            "returned_to_maker": 1,
+            "resolved_cases": 2,
             "audit_events_total": events_total,
             "license_status": "active",
         }
@@ -464,11 +469,11 @@ async def test_sql_core_store_queries_compile_for_postgresql() -> None:
             return _FakeResult()
 
     store = SqlCoreStore(_FakeSession())  # type: ignore[arg-type]
-    await store.list_cases(account="client-a", status="waiting_checker", q="WIRE_100%")
+    await store.list_cases(account="client-a", statuses=("waiting_checker",), q="WIRE_100%")
     await store.list_approvals(account="client-a", status="waiting_maker")
     await store.get_platform_counts(account="client-a")
     await store.list_audit_events(account_id="client-a", case_id="case-123")
 
-    assert len(compiled) >= 6
+    assert len(compiled) >= 5
     assert any("ILIKE" in sql for sql in compiled)
     assert any("detail ->>" in sql for sql in compiled)

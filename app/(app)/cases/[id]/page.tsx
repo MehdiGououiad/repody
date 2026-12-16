@@ -30,9 +30,9 @@ export default async function CaseDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ approvalId?: string; pipelineId?: string }>;
+  searchParams: Promise<{ approvalId?: string; pipelineId?: string; list?: string }>;
 }) {
-  const [{ id }, { approvalId, pipelineId }] = await Promise.all([params, searchParams]);
+  const [{ id }, { approvalId, pipelineId, list }] = await Promise.all([params, searchParams]);
   const caseRecord = await getCaseForPage(id);
   const request = await coreServerRequest();
 
@@ -56,6 +56,7 @@ export default async function CaseDetailPage({
       initialCase={caseRecord}
       initialApproval={approval}
       pipelineId={resolvedPipelineId}
+      list={list}
       oidcEnabled={oidcEnabled}
     />
   );

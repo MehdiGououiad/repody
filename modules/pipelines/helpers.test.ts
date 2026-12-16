@@ -16,7 +16,7 @@ import {
   formatFieldValue,
   isExtractionStageKind,
   locateValue,
-  matchesWorklistFilter,
+  shownStatus,
   mergeIdpReportPayloads,
   newestApproval,
   newestCase,
@@ -334,30 +334,15 @@ describe("status mapping and worklist filtering", () => {
     expect(statusToneClass("open")).toContain("bg-selected");
   });
 
-  test("filters worklist items into maker, checker, and resolved buckets", () => {
-    const openItem = { status: "open" as const, approval_status: null };
-    const returnedItem = {
-      status: "waiting_maker" as const,
-      approval_status: "returned_to_maker" as const,
-    };
-    const checkerItem = {
-      status: "waiting_checker" as const,
-      approval_status: "waiting_checker" as const,
-    };
-    const approvedItem = { status: "approved" as const, approval_status: "approved" as const };
-    const failedItem = { status: "failed" as const, approval_status: null };
-
-    expect(matchesWorklistFilter(openItem, "all")).toBe(true);
-    expect(matchesWorklistFilter(openItem, "waiting_maker")).toBe(true);
-    expect(matchesWorklistFilter(returnedItem, "waiting_maker")).toBe(true);
-    expect(matchesWorklistFilter(checkerItem, "waiting_maker")).toBe(false);
-
-    expect(matchesWorklistFilter(checkerItem, "waiting_checker")).toBe(true);
-    expect(matchesWorklistFilter(returnedItem, "waiting_checker")).toBe(false);
-
-    expect(matchesWorklistFilter(approvedItem, "resolved")).toBe(true);
-    expect(matchesWorklistFilter(failedItem, "resolved")).toBe(true);
-    expect(matchesWorklistFilter(checkerItem, "resolved")).toBe(false);
+  test("says when a case came back from the Checker", () => {
+    expect(shownStatus({ status: "waiting_maker", approval_status: "returned_to_maker" })).toBe(
+      "returned_to_maker",
+    );
+    // A case run again since has a new state.
+    expect(shownStatus({ status: "in_progress", approval_status: "returned_to_maker" })).toBe(
+      "in_progress",
+    );
+    expect(shownStatus({ status: "failed", approval_status: null })).toBe("failed");
   });
 
   test("extracts deduplicated cross-module deep links from case payload", () => {

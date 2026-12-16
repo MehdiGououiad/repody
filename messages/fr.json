@@ -930,19 +930,16 @@
     "filterPendingMaker": "En attente Maker",
     "filterWaitingChecker": "En attente Checker",
     "filterResolved": "Clôturés",
-    "searchPlaceholder": "Rechercher référence ou ID de dossier…",
+    "searchPlaceholder": "Référence, fournisseur, numéro, montant…",
     "clearSearch": "Effacer la recherche",
     "clearFilters": "Réinitialiser les filtres",
     "kpiPendingMaker": "En attente Maker",
     "kpiWaitingChecker": "En attente Checker",
     "kpiApproved": "Approuvés",
     "kpiRejected": "Rejetés",
-    "colReference": "Référence / ID dossier",
-    "colPipelineStatus": "Pipeline",
-    "colApprovalStatus": "Quatre-Yeux",
+    "colReference": "Référence",
     "colArtifacts": "Pièces",
     "colUpdated": "Mis à jour",
-    "noApprovalBadge": "Sans porte",
     "offlineTitle": "Service Pipelines indisponible",
     "offlineHint": "Impossible de joindre Repody Core. Vérifiez que le service est démarré ou réessayez.",
     "retry": "Réessayer",
@@ -1074,7 +1071,7 @@
       "rejected": "Dossier rejeté et consigné dans la piste d'audit."
     },
     "statusLabels": {
-      "open": "Ouvert",
+      "open": "Prêt à lancer",
       "in_progress": "En cours",
       "completed": "Terminé",
       "waiting_maker": "En attente Maker",
@@ -1121,6 +1118,9 @@
     "refreshStatus": "Actualiser l’état",
     "acceptedLaunch": "Un lancement récent de cet onglet est déjà ouvert.",
     "openExistingRun": "Ouvrir l’exécution existante",
-    "dismissExistingRun": "Masquer"
+    "dismissExistingRun": "Masquer",
+    "colHeadline": "Lu dans les documents",
+    "colStatus": "Statut",
+    "nextCase": "Dossier suivant"
   }
 }

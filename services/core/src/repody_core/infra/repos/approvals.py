@@ -1,7 +1,7 @@
 """Four-Eyes approvals and field overrides repository mixin."""
 
 from datetime import UTC, datetime
-from typing import Any, get_args
+from typing import Any, cast, get_args
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
+from repody_core.domain.case_contents import HeadlineValue, correct_case_contents
 from repody_core.domain.errors import ConflictError, FourEyesViolationError, NotFoundError
 from repody_core.infra.models import ApprovalTask, Case, FieldOverride
 from repody_core.infra.repos.audit import AuditRepo
@@ -41,6 +42,9 @@ class ApprovalsRepo:
         commit: bool = True,
     ) -> ApprovalTaskResponse:
         now = datetime.now(UTC)
+        await self._session.execute(
+            update(Case).where(Case.id == case_id).values(status="waiting_maker", updated_at=now)
+        )
         stmt = (
             insert(ApprovalTask)
             .values(
@@ -162,6 +166,14 @@ class ApprovalsRepo:
         task.updated_at = now
         case.status = case_status
         case.updated_at = now
+        extracted = updated_snapshot.get("extracted_data")
+        if overrides and isinstance(extracted, dict):
+            contents = correct_case_contents(
+                [HeadlineValue.model_validate(item) for item in case.headline],
+                cast(dict[str, Any], extracted),
+            )
+            case.headline = [item.model_dump() for item in contents.headline]
+            case.search_text = contents.search_text
 
         for item, before_val in overrides:
             self._session.add(

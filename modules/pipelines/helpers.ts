@@ -6,7 +6,6 @@ import type {
   CaseRecord,
   CaseStatus,
   CaseSummaryItem,
-  WorklistFilter,
 } from "./types";
 
 export type FourEyesGuard = {
@@ -408,30 +407,14 @@ export function statusToneClass(status: CaseStatus | ApprovalStatus | null | und
   }
 }
 
-export function matchesWorklistFilter(
-  item: Pick<CaseSummaryItem, "status" | "approval_status">,
-  filter: WorklistFilter,
-): boolean {
-  if (filter === "all") return true;
-  if (filter === "waiting_maker") {
-    return (
-      item.approval_status === "waiting_maker" ||
-      item.approval_status === "returned_to_maker" ||
-      item.status === "waiting_maker" ||
-      item.status === "open"
-    );
-  }
-  if (filter === "waiting_checker") {
-    return item.approval_status === "waiting_checker" || item.status === "waiting_checker";
-  }
-  return (
-    item.approval_status === "approved" ||
-    item.approval_status === "rejected" ||
-    item.status === "approved" ||
-    item.status === "completed" ||
-    item.status === "rejected" ||
-    item.status === "failed"
-  );
+/** A case sent back by the Checker waits for a Maker again: say that it came back. */
+export function shownStatus({
+  status,
+  approval_status,
+}: Pick<CaseSummaryItem, "status" | "approval_status">): CaseStatus | ApprovalStatus {
+  return status === "waiting_maker" && approval_status === "returned_to_maker"
+    ? "returned_to_maker"
+    : status;
 }
 
 const FRAUD_ID_KEYS = ["fraud_analysis_id", "fraudAnalysisId", "fraudId"] as const;

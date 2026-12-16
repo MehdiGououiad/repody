@@ -82,8 +82,13 @@ async def read_case_uploads(files: list[UploadFile]) -> tuple[app_cases.SourceUp
 async def list_cases(
     store: StoreDep,
     user: Annotated[CoreUser, require("case:read")],
-    status: Annotated[CaseStatus | None, Query()] = None,
-    q: Annotated[str | None, Query(max_length=256)] = None,
+    status: Annotated[
+        list[CaseStatus] | None, Query(description="Any of these; all cases without it.")
+    ] = None,
+    q: Annotated[
+        str | None,
+        Query(max_length=256, description="Text of its reference, id or extracted values."),
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> CaseListResponse:
@@ -91,7 +96,7 @@ async def list_cases(
     return await app_cases.list_cases(
         store,
         account_id=user.account,
-        status=status,
+        statuses=status or (),
         q=q,
         limit=limit,
         offset=offset,

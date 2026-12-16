@@ -3,6 +3,8 @@
 from datetime import datetime
 from typing import Any, Literal
 
+from pydantic import Field
+
 from repody_common.entitlements import LicenseStatus, ModuleId
 from repody_common.models import ApiModel
 from repody_core.domain.identity import Permission
@@ -57,14 +59,16 @@ class ActorResponse(ApiModel):
 
 
 class PlatformCounts(ApiModel):
-    """Operational SQL counts scoped to an account or the entire platform."""
+    """How many cases are in each state, for an account or the entire platform."""
 
     total_cases: int = 0
-    pending_maker: int = 0
+    pending_maker: int = Field(
+        default=0, description="Waiting for a Maker, returned ones included."
+    )
     waiting_checker: int = 0
     approved: int = 0
     rejected: int = 0
-    returned_to_maker: int = 0
+    resolved_cases: int = 0
     audit_events_total: int = 0
 
 

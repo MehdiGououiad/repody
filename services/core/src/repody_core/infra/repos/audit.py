@@ -11,8 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from repody_common.ids import new_id
 from repody_core.domain.errors import ConflictError
 from repody_core.domain.hashing import GENESIS_HASH, compute_event_hash
-from repody_core.infra.models import ApprovalTask, AuditCheckpoint, AuditEvent, Case, TenantMemberOp
+from repody_core.infra.models import AuditCheckpoint, AuditEvent, Case, TenantMemberOp
 from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
+from repody_core.schemas.cases import RESOLVED_STATUSES
 from repody_core.schemas.tenants import MemberAuditAction
 
 PLATFORM_AUDIT_CHAIN_KEY = "__platform__"
@@ -196,32 +197,22 @@ class AuditRepo:
         ]
 
     async def get_platform_counts(self, *, account: str | None) -> PlatformCounts:
-        cases_stmt = select(func.count(Case.id))
-        approvals_stmt = select(ApprovalTask.status, func.count(ApprovalTask.id)).group_by(
-            ApprovalTask.status
-        )
+        cases_stmt = select(Case.status, func.count(Case.id)).group_by(Case.status)
         audit_stmt = select(func.count(AuditEvent.id))
-
         if account is not None:
             cases_stmt = cases_stmt.where(Case.account_id == account)
-            approvals_stmt = approvals_stmt.join(Case, Case.id == ApprovalTask.case_id).where(
-                Case.account_id == account
-            )
             audit_stmt = audit_stmt.where(AuditEvent.account_id == account)
 
-        total_cases = int((await self._session.scalar(cases_stmt)) or 0)
-        approval_rows = (await self._session.execute(approvals_stmt)).all()
-        by_status: dict[str, int] = {str(status): int(cnt) for status, cnt in approval_rows}
-        audit_events_total = int((await self._session.scalar(audit_stmt)) or 0)
-
+        rows = (await self._session.execute(cases_stmt)).all()
+        cases: dict[str, int] = {str(status): int(count) for status, count in rows}
         return PlatformCounts(
-            total_cases=total_cases,
-            pending_maker=by_status.get("waiting_maker", 0),
-            waiting_checker=by_status.get("waiting_checker", 0),
-            approved=by_status.get("approved", 0),
-            rejected=by_status.get("rejected", 0),
-            returned_to_maker=by_status.get("returned_to_maker", 0),
-            audit_events_total=audit_events_total,
+            total_cases=sum(cases.values()),
+            pending_maker=cases.get("waiting_maker", 0),
+            waiting_checker=cases.get("waiting_checker", 0),
+            approved=cases.get("approved", 0),
+            rejected=cases.get("rejected", 0),
+            resolved_cases=sum(cases.get(status, 0) for status in RESOLVED_STATUSES),
+            audit_events_total=int((await self._session.scalar(audit_stmt)) or 0),
         )
 
     async def anchor_audit_checkpoints(self) -> list[dict[str, Any]]:

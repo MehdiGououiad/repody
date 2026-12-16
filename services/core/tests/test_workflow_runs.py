@@ -386,7 +386,7 @@ async def test_a_finished_run_is_run_again_once_with_the_workflow_published_now(
             stage["documents"][0]["artifact_id"]
             == (first["stages"][0]["documents"][0]["artifact_id"])
         )
-        assert await case_status(first["case_id"]) == "open"
+        assert await case_status(first["case_id"]) == "in_progress"
 
         # A rule rejected it: it can be run again. A person rejected it: it cannot.
         await core_store.set_pipeline_status(second["id"], "rejected")

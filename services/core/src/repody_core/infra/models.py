@@ -128,6 +128,9 @@ class Case(Base):
     request_sha256: Mapped[str | None] = mapped_column(String(64))
     input_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     status: Mapped[CaseStatus] = mapped_column(default="open")
+    # What its documents say (domain/case_contents.py), kept for the list and its search.
+    headline: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list, server_default="[]")
+    search_text: Mapped[str] = mapped_column(Text, default="", server_default="", deferred=True)
     created_by: Mapped[str] = mapped_column(default="")
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]

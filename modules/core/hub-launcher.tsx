@@ -154,7 +154,7 @@ export function HubLauncher() {
 
   const coreOnline = snapshot?.core?.ok ?? false;
   const coreData = snapshot?.core?.ok ? snapshot.core.data : null;
-  const pendingMaker = (coreData?.pending_maker ?? 0) + (coreData?.returned_to_maker ?? 0);
+  const pendingMaker = coreData?.pending_maker ?? 0;
   const waitingChecker = coreData?.waiting_checker ?? 0;
   const auditEventsTotal = coreData?.audit_events_total ?? 0;
 
