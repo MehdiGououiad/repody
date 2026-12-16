@@ -1098,6 +1098,13 @@
     "cancelRun": "Annuler l’exécution",
     "runAgain": "Relancer",
     "runAgainStarted": "Nouvelle exécution lancée sur les mêmes documents.",
+    "replaceDocument": "Remplacer",
+    "replaceDocumentNamed": "Remplacer {name}",
+    "replaceTitle": "Remplacer {name} ?",
+    "replaceHint": "Tout le dossier est relu avec « {file} », et cette lecture est décomptée de vos crédits. L’ancien fichier reste dans le dossier, marqué comme remplacé.",
+    "replaceConfirm": "Remplacer et relire",
+    "replaceStarted": "Fichier remplacé. Le dossier est en cours de relecture.",
+    "documentReplaced": "Remplacé",
     "cancellingRun": "Annulation…",
     "pipelineCancelled": "Exécution du pipeline annulée.",
     "deleteCase": "Supprimer le dossier",
@@ -1157,6 +1164,7 @@
       "case": {
         "created": "Dossier créé",
         "deleted": "Dossier supprimé",
+        "documents_replaced": "Document remplacé",
         "files_deleted": "Fichiers supprimés",
         "exported": "Liste exportée"
       },

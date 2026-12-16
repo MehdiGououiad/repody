@@ -224,6 +224,14 @@ export function canRunAgain(
   );
 }
 
+/** Whether the run read this document. One replaced since then still belongs to its results. */
+export function readsDocument(run: Pick<PipelineRunResponse, "stages">, artifactId: string) {
+  return run.stages.some(
+    (stage) =>
+      "documents" in stage && stage.documents.some((entry) => entry.artifact_id === artifactId),
+  );
+}
+
 /** The report of the rules the run's last extraction was checked with. */
 export function ruleReportId(run: Pick<PipelineRunResponse, "stage_results">): string | null {
   const reports = (run.stage_results ?? []).flatMap(({ output }) =>

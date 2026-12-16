@@ -45,6 +45,7 @@ export * from './auditChainVerificationResponse';
 export * from './auditEventResponse';
 export * from './auditEventResponseDetail';
 export * from './bodyLaunchPipeline';
+export * from './bodyRerunPipeline';
 export * from './bodyStartWorkflowRun';
 export * from './bodySubmitFraudScan';
 export * from './bodyUploadCase';

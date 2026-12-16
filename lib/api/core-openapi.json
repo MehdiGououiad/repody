@@ -1142,7 +1142,7 @@
           "pipelines"
         ],
         "summary": "Rerun Pipeline",
-        "description": "Run a finished pipeline again on the same documents, with the workflow published now.\n\nA run is run again once: repeating the call returns the run it started.",
+        "description": "Run a finished pipeline again, with the workflow published now.\n\nIt reads the same documents, except those ``replaces`` names: each is read from the file sent\nin the same position. A run is run again once: repeating the call returns the run it started.",
         "operationId": "rerun_pipeline",
         "security": [
           {
@@ -1162,6 +1162,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_rerun_pipeline"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "description": "Successful Response",
@@ -1189,11 +1198,26 @@
           "409": {
             "description": "The run is in progress, or a person decided the case."
           },
+          "422": {
+            "description": "A file does not name a current document of the case to replace."
+          },
           "429": {
             "description": "Hourly fraud scan limit reached for this account.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until capacity is available.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Document storage is temporarily unavailable.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -4957,6 +4981,18 @@
             "title": "Position",
             "default": 0
           },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By",
+            "description": "The document that replaced this one. Runs leave this one out."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -4978,6 +5014,7 @@
           "id",
           "case_id",
           "position",
+          "superseded_by",
           "created_at"
         ],
         "title": "ArtifactResponse",
@@ -5124,6 +5161,30 @@
           "launch"
         ],
         "title": "Body_launch_pipeline"
+      },
+      "Body_rerun_pipeline": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string",
+              "format": "binary",
+              "contentMediaType": "application/octet-stream"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Files"
+          },
+          "replaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Replaces"
+          }
+        },
+        "type": "object",
+        "title": "Body_rerun_pipeline"
       },
       "Body_start_workflow_run": {
         "properties": {

@@ -71,7 +71,15 @@ class ArtifactResponse(ArtifactCreate):
     id: str
     case_id: str
     position: int = 0
+    superseded_by: str | None = Field(
+        default=None, description="The document that replaced this one. Runs leave this one out."
+    )
     created_at: datetime
+
+    @property
+    def is_current_source(self) -> bool:
+        """Whether a run started now reads this document."""
+        return self.kind == "source_document" and self.superseded_by is None
 
 
 class CaseMetadata(ApiModel):

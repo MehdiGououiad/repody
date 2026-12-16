@@ -31,5 +31,7 @@ export interface ArtifactResponse {
   id: string;
   case_id: string;
   position: number;
+  /** The document that replaced this one. Runs leave this one out. */
+  superseded_by: string | null;
   created_at: string;
 }

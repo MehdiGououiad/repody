@@ -69,6 +69,7 @@ import { caseAfter, caseHref, readWorklist, worklistParams } from "./worklist";
 import {
   artifactName,
   canRunAgain,
+  readsDocument,
   caseStatusToGlyph,
   checksByPath,
   derivePipelineStages,
@@ -92,6 +93,7 @@ import {
   statusToneClass,
 } from "./helpers";
 import { PayloadTable } from "./payload-table";
+import { ReplaceDocument } from "./replace-document";
 import { RuleResults } from "./rule-results";
 import type { ApprovalTask, AuditChainVerification, AuditEventRecord, CaseRecord } from "./types";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
@@ -538,8 +540,15 @@ export function CaseInspector({
     reports,
   );
   const checks = checksByPath(activePayload, idpReportIds, reports);
+  const names = documentNames(checks);
   const documents = caseRecord.artifacts.filter(
-    (art) => art.kind === "source_document" && VIEWABLE.includes(art.mime_type),
+    (art) =>
+      art.kind === "source_document" &&
+      VIEWABLE.includes(art.mime_type) &&
+      (!art.superseded_by || (pipelineRun && readsDocument(pipelineRun, art.id))),
+  );
+  const canRerun = Boolean(
+    canCancelPipeline && pipelineRun && canRunAgain(pipelineRun, caseRecord, approval),
   );
   // Beside a document there is room for one pane: the values when some were extracted to compare,
   // else the review there is to do.
@@ -613,11 +622,14 @@ export function CaseInspector({
     }
   }
 
-  async function handleRunAgain() {
+  async function handleRunAgain(replacement?: { id: string; file: File }) {
     if (!pipelineRun) return;
     setRerunning(true);
     try {
-      const next = await rerunPipeline(pipelineRun.id);
+      const next = await rerunPipeline(
+        pipelineRun.id,
+        replacement && { files: [replacement.file], replaces: [replacement.id] },
+      );
       setPickedTab(null);
       setPickedValue(null);
       void queryClient.invalidateQueries({ queryKey: getGetCaseQueryKey(initialCase.id) });
@@ -626,12 +638,23 @@ export function CaseInspector({
       router.replace(
         `/cases/${encodeURIComponent(next.case_id)}?${new URLSearchParams({ pipelineId: next.id, ...(list && { list }) })}`,
       );
-      toast.success(t("runAgainStarted"));
+      toast.success(t(replacement ? "replaceStarted" : "runAgainStarted"));
     } catch (err) {
       toast.error(errorMessage(err, t("actionFailed")));
     } finally {
       setRerunning(false);
     }
+  }
+
+  function renderReplace(art: CaseRecord["artifacts"][number]) {
+    if (!canRerun || art.superseded_by) return null;
+    return (
+      <ReplaceDocument
+        name={names.get(art.id) ?? t("viewerDocument", { number: documents.indexOf(art) + 1 })}
+        disabled={rerunning}
+        onReplace={(file) => handleRunAgain({ id: art.id, file })}
+      />
+    );
   }
 
   async function handleDelete() {
@@ -906,7 +929,9 @@ export function CaseInspector({
                           {artifactName(art)}
                         </a>
                         <span className="shrink-0 rounded bg-selected px-1.5 py-0.5 text-2xs font-medium text-ink-2">
-                          {t(`artifactKinds.${art.kind}`)}
+                          {art.superseded_by
+                            ? t("documentReplaced")
+                            : t(`artifactKinds.${art.kind}`)}
                         </span>
                       </span>
                       <span className="flex items-center gap-2 font-mono text-ink-3 tabular-nums">
@@ -963,8 +988,9 @@ export function CaseInspector({
             <DocumentViewer
               caseId={caseRecord.id}
               documents={documents}
-              names={documentNames(checks)}
+              names={names}
               target={target}
+              renderAction={renderReplace}
             />
           ),
           second: dossierPane,
@@ -1022,7 +1048,7 @@ export function CaseInspector({
               <span>{t("verifyAuditChain")}</span>
             </Button>
           ) : null}
-          {canCancelPipeline && pipelineRun && canRunAgain(pipelineRun, caseRecord, approval) ? (
+          {canRerun ? (
             <Button
               variant="secondary"
               size="sm"

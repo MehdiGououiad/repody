@@ -78,7 +78,7 @@ async def _validate_stages(
     stages: list[PipelineStage],
     state: EntitlementState,
 ) -> None:
-    source_ids = {artifact.id for artifact in case.artifacts if artifact.kind == "source_document"}
+    source_ids = {artifact.id for artifact in case.artifacts if artifact.is_current_source}
     for stage in stages:
         required = STAGE_REQUIRED_MODULE.get(stage.kind)
         if required is not None and not state.has_module(required):
@@ -213,14 +213,14 @@ async def prepare_pipeline(
                 page=a.page,
             )
             for a in case.artifacts
-            if a.kind == "source_document"
+            if a.is_current_source
         ],
     )
     page_limits = (
         {
             artifact.id: _page_limit(artifact, settings.credit_page_limit)
             for artifact in case.artifacts
-            if artifact.kind == "source_document"
+            if artifact.is_current_source
         }
         if settings.credits_enforced and case.account_id is not None
         else {}
