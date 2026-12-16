@@ -21,6 +21,7 @@ import { use, useEffect, useState } from "react";
 import { AccessProvider, useCan } from "@/components/auth/access-context";
 import { Crumb, Page } from "@/components/layout/page";
 import { AppLink } from "@/components/ui/app-link";
+import { Person } from "@/components/shared/person";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/overlays";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -188,8 +189,8 @@ function AuditTrailTab({
                 })}
                 dateTime={ev.created_at}
                 description={
-                  <span className="font-mono text-xs text-ink-3">
-                    #{ev.seq} · {ev.actor_sub}
+                  <span className="text-xs text-ink-3 tabular-nums">
+                    #{ev.seq} · <Person id={ev.actor_sub} />
                   </span>
                 }
               >

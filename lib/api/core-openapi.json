@@ -244,6 +244,47 @@
         ]
       }
     },
+    "/v1/platform/people": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "List People",
+        "description": "Name the people of the caller's company who have signed in.",
+        "operationId": "list_people",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List People"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The call failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/platform/summary": {
       "get": {
         "tags": [
@@ -8541,6 +8582,25 @@
           "team:manage",
           "clients:manage"
         ]
+      },
+      "PersonResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PersonResponse",
+        "description": "Someone named by their id in the audit trail or an approval."
       },
       "PipelineRunResponse": {
         "properties": {

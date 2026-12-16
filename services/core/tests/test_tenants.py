@@ -255,6 +255,26 @@ async def test_a_company_administrator_manages_their_own_team(core_store: CoreSt
         assert (await client.get(team)).status_code == 403
 
 
+async def test_people_are_named_to_their_own_company(core_store: CoreStore) -> None:
+    app = create_app()
+    current = CoreUser("nobody", frozenset())
+    app.dependency_overrides[optional_user] = lambda: current
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+        async def sign_in(subject: str, role: str, company: str | None, name: str) -> list[str]:
+            nonlocal current
+            current = CoreUser(subject, frozenset({role}), client=company, name=name)
+            assert (await client.get("/v1/platform/me")).status_code == 200
+            return [person["name"] for person in (await client.get("/v1/platform/people")).json()]
+
+        assert await sign_in("u1", "operator", "client-a", "Ana Old") == ["Ana Old"]
+        assert await sign_in("u1", "operator", "client-a", "Ana") == ["Ana"]
+        assert await sign_in("u2", "viewer", "client-a", "Bob") == ["Ana", "Bob"]
+        assert await sign_in("u1", "operator", "client-b", "Ana") == ["Ana"]  # changed company
+        assert await sign_in("u3", "platform_admin", None, "Rita") == ["Ana", "Ana", "Bob", "Rita"]
+
+
 async def test_core_accepts_and_decides_access_requests(
     core_store: CoreStore, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

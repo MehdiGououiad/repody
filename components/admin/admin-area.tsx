@@ -8,6 +8,7 @@ import { useState } from "react";
 import { NewClientDialog } from "@/components/admin/admin-dialogs";
 import { RequestsSection } from "@/components/admin/requests-section";
 import { Section } from "@/components/layout/page";
+import { Person } from "@/components/shared/person";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ADMIN_QUERY, coreAdmin } from "@/lib/api/core-admin";
@@ -132,7 +133,9 @@ function EventRow({ event }: { event: AuditEventResponse }) {
       {event.account_id ? (
         <span className="font-mono text-xs text-ink-2">{event.account_id}</span>
       ) : null}
-      <span className="break-all font-mono text-xs text-ink-3">{event.actor_sub}</span>
+      <span className="text-xs text-ink-3">
+        <Person id={event.actor_sub} />
+      </span>
       {typeof amount === "number" ? (
         <span className="tabular-nums text-ink-2">{format.number(amount)}</span>
       ) : null}

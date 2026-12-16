@@ -16,6 +16,7 @@ import {
 import { useFormatter, useTranslations } from "next-intl";
 import { use, useId, useMemo, useState } from "react";
 import { AccessProvider } from "@/components/auth/access-context";
+import { Person } from "@/components/shared/person";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -388,8 +389,8 @@ export function FourEyesDrawer({
           <dl className="grid gap-1.5 sm:grid-cols-2">
             <div>
               <dt className="text-ink-3">{t("receiptMaker")}</dt>
-              <dd className="font-mono text-ink">
-                {approval.maker_sub ?? "—"}
+              <dd className="text-ink">
+                {approval.maker_sub ? <Person id={approval.maker_sub} /> : "—"}
                 {approval.maker_decided_at ? (
                   <span className="ms-1.5 font-sans text-ink-3">
                     ·{" "}
@@ -406,8 +407,8 @@ export function FourEyesDrawer({
             </div>
             <div>
               <dt className="text-ink-3">{t("receiptChecker")}</dt>
-              <dd className="font-mono text-ink">
-                {approval.checker_sub ?? "—"}
+              <dd className="text-ink">
+                {approval.checker_sub ? <Person id={approval.checker_sub} /> : "—"}
                 {approval.checker_decided_at ? (
                   <span className="ms-1.5 font-sans text-ink-3">
                     ·{" "}
@@ -717,7 +718,9 @@ export function FourEyesDrawer({
             {approval.maker_sub ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-raised px-3 py-2 text-xs">
                 <span className="text-ink-3">{t("submittedByMaker")}</span>
-                <span className="font-mono text-ink">{approval.maker_sub}</span>
+                <span className="text-ink">
+                  <Person id={approval.maker_sub} />
+                </span>
               </div>
             ) : null}
 
