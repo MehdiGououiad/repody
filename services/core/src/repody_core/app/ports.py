@@ -23,7 +23,7 @@ from repody_core.schemas.approvals import (
     ApprovalTaskResponse,
     FieldOverrideInput,
 )
-from repody_core.schemas.audit import AuditEventResponse, PlatformCounts
+from repody_core.schemas.audit import AuditEventResponse, PersonResponse, PlatformCounts
 from repody_core.schemas.cases import (
     ArtifactResponse,
     CaseListResponse,
@@ -368,6 +368,10 @@ class CoreStore(
     async def pending_decision_events(self, limit: int) -> list[FourEyesApprovalEvent]: ...
 
     async def mark_decision_event_pushed(self, approval_id: str, decided_at: datetime) -> None: ...
+
+    async def remember_person(self, *, subject: str, account: str | None, name: str) -> None: ...
+
+    async def list_people(self, *, account: str | None) -> list[PersonResponse]: ...
 
     async def list_audit_events(
         self,

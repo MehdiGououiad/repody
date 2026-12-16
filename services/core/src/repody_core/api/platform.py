@@ -13,6 +13,7 @@ from repody_core.domain.identity import CoreUser
 from repody_core.schemas.audit import (
     ActorResponse,
     CoreHealthResponse,
+    PersonResponse,
     PlatformModulesResponse,
     PlatformSummaryResponse,
 )
@@ -81,11 +82,23 @@ async def get_platform_capabilities(provider: EntitlementDep) -> PlatformCapabil
 
 
 @router.get("/platform/me")
-async def get_actor(user: Annotated[CoreUser, require("case:read")]) -> ActorResponse:
+async def get_actor(
+    store: StoreDep, user: Annotated[CoreUser, require("case:read")]
+) -> ActorResponse:
     """Return the caller's subject, company and permissions."""
+    if user.name:
+        await store.remember_person(subject=user.subject, account=user.account, name=user.name)
     return ActorResponse(
         subject=user.subject, account_id=user.account, permissions=sorted(user.permissions)
     )
+
+
+@router.get("/platform/people")
+async def list_people(
+    store: StoreDep, user: Annotated[CoreUser, require("case:read")]
+) -> list[PersonResponse]:
+    """Name the people of the caller's company who have signed in."""
+    return await store.list_people(account=user.account)
 
 
 @router.get("/platform/summary")

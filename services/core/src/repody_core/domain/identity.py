@@ -50,6 +50,7 @@ class CoreUser:
     subject: str
     roles: frozenset[str]
     client: str | None = None
+    name: str | None = None
 
     def can(self, permission: Permission) -> bool:
         """Whether any of the caller's roles grants ``permission``."""

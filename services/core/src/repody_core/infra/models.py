@@ -391,6 +391,17 @@ class FieldOverride(Base):
     created_at: Mapped[CreatedAt]
 
 
+class Person(Base):
+    """The name of someone who signed in: the audit trail and the approvals keep only their id."""
+
+    __tablename__ = "people"
+
+    # '' for a person without a company: Repody's own.
+    account_id: Mapped[str] = mapped_column(primary_key=True)
+    subject: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+
+
 class AuditEvent(Base):
     """Append-only per-account SHA-256 hash-chained regulatory audit ledger."""
 

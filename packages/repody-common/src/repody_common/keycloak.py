@@ -24,6 +24,7 @@ class KeycloakIdentity:
     subject: str
     roles: frozenset[str]
     client: str | None
+    name: str | None = None
 
 
 @lru_cache
@@ -91,9 +92,13 @@ def verify_keycloak_identity(
             if name.startswith(CLIENT_GROUP_PREFIX) and name != CLIENT_GROUP_PREFIX
         }
     )
+    name = next(
+        (value for claim in ("name", "preferred_username") if (value := claims.get(claim))), None
+    )
+    name = name[:255] if isinstance(name, str) else None
     # A platform admin's scope is the whole platform: a client group does not narrow it.
     if "platform_admin" in roles:
-        return KeycloakIdentity(subject=str(claims["sub"]), roles=roles, client=None)
+        return KeycloakIdentity(subject=str(claims["sub"]), roles=roles, client=None, name=name)
     # Multiple client groups are invalid even in single mode (never fall back to None/unscoped).
     # In shared mode, a user outside any client company also gets no role (fail closed).
     if len(clients) > 1 or (tenancy == "shared" and len(clients) != 1):
@@ -101,4 +106,4 @@ def verify_keycloak_identity(
         client = None
     else:
         client = clients[0] if len(clients) == 1 else None
-    return KeycloakIdentity(subject=str(claims["sub"]), roles=roles, client=client)
+    return KeycloakIdentity(subject=str(claims["sub"]), roles=roles, client=client, name=name)

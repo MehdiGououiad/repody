@@ -59,6 +59,13 @@ class ActorResponse(ApiModel):
     permissions: list[Permission]
 
 
+class PersonResponse(ApiModel):
+    """Someone named by their id in the audit trail or an approval."""
+
+    id: str
+    name: str
+
+
 class PlatformCounts(ApiModel):
     """How many cases are in each state, for an account or the entire platform."""
 

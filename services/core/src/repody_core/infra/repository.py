@@ -13,6 +13,7 @@ from repody_core.infra.repos.audit import AuditRepo
 from repody_core.infra.repos.cases import CasesRepo
 from repody_core.infra.repos.credits import CreditsRepo
 from repody_core.infra.repos.fraud_reads import FraudAnalysesRepo
+from repody_core.infra.repos.people import PeopleRepo
 from repody_core.infra.repos.pipelines import PipelinesRepo
 from repody_core.infra.repos.workflows import WorkflowsRepo
 
@@ -29,6 +30,7 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.pipelines = PipelinesRepo(session, self.audit, self.credits, self.approvals)
         self.fraud_reads = FraudAnalysesRepo(session)
         self.workflows = WorkflowsRepo(session, self.audit)
+        self.people = PeopleRepo(session)
         self.access = AccessRepo(session, self.audit, self.credits)
 
         # Bind focused aggregate methods directly onto the facade without MRO diamond inheritance.
@@ -86,6 +88,9 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.publish_workflow = self.workflows.publish_workflow
         self.list_workflow_versions = self.workflows.list_workflow_versions
         self.get_workflow_version = self.workflows.get_workflow_version
+
+        self.remember_person = self.people.remember_person
+        self.list_people = self.people.list_people
 
         self.list_audit_events = self.audit.list_audit_events
         self.get_platform_counts = self.audit.get_platform_counts

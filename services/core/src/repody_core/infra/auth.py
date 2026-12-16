@@ -25,4 +25,9 @@ def user_from_token(token: str) -> CoreUser:
         allowed_roles=CORE_PERMISSIONS.keys(),
         tenancy=settings.tenancy,
     )
-    return CoreUser(subject=identity.subject, roles=identity.roles, client=identity.client)
+    return CoreUser(
+        subject=identity.subject,
+        roles=identity.roles,
+        client=identity.client,
+        name=identity.name,
+    )

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 
 import jwt
 import pytest
@@ -123,3 +124,18 @@ def test_accepts_configured_issuer_aliases(private_key: RSAPrivateKey) -> None:
     )
     assert user.subject == "fixture-user"
     assert user.roles == frozenset({"operator"})
+
+
+@pytest.mark.parametrize(
+    ("claims", "name"),
+    [
+        ({"name": "Ana Lima", "preferred_username": "ana@example.test"}, "Ana Lima"),
+        ({"preferred_username": "ana@example.test"}, "ana@example.test"),
+        ({"name": ["not", "text"]}, None),
+        ({}, None),
+    ],
+)
+def test_a_caller_is_named_as_keycloak_names_them(
+    private_key: RSAPrivateKey, claims: dict[str, Any], name: str | None
+) -> None:
+    assert identity(signed_token(private_key, **claims), tenancy="single").name == name
