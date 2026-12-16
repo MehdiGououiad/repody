@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { casePipelinePollInterval } from "./api";
 import { parseAcceptedLaunchPath } from "./launch-intent";
 import {
+  canChangeDocuments,
   canRunAgain,
   caseStatusToGlyph,
   checksByPath,
@@ -225,6 +226,17 @@ describe("value checks", () => {
     expect(canRunAgain(run, { status: "failed" }, { status: "waiting_maker" })).toBe(false);
     expect(canRunAgain(run, { status: "approved" }, { status: "approved" })).toBe(false);
     expect(canRunAgain({ ...run, finished_at: null }, { status: "open" }, null)).toBe(false);
+  });
+
+  test("changes the files of a case until a person has started on it", () => {
+    const waiting = { kind: "pipeline", status: "waiting_approval", finished_at: null } as const;
+    const maker = { status: "waiting_maker" } as const;
+    expect(canChangeDocuments(waiting, maker, maker)).toBe(true);
+    const checker = { status: "waiting_checker" } as const;
+    expect(canChangeDocuments(waiting, checker, checker)).toBe(false);
+    expect(canChangeDocuments({ ...waiting, status: "running" }, maker, null)).toBe(false);
+    const done = { ...waiting, status: "done", finished_at: "2026-12-15T10:00:00Z" } as const;
+    expect(canChangeDocuments(done, { status: "completed" }, null)).toBe(true);
   });
 
   test("tells which documents were not read to the end", () => {

@@ -68,6 +68,7 @@ import { FourEyesDrawer } from "./four-eyes-drawer";
 import { caseAfter, caseHref, readWorklist, worklistParams } from "./worklist";
 import {
   artifactName,
+  canChangeDocuments,
   canRunAgain,
   readsDocument,
   readTemplates,
@@ -556,6 +557,9 @@ export function CaseInspector({
   const canRerun = Boolean(
     canCancelPipeline && pipelineRun && canRunAgain(pipelineRun, caseRecord, approval),
   );
+  const canChangeFiles = Boolean(
+    canCancelPipeline && pipelineRun && canChangeDocuments(pipelineRun, caseRecord, approval),
+  );
   const templates = pipelineRun ? readTemplates(pipelineRun) : [];
   // Beside a document there is room for one pane: the values when some were extracted to compare,
   // else the review there is to do.
@@ -635,6 +639,8 @@ export function CaseInspector({
     if (!pipelineRun) return;
     setRerunning(true);
     try {
+      // A run that waits for a person is stopped first. Asked twice, Core stops it once.
+      if (!pipelineRun.finished_at) await cancelPipeline(pipelineRun.id);
       const next = await rerunPipeline(pipelineRun.id, change);
       setPickedTab(null);
       setPickedValue(null);
@@ -663,7 +669,7 @@ export function CaseInspector({
   }
 
   function renderReplace(art: CaseRecord["artifacts"][number]) {
-    if (!canRerun || art.superseded_by) return null;
+    if (!canChangeFiles || art.superseded_by) return null;
     return (
       <ReplaceDocument
         name={names.get(art.id) ?? t("viewerDocument", { number: documents.indexOf(art) + 1 })}
@@ -1024,7 +1030,7 @@ export function CaseInspector({
               target={target}
               renderAction={renderReplace}
               addAction={
-                canRerun && templates.length > 0 ? (
+                canChangeFiles && templates.length > 0 ? (
                   <AddDocument
                     templates={templates}
                     disabled={rerunning}

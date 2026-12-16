@@ -224,6 +224,20 @@ export function canRunAgain(
   );
 }
 
+/** Whether the case's files can change: no person has started on it, so its run can be stopped. */
+export function canChangeDocuments(
+  run: Pick<PipelineRunResponse, "kind" | "status" | "finished_at">,
+  caseRecord: Pick<CaseRecord, "status">,
+  approval: Pick<ApprovalTask, "status"> | null,
+): boolean {
+  const waitsForMaker =
+    run.kind === "pipeline" &&
+    run.status === "waiting_approval" &&
+    caseRecord.status === "waiting_maker" &&
+    approval?.status === "waiting_maker";
+  return waitsForMaker || canRunAgain(run, caseRecord, approval);
+}
+
 /** Whether the run read this document. One replaced since then still belongs to its results. */
 export function readsDocument(run: Pick<PipelineRunResponse, "stages">, artifactId: string) {
   return run.stages.some(
