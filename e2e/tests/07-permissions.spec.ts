@@ -1,7 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { fetchOidcEnabled, loginViaKeycloak } from "../helpers/auth";
 import { KEYCLOAK_ADMIN, KEYCLOAK_VIEWER, WEB_URL } from "../helpers/env";
-import { createWorkflow, dropWorkflow, openBuilder, watchErrors } from "../helpers/ui";
+import {
+  createWorkflow,
+  dropWorkflow,
+  openBuilder,
+  openLaunchOptions,
+  watchErrors,
+} from "../helpers/ui";
 
 // Both journeys enter credentials in fresh Keycloak sessions.
 test.use({ trace: "off", screenshot: "off", video: "off" });
@@ -75,6 +81,7 @@ test.describe("independent review", () => {
     const drawer = page.getByRole("dialog", { name: "New pipeline" });
     await page.goto("/cases?new=1");
     await drawer.getByLabel("External reference").fill(name);
+    await openLaunchOptions(drawer);
     for (const stage of ["Fraud Inspection", "IDP Extract"]) {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
       if (await toggle.isChecked()) await toggle.press("Space");

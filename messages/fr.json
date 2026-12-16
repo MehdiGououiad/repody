@@ -883,7 +883,10 @@
     "chainVerifiedBadge": "{count} événements vérifiés",
     "chainBrokenBadge": "Chaîne d'audit rompue",
     "newPipeline": "Nouveau pipeline",
-    "drawerDescription": "Ajoutez des documents ou des informations au dossier, puis choisissez les étapes à exécuter.",
+    "drawerDescription": "Ajoutez les documents et choisissez le workflow qui les lit.",
+    "launchOptions": "Étapes et informations du dossier",
+    "documentsDropHint": "Déposez les documents ici",
+    "documentsFormatsHint": "PDF, PNG, JPEG ou WebP, 25 Mo au total",
     "externalRefLabel": "Référence externe",
     "externalRefHint": "Référence client, dossier ou transaction optionnelle (ex. CASE-2026-001).",
     "sourceDocuments": "Documents sources",
@@ -919,7 +922,6 @@
     "payloadJsonObjectError": "Les informations du dossier doivent former un objet JSON.",
     "stagesLegend": "Étapes du pipeline",
     "pipelineFlowLabel": "Étapes ordonnées du pipeline",
-    "activeStagesCount": "{count, plural, =0 {0 active} one {1 active} other {# actives}}",
     "noStagesSelected": "Sans étape sélectionnée, le dossier est créé avec les informations saisies.",
     "moduleUnlicensed": "Non inclus",
     "stageFraudPre": "Inspection Fraude",
@@ -1072,7 +1074,7 @@
     "confirmDecisionDescription": "Dossier {ref} · {overrides, plural, =0 {aucune correction} one {1 correction} other {# corrections}} · SHA-256 {hash}…",
     "actionFailed": "L'action a échoué.",
     "decisionToast": {
-      "approved": "Dossier approuvé et scellé dans la piste d'audit.",
+      "approved": "Approbation enregistrée dans la piste d'audit.",
       "returned_to_maker": "Dossier renvoyé au Maker pour révision.",
       "rejected": "Dossier rejeté et consigné dans la piste d'audit."
     },
