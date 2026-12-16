@@ -340,6 +340,16 @@ def test_accepts_datetime_literals_in_within_and_datediff():
     )
 
 
+def test_an_account_typed_in_a_rule_must_have_valid_check_digits():
+    def codes(account: str) -> list[str]:
+        node = {"kind": "text_equals", "left": field("name"), "right": lit(account)}
+        found = validate_definition(definition([rule({**node, "normaliser": "iban"})], DOCS))
+        return [issue.code for issue in found]
+
+    assert codes("011 519 0000012050005349 21") == []
+    assert codes("011 519 0000012050005349 22") == ["bad_literal"]
+
+
 def test_rejects_date_vs_time_equality_trailing_commas_and_unknown_applies_to():
     from repody_rules import catalog
 

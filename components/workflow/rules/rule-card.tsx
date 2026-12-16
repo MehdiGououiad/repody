@@ -12,6 +12,7 @@ import { StatusGlyph } from "@/components/ui/status-glyph";
 import { catalog } from "@/lib/catalog";
 import { docColor } from "@/lib/doc-color";
 import { fieldOptions, tableOptions, typeOf } from "@/lib/rules/document-fields";
+import { isSameAccount } from "@/lib/rules/operators";
 import type { DocumentDef, RuleCheck, RuleScope, RuleSeverity, WorkflowRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ConditionBuilder } from "./condition-builder";
@@ -41,9 +42,11 @@ export function RuleCard({
   const tables = tableOptions(documents, rule.appliesTo, catalog);
   const issues = validation?.issues ?? [];
   const comparesAmounts = rule.conditions.some(
-    ({ operator, left }) =>
-      (operator === "==" || operator === "!=") &&
-      (left.kind !== "field" || catalog.numberTypes.includes(typeOf(left.field, fields) ?? "")),
+    (condition) =>
+      !isSameAccount(condition) &&
+      (condition.operator === "==" || condition.operator === "!=") &&
+      (condition.left.kind !== "field" ||
+        catalog.numberTypes.includes(typeOf(condition.left.field, fields) ?? "")),
   );
 
   const switchScope = (scope: RuleScope) => {

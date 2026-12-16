@@ -47,12 +47,21 @@ export type ConditionExpression = FieldRef | Arithmetic | Aggregate;
 export type ConditionOperand = FieldRef | LiteralValue | Today;
 export type ArithmeticOp = Arithmetic["op"];
 export type AggregateFn = Aggregate["fn"];
-export type RuleCondition = {
+export type Comparison = {
   id: string;
   left: ConditionExpression;
   operator: ComparisonOp;
   right: ConditionOperand | null;
 };
+/** Two IBANs or Moroccan RIBs that name one account, however each is printed. */
+export type SameAccount = {
+  id: string;
+  kind: "text_equals";
+  normaliser: "iban";
+  left: ConditionExpression;
+  right: ConditionOperand | null;
+};
+export type RuleCondition = Comparison | SameAccount;
 export type WorkflowRule = {
   id: string;
   name: string;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { conditionFields, isComplete } from "@/lib/rules/conditions";
 import { catalog } from "@/lib/catalog";
 import { fieldOptions, tableOptions, typeOf } from "@/lib/rules/document-fields";
-import { operatorsFor } from "@/lib/rules/operators";
+import { isSameAccount, operatorsFor } from "@/lib/rules/operators";
 import { TEMPLATE_IDS, workflowFromTemplate } from "./templates";
 
 describe("ready-made workflows", () => {
@@ -26,6 +26,7 @@ describe("ready-made workflows", () => {
             expect(table?.columns.map((column) => column.name)).toContain(left.column);
           }
           const type = left.kind === "field" ? typeOf(left.field, fields) : "number";
+          if (isSameAccount(condition)) throw new Error("No template compares accounts.");
           expect(operatorsFor(type, catalog).map((op) => op.value)).toContain(condition.operator);
         }
       });

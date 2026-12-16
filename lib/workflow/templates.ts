@@ -3,7 +3,7 @@
  * `benchmarks/idp/workflows`, in the reader's language. */
 
 import { aggregate, fieldRef, literal } from "@/lib/rules/conditions";
-import type { DocumentDef, RuleCondition, SchemaField, Workflow, WorkflowRule } from "@/lib/types";
+import type { Comparison, DocumentDef, SchemaField, Workflow, WorkflowRule } from "@/lib/types";
 import { shortId } from "@/lib/utils";
 import { newDocument, newSchemaField, newWorkflow } from "./new-items";
 
@@ -16,7 +16,7 @@ type Field = readonly [name: Text, type: string, hint: Text, children?: readonly
 type Check = {
   name: Text;
   tolerance?: string;
-  conditions: (name: (text: Text) => string) => Omit<RuleCondition, "id">[];
+  conditions: (name: (text: Text) => string) => Omit<Comparison, "id">[];
 };
 type Template = {
   kind: DocumentDef["expectedKind"];

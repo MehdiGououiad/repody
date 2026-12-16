@@ -324,8 +324,12 @@ def _name(text: str) -> str:
 
 def _iban(raw: str) -> str:
     """python-stdnum knows the countries of the SWIFT registry. Morocco is not in it, but its banks
-    print IBANs: ``MA``, the ISO 7064 check digits and the 24-digit RIB."""
+    print IBANs: ``MA``, the ISO 7064 check digits and the 24-digit RIB. Invoices often print the RIB
+    alone (no IBAN is only digits): it is the same account as its IBAN."""
     number = iban.compact(raw)
+    if number.isdecimal():
+        rib = _validate_ma_rib(number)
+        return f"MA{mod_97_10.calc_check_digits(f'{rib}MA')}{rib}"
     if not number.startswith("MA"):
         return iban.validate(number)
     mod_97_10.validate(number[4:] + number[:4])

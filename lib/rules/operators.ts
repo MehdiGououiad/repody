@@ -1,5 +1,5 @@
 import { type FieldOption, typeOf } from "@/lib/rules/document-fields";
-import type { Catalog, ComparisonOp, RuleCondition } from "@/lib/types";
+import type { Catalog, ComparisonOp, RuleCondition, SameAccount } from "@/lib/types";
 
 /** Comparison operators, in the order the builder offers them, with their message keys. */
 export const COMPARISON_OPS = [
@@ -49,6 +49,16 @@ export function literalInputKind(type: string | undefined, catalog: Catalog): Li
 }
 
 const TEXT_TYPES = new Set(["verbatim-string", "string"]);
+
+export function isSameAccount(condition: RuleCondition): condition is SameAccount {
+  return "kind" in condition;
+}
+
+/** Whether a left side of `type` can hold an account number. */
+export function canBeAccount(type: string | undefined): boolean {
+  return type === undefined || type === "iban" || TEXT_TYPES.has(type);
+}
+
 const NUMERIC_LITERAL = /^-?\d+(?:[.,]\d+)?$/;
 
 export function textComparedWithNumber(
@@ -56,7 +66,8 @@ export function textComparedWithNumber(
   fields: FieldOption[],
   catalog: Catalog,
 ): string | null {
-  if (!condition.right || isPresenceOp(condition.operator, catalog)) return null;
+  if (!condition.right || isSameAccount(condition) || isPresenceOp(condition.operator, catalog))
+    return null;
   const leftField = condition.left.kind === "field" ? condition.left.field : null;
   const leftType = leftField ? typeOf(leftField, fields) : "number";
   const right = condition.right;

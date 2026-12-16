@@ -50,8 +50,11 @@ function editableRule(rule: RuleOutput): WorkflowRule | null {
   if (rule.each != null || rule.tolerance?.rel != null || rule.version != null) return null;
   const conditions: RuleCondition[] = [];
   for (const condition of rule.conditions ?? []) {
-    if (!("operator" in condition) || condition.tolerance != null) return null;
-    const { id = "", operator = "==", left, right } = condition;
+    const sameAccount = "normaliser" in condition && condition.normaliser === "iban";
+    const operator = "operator" in condition && !condition.tolerance ? condition.operator : null;
+    if (!sameAccount && operator === null) return null;
+    if (!("left" in condition)) return null;
+    const { id = "", left, right } = condition;
     if (!left) return null;
     let editLeft: RuleCondition["left"] | null = null;
     if (left.kind === "field") editLeft = toFieldRef(left);
@@ -66,7 +69,11 @@ function editableRule(rule: RuleOutput): WorkflowRule | null {
       else if (right.kind === "today") editRight = today();
       else return null;
     }
-    conditions.push({ id, operator, left: editLeft, right: editRight });
+    conditions.push(
+      sameAccount
+        ? { id, kind: "text_equals", normaliser: "iban", left: editLeft, right: editRight }
+        : { id, operator: operator ?? "==", left: editLeft, right: editRight },
+    );
   }
   return {
     id: rule.id,

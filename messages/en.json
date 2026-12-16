@@ -465,6 +465,7 @@
           "opLte": "≤ less or equal",
           "opIn": "∈ is in list",
           "opNotIn": "∉ not in list",
+          "opSameAccount": "is the same bank account as",
           "opExists": "✓ exists / not empty",
           "opIsEmpty": "∅ is empty / missing",
           "aggSumRows": "Sum column",

@@ -465,6 +465,7 @@
           "opLte": "≤ inférieur ou égal",
           "opIn": "∈ dans la liste",
           "opNotIn": "∉ hors liste",
+          "opSameAccount": "est le même compte bancaire que",
           "opExists": "✓ existe / non vide",
           "opIsEmpty": "∅ vide / manquant",
           "aggSumRows": "Somme colonne",
