@@ -484,7 +484,9 @@ export const getRerunPipelineUrl = (pipelineId: string,) => {
  * Run a finished pipeline again, with the workflow published now.
  *
  * It reads the same documents, except those ``replaces`` names: each is read from the file sent
- * in the same position. A run is run again once: repeating the call returns the run it started.
+ * in the same position. The files after those are new documents of the case, each read with the
+ * template ``adds`` names, in order. A run is run again once: repeating the call returns the run
+ * it started.
  * @summary Rerun Pipeline
  */
 export const rerunPipeline = async (pipelineId: string,
@@ -496,6 +498,9 @@ if(bodyRerunPipeline?.files !== undefined) {
  }
 if(bodyRerunPipeline?.replaces !== undefined) {
  bodyRerunPipeline?.replaces.forEach(value => formData.append(`replaces`, value));
+ }
+if(bodyRerunPipeline?.adds !== undefined) {
+ bodyRerunPipeline?.adds.forEach(value => formData.append(`adds`, value));
  }
 return formData;
 })();
@@ -557,7 +562,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Run a finished pipeline again, with the workflow published now.
  *
  * It reads the same documents, except those ``replaces`` names: each is read from the file sent
- * in the same position. A run is run again once: repeating the call returns the run it started.
+ * in the same position. The files after those are new documents of the case, each read with the
+ * template ``adds`` names, in order. A run is run again once: repeating the call returns the run
+ * it started.
  * @summary Rerun Pipeline
  */
 export const useRerunPipeline = <TError = ErrorType<void | ProblemDetails>,

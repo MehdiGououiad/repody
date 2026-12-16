@@ -9,7 +9,7 @@ from functools import cached_property
 
 import structlog
 
-from repody_common.contracts import ArtifactRef
+from repody_common.contracts import MAX_CASE_FILES, ArtifactRef
 from repody_common.entitlements import LicenseStatus
 from repody_common.ids import new_id
 from repody_common.storage import ObjectAccessDeniedError, ObjectNotFoundError
@@ -153,7 +153,7 @@ async def create_case(
     return result
 
 
-async def replace_documents(
+async def change_documents(
     store: CoreStore,
     storage: CaseArtifactStorage,
     *,
@@ -161,31 +161,34 @@ async def replace_documents(
     actor_sub: str,
     replaces: list[str],
     uploads: tuple[SourceUpload, ...],
-) -> tuple[dict[str, str], list[str]]:
-    """Put each upload in the place of a document of the case, in the caller's transaction.
+) -> tuple[dict[str, str], list[str], list[str]]:
+    """Put the first uploads in the place of the documents ``replaces`` names, and add the others.
 
-    Returns the new document for each one replaced, and the stored keys to remove if the
-    transaction does not finish.
+    In the caller's transaction. Returns the new document for each one replaced, the ones added,
+    and the stored keys to remove if the transaction does not finish.
     """
     current = {artifact.id for artifact in case.artifacts if artifact.is_current_source}
-    if len(uploads) != len(replaces) or len(set(replaces)) != len(replaces):
-        raise CoreError(422, "Name one document to replace for each file, in upload order.")
+    if len(set(replaces)) != len(replaces):
+        raise CoreError(422, "Replace each document only once.")
     if not current.issuperset(replaces):
         raise CoreError(422, "Only a current document of this case can be replaced.")
-    # Its own folder: the file it replaces keeps its name and place.
+    if len(current) + len(uploads) - len(replaces) > MAX_CASE_FILES:
+        raise CoreError(422, f"A case holds at most {MAX_CASE_FILES} documents.")
+    # Their own folder: the files already there keep their name and place.
     artifacts, stored = await _store_source_uploads(
-        storage, case.id, uploads, folder=f"{new_id('replacement')}/"
+        storage, case.id, uploads, folder=f"{new_id('change')}/"
     )
     try:
-        replaced = await store.replace_artifacts(
+        replaced, added = await store.change_documents(
             case.id,
             actor_sub=actor_sub,
-            replacements=dict(zip(replaces, artifacts, strict=True)),
+            replacements=dict(zip(replaces, artifacts, strict=False)),
+            added=artifacts[len(replaces) :],
         )
     except Exception:
         await cleanup_stored_keys(storage, case.id, stored)
         raise
-    return replaced, stored
+    return replaced, added, stored
 
 
 async def cleanup_source_uploads(storage: CaseArtifactStorage, case: CaseResponse) -> None:

@@ -1196,7 +1196,7 @@
           "pipelines"
         ],
         "summary": "Rerun Pipeline",
-        "description": "Run a finished pipeline again, with the workflow published now.\n\nIt reads the same documents, except those ``replaces`` names: each is read from the file sent\nin the same position. A run is run again once: repeating the call returns the run it started.",
+        "description": "Run a finished pipeline again, with the workflow published now.\n\nIt reads the same documents, except those ``replaces`` names: each is read from the file sent\nin the same position. The files after those are new documents of the case, each read with the\ntemplate ``adds`` names, in order. A run is run again once: repeating the call returns the run\nit started.",
         "operationId": "rerun_pipeline",
         "security": [
           {
@@ -1253,7 +1253,7 @@
             "description": "The run is in progress, or a person decided the case."
           },
           "422": {
-            "description": "A file does not name a current document of the case to replace."
+            "description": "A file names no document of the case to replace and no template."
           },
           "429": {
             "description": "Hourly fraud scan limit reached for this account.",
@@ -5235,6 +5235,14 @@
             "type": "array",
             "maxItems": 20,
             "title": "Replaces"
+          },
+          "adds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Adds"
           }
         },
         "type": "object",

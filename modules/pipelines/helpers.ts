@@ -232,6 +232,25 @@ export function readsDocument(run: Pick<PipelineRunResponse, "stages">, artifact
   );
 }
 
+export type DocumentTemplate = { id: string; name: string };
+
+/** The kinds of document the run reads, by the name its workflow gives them. */
+export function readTemplates(run: Pick<PipelineRunResponse, "stages">): DocumentTemplate[] {
+  const templates = new Map<string, DocumentTemplate>();
+  for (const stage of run.stages) {
+    if (!("documents" in stage)) continue;
+    for (const { template } of stage.documents) {
+      templates.set(template.id, { id: template.id, name: template.documentType || template.id });
+    }
+  }
+  return [...templates.values()];
+}
+
+/** Where the values of a document start on the page. */
+export function valuesAnchor(document: string) {
+  return `values-${encodeURIComponent(document)}`;
+}
+
 /** The report of the rules the run's last extraction was checked with. */
 export function ruleReportId(run: Pick<PipelineRunResponse, "stage_results">): string | null {
   const reports = (run.stage_results ?? []).flatMap(({ output }) =>

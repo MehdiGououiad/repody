@@ -10,4 +10,6 @@ export interface BodyRerunPipeline {
   files?: (Blob | File)[];
   /** @maxItems 20 */
   replaces?: string[];
+  /** @maxItems 20 */
+  adds?: string[];
 }
