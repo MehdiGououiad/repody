@@ -160,11 +160,24 @@ export function reviewableFields(payload: Record<string, unknown> | null | undef
   );
 }
 
+const REASON_MESSAGES = {
+  sign: "checkSign",
+  check_digits: "checkDigits",
+  day_month: "checkDayMonth",
+  missing: "checkMissing",
+} as const;
+
+type CheckReason = keyof typeof REASON_MESSAGES;
+
+function isReason(raw: unknown): raw is CheckReason {
+  return typeof raw === "string" && Object.hasOwn(REASON_MESSAGES, raw);
+}
+
 /** One extracted value looked up in the text printed on its document. */
 export type ValueCheck = {
   status: "confirmed" | "mismatch" | "not_checked";
-  /** Why a printed value does not count as confirmed. */
-  reason: "sign" | "check_digits" | null;
+  /** Why the value does not count as confirmed. */
+  reason: CheckReason | null;
   /** The page that prints the value, when only one does. */
   page: number | null;
   /** The printed line, when there is only one. */
@@ -181,8 +194,7 @@ export function isUnconfirmed(check: ValueCheck | undefined): boolean {
 
 /** The message that tells a reviewer what to look at. */
 export function unconfirmedMessage({ status, reason }: ValueCheck) {
-  if (reason === "sign") return "checkSign" as const;
-  if (reason === "check_digits") return "checkDigits" as const;
+  if (reason) return REASON_MESSAGES[reason];
   return status === "mismatch" ? ("checkMismatch" as const) : ("checkNotChecked" as const);
 }
 
@@ -196,7 +208,7 @@ function parseCheck(raw: unknown, documentId: string | null): ValueCheck | null 
   if (status !== "confirmed" && status !== "mismatch" && status !== "not_checked") return null;
   return {
     status,
-    reason: reason === "sign" || reason === "check_digits" ? reason : null,
+    reason: isReason(reason) ? reason : null,
     page: typeof page === "number" ? page : null,
     box: isBox(box) ? box : null,
     documentId,

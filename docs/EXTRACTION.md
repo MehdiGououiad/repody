@@ -169,7 +169,15 @@ they are not printed: their spelling varies and OCR slips, so they are not calle
 looks. A number that is only part of a date does not count as printed.
 OCR slips that leave every digit right do not count against a value: `1 418, 90`, a label run into a
 code (`SIRET42074353689602`), a lost first letter (`R67695587568` for `FR67695587568`).
-No check: enums, currencies and free text. A whole number under 100 that is printed has no entry
+A currency is a `mismatch` when it is no currency at all, or when every currency the page names beside
+its amounts is another one (`N$` is the Namibian dollar, not New Zealand's). A bare `$` or `R` fits
+several and proves nothing, so a currency the page does not contradict has no entry.
+`05/11/2026` is two dates. The document's other dates tell which (`25/11/2026`), else its currency does:
+dollars are American, month first. A date read the other way is `not_checked`, reason `day_month`.
+An IBAN field left empty is a `mismatch`, reason `missing`, when the page prints a valid IBAN or RIB that
+no other field holds. Other empty fields are not flagged: a missing VAT number would be a false alarm
+each time only the customer's is printed, so ask for it with an "exists" rule.
+No check: enums and free text. A whole number under 100 that is printed has no entry
 either: small numbers are all over a page. A `confirmed` value is printed on the document, not proven to be the right field: catch that
 with rules, such as subtotal + tax = total.
 

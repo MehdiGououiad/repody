@@ -117,7 +117,8 @@ def french() -> list[dict[str, Any]]:
             "issue_date": _accepted(truth["issue_date"]),
             "due_date": _accepted(truth["due_date"]),
             "seller_name": _accepted(seller.get("name")),
-            "seller_tax_id": _accepted(seller.get("vat_id")),
+            # An exempt seller's number is in the labels, but "TVA non applicable" is all it prints.
+            "seller_tax_id": _accepted(None if truth["vat_exemption"] else seller.get("vat_id")),
             "seller_iban": _accepted(payment.get("iban")),
             "buyer_name": _accepted((truth["buyer"] or {}).get("name")),
             "subtotal": _accepted(truth["total_net"]),

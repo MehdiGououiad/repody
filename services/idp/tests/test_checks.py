@@ -330,3 +330,86 @@ def test_rows_that_come_back_more_often_than_printed_are_a_mismatch() -> None:
     checks = check_values([rows], values, lines, complete=True, ocr_pages={1})
     wrong = {key for key, check in checks.items() if check.status == "mismatch"}
     assert wrong == {"rows[3].label", "rows[3].debit", "rows[4].label", "rows[4].debit"}
+
+
+@pytest.mark.parametrize(
+    ("value", "printed", "status"),
+    [
+        ("NZD", "Total N$ 1,200.00", "mismatch"),
+        ("NAD", "Total N$ 1,200.00", None),
+        ("N", "Total N$ 1,200.00", "mismatch"),  # no currency at all
+        ("MAD", "Total 1 200,00 DH", None),
+        ("EUR", "Total 1 200,00 DHS", "mismatch"),
+        ("USD", "Total 1 200,00 EUR", "mismatch"),
+        ("USD", "EUR -1,200.00", "mismatch"),
+        ("USD", "Total 1 200,00 EUR, or USD 1 290.00", None),
+        ("CAD", "Total $ 1,200.00", None),  # a bare dollar fits several
+        ("ZAR", "Total R 1 200,00", None),
+        ("EUR", "ALL 3 ITEMS, TOP 10", None),  # words, though both are currencies
+        ("EUR", "Total 1 200,00 TTC", None),
+        ("SAR", "1200", None),  # nothing printed says which
+    ],
+)
+def test_a_currency_the_page_contradicts_is_a_mismatch(
+    value: str, printed: str, status: str | None
+) -> None:
+    assert _check("currency", value, printed) == status
+
+
+def _dated(value: str, currency: str | None, *printed: str) -> tuple[str, str | None, int | None]:
+    schema = [
+        SchemaField(name="day", template_type="date"),
+        SchemaField(name="currency", template_type="currency"),
+    ]
+    lines = [Line(text, 1, "ocr", BOX) for text in printed]
+    values = {"day": value, "currency": currency}
+    check = check_values(schema, values, lines, complete=True)["day"]
+    return check.status, check.reason, check.page
+
+
+def test_a_date_that_reads_two_ways_follows_the_documents_other_dates() -> None:
+    doubtful = ("not_checked", "day_month", 1)  # and where it is printed
+    confirmed = ("confirmed", None, 1)
+    assert _dated("2026-11-05", "USD", "05/11/2026", "25/10/2026") == confirmed
+    assert _dated("2026-05-11", "USD", "05/11/2026", "25/10/2026") == doubtful
+    assert _dated("2026-11-05", "EUR", "05/11/2026", "10/25/2026") == doubtful
+
+
+def test_a_date_that_reads_two_ways_follows_the_currency() -> None:
+    doubtful, confirmed = ("not_checked", "day_month", 1), ("confirmed", None, 1)
+    assert _dated("2026-11-05", "USD", "05/11/2026") == doubtful
+    assert _dated("2026-05-11", "USD", "05/11/2026") == confirmed
+    assert _dated("2026-05-11", "MAD", "05/11/2026") == doubtful
+    assert _dated("2026-11-05", "MAD", "05/11/2026") == confirmed
+    assert _dated("2026-05-11", None, "05/11/2026") == confirmed  # nothing tells
+    assert _dated("2026-05-05", "USD", "05/05/2026") == confirmed  # one way only
+
+
+def test_a_date_also_printed_in_one_way_only_is_sure() -> None:
+    assert _dated("2026-11-05", "USD", "05/11/2026 5 novembre 2026")[0] == "confirmed"
+
+
+@pytest.mark.parametrize(
+    ("printed", "status"),
+    [
+        ("IBAN : FR40 8230 2004 6303 1310 5161 208 BIC AGRIFRPP", "mismatch"),
+        ("RIB 011 519 0000012050005349 21", "mismatch"),
+        ("N° TVA FR27514868827", None),
+        ("IBAN : FR40 8230 2004 6303 1310 5161 209", None),  # not valid: maybe not an IBAN
+    ],
+)
+def test_an_empty_iban_is_missing_when_one_is_printed(printed: str, status: str | None) -> None:
+    schema = [SchemaField(name="seller_iban", template_type="iban")]
+    checks = check_values(
+        schema, {"seller_iban": None}, [Line(printed, 2, "ocr", BOX)], complete=True
+    )
+    assert (checks["seller_iban"].status if checks else None) == status
+    if checks:
+        assert (checks["seller_iban"].reason, checks["seller_iban"].page) == ("missing", 2)
+
+
+def test_an_iban_another_field_holds_is_not_missing() -> None:
+    iban = "FR40 8230 2004 6303 1310 5161 208"
+    schema = [SchemaField(name=name, template_type="iban") for name in ("seller", "buyer")]
+    values = {"seller": iban.replace(" ", ""), "buyer": None}
+    assert "buyer" not in check_values(schema, values, [Line(iban, 1, "ocr", BOX)], complete=True)

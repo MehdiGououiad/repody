@@ -1042,6 +1042,8 @@
     "checkNotChecked": "Could not be checked",
     "checkSign": "The page has the opposite sign",
     "checkDigits": "Not a valid IBAN",
+    "checkDayMonth": "The day and month may be swapped",
+    "checkMissing": "Left empty, but the page prints one",
     "similarTitle": "Possible duplicate",
     "similarFile": "has the same file ({date})",
     "similarValues": "was read with the same values ({date})",
