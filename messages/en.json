@@ -83,6 +83,7 @@
     "unavailable": "Repody is not answering. Try again in a moment."
   },
   "common": {
+    "doneBySystem": "Repody (automatic)",
     "saveDraft": "Save draft",
     "cancel": "Cancel",
     "remove": "Remove",
