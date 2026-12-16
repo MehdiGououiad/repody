@@ -38,6 +38,7 @@ export function conditionFields(condition: RuleCondition): string[] {
         ? [left.left.field, left.right.field]
         : [left.table];
   if (condition.right?.kind === "field") names.push(condition.right.field);
+  if (condition.right?.kind === "aggregate") names.push(condition.right.table);
   return [...new Set(names.filter((name) => name.trim()))];
 }
 
@@ -55,7 +56,14 @@ export function isComplete(condition: RuleCondition): boolean {
   const rightDone =
     !right ||
     right.kind === "today" ||
-    (right.kind === "literal" ? Boolean(right.value.trim()) : Boolean(right.field.trim()));
+    Boolean(
+      (right.kind === "literal"
+        ? right.value
+        : right.kind === "aggregate"
+          ? right.table
+          : right.field
+      ).trim(),
+    );
   return leftDone && rightDone;
 }
 

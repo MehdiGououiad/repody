@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { aggregate, fieldRef } from "@/lib/rules/conditions";
 import type { WorkflowRule } from "@/lib/types";
 import { rulesForEditor } from "./core-editor";
 
@@ -24,6 +25,15 @@ describe("rulesForEditor", () => {
     expect(rulesForEditor({ documents: [], locale: null, timezone: null, rules: [rule] })).toEqual([
       rule,
     ]);
+  });
+
+  it("opens a rule whose right side adds up a table", () => {
+    const right = { ...aggregate("Tax by rate"), column: "Tax" };
+    const condition = { id: "c1", operator: "==" as const, left: fieldRef("Total"), right };
+    const total: WorkflowRule = { ...rule, conditions: [condition] };
+    expect(rulesForEditor({ documents: [], locale: null, timezone: null, rules: [total] })).toEqual(
+      [total],
+    );
   });
 
   it("leaves another text comparison to the API", () => {

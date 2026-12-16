@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Input } from "@/components/ui/input";
 import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import {
   Select,
@@ -10,16 +9,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { FieldRefPicker, FieldSelect } from "@/components/workflow/rules/condition-operand-picker";
+import { AggregateEditor } from "@/components/workflow/rules/condition-aggregate";
+import { FieldRefPicker } from "@/components/workflow/rules/condition-field-select";
 import { aggregate, arithmetic, fieldRef } from "@/lib/rules/conditions";
 import type { FieldOption, TableOption } from "@/lib/rules/document-fields";
-import type {
-  Aggregate,
-  AggregateFn,
-  ArithmeticOp,
-  Catalog,
-  ConditionExpression,
-} from "@/lib/types";
+import type { ArithmeticOp, Catalog, ConditionExpression } from "@/lib/types";
 
 const KINDS = ["field", "arithmetic", "aggregate"] as const;
 const ARITHMETIC_OPS: { value: ArithmeticOp; label: string }[] = [
@@ -28,12 +22,6 @@ const ARITHMETIC_OPS: { value: ArithmeticOp; label: string }[] = [
   { value: "*", label: "×" },
   { value: "/", label: "÷" },
 ];
-const AGGREGATES = [
-  { value: "sum_rows", key: "aggSumRows" },
-  { value: "sum_rows_where", key: "aggSumRowsWhere" },
-  { value: "count_rows_where", key: "aggCountRowsWhere" },
-] as const satisfies readonly { value: AggregateFn; key: string }[];
-
 /** Switch the left side's kind, keeping the field already chosen where it still fits. */
 function switchKind(
   left: ConditionExpression,
@@ -45,72 +33,6 @@ function switchKind(
   if (kind === "field") return fieldRef(field);
   if (kind === "arithmetic") return arithmetic(field);
   return aggregate(tables[0]?.name);
-}
-
-function AggregateEditor({
-  value,
-  tables,
-  onChange,
-}: {
-  value: Aggregate;
-  tables: TableOption[];
-  onChange: (value: Aggregate) => void;
-}) {
-  const t = useTranslations("workflows.builder.rules.conditions");
-  const columns = tables.find((table) => table.name === value.table)?.columns ?? [];
-  const patch = (next: Partial<Aggregate>) => onChange({ ...value, ...next });
-
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      <Select
-        value={value.fn}
-        onValueChange={(fn: string | null) => fn !== null && patch({ fn: fn as AggregateFn })}
-      >
-        <SelectTrigger className="w-36" aria-label={t("kinds.aggregate")}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {AGGREGATES.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {t(option.key)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <FieldSelect
-        value={value.table}
-        options={tables.map((table) => ({ name: table.name, type: "object-array" }))}
-        onChange={(table) => patch({ table, column: "", filterColumn: "" })}
-        placeholder={t("pickTable")}
-      />
-      {value.fn !== "count_rows_where" ? (
-        <FieldSelect
-          value={value.column}
-          options={columns}
-          onChange={(column) => patch({ column })}
-          placeholder={t("amountColumn")}
-          className="w-32"
-        />
-      ) : null}
-      {value.fn !== "sum_rows" ? (
-        <>
-          <FieldSelect
-            value={value.filterColumn}
-            options={columns}
-            onChange={(filterColumn) => patch({ filterColumn })}
-            placeholder={t("filterColumn")}
-            className="w-32"
-          />
-          <Input
-            value={value.filterContains}
-            onChange={(event) => patch({ filterContains: event.target.value })}
-            placeholder={t("filterContains")}
-            className="w-44 font-mono text-xs"
-          />
-        </>
-      ) : null}
-    </div>
-  );
 }
 
 /** The left side of a condition: a field, arithmetic on two number fields, or a table aggregate. */

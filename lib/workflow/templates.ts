@@ -29,7 +29,10 @@ type Template = {
 const same = (text: string): Text => [text, text];
 const F = {
   subtotal: ["Subtotal", "Total HT"],
-  tax: ["Tax", "TVA"],
+  taxes: ["Tax by rate", "TVA par taux"],
+  taxAmount: ["Tax", "TVA"],
+  lines: ["Lines", "Lignes"],
+  lineTotal: ["Line total", "Montant"],
   total: ["Total", "Total TTC"],
   gross: ["Gross pay", "Salaire brut"],
   net: ["Net pay", "Net à payer"],
@@ -45,14 +48,17 @@ const TEMPLATES: Record<TemplateId, Template> = {
     kind: "invoice",
     name: ["Invoice", "Facture"],
     notes: [
-      "An invoice (facture, فاتورة) in French, Arabic or English.",
-      "Une facture (invoice, فاتورة) en français, en arabe ou en anglais.",
+      "An invoice (facture, فاتورة) in French, Arabic or English. In Arabic digits, ٫ is the decimal mark and ٬ separates thousands.",
+      "Une facture (invoice, فاتورة) en français, en arabe ou en anglais. En chiffres arabes, ٫ est la virgule décimale et ٬ sépare les milliers.",
     ],
     fields: [
       [
         ["Invoice number", "Numéro de facture"],
         "verbatim-string",
-        ["The invoice number as printed", "Le numéro de facture tel qu'imprimé"],
+        [
+          "The number of this document as printed; on a credit note its own number, not the number of the invoice it credits",
+          "Le numéro de ce document tel qu'imprimé ; pour un avoir, son propre numéro, pas celui de la facture annulée",
+        ],
       ],
       [
         ["Issue date", "Date de facture"],
@@ -81,11 +87,11 @@ const TEMPLATES: Record<TemplateId, Template> = {
         ],
       ],
       [
-        ["Seller IBAN", "IBAN du fournisseur"],
-        "iban",
+        ["Seller account", "Compte du fournisseur"],
+        "verbatim-string",
         [
-          "The seller's IBAN for payment, if printed",
-          "L'IBAN du fournisseur pour le paiement, s'il est imprimé",
+          "The seller's bank account for payment as printed: the IBAN, or the 24-digit RIB",
+          "Le compte bancaire du fournisseur pour le paiement, tel qu'imprimé : l'IBAN ou le RIB de 24 chiffres",
         ],
       ],
       [
@@ -99,7 +105,23 @@ const TEMPLATES: Record<TemplateId, Template> = {
         "number",
         ["The total before tax (Total HT, subtotal)", "Le total hors taxes (Total HT)"],
       ],
-      [F.tax, "number", ["The total tax amount (TVA, VAT)", "Le montant total de la TVA"]],
+      [
+        F.taxes,
+        "object-array",
+        [
+          "The tax of each rate: one row per tax rate, one row when the invoice has a single rate",
+          "La TVA de chaque taux : une ligne par taux, une seule ligne si la facture n'a qu'un taux",
+        ],
+        [
+          [["Rate", "Taux"], "number", ["The rate in percent", "Le taux en pourcentage"]],
+          [
+            ["Base", "Base HT"],
+            "number",
+            ["The amount before tax at this rate", "Le montant hors taxes à ce taux"],
+          ],
+          [F.taxAmount, "number", ["The tax amount at this rate", "Le montant de TVA à ce taux"]],
+        ],
+      ],
       [
         F.total,
         "number",
@@ -109,31 +131,45 @@ const TEMPLATES: Record<TemplateId, Template> = {
         ],
       ],
       [
-        ["Lines", "Lignes"],
+        F.lines,
         "object-array",
         ["Every invoice line, in order", "Toutes les lignes de la facture, dans l'ordre"],
         [
           [["Description", "Désignation"], "verbatim-string", same("")],
           [["Quantity", "Quantité"], "number", same("")],
           [["Unit price", "Prix unitaire"], "number", ["Price of one unit", "Le prix d'une unité"]],
-          [["Line total", "Montant"], "number", ["The line's amount", "Le montant de la ligne"]],
+          [F.lineTotal, "number", ["The line's amount", "Le montant de la ligne"]],
         ],
       ],
     ],
     checks: [
       {
-        name: ["Subtotal + tax = total", "Total HT + TVA = Total TTC"],
+        name: [
+          "Total − subtotal = tax of every rate",
+          "Total TTC − Total HT = TVA de tous les taux",
+        ],
         tolerance: "0.05",
         conditions: (name) => [
           {
             left: {
               kind: "arithmetic",
-              op: "+",
-              left: fieldRef(name(F.subtotal)),
-              right: fieldRef(name(F.tax)),
+              op: "-",
+              left: fieldRef(name(F.total)),
+              right: fieldRef(name(F.subtotal)),
             },
             operator: "==",
-            right: fieldRef(name(F.total)),
+            right: { ...aggregate(name(F.taxes)), column: name(F.taxAmount) },
+          },
+        ],
+      },
+      {
+        name: ["The lines add up to the subtotal", "Les lignes font le Total HT"],
+        tolerance: "0.05",
+        conditions: (name) => [
+          {
+            left: { ...aggregate(name(F.lines)), column: name(F.lineTotal) },
+            operator: "==",
+            right: fieldRef(name(F.subtotal)),
           },
         ],
       },
