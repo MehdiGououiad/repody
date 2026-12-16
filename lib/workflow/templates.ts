@@ -48,8 +48,8 @@ const TEMPLATES: Record<TemplateId, Template> = {
     kind: "invoice",
     name: ["Invoice", "Facture"],
     notes: [
-      "An invoice (facture, فاتورة) in French, Arabic or English. In Arabic digits, ٫ is the decimal mark and ٬ separates thousands.",
-      "Une facture (invoice, فاتورة) en français, en arabe ou en anglais. En chiffres arabes, ٫ est la virgule décimale et ٬ sépare les milliers.",
+      "An invoice (facture, فاتورة) in French, Arabic or English.",
+      "Une facture (invoice, فاتورة) en français, en arabe ou en anglais.",
     ],
     fields: [
       [
@@ -88,10 +88,10 @@ const TEMPLATES: Record<TemplateId, Template> = {
       ],
       [
         ["Seller account", "Compte du fournisseur"],
-        "verbatim-string",
+        "iban",
         [
-          "The seller's bank account for payment as printed: the IBAN, or the 24-digit RIB",
-          "Le compte bancaire du fournisseur pour le paiement, tel qu'imprimé : l'IBAN ou le RIB de 24 chiffres",
+          "The seller's bank account for payment as printed: the IBAN, or the 24-digit RIB when no IBAN is printed",
+          "Le compte bancaire du fournisseur pour le paiement, tel qu'imprimé : l'IBAN, ou le RIB de 24 chiffres quand aucun IBAN n'est imprimé",
         ],
       ],
       [
@@ -109,8 +109,8 @@ const TEMPLATES: Record<TemplateId, Template> = {
         F.taxes,
         "object-array",
         [
-          "The tax of each rate: one row per tax rate, one row when the invoice has a single rate",
-          "La TVA de chaque taux : une ligne par taux, une seule ligne si la facture n'a qu'un taux",
+          "The tax of each rate: one row per tax rate; when no tax is charged, one row with rate 0 and tax 0",
+          "La TVA de chaque taux : une ligne par taux ; sans TVA, une ligne avec le taux 0 et la TVA 0",
         ],
         [
           [["Rate", "Taux"], "number", ["The rate in percent", "Le taux en pourcentage"]],
@@ -232,7 +232,14 @@ const TEMPLATES: Record<TemplateId, Template> = {
         "verbatim-string",
         ["The account holder's name", "Le nom du titulaire du compte"],
       ],
-      [same("IBAN"), "iban", ["The account IBAN", "L'IBAN du compte"]],
+      [
+        ["Account", "Compte"],
+        "iban",
+        [
+          "The account number as printed: the IBAN, or the 24-digit RIB when no IBAN is printed",
+          "Le numéro de compte tel qu'imprimé : l'IBAN, ou le RIB de 24 chiffres quand aucun IBAN n'est imprimé",
+        ],
+      ],
       [
         ["Period start", "Début de période"],
         "date",
