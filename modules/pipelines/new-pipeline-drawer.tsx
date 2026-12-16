@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@ui-sdk/react/toast";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronDown, FileUp, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -40,11 +41,28 @@ import { useHasModule } from "@/modules/core/entitlement-context";
 import type { LaunchPipelineRequest } from "@/lib/api/generated/core/model";
 import { AcceptedLaunchNotice, LaunchRecovery, useLaunchIntent } from "./launch-intent";
 import { getGetWorkflowVersionQueryOptions } from "@/lib/api/generated/core/workflows/workflows";
+import { launchPipeline } from "@/lib/api/generated/core/pipelines/pipelines";
+import { isTransientApiError } from "@/lib/api/api-error";
 import { fetchPublishedWorkflows } from "./api";
+import { launchEach } from "./launch-each";
 import { parseOverrideValue } from "./helpers";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
-type CaseUpload = { id: string; file: File; templateId: string | null };
+type CaseUpload = {
+  id: string;
+  file: File;
+  templateId: string | null;
+  /** Names the launch of this file alone, so sending it again cannot start it twice. */
+  launchKey: string;
+  /** Why this file's own case was not started. */
+  problem?: string;
+};
+
+const MAX_REQUEST_BYTES = 25 * 1024 * 1024;
+
+function newUpload(file: File): CaseUpload {
+  return { id: shortId(), file, templateId: null, launchKey: crypto.randomUUID() };
+}
 
 type KeyValueRow = {
   id: string;
@@ -125,6 +143,9 @@ export function NewPipelineDrawer({
   const [externalRef, setExternalRef] = useState(initialRef ?? "");
   const [uploads, setUploads] = useState<CaseUpload[]>([]);
   const files = useMemo(() => uploads.map(({ file }) => file), [uploads]);
+  const problems = new Map(
+    uploads.flatMap(({ file, problem }) => (problem ? [[file, problem] as const] : [])),
+  );
   const [fileError, setFileError] = useState<string | null>(null);
   const [rows, setRows] = useState<KeyValueRow[]>(() =>
     initialRowsForContext(fraudAnalysisId ?? null, auditId ?? null),
@@ -140,6 +161,8 @@ export function NewPipelineDrawer({
   const [enableFraudPre, setEnableFraudPre] = useState(hasFraud && !fraudAnalysisId && !auditId);
   const [enableIdp, setEnableIdp] = useState(hasIdp && !fraudAnalysisId && !auditId);
   const [enableFourEyes, setEnableFourEyes] = useState(true);
+  const [separate, setSeparate] = useState(true);
+  const [launched, setLaunched] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const intent = useLaunchIntent();
@@ -170,6 +193,12 @@ export function NewPipelineDrawer({
         ? templates[0].id
         : null,
   );
+
+  // Only where one file is a whole case: a workflow that reads several documents needs them together.
+  // The last file left of a pile goes on as its own case: it may have a launch to repeat.
+  const ofPile = uploads.length > 1 || problems.size > 0;
+  const canSeparate = needsWorkflow && templates.length === 1 && ofPile && !intent.pending;
+  const oneCasePerFile = canSeparate && separate;
 
   const structuredPayload = useMemo(() => buildPayloadFromRows(rows), [rows]);
   const displayJson = jsonDirty ? rawJson : JSON.stringify(structuredPayload, null, 2);
@@ -205,7 +234,15 @@ export function NewPipelineDrawer({
   );
 
   const activeStages = stageSteps.filter((step) => step.enabled);
-  const submitLabel = intent.pending ? t("retryLaunch") : t("launchCase");
+  const submitLabel = intent.pending
+    ? t("retryLaunch")
+    : oneCasePerFile
+      ? t("launchCases", { count: uploads.length })
+      : t("launchCase");
+  const busyLabel =
+    launched === null
+      ? t("launching")
+      : t("launchingEach", { done: launched, total: uploads.length });
 
   function workflowHint() {
     if (publishedQuery.isError || (chosen && versionQuery.isError)) {
@@ -263,6 +300,44 @@ export function NewPipelineDrawer({
     setJsonDirty(false);
   }
 
+  function reset() {
+    setWorkflowKey(null);
+    setUploads([]);
+    setFileError(null);
+    onCreated?.();
+  }
+
+  async function launchSeparately(request: LaunchPipelineRequest) {
+    setLaunched(0);
+    const failures = await launchEach(
+      uploads,
+      ({ file, launchKey }) =>
+        launchPipeline(
+          { launch: JSON.stringify(request), files: [file] },
+          { headers: { "Idempotency-Key": launchKey } },
+        ),
+      setLaunched,
+    );
+    setLaunched(null);
+    const started = uploads.length - failures.length;
+    if (started) toast.success(t("casesStarted", { count: started }));
+    if (!failures.length) {
+      onOpenChange(false);
+      reset();
+      return;
+    }
+    if (started) onCreated?.();
+    // What is left can be sent again. A launch that may have reached Core keeps its key.
+    setUploads(
+      failures.map(({ item, error: problem }) => ({
+        ...item,
+        launchKey: isTransientApiError(problem) ? item.launchKey : crypto.randomUUID(),
+        problem: errorMessage(problem, t("createFailed")),
+      })),
+    );
+    setFileError(t("filesNotStarted", { count: failures.length }));
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (submitting.current) return;
@@ -271,7 +346,10 @@ export function NewPipelineDrawer({
       setFileError(t("sourceDocumentsRequired"));
       return;
     }
-    if (files.reduce((total, file) => total + file.size, 0) > 25 * 1024 * 1024) {
+    const requestBytes = oneCasePerFile
+      ? Math.max(...files.map((file) => file.size))
+      : files.reduce((total, file) => total + file.size, 0);
+    if (requestBytes > MAX_REQUEST_BYTES) {
       setFileError(t("sourceDocumentsLimit"));
       return;
     }
@@ -338,12 +416,17 @@ export function NewPipelineDrawer({
           kind: "idp_workflow",
           workflow_id: chosen.id,
           workflow_version: chosen.version,
-          template_ids: assigned,
+          template_ids: oneCasePerFile ? assigned.slice(0, 1) : assigned,
         });
       }
 
       if (enableFourEyes) {
         stages.push({ kind: "four_eyes_gate" });
+      }
+
+      if (oneCasePerFile) {
+        await launchSeparately({ ...metadata, stages });
+        return;
       }
 
       let caseId: string;
@@ -360,10 +443,7 @@ export function NewPipelineDrawer({
       }
 
       onOpenChange(false);
-      setWorkflowKey(null);
-      setUploads([]);
-      setFileError(null);
-      onCreated?.();
+      reset();
       const path = `/cases/${encodeURIComponent(caseId)}`;
       router.push(query.size ? `${path}?${query.toString()}` : path);
     } catch (err) {
@@ -389,11 +469,7 @@ export function NewPipelineDrawer({
                 disabled={busy}
                 onValueChange={(next) => {
                   const previous = new Map(uploads.map((upload) => [upload.file, upload]));
-                  setUploads(
-                    next.map(
-                      (file) => previous.get(file) ?? { id: shortId(), file, templateId: null },
-                    ),
-                  );
+                  setUploads(next.map((file) => previous.get(file) ?? newUpload(file)));
                   setFileError(null);
                 }}
                 onReject={() => setFileError(t("sourceDocumentsInvalid"))}
@@ -410,7 +486,12 @@ export function NewPipelineDrawer({
                   <FileInputItem>
                     {({ file }) => (
                       <>
-                        <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate">{file.name}</span>
+                          {problems.has(file) ? (
+                            <span className="text-xs text-fail-ink">{problems.get(file)}</span>
+                          ) : null}
+                        </span>
                         <FileInputItemRemove
                           aria-label={t("removeDocument", { name: file.name })}
                         />
@@ -452,7 +533,21 @@ export function NewPipelineDrawer({
                   </Select>
                   <FieldDescription>{workflowHint()}</FieldDescription>
                 </Field>
-                {templates.length
+                {canSeparate ? (
+                  <label
+                    htmlFor="one-case-per-file"
+                    className="flex cursor-pointer items-center gap-2 text-[13px] text-ink"
+                  >
+                    <Checkbox
+                      id="one-case-per-file"
+                      checked={separate}
+                      disabled={busy}
+                      onCheckedChange={(next) => setSeparate(Boolean(next))}
+                    />
+                    {t("oneCasePerFile")}
+                  </label>
+                ) : null}
+                {templates.length > 1
                   ? uploads.map(({ id, file }, index) => (
                       <Field key={id} name={`template-${id}`}>
                         <FieldLabel>
@@ -665,15 +760,17 @@ export function NewPipelineDrawer({
             {!intent.pending && intent.acceptedPath && !busy ? (
               <AcceptedLaunchNotice href={intent.acceptedPath} onDismiss={intent.clearAccepted} />
             ) : null}
-            {error ? (
-              <p
-                role="alert"
-                className="rounded-md border border-fail/40 bg-fail-wash px-3 py-2 text-xs text-fail-ink"
-              >
-                {error}
-              </p>
-            ) : null}
           </DrawerBody>
+
+          {/* Beside the button, not at the end of a long form: it answers the button. */}
+          {error ? (
+            <p
+              role="alert"
+              className="mx-5 mb-3 shrink-0 rounded-md border border-fail/40 bg-fail-wash px-3 py-2 text-xs text-fail-ink"
+            >
+              {error}
+            </p>
+          ) : null}
 
           <DrawerFooter>
             <DrawerClose render={<Button type="button" variant="ghost" size="sm" />}>
@@ -689,7 +786,7 @@ export function NewPipelineDrawer({
                 (intent.pending && intent.pendingStandalone !== (activeStages.length === 0))
               }
             >
-              <span>{busy ? t("launching") : submitLabel}</span>
+              <span>{busy ? busyLabel : submitLabel}</span>
               <ArrowRight className="size-3.5" aria-hidden />
             </Button>
           </DrawerFooter>
