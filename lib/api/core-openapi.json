@@ -213,7 +213,7 @@
           "platform"
         ],
         "summary": "Get Actor",
-        "description": "Return the caller's subject and permissions.",
+        "description": "Return the caller's subject, company and permissions.",
         "operationId": "get_actor",
         "responses": {
           "200": {
@@ -4001,6 +4001,17 @@
             "type": "string",
             "title": "Subject"
           },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
           "permissions": {
             "items": {
               "$ref": "#/components/schemas/Permission"
@@ -4012,6 +4023,7 @@
         "type": "object",
         "required": [
           "subject",
+          "account_id",
           "permissions"
         ],
         "title": "ActorResponse",
@@ -8526,6 +8538,7 @@
           "approval:check",
           "audit:read",
           "audit:verify",
+          "team:manage",
           "clients:manage"
         ]
       },

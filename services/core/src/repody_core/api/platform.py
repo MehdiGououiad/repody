@@ -82,8 +82,10 @@ async def get_platform_capabilities(provider: EntitlementDep) -> PlatformCapabil
 
 @router.get("/platform/me")
 async def get_actor(user: Annotated[CoreUser, require("case:read")]) -> ActorResponse:
-    """Return the caller's subject and permissions."""
-    return ActorResponse(subject=user.subject, permissions=sorted(user.permissions))
+    """Return the caller's subject, company and permissions."""
+    return ActorResponse(
+        subject=user.subject, account_id=user.account, permissions=sorted(user.permissions)
+    )
 
 
 @router.get("/platform/summary")

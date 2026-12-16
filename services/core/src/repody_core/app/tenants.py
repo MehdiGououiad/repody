@@ -130,6 +130,12 @@ async def member_lease(store: CoreStore, user_id: str) -> AsyncGenerator[None]:
         await store.release_tenant_member_lease(user_id, lease_token=lease_token)
 
 
+def _refuse_own_access(user_id: str, actor_sub: str) -> None:
+    """An administrator who demotes or removes themselves may leave the team without one."""
+    if user_id == actor_sub:
+        raise ForbiddenError("Another administrator must change your own access.")
+
+
 async def verify_managed_member(directory: TenantDirectory, group: KcGroup, user_id: str) -> KcUser:
     tenant_ids = {
         membership.id
@@ -196,6 +202,7 @@ async def change_member(
     actor_sub: str,
     request: TenantMemberChange,
 ) -> TenantMember:
+    _refuse_own_access(user_id, actor_sub)
     group = await _tenant_group(directory, account_id)
     async with member_lease(store, user_id):
         await verify_managed_member(directory, group, user_id)
@@ -226,6 +233,7 @@ async def change_member(
 async def reset_member_password(
     directory: TenantDirectory, store: CoreStore, *, account_id: str, user_id: str, actor_sub: str
 ) -> TenantMemberCredential:
+    _refuse_own_access(user_id, actor_sub)
     group = await _tenant_group(directory, account_id)
     async with member_lease(store, user_id):
         user = await verify_managed_member(directory, group, user_id)
@@ -245,6 +253,7 @@ async def reset_member_password(
 async def remove_member(
     directory: TenantDirectory, store: CoreStore, *, account_id: str, user_id: str, actor_sub: str
 ) -> None:
+    _refuse_own_access(user_id, actor_sub)
     group = await _tenant_group(directory, account_id)
     async with member_lease(store, user_id):
         await verify_managed_member(directory, group, user_id)

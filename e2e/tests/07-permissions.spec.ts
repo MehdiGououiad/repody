@@ -33,6 +33,9 @@ test("a viewer reads Core pages without write or admin controls", async ({ brows
     ).toBeVisible();
     await expect(page).not.toHaveURL(/unauthorized/);
     watch.expectNoErrors();
+
+    await page.getByRole("button", { name: "Change my password" }).click();
+    await expect(page.locator("#password-new")).toBeVisible();
   } finally {
     await context.close();
     await dropWorkflow(request, workflow.id);

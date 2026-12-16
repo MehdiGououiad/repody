@@ -1,4 +1,5 @@
-"""Platform administrator routes for the tenant directory."""
+"""The tenant directory: platform administrators manage every tenant, a tenant's administrators
+their own team."""
 
 from typing import Annotated
 
@@ -7,7 +8,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from repody_core.api.deps import StoreDep, require
 from repody_core.app import tenants
 from repody_core.app.tenants import TenantDirectory
-from repody_core.domain.errors import CoreError
+from repody_core.domain.errors import CoreError, NotFoundError
 from repody_core.domain.identity import CoreUser
 from repody_core.schemas.audit import AuditEventResponse
 from repody_core.schemas.tenants import (
@@ -24,6 +25,15 @@ router = APIRouter(prefix="/admin", tags=["tenant administration"])
 Admin = Annotated[CoreUser, require("clients:manage")]
 Account = Annotated[str, Path(pattern=r"^client-[a-z0-9][a-z0-9-]*$", max_length=64)]
 MemberId = Annotated[str, Path(pattern=r"^[A-Za-z0-9:_-]{1,128}$")]
+
+
+def _team_admin(account_id: Account, user: Annotated[CoreUser, require("team:manage")]) -> CoreUser:
+    if not user.is_platform_admin and user.client != account_id:
+        raise NotFoundError("Tenant not found.")
+    return user
+
+
+TeamAdmin = Annotated[CoreUser, Depends(_team_admin)]
 Offset = Annotated[int, Query(ge=0)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 
@@ -59,7 +69,7 @@ async def ensure_tenant(
 @router.get("/tenants/{account_id}/members")
 async def list_members(
     account_id: Account,
-    _admin: Admin,
+    _admin: TeamAdmin,
     directory: DirectoryDep,
     offset: Offset = 0,
     limit: Limit = 50,
@@ -73,7 +83,7 @@ async def invite_member(
     account_id: Account,
     body: TenantMemberInvite,
     response: Response,
-    user: Admin,
+    user: TeamAdmin,
     directory: DirectoryDep,
     store: StoreDep,
 ) -> TenantMemberCredential:
@@ -89,7 +99,7 @@ async def change_member(
     account_id: Account,
     user_id: MemberId,
     body: TenantMemberChange,
-    user: Admin,
+    user: TeamAdmin,
     directory: DirectoryDep,
     store: StoreDep,
 ) -> TenantMember:
@@ -109,7 +119,7 @@ async def reset_member_password(
     account_id: Account,
     user_id: MemberId,
     response: Response,
-    user: Admin,
+    user: TeamAdmin,
     directory: DirectoryDep,
     store: StoreDep,
 ) -> TenantMemberCredential:
@@ -122,7 +132,11 @@ async def reset_member_password(
 
 @router.delete("/tenants/{account_id}/members/{user_id}", status_code=204)
 async def remove_member(
-    account_id: Account, user_id: MemberId, user: Admin, directory: DirectoryDep, store: StoreDep
+    account_id: Account,
+    user_id: MemberId,
+    user: TeamAdmin,
+    directory: DirectoryDep,
+    store: StoreDep,
 ) -> None:
     """Disable a tenant member, end their Keycloak sessions, and remove their membership."""
     await tenants.remove_member(

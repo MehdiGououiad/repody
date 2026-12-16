@@ -210,6 +210,51 @@ async def test_member_administration_stays_scoped_and_audited(core_store: CoreSt
     assert {event.resource_id for event in events} == {user_id}
 
 
+async def test_a_company_administrator_manages_their_own_team(core_store: CoreStore) -> None:
+    app = create_app()
+    current = CoreUser("platform-admin", frozenset({"platform_admin"}))
+    app.dependency_overrides[optional_user] = lambda: current
+    app.state.tenant_directory = directory = Directory()
+    for account in ("client-atlas", "client-other"):
+        await directory.create_group(account)
+    tenants = "/v1/admin/tenants"
+    team = f"{tenants}/client-atlas/members"
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+        async def invite(path: str, email: str, role: str) -> str:
+            answer = await client.post(path, json={"email": email, "role": role})
+            assert answer.status_code == 201
+            return answer.json()["user"]["id"]
+
+        chief = await invite(team, "chief@example.test", "admin")
+        stranger = await invite(f"{tenants}/client-other/members", "x@example.test", "operator")
+
+        current = CoreUser(chief, frozenset({"admin"}), client="client-atlas")
+        actor = (await client.get("/v1/platform/me")).json()
+        assert actor["account_id"] == "client-atlas"
+        assert "team:manage" in actor["permissions"]
+        colleague = await invite(team, "colleague@example.test", "operator")
+        changed = await client.patch(f"{team}/{colleague}", json={"role": "checker"})
+        assert changed.json()["role"] == "checker"
+        assert (await client.post(f"{team}/{colleague}/password")).status_code == 200
+
+        # Another company's team, and what only Repody manages.
+        other = f"{tenants}/client-other/members"
+        assert (await client.get(other)).status_code == 404
+        assert (await client.delete(f"{other}/{stranger}")).status_code == 404
+        assert (await client.delete(f"{team}/{stranger}")).status_code == 404
+        assert (await client.get(tenants)).status_code == 403
+
+        # Their own access: another administrator changes it.
+        assert (await client.patch(f"{team}/{chief}", json={"role": "viewer"})).status_code == 403
+        assert (await client.delete(f"{team}/{chief}")).status_code == 403
+        assert (await client.post(f"{team}/{chief}/password")).status_code == 403
+
+        current = CoreUser(colleague, frozenset({"checker"}), client="client-atlas")
+        assert (await client.get(team)).status_code == 403
+
+
 async def test_core_accepts_and_decides_access_requests(
     core_store: CoreStore, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

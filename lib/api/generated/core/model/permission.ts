@@ -21,5 +21,6 @@ export const Permission = {
   'approval:check': 'approval:check',
   'audit:read': 'audit:read',
   'audit:verify': 'audit:verify',
+  'team:manage': 'team:manage',
   'clients:manage': 'clients:manage',
 } as const;
