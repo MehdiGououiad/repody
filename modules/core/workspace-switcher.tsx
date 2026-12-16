@@ -8,9 +8,9 @@ import {
   Layers,
   ShieldAlert,
 } from "lucide-react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { AppLink } from "@/components/ui/app-link";
 import {
   Menu,
   MenuContent,
@@ -93,7 +93,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
         <MenuGroup>
           <MenuGroupLabel>{t("switcherLabel")}</MenuGroupLabel>
           <MenuItem
-            render={<Link href="/hub" onClick={onNavigate} />}
+            render={<AppLink href="/hub" onClick={onNavigate} />}
             className={cn(active === "hub" && "bg-selected")}
           >
             <Layers className="size-3.5 text-ink-3" aria-hidden />
@@ -102,7 +102,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
           </MenuItem>
           {hasIdp ? (
             <MenuItem
-              render={<Link href="/workflows" onClick={onNavigate} />}
+              render={<AppLink href="/workflows" onClick={onNavigate} />}
               className={cn(active === "idp" && "bg-selected")}
             >
               <FileSearch className="size-3.5 text-ink-3" aria-hidden />
@@ -112,7 +112,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
           ) : null}
           {hasFraud ? (
             <MenuItem
-              render={<Link href="/fraud" onClick={onNavigate} />}
+              render={<AppLink href="/fraud" onClick={onNavigate} />}
               className={cn(active === "fraud" && "bg-selected")}
             >
               <ShieldAlert className="size-3.5 text-ink-3" aria-hidden />
@@ -125,7 +125,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
         <MenuSeparator />
         <MenuGroup>
           <MenuItem
-            render={<Link href="/cases" onClick={onNavigate} />}
+            render={<AppLink href="/cases" onClick={onNavigate} />}
             className={cn(active === "cases" && "bg-selected")}
           >
             <GitCompareArrows className="size-3.5 text-ink-3" aria-hidden />

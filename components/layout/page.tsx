@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/ui/app-link";
 import { cn } from "@/lib/utils";
 
 /**
@@ -68,12 +68,12 @@ export function Page({
 export function Crumb({ href, children }: { href: string; children: React.ReactNode }) {
   return (
     <>
-      <Link
+      <AppLink
         href={href}
         className="truncate font-medium text-ink-3 transition-colors hover:text-ink"
       >
         {children}
-      </Link>
+      </AppLink>
       <span className="text-ink-4" aria-hidden>
         /
       </span>

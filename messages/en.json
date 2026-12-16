@@ -467,6 +467,8 @@
         "valid": "Ready"
       },
       "toasts": {
+        "ruleFieldMissing": "The rule “{rule}” reads the field “{field}”, which no longer exists. Change the rule or add the field back.",
+        "unnamedRule": "Unnamed rule",
         "nameRequired": "Enter a workflow name before running a test.",
         "draftSaved": "Draft saved",
         "draftSavedDetail": "Your changes are stored on the server.",
@@ -485,6 +487,12 @@
       "saved": "Saved",
       "unsaved": "Unsaved changes",
       "notSaved": "Not saved",
+      "leaveTitle": "Leave without saving?",
+      "leaveHint": "Your last changes could not be saved. {reason}",
+      "reloadDraft": "Reload",
+      "leaveSaving": "Your last changes are still being saved. Wait a second, then leave.",
+      "leaveConfirm": "Leave without saving",
+      "leaveStay": "Stay",
       "viewOnly": "View only",
       "viewOnlyHint": "Your role can read this workflow but not change it.",
       "start": {

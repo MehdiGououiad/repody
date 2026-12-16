@@ -5,17 +5,20 @@ import { toast } from "@ui-sdk/react/toast";
 import { dequal } from "dequal";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useCan } from "@/components/auth/access-context";
 import type { BuilderStep } from "@/components/workflow/builder/step-nav";
+import { ApiError } from "@/lib/api/api-error";
 import { saveCoreWorkflow } from "@/lib/api/core-workflows";
 import {
   getListWorkflowsQueryKey,
   publishWorkflow,
 } from "@/lib/api/generated/core/workflows/workflows";
-import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
+import { confirmAction } from "@/components/ui/overlays";
+import { useLeaveGuard } from "@/lib/navigation-guard";
 import { hasCompleteConditions } from "@/lib/rules/conditions";
+import { followRenames, missingReference } from "@/lib/rules/references";
 import type { DocumentDef, Workflow, WorkflowRule } from "@/lib/types";
 
 const AUTOSAVE_MS = 2_500;
@@ -41,20 +44,23 @@ function autosaveSnapshot(draft: Draft, saved: Draft): Draft | null {
 
 export type BuilderSync = "idle" | "saving" | "deploying";
 
+/** Why the last save failed; `stale` when someone else saved this workflow since. */
+type SaveError = { reason: string; stale: boolean };
+
 export type SaveState =
   | { kind: "saving" | "deploying" | "saved" | "unsaved" | "viewOnly" }
-  | { kind: "failed"; reason: string };
+  | { kind: "failed"; reason: string; stale: boolean };
 
 function saveStateOf(state: {
   canEdit: boolean;
   sync: BuilderSync;
   dirty: boolean;
-  saveError: string | null;
+  saveError: SaveError | null;
 }): SaveState {
   if (!state.canEdit) return { kind: "viewOnly" };
   if (state.sync !== "idle") return { kind: state.sync };
   if (!state.dirty) return { kind: "saved" };
-  if (state.saveError) return { kind: "failed", reason: state.saveError };
+  if (state.saveError) return { kind: "failed", ...state.saveError };
   return { kind: "unsaved" };
 }
 
@@ -70,11 +76,21 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [draft, setDraft] = useState<Draft>(() => ({
+  const [edited, setEdited] = useState<Draft & { rulesFor: DocumentDef[] }>(() => ({
     name: workflow.name,
     documents: workflow.documents,
     rules: workflow.rules,
+    rulesFor: workflow.documents,
   }));
+  // The rules name fields. They follow a field renamed since they were last written.
+  const draft = useMemo<Draft>(
+    () => ({
+      name: edited.name,
+      documents: edited.documents,
+      rules: followRenames(edited.rules, edited.rulesFor, edited.documents),
+    }),
+    [edited],
+  );
   const [saved, setSaved] = useState<Draft>(draft);
   const dirty = !dequal(draft, saved);
 
@@ -87,7 +103,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   );
   const [step, setStep] = useState<BuilderStep>(0);
   const [sampleFiles, setSampleFiles] = useState<Record<string, File>>({});
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<SaveError | null>(null);
 
   const saveMutation = useMutation({
     mutationFn: ({
@@ -122,12 +138,12 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
       ? "saving"
       : "idle";
   const saveState = saveStateOf({ canEdit, sync, dirty, saveError });
-  useUnsavedChangesWarning(dirty && canEdit);
 
-  const update =
-    <K extends keyof Draft>(key: K) =>
-    (value: Draft[K]) =>
-      setDraft((previous) => ({ ...previous, [key]: value }));
+  const setName = (name: string) => setEdited((previous) => ({ ...previous, name }));
+  const setDocuments = (documents: DocumentDef[]) =>
+    setEdited((previous) => ({ ...previous, documents }));
+  const setRules = (rules: WorkflowRule[]) =>
+    setEdited((previous) => ({ ...previous, rules, rulesFor: previous.documents }));
 
   const setSampleFile = (docId: string, file: File | null) => {
     setSampleFiles((previous) => {
@@ -143,8 +159,18 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const persist = async (
     snapshot: Draft,
     navigate: boolean,
+    leaving = false,
   ): Promise<{ id: string; revision: number }> => {
     if (!snapshot.name.trim()) throw new Error(t("toasts.nameRequired"));
+    const missing = missingReference(snapshot.rules, snapshot.documents);
+    if (missing) {
+      throw new Error(
+        t("toasts.ruleFieldMissing", {
+          rule: missing.rule.name.trim() || t("toasts.unnamedRule"),
+          field: missing.field,
+        }),
+      );
+    }
     if (revision !== null && dequal(snapshot, saved)) {
       return { id: workflowId, revision };
     }
@@ -159,7 +185,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     setWorkflowId(stored.id);
     setRevision(stored.revision);
     setPublishedVersion(stored.published_version);
-    if (wasNew) {
+    if (wasNew && !leaving) {
       const href = `/workflows/${encodeURIComponent(stored.id)}/edit`;
       if (navigate) router.replace(href);
       else window.history.replaceState(null, "", href);
@@ -181,10 +207,34 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
       }
     } catch (error) {
       const reason = errorMessage(error, tCommon("saveFailed"));
-      setSaveError(reason);
+      setSaveError({
+        reason,
+        stale: error instanceof ApiError && error.code === "draft_changed",
+      });
       if (!silent) toast.error(reason);
     }
   };
+
+  const confirmLeave = (description: string) =>
+    confirmAction({
+      title: t("leaveTitle"),
+      description,
+      confirmLabel: t("leaveConfirm"),
+      cancelLabel: t("leaveStay"),
+      danger: true,
+    });
+
+  /** Save what is left, then leave; ask when it cannot be saved. */
+  const leave = async () => {
+    if (sync !== "idle") return confirmLeave(t("leaveSaving"));
+    try {
+      await persist(draft, false, true);
+      return true;
+    } catch (error) {
+      return confirmLeave(t("leaveHint", { reason: errorMessage(error, tCommon("saveFailed")) }));
+    }
+  };
+  useLeaveGuard(dirty && canEdit, leave);
 
   const handlePublish = async () => {
     if (!canEdit || sync !== "idle") return;
@@ -216,11 +266,11 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     step,
     setStep,
     name: draft.name,
-    setName: update("name"),
+    setName,
     documents: draft.documents,
-    setDocuments: update("documents"),
+    setDocuments,
     rules: draft.rules,
-    setRules: update("rules"),
+    setRules,
     canEdit,
     deployed: publishedVersion !== null,
     publishedVersion,

@@ -8,7 +8,7 @@ export type FieldOption = { name: string; type: string };
 export type TableOption = { name: string; columns: FieldOption[] };
 
 /** The documents a rule applies to (all of them when it names none). */
-function ruleDocuments(documents: DocumentDef[], appliesTo: string[]): DocumentDef[] {
+export function ruleDocuments(documents: DocumentDef[], appliesTo: string[]): DocumentDef[] {
   return appliesTo.length ? documents.filter((doc) => appliesTo.includes(doc.id)) : documents;
 }
 
