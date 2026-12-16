@@ -15,13 +15,15 @@ from pydantic import ConfigDict, Field
 from repody_common.document_templates import DocumentDef, SchemaField
 from repody_common.models import ApiModel
 
+CallFields = Literal["all", "tables", "others"]
+
 
 class Call(ApiModel):
     """One model request: some of the fields, read on the pages ``start`` to ``stop`` (from 0)."""
 
     model_config = ConfigDict(frozen=True)
 
-    fields: Literal["all", "tables", "others"]
+    fields: CallFields
     start: int = Field(ge=0)
     stop: int = Field(ge=1)
 

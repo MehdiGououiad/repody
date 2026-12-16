@@ -28,7 +28,7 @@ from repody_idp.extraction.errors import (
     UnreadableDocumentError,
 )
 from repody_idp.extraction.fields import parse_answer
-from repody_idp.extraction.plan import Call, Plan, asked, tables
+from repody_idp.extraction.plan import Call, CallFields, Plan, asked, tables
 from repody_idp.extraction.pool import run_in_pool
 from repody_idp.settings import IdpWorkerSettings, get_settings
 
@@ -48,7 +48,7 @@ class Answer(ApiModel):
     data: dict[str, Any] = Field(default_factory=dict)
     markdown: str | None = None
     other_kind: DocumentKind | None = None  # what the file is, when its template expects another
-    invoice_count: int | None = None  # the separate invoices in the file, when there are several
+    invoice_numbers: list[str] = Field(default_factory=list)  # the invoices its pages belong to
     error: str | None = None  # why the answer is unusable or incomplete
 
     @property
@@ -80,9 +80,14 @@ def request_for(
     return nuextract.markdown_request(model, max_tokens=max_tokens)
 
 
-def asking(doc: DocumentDef, pages: int) -> DocumentDef:
-    """``doc`` with the questions about the file itself."""
-    return nuextract.asking_pages(nuextract.asking_kind(doc), pages)
+def asking(doc: DocumentDef, pages: int, fields: CallFields = "all") -> DocumentDef:
+    """``doc`` with the questions about the file itself, which has ``pages`` pages.
+
+    The pages are asked about where the tables are read: in ranges, when the file is long.
+    """
+    if fields != "tables":
+        doc = nuextract.asking_kind(doc)
+    return doc if fields == "others" else nuextract.asking_pages(doc, pages)
 
 
 async def read(
@@ -90,7 +95,7 @@ async def read(
 ) -> Answer:
     """One request's answer."""
     part = doc.model_copy(update={"schema_fields": asked(doc, call)})
-    wanted = part if call.fields == "tables" else asking(part, len(call.pages))
+    wanted = asking(part, plan.pages_sent, call.fields)
     request = request_for(wanted, get_settings(), locale=locale)
     reply = await _ask(data, plan, request, call.pages, with_text=bool(doc.schema_fields))
     if not doc.schema_fields:
@@ -105,7 +110,7 @@ async def read(
     return Answer(
         data=found,
         other_kind=nuextract.other_kind(doc, about.get(nuextract.KIND)),
-        invoice_count=nuextract.invoice_count(about.get(nuextract.PAGES)),
+        invoice_numbers=nuextract.invoice_numbers(about.get(nuextract.PAGES)),
         error=TRUNCATED if reply.truncated else error,
     )
 
@@ -125,7 +130,7 @@ def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
     return Answer(
         data=data,
         other_kind=next((one.other_kind for one in ordered if one.other_kind), None),
-        invoice_count=next((one.invoice_count for one in ordered if one.invoice_count), None),
+        invoice_numbers=sorted({number for one in ordered for number in one.invoice_numbers}),
         error=next((one.error for one in ordered if one.error), None),
     )
 

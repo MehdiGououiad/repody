@@ -96,7 +96,7 @@ def finish(
         raw_text=text if doc.schema_fields else None,
         markdown_text=None if doc.schema_fields else text,
         other_kind=answer.other_kind,
-        invoice_count=answer.invoice_count,
+        invoice_count=len(answer.invoice_numbers) if len(answer.invoice_numbers) > 1 else None,
         error=answer.error,
     )
     found = verify.check(doc.schema_fields, fields, printed) if doc.schema_fields else {}
