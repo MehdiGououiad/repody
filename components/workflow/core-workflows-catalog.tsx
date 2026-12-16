@@ -16,6 +16,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { confirmAction } from "@/components/ui/overlays";
 import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import { StatusGlyph } from "@/components/ui/status-glyph";
+import { TemplateMenu } from "@/components/workflow/template-menu";
 import { PublicationBadge } from "@/components/workflow/publication-badge";
 import {
   archiveWorkflow,
@@ -203,10 +204,13 @@ export function CoreWorkflowsCatalog({
             {workflows.length ? t("noMatches") : tCore("catalogEmpty")}
           </p>
           {canEdit && !workflows.length ? (
-            <Button variant="primary" size="sm" render={<Link href="/workflows/new" />}>
-              <Plus aria-hidden />
-              {t("createFirst")}
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <TemplateMenu size="sm" />
+              <Button variant="primary" size="sm" render={<Link href="/workflows/new" />}>
+                <Plus aria-hidden />
+                {t("createFirst")}
+              </Button>
+            </div>
           ) : null}
         </div>
       )}
