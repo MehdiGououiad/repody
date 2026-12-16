@@ -19,7 +19,7 @@ import pypdfium2 as pdfium
 import structlog
 from pydantic import Field
 
-from repody_common.document_templates import DocumentDef
+from repody_common.document_templates import DocumentDef, DocumentKind
 from repody_common.models import ApiModel
 from repody_idp.extraction import client, nuextract, render
 from repody_idp.extraction.errors import (
@@ -47,6 +47,7 @@ _TRANSIENT_4XX = frozenset({408, 429})
 class Answer(ApiModel):
     data: dict[str, Any] = Field(default_factory=dict)
     markdown: str | None = None
+    other_kind: DocumentKind | None = None  # what the file is, when its template expects another
     error: str | None = None  # why the answer is unusable or incomplete
 
     @property
@@ -83,14 +84,20 @@ async def read(
 ) -> Answer:
     """One request's answer."""
     part = doc.model_copy(update={"schema_fields": asked(doc, call)})
-    request = request_for(part, get_settings(), locale=locale)
+    asking = part if call.fields == "tables" else nuextract.asking_kind(part)
+    request = request_for(asking, get_settings(), locale=locale)
     reply = await _ask(data, plan, request, call.pages, with_text=bool(doc.schema_fields))
     if not doc.schema_fields:
         if not reply.text:
             raise PermanentExtractionError("The model returned no Markdown for the document.")
         return Answer(markdown=reply.text, error=TRUNCATED if reply.truncated else None)
     found, error = parse_answer(reply.text)
-    return Answer(data=found, error=TRUNCATED if reply.truncated else error)
+    kind = None if asking is part else found.pop(nuextract.KIND, None)
+    return Answer(
+        data=found,
+        other_kind=nuextract.other_kind(doc, kind),
+        error=TRUNCATED if reply.truncated else error,
+    )
 
 
 def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
@@ -105,7 +112,11 @@ def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
     for table in tables(doc):
         found = [answer.data.get(table.name) for answer in ordered]
         data[table.name] = [row for rows in found if isinstance(rows, list) for row in rows]
-    return Answer(data=data, error=next((one.error for one in ordered if one.error), None))
+    return Answer(
+        data=data,
+        other_kind=next((one.other_kind for one in ordered if one.other_kind), None),
+        error=next((one.error for one in ordered if one.error), None),
+    )
 
 
 async def _ask(

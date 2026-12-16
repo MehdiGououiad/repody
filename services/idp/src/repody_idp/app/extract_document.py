@@ -129,6 +129,7 @@ async def finish_document(step: FinishInput, *, storage: ReportStorage) -> IdpEx
         pages_processed=meta.pages_sent,
         requires_review=(
             meta.error is not None
+            or meta.other_kind is not None
             # Pages past the page limit were never read: a value there comes back empty.
             or meta.pages_sent < meta.pages_rendered
             or bool(result.unconfirmed)

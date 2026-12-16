@@ -29,7 +29,7 @@ from repody_common.contracts import (
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
-from repody_common.document_templates import DocumentDef
+from repody_common.document_templates import DocumentDef, DocumentKind
 from repody_core.api.deps import get_dispatcher, get_entitlement_provider, get_store
 from repody_core.app.fraud_stage import fraud_stage_record, inspect_sources, restore_fraud_evidence
 from repody_core.app.pipelines import (
@@ -282,9 +282,14 @@ async def _run_stages(
 
 
 async def _stored_extraction(
-    storage: CaseArtifactStorage, *, requires_review: bool = False
+    storage: CaseArtifactStorage,
+    *,
+    requires_review: bool = False,
+    other_kind: DocumentKind | None = None,
 ) -> IdpExtractDocumentOutput:
-    report = IdpDocumentExtraction(fields={"total": 100}, meta=ExtractionMeta())
+    report = IdpDocumentExtraction(
+        fields={"total": 100}, meta=ExtractionMeta(other_kind=other_kind)
+    )
     encoded = report.model_dump_json().encode()
     key = "idp-reports/source/report.json"
     bucket = await storage.put(key, encoded, "application/json")
@@ -1094,6 +1099,48 @@ async def test_an_idp_warning_is_reviewed_before_the_run_can_finish(
     )
     assert waits == ["pipe-warn:review:0"]
     assert result["status"] == "completed"
+
+
+@pytest.mark.parametrize("other_kind", [None, "bank_statement"])
+async def test_a_rule_cannot_reject_another_kind_of_document(
+    core_storage: CaseArtifactStorage, other_kind: DocumentKind | None
+) -> None:
+    rule = {
+        "id": "total",
+        "severity": "reject",
+        "conditions": [
+            {
+                "left": {"kind": "field", "field": "total"},
+                "operator": ">",
+                "right": {"kind": "literal", "value": "1000"},
+            }
+        ],
+    }
+    template = {
+        "id": "invoice",
+        "documentType": "Invoice",
+        "schema": [{"name": "total", "templateType": "number"}],
+    }
+    stage = IdpDocumentsStage.model_validate(
+        {"documents": [{"artifact_id": "source", "template": template}], "rules": [rule]}
+    )
+    records: list[PipelineStageRecord] = []
+    await _run_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-kind",
+            case=CaseRef(case_id="case-kind", artifacts=[_SOURCE]),
+            stages=[stage],
+        ),
+        invoker=_FakeStageInvoker(
+            extraction=await _stored_extraction(
+                core_storage, requires_review=bool(other_kind), other_kind=other_kind
+            )
+        ),
+        wait_for_approval=AsyncMock(return_value=PipelineApprovalState(status="approved")),
+        storage=core_storage,
+        records=records,
+    )
+    assert records[0].status == ("warning" if other_kind else "failed")
 
 
 def test_only_the_initial_gate_can_reference_an_existing_review() -> None:

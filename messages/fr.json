@@ -82,6 +82,19 @@
     "http_429": "Trop de demandes. Patientez un instant, puis réessayez.",
     "unavailable": "Repody ne répond pas. Réessayez dans un instant."
   },
+  "documentKinds": {
+    "invoice": "facture",
+    "credit_note": "avoir",
+    "receipt": "reçu",
+    "quote": "devis",
+    "purchase_order": "bon de commande",
+    "delivery_note": "bon de livraison",
+    "payslip": "bulletin de paie",
+    "bank_statement": "relevé bancaire",
+    "identity_document": "pièce d’identité",
+    "contract": "contrat",
+    "other": "autre document"
+  },
   "common": {
     "doneBySystem": "Repody (automatique)",
     "saveDraft": "Enregistrer le brouillon",
@@ -152,6 +165,8 @@
         "dropPrompt": "Déposez un fichier ou cliquez pour choisir"
       },
       "docSource": {
+        "expectedKindLabel": "Nature attendue du document",
+        "expectedKindNone": "Nature non vérifiée",
         "title": "Documents",
         "documentTypeLabel": "Nom du document",
         "addDocument": "Ajouter un document",
@@ -1021,6 +1036,7 @@
     "similarTitle": "Doublon possible",
     "similarFile": "contient le même fichier ({date})",
     "similarValues": "a été lu avec les mêmes valeurs ({date})",
+    "otherKind": "« {file} » a été reconnu comme : {kind}. Ce workflow attend un autre document. Vérifiez que c’est le bon fichier, ou remplacez-le.",
     "pagesNotRead": "Seules les {read} premières pages sur {total} ont été lues. Les valeurs des autres pages manquent.",
     "checksSummary": "{unconfirmed, plural, =0 {Aucune valeur à vérifier} one {1 valeur à vérifier} other {# valeurs à vérifier}} · {confirmed, plural, one {# confirmée} other {# confirmées}}",
     "checksHint": "Les valeurs sans marque n'ont pas été recherchées sur le document.",

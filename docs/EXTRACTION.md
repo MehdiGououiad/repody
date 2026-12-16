@@ -177,6 +177,13 @@ A check never fails or repeats a paid extraction: when it breaks, times out
 (`IDP_OCR_TIMEOUT_SECONDS`) or has too many pages to OCR (`IDP_OCR_MAX_PAGES`), its values are
 `not_checked`.
 
+**Kind of document.** A template can say which kind it expects (`expectedKind`). The same request then
+asks the model which of eleven kinds the file is, without saying which is expected. When it is another
+one, the report names it (`meta.otherKind`), the run needs review, and no rule can reject the case on
+its values. Invoices, credit notes and receipts count as one kind. On 27 files (16 December 2026: invoices,
+receipts, payslips and bank statements, digital, scanned and photographed), each read once with the right
+template and once with a wrong one, it flagged the 27 wrong readings and none of the right ones.
+
 **Measured** (14 December 2026, saved model answers replayed through this code). On 100 French invoice
 images it caught 19 of 19 wrong amounts (the second read by the same model: 10) and flagged 0.3 % of
 right values. On 58 Arabic and English documents with Western digits it caught 37 of 55 wrong values

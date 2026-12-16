@@ -12,6 +12,20 @@ from repody_common.models import CamelModel, Id, Name, Text
 
 TypeGroup = Literal["common", "structure", "advanced"]
 
+ExpectedKind = Literal[
+    "invoice",
+    "credit_note",
+    "receipt",
+    "quote",
+    "purchase_order",
+    "delivery_note",
+    "payslip",
+    "bank_statement",
+    "identity_document",
+    "contract",
+]
+DocumentKind = ExpectedKind | Literal["other"]
+
 LEAF_TYPES: dict[str, TypeGroup] = {
     "verbatim-string": "common",
     "string": "common",
@@ -115,6 +129,10 @@ class IclExample(CamelModel):
 class DocumentDef(CamelModel):
     id: Id
     document_type: Name = ""
+    expected_kind: ExpectedKind | None = Field(
+        default=None,
+        description="A file of another kind needs a review. Not checked when empty.",
+    )
     schema_fields: list[SchemaField] = Field(
         default_factory=list, alias="schema", max_length=MAX_FIELDS
     )

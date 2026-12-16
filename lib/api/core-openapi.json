@@ -6965,6 +6965,30 @@
             "title": "Documenttype",
             "default": ""
           },
+          "expectedKind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "invoice",
+                  "credit_note",
+                  "receipt",
+                  "quote",
+                  "purchase_order",
+                  "delivery_note",
+                  "payslip",
+                  "bank_statement",
+                  "identity_document",
+                  "contract"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectedkind",
+            "description": "A file of another kind needs a review. Not checked when empty."
+          },
           "schema": {
             "items": {
               "$ref": "#/components/schemas/SchemaField-Input"
@@ -7013,6 +7037,30 @@
             "title": "Documenttype",
             "default": ""
           },
+          "expectedKind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "invoice",
+                  "credit_note",
+                  "receipt",
+                  "quote",
+                  "purchase_order",
+                  "delivery_note",
+                  "payslip",
+                  "bank_statement",
+                  "identity_document",
+                  "contract"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectedkind",
+            "description": "A file of another kind needs a review. Not checked when empty."
+          },
           "schema": {
             "items": {
               "$ref": "#/components/schemas/SchemaField-Output"
@@ -7046,6 +7094,7 @@
         "required": [
           "id",
           "documentType",
+          "expectedKind",
           "schema",
           "extractionInstructions",
           "markdownExtraction",

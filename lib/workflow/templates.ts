@@ -3,7 +3,7 @@
  * `benchmarks/idp/workflows`, in the reader's language. */
 
 import { aggregate, fieldRef, literal } from "@/lib/rules/conditions";
-import type { RuleCondition, SchemaField, Workflow, WorkflowRule } from "@/lib/types";
+import type { DocumentDef, RuleCondition, SchemaField, Workflow, WorkflowRule } from "@/lib/types";
 import { shortId } from "@/lib/utils";
 import { newDocument, newSchemaField, newWorkflow } from "./new-items";
 
@@ -18,7 +18,13 @@ type Check = {
   tolerance?: string;
   conditions: (name: (text: Text) => string) => Omit<RuleCondition, "id">[];
 };
-type Template = { name: Text; notes: Text; fields: readonly Field[]; checks: readonly Check[] };
+type Template = {
+  kind: DocumentDef["expectedKind"];
+  name: Text;
+  notes: Text;
+  fields: readonly Field[];
+  checks: readonly Check[];
+};
 
 const same = (text: string): Text => [text, text];
 const F = {
@@ -36,6 +42,7 @@ const F = {
 
 const TEMPLATES: Record<TemplateId, Template> = {
   invoice: {
+    kind: "invoice",
     name: ["Invoice", "Facture"],
     notes: [
       "An invoice (facture, فاتورة) in French, Arabic or English.",
@@ -133,6 +140,7 @@ const TEMPLATES: Record<TemplateId, Template> = {
     ],
   },
   payslip: {
+    kind: "payslip",
     name: ["Payslip", "Bulletin de paie"],
     notes: ["A payslip (bulletin de paie).", "Un bulletin de paie (payslip)."],
     fields: [
@@ -175,6 +183,7 @@ const TEMPLATES: Record<TemplateId, Template> = {
     ],
   },
   bankStatement: {
+    kind: "bank_statement",
     name: ["Bank statement", "Relevé bancaire"],
     notes: [
       "A bank statement (relevé de compte, كشف الحساب), possibly several pages.",
@@ -288,6 +297,7 @@ export function workflowFromTemplate(id: TemplateId, locale: string): Workflow {
   const document = {
     ...newDocument(),
     documentType: local(template.name),
+    expectedKind: template.kind,
     extractionInstructions: local(template.notes),
     schema: template.fields.map(field),
   };

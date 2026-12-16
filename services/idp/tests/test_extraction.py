@@ -228,6 +228,50 @@ async def test_each_value_is_checked_against_the_printed_text_with_one_model_cal
     assert result.checks["total"].page == 1
 
 
+@pytest.mark.parametrize(
+    ("answer", "other_kind"),
+    [
+        ("payslip", None),
+        ("bank statement", "bank_statement"),
+        (["bank statement"], "bank_statement"),
+        ("other", "other"),
+        (None, None),
+        ("something else", None),
+    ],
+)
+async def test_another_kind_of_document_is_noticed(
+    monkeypatch: pytest.MonkeyPatch, answer: str | list[str] | None, other_kind: str | None
+) -> None:
+    chat = _answers(monkeypatch, json.dumps({"total": 250.5, nuextract.KIND: answer}))
+    monkeypatch.setattr(ocr, "read", lambda _image, page: [Line("250,50", page, "ocr")])
+    doc = TOTAL.model_copy(update={"expected_kind": "payslip"})
+    result = await pipeline.extract(doc, _png_bytes())
+    assert chat.await_args is not None
+    assert "identity document" in str(chat.await_args.args[0]["extra_body"])
+    assert result.meta.other_kind == other_kind
+    # The question is not one of the document's fields.
+    assert (result.fields, result.meta.fields_extracted) == ({"total": 250.5}, 1)
+
+
+def test_a_credit_note_or_a_receipt_passes_as_an_invoice() -> None:
+    doc = TOTAL.model_copy(update={"expected_kind": "invoice"})
+    assert nuextract.other_kind(doc, "credit note") is None
+    assert nuextract.other_kind(doc, "receipt") is None
+    assert nuextract.other_kind(doc, "quote") == "quote"
+
+
+@pytest.mark.parametrize(
+    "unasked",
+    [
+        TOTAL,
+        DocumentDef(id="d", expected_kind="invoice", markdown_extraction=True),
+        DocumentDef(id="d", expected_kind="invoice", schema=[SchemaField(name=nuextract.KIND)]),
+    ],
+)
+def test_the_kind_is_not_asked_without_one_or_over_a_field(unasked: DocumentDef) -> None:
+    assert nuextract.asking_kind(unasked) is unasked
+
+
 async def test_pages_without_text_go_through_ocr(monkeypatch: pytest.MonkeyPatch) -> None:
     pages: list[int] = []
 
@@ -390,6 +434,7 @@ async def test_a_cut_off_answer_keeps_its_values_and_says_it_is_incomplete(
 STATEMENT = DocumentDef(
     id="statement",
     document_type="Bank statement",
+    expected_kind="bank_statement",
     schema=[
         SchemaField(name="bank", template_type="verbatim-string"),
         SchemaField(
@@ -411,7 +456,8 @@ def _statement_model(monkeypatch: pytest.MonkeyPatch, most_pages: int) -> list[t
         asked.append(("+".join(wanted), pages))
         # The first part answers last: the rows still come out in page order.
         await asyncio.sleep(0.05 if len(asked) == 2 else 0)
-        data = {"bank": "Atlas", "lines": [{"label": "CB"}] * min(pages, most_pages)}
+        rows = [{"label": "CB"}] * min(pages, most_pages)
+        data = {"bank": "Atlas", "lines": rows, nuextract.KIND: "bank statement"}
         text = json.dumps({key: data[key] for key in wanted})
         return inference_client.Reply(text, truncated="lines" in wanted and pages > most_pages)
 
@@ -426,7 +472,7 @@ async def test_a_long_table_is_read_in_parts_and_keeps_equal_rows(
     monkeypatch.setattr(get_settings(), "pages_per_call", 2)
     asked = _statement_model(monkeypatch, most_pages=2)
     result = await pipeline.extract(STATEMENT, _pdf_bytes(pages=5))
-    assert sorted(asked) == [("bank", 5), ("lines", 1), ("lines", 2), ("lines", 2)]
+    assert sorted(asked) == [("bank+document_kind", 5), ("lines", 1), ("lines", 2), ("lines", 2)]
     assert result.fields == {"bank": "Atlas", "lines": [{"label": "CB"}] * 5}
     assert result.meta.error is None
     assert result.meta.pages_sent == 5  # each page counts once
@@ -435,9 +481,9 @@ async def test_a_long_table_is_read_in_parts_and_keeps_equal_rows(
 async def test_a_table_cut_off_is_read_again_in_halves(monkeypatch: pytest.MonkeyPatch) -> None:
     asked = _statement_model(monkeypatch, most_pages=1)
     result = await pipeline.extract(STATEMENT, _pdf_bytes(pages=3))
-    assert asked[0] == ("bank+lines", 3)
+    assert asked[0] == ("bank+lines+document_kind", 3)
     assert sorted(asked[1:]) == [
-        ("bank", 3),
+        ("bank+document_kind", 3),
         ("lines", 1),
         ("lines", 1),
         ("lines", 1),

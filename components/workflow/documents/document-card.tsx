@@ -9,6 +9,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { confirmAction } from "@/components/ui/overlays";
 import type { DocumentDef } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ExpectedKindSelect } from "./expected-kind-select";
 import { type FieldResult, SchemaTable } from "./schema-table";
 
 /** One document type: its name (edited in place), optional instructions, and its fields. */
@@ -47,6 +48,10 @@ export function DocumentCard({
           onChange={(e) => onChange({ documentType: e.target.value })}
           placeholder={name}
           className={cn(inlineFieldClass, "h-7 flex-1 text-[15px] font-semibold")}
+        />
+        <ExpectedKindSelect
+          value={doc.expectedKind ?? null}
+          onChange={(expectedKind) => onChange({ expectedKind })}
         />
         {actions}
         <Menu

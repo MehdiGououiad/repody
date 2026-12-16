@@ -3,13 +3,25 @@
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from threading import Event
-from typing import Any
+from typing import Any, get_args
 
-from repody_common.document_templates import DocumentDef, SchemaField, scalar_type
+from repody_common.document_templates import (
+    DocumentDef,
+    DocumentKind,
+    ExpectedKind,
+    SchemaField,
+    scalar_type,
+)
 from repody_idp.extraction import render
 
 TEMPERATURE = 0.2
 TOKENS_PER_FIELD = 256
+KIND = "document_kind"
+KINDS: dict[str, DocumentKind] = {
+    kind.replace("_", " "): kind for kind in (*get_args(ExpectedKind), "other")
+}
+# One workflow reads all three, and a receipt can be headed "Facture".
+_BILLS = frozenset({"invoice", "credit_note", "receipt"})
 _LOCALE_SENSITIVE_TYPES = frozenset({"date", "date-time", "number", "integer"})
 _MDY_REGIONS = frozenset({"US", "AS", "FM", "GU", "MH", "MP", "PH", "PR", "UM", "VI"})
 _YMD_REGIONS = frozenset({"CN", "JP", "KR", "TW", "HK", "HU", "LT", "MN", "SE"})
@@ -54,6 +66,33 @@ def template_node(field: SchemaField) -> Any:
 
 def template(fields: list[SchemaField]) -> dict[str, Any]:
     return {field.name: template_node(field) for field in fields if field.name}
+
+
+def asking_kind(doc: DocumentDef) -> DocumentDef:
+    """``doc`` with one more field, the kind of the document, when its template expects one.
+
+    The model picks from every kind and is not told which is expected: asked whether a file is a
+    payslip or not, it says yes to most bank statements.
+    """
+    if not doc.expected_kind or not doc.schema_fields or KIND in template(doc.schema_fields):
+        return doc
+    question = SchemaField(
+        name=KIND,
+        template_type="enum",
+        enum_values=[*KINDS],
+        description="What kind of document this is",
+    )
+    return doc.model_copy(update={"schema_fields": [*doc.schema_fields, question]})
+
+
+def other_kind(doc: DocumentDef, answer: Any) -> DocumentKind | None:
+    """What the model says the document is, when that is not what its template expects."""
+    if isinstance(answer, list):
+        answer = answer[0] if len(answer) == 1 else None
+    found = KINDS.get(answer) if isinstance(answer, str) else None
+    if found is None or found == doc.expected_kind or {found, doc.expected_kind} <= _BILLS:
+        return None
+    return found
 
 
 def _field_notes(fields: list[SchemaField], prefix: str = "") -> Iterator[str]:

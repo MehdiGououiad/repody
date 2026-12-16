@@ -17,7 +17,7 @@ import structlog
 
 from repody_common.contracts import ExtractionMeta, IdpDocumentExtraction
 from repody_common.document_templates import DocumentDef
-from repody_idp.extraction import reader, render, routing, verify
+from repody_idp.extraction import nuextract, reader, render, routing, verify
 from repody_idp.extraction.errors import UnreadableDocumentError
 from repody_idp.extraction.fields import leaf_values
 from repody_idp.extraction.plan import Call, Plan, first_calls, in_rounds
@@ -71,7 +71,7 @@ def _inspect(doc: DocumentDef, data: bytes, most: int, locale: str | None) -> re
             "The file could not be opened as a supported PDF, PNG, JPEG, or WebP document."
         )
     if cfg.inference_context_tokens is not None:
-        request = reader.request_for(doc, cfg, locale=locale)
+        request = reader.request_for(nuextract.asking_kind(doc), cfg, locale=locale)
         estimated = reader.request_tokens(request, info.page_pixels)
         if estimated > cfg.inference_context_tokens:
             raise UnreadableDocumentError(
@@ -95,6 +95,7 @@ def finish(
         pages_sent=plan.pages_sent,
         raw_text=text if doc.schema_fields else None,
         markdown_text=None if doc.schema_fields else text,
+        other_kind=answer.other_kind,
         error=answer.error,
     )
     found = verify.check(doc.schema_fields, fields, printed) if doc.schema_fields else {}
@@ -107,6 +108,7 @@ def finish(
         pages=meta.pages_sent,
         calls=len(answers),
         error=meta.error,
+        other_kind=meta.other_kind,
         checked=len(found),
         unconfirmed=len(result.unconfirmed),
     )
