@@ -97,7 +97,7 @@
   "workflows": {
     "builder": {
       "core": {
-        "catalogEmpty": "Créez un workflow pour l’enregistrer et le publier dans Core.",
+        "catalogEmpty": "Aucun workflow. Partez d’un modèle prêt, ou créez le vôtre.",
         "draft": "Brouillon",
         "published": "Version {version} publiée",
         "publishTitle": "Publier le workflow",
@@ -403,6 +403,8 @@
         "addLogic": "Ajouter une règle",
         "severityReject": "Rejeter l'exécution",
         "severityFlag": "Signaler pour examen",
+        "tolerance": "Écart accepté",
+        "toleranceHint": "Deux montants aussi proches sont jugés égaux, pour les arrondis (ex. 0,05).",
         "newLogicName": "Règle logique sans titre",
         "emptyActive": "Aucune règle. Ajoutez une règle logique ci-dessous.",
         "hint": "Chaque règle référence les champs de l'étape 1 et s'applique aux valeurs extraites. Une règle de rejet dont la valeur n'a pas été lue envoie l'exécution en examen.",
@@ -530,7 +532,13 @@
     },
     "edit": "Modifier",
     "noMatches": "Aucun workflow ne correspond à ces filtres.",
-    "createFirst": "Créer un workflow"
+    "createFirst": "Créer un workflow",
+    "templates": {
+      "start": "Partir d’un modèle",
+      "invoice": "Facture",
+      "payslip": "Bulletin de paie",
+      "bankStatement": "Relevé bancaire"
+    }
   },
   "settings": {
     "account": {

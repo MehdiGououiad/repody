@@ -47,7 +47,7 @@ function toArithmetic(raw: CoreArithmetic): Arithmetic | null {
 }
 
 function editableRule(rule: RuleOutput): WorkflowRule | null {
-  if (rule.each != null || rule.tolerance != null || rule.version != null) return null;
+  if (rule.each != null || rule.tolerance?.rel != null || rule.version != null) return null;
   const conditions: RuleCondition[] = [];
   for (const condition of rule.conditions ?? []) {
     if (!("operator" in condition) || condition.tolerance != null) return null;
@@ -75,6 +75,7 @@ function editableRule(rule: RuleOutput): WorkflowRule | null {
     scope: rule.scope ?? "intra",
     appliesTo: rule.appliesTo ?? [],
     conditions,
+    ...(rule.tolerance?.abs != null && { tolerance: { abs: String(rule.tolerance.abs) } }),
   };
 }
 

@@ -4,14 +4,14 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import { MoreHorizontal, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import { BareInput } from "@/components/ui/input";
+import { BareInput, Input } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { confirmAction } from "@/components/ui/overlays";
 import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { catalog } from "@/lib/catalog";
 import { docColor } from "@/lib/doc-color";
-import { fieldOptions, tableOptions } from "@/lib/rules/document-fields";
+import { fieldOptions, tableOptions, typeOf } from "@/lib/rules/document-fields";
 import type { DocumentDef, RuleCheck, RuleScope, RuleSeverity, WorkflowRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ConditionBuilder } from "./condition-builder";
@@ -40,6 +40,11 @@ export function RuleCard({
   const fields = fieldOptions(documents, rule.appliesTo);
   const tables = tableOptions(documents, rule.appliesTo, catalog);
   const issues = validation?.issues ?? [];
+  const comparesAmounts = rule.conditions.some(
+    ({ operator, left }) =>
+      (operator === "==" || operator === "!=") &&
+      (left.kind !== "field" || catalog.numberTypes.includes(typeOf(left.field, fields) ?? "")),
+  );
 
   const switchScope = (scope: RuleScope) => {
     if (scope === "intra") {
@@ -161,6 +166,32 @@ export function RuleCard({
             ) : null}
           </div>
         </div>
+
+        {rule.tolerance || comparesAmounts ? (
+          <div className="flex items-center gap-3">
+            <label htmlFor={`${rule.id}-tolerance`} className={cn(LABEL, "pt-0")}>
+              {t("tolerance")}
+            </label>
+            <Input
+              id={`${rule.id}-tolerance`}
+              type="number"
+              min={0}
+              step="any"
+              placeholder="0"
+              value={rule.tolerance?.abs ?? ""}
+              onChange={(event) =>
+                onChange({
+                  tolerance: event.target.value ? { abs: event.target.value } : undefined,
+                })
+              }
+              aria-describedby={`${rule.id}-tolerance-hint`}
+              className="w-24 font-mono text-xs"
+            />
+            <span id={`${rule.id}-tolerance-hint`} className="text-xs text-ink-3">
+              {t("toleranceHint")}
+            </span>
+          </div>
+        ) : null}
 
         <div className="flex items-center gap-3">
           <span className={cn(LABEL, "pt-0")}>{t("onFail")}</span>

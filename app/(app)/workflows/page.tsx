@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { TemplateMenu } from "@/components/workflow/template-menu";
 import { CoreWorkflowsCatalog } from "@/components/workflow/core-workflows-catalog";
 import { coreServerRequest, fetchCoreActor, readOrNull } from "@/lib/api/core-server";
 import { listWorkflows } from "@/lib/api/generated/core/workflows/workflows";
@@ -38,11 +39,14 @@ export default async function WorkflowsPage() {
       bleed
       actions={
         actor?.permissions.includes("case:write") ? (
-          <Button variant="primary" render={<Link href="/workflows/new" />}>
-            <Plus />
-            {tNav("newWorkflow")}
-            <Kbd className="ms-1">C</Kbd>
-          </Button>
+          <>
+            <TemplateMenu />
+            <Button variant="primary" render={<Link href="/workflows/new" />}>
+              <Plus />
+              {tNav("newWorkflow")}
+              <Kbd className="ms-1">C</Kbd>
+            </Button>
+          </>
         ) : null
       }
     >

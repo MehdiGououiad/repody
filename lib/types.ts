@@ -60,6 +60,8 @@ export type WorkflowRule = {
   appliesTo: string[];
   severity: RuleSeverity;
   conditions: RuleCondition[];
+  /** How far apart two amounts may be and still be equal. */
+  tolerance?: { abs: string };
 };
 export type Workflow = {
   id: string;

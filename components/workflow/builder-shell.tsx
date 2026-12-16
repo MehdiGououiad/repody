@@ -22,7 +22,7 @@ type BuilderMode = "new" | "edit";
 function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: BuilderMode }) {
   const t = useTranslations("workflows.builder.steps");
   const router = useRouter();
-  const [naming, setNaming] = useState(mode === "new");
+  const [naming, setNaming] = useState(mode === "new" && !workflow.name);
   const {
     workflowId,
     step,

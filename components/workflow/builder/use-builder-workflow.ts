@@ -94,7 +94,10 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     }),
     [edited],
   );
-  const [saved, setSaved] = useState<Draft>(draft);
+  // A ready-made workflow has a name and nothing saved yet.
+  const [saved, setSaved] = useState<Draft>(
+    mode === "new" && workflow.name ? { name: "", documents: [], rules: [] } : draft,
+  );
   const dirty = !dequal(draft, saved);
 
   const [workflowId, setWorkflowId] = useState(workflow.id);
