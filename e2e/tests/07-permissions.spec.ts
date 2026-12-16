@@ -80,8 +80,8 @@ test.describe("independent review", () => {
     const name = `Retry review ${crypto.randomUUID()}`;
     const drawer = page.getByRole("dialog", { name: "New pipeline" });
     await page.goto("/cases?new=1");
-    await drawer.getByLabel("External reference").fill(name);
     await openLaunchOptions(drawer);
+    await drawer.getByLabel("External reference").fill(name);
     for (const stage of ["Fraud Inspection", "IDP Extract"]) {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
       if (await toggle.isChecked()) await toggle.press("Space");
