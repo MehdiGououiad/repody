@@ -150,12 +150,13 @@ async function forwardToCore(
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]),
     });
   } catch (error) {
+    // The reader left the page. Next aborts with its own error, not an AbortError.
+    if (request.signal.aborted) {
+      return NextResponse.json({ detail: "Request aborted." }, { status: 499 });
+    }
     if (error instanceof DOMException && error.name === "TimeoutError") {
       logger.error({ path: upstreamPath, request_id: requestId }, "core_proxy_timeout");
       return NextResponse.json({ detail: "Core request timed out." }, { status: 504 });
-    }
-    if (error instanceof DOMException && error.name === "AbortError") {
-      return NextResponse.json({ detail: "Request aborted." }, { status: 499 });
     }
     logger.error({ path: upstreamPath, request_id: requestId, error }, "core_proxy_failed");
     return NextResponse.json({ detail: "Core service is unavailable." }, { status: 502 });
