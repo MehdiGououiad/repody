@@ -45,7 +45,15 @@ from repody_rules.schema import (
     schema_exceeds_depth,
     static_type,
 )
-from repody_rules.values import id_validator, literal, locale_name, temporal_literal, zone
+from repody_rules.values import (
+    Reader,
+    id_validator,
+    literal,
+    locale_name,
+    normalise,
+    temporal_literal,
+    zone,
+)
 
 Found = tuple[str, str, str]  # (path, code, message)
 DATE_TYPES = frozenset({"date", "date-time"})
@@ -303,6 +311,14 @@ def _condition(node: Condition, scope: Scope, path: str, depth: int = 0) -> Iter
         yield problem
 
 
+def _is_account(value: str) -> bool:
+    try:
+        normalise(value, "iban", "", Reader())
+    except ValueError:
+        return False
+    return True
+
+
 def _predicate(node: Predicate, scope: Scope, path: str, depth: int = 0) -> Iterator[Found]:
     if depth > MAX_AST_DEPTH:
         yield path, "too_deep", f"Rules may be nested at most {MAX_AST_DEPTH} levels deep."
@@ -336,6 +352,11 @@ def _predicate(node: Predicate, scope: Scope, path: str, depth: int = 0) -> Iter
                     id_validator(scheme)
                 except ValueError as exc:
                     yield path, "bad_scheme", str(exc)
+            if normaliser == "iban":
+                for side in (a, b):
+                    if isinstance(side, LiteralValue) and not _is_account(side.value):
+                        message = f"{side.value!r} is not a valid IBAN or Moroccan RIB."
+                        yield path, "bad_literal", message
         case Within(left=a, right=b):
             yield from _typed(a, DATE_TYPES, "date", scope, f"{path}.left", depth + 1)
             yield from _typed(b, DATE_TYPES, "date", scope, f"{path}.right", depth + 1)

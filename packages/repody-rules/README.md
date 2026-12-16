@@ -56,7 +56,7 @@ A date-time without an offset is in the definition's `timezone` (UTC by default)
 `today` is the day the documents were received (`received_at`), in the same `timezone`. The engine
 never reads the clock, so checking a case again later returns the same result.
 
-`text_equals` normalisers are `text`, `name`, `amount` (Babel), `date`, `iban`, `bic`, `vat`,
+`text_equals` normalisers are `text`, `name`, `amount` (Babel), `date`, `iban` (a Moroccan RIB is the IBAN it makes), `bic`, `vat`,
 and `id` (any python-stdnum `scheme`, such as `fr.siren`). Phone numbers are not supported.
 
 A running balance, where each row is the previous balance plus credit minus debit, within 0.01:

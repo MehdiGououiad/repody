@@ -18,12 +18,16 @@ import { OperandPicker } from "@/components/workflow/rules/condition-operand-pic
 import { literal } from "@/lib/rules/conditions";
 import { type FieldOption, type TableOption, typeOf } from "@/lib/rules/document-fields";
 import {
+  canBeAccount,
   isPresenceOp,
+  isSameAccount,
   literalInputKind,
   operatorsFor,
   textComparedWithNumber,
 } from "@/lib/rules/operators";
-import type { Catalog, ComparisonOp, RuleCondition } from "@/lib/types";
+import type { Catalog, ComparisonOp, ConditionExpression, RuleCondition } from "@/lib/types";
+
+const SAME_ACCOUNT = "SAME_ACCOUNT";
 
 export function ConditionRow({
   condition,
@@ -46,18 +50,32 @@ export function ConditionRow({
 }) {
   const t = useTranslations("workflows.builder.rules.conditions");
   const tCommon = useTranslations("common");
-  const { left, right, operator } = condition;
+  const { id, left, right } = condition;
+  const sameAccount = isSameAccount(condition);
   // Arithmetic and aggregates produce numbers; a literal is read as the left side's type.
-  const leftType = left.kind === "field" ? typeOf(left.field, fields) : "number";
+  const typeOfLeft = (side: ConditionExpression) =>
+    side.kind === "field" ? typeOf(side.field, fields) : "number";
+  const leftType = typeOfLeft(left);
   const rightType = right?.kind === "field" ? typeOf(right.field, fields) : undefined;
   const operators = operatorsFor(leftType, catalog);
   const textNumberField = textComparedWithNumber(condition, fields, catalog);
-  const setOperator = (next: ComparisonOp) =>
-    onChange({
-      ...condition,
-      operator: next,
-      right: isPresenceOp(next, catalog) ? null : (right ?? literal()),
-    });
+  const setOperator = (next: ComparisonOp | typeof SAME_ACCOUNT) =>
+    onChange(
+      next === SAME_ACCOUNT
+        ? { id, kind: "text_equals", normaliser: "iban", left, right: right ?? literal() }
+        : {
+            id,
+            left,
+            operator: next,
+            right: isPresenceOp(next, catalog) ? null : (right ?? literal()),
+          },
+    );
+  const setLeft = (next: ConditionExpression) =>
+    onChange(
+      sameAccount && !canBeAccount(typeOfLeft(next))
+        ? { id, left: next, operator: "==", right }
+        : { ...condition, left: next },
+    );
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -67,12 +85,12 @@ export function ConditionRow({
           fields={fields}
           tables={tables}
           catalog={catalog}
-          onChange={(next) => onChange({ ...condition, left: next })}
+          onChange={setLeft}
         />
         <Select
-          value={operator}
+          value={sameAccount ? SAME_ACCOUNT : condition.operator}
           onValueChange={(value: string | null) =>
-            value !== null && setOperator(value as ComparisonOp)
+            value !== null && setOperator(value as ComparisonOp | typeof SAME_ACCOUNT)
           }
         >
           <SelectTrigger className="w-auto min-w-32" aria-label={t("operator")}>
@@ -88,6 +106,9 @@ export function ConditionRow({
                     {t(op.key)}
                   </SelectItem>
                 ))}
+              {canBeAccount(leftType) ? (
+                <SelectItem value={SAME_ACCOUNT}>{t("opSameAccount")}</SelectItem>
+              ) : null}
             </SelectGroup>
             <SelectGroup>
               <SelectGroupLabel>{t("existence")}</SelectGroupLabel>
@@ -106,7 +127,7 @@ export function ConditionRow({
             operand={right}
             fields={fields.filter((field) => field.type !== catalog.tableType)}
             onChange={(next) => onChange({ ...condition, right: next })}
-            inputKind={literalInputKind(leftType ?? rightType, catalog)}
+            inputKind={sameAccount ? "text" : literalInputKind(leftType ?? rightType, catalog)}
           />
         ) : null}
         {canRemove ? (
