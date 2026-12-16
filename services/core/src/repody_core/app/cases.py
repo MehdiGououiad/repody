@@ -47,7 +47,7 @@ class SourceUpload:
         return hashlib.sha256(self.data).hexdigest()
 
 
-async def _cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys: list[str]) -> None:
+async def cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys: list[str]) -> None:
     for key in keys:
         try:
             await storage.delete(key)
@@ -56,7 +56,11 @@ async def _cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys:
 
 
 async def _store_source_uploads(
-    storage: CaseArtifactStorage | None, case_id: str, uploads: tuple[SourceUpload, ...]
+    storage: CaseArtifactStorage | None,
+    case_id: str,
+    uploads: tuple[SourceUpload, ...],
+    *,
+    folder: str = "",
 ) -> tuple[list[ArtifactCreate], list[str]]:
     """Return verified artifact metadata and uploaded keys, cleaning up on write error."""
     if not uploads:
@@ -69,7 +73,7 @@ async def _store_source_uploads(
         for index, upload in enumerate(uploads):
             raw_name = upload.file_name.replace("\\", "/").rsplit("/", 1)[-1]
             safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name).strip(".")[:120] or "source"
-            key = f"cases/{case_id}/{index}/{safe_name}"
+            key = f"cases/{case_id}/{folder}{index}/{safe_name}"
             # A failed PUT may have written the object before losing its response.
             stored.append(key)
             bucket = await storage.put(key, upload.data, upload.mime_type)
@@ -86,7 +90,7 @@ async def _store_source_uploads(
                 )
             )
     except (Exception, CancelledError):
-        await _cleanup_stored_keys(storage, case_id, stored)
+        await cleanup_stored_keys(storage, case_id, stored)
         raise
     return artifacts, stored
 
@@ -142,17 +146,52 @@ async def create_case(
         raise
     except Exception:
         if storage is not None and uploaded_keys:
-            await _cleanup_stored_keys(storage, case_id, uploaded_keys)
+            await cleanup_stored_keys(storage, case_id, uploaded_keys)
         raise
     if result.id != case_id and storage is not None:
-        await _cleanup_stored_keys(storage, case_id, uploaded_keys)
+        await cleanup_stored_keys(storage, case_id, uploaded_keys)
     return result
+
+
+async def replace_documents(
+    store: CoreStore,
+    storage: CaseArtifactStorage,
+    *,
+    case: CaseResponse,
+    actor_sub: str,
+    replaces: list[str],
+    uploads: tuple[SourceUpload, ...],
+) -> tuple[dict[str, str], list[str]]:
+    """Put each upload in the place of a document of the case, in the caller's transaction.
+
+    Returns the new document for each one replaced, and the stored keys to remove if the
+    transaction does not finish.
+    """
+    current = {artifact.id for artifact in case.artifacts if artifact.is_current_source}
+    if len(uploads) != len(replaces) or len(set(replaces)) != len(replaces):
+        raise CoreError(422, "Name one document to replace for each file, in upload order.")
+    if not current.issuperset(replaces):
+        raise CoreError(422, "Only a current document of this case can be replaced.")
+    # Its own folder: the file it replaces keeps its name and place.
+    artifacts, stored = await _store_source_uploads(
+        storage, case.id, uploads, folder=f"{new_id('replacement')}/"
+    )
+    try:
+        replaced = await store.replace_artifacts(
+            case.id,
+            actor_sub=actor_sub,
+            replacements=dict(zip(replaces, artifacts, strict=True)),
+        )
+    except Exception:
+        await cleanup_stored_keys(storage, case.id, stored)
+        raise
+    return replaced, stored
 
 
 async def cleanup_source_uploads(storage: CaseArtifactStorage, case: CaseResponse) -> None:
     """Remove objects stored for a new case when its transaction could not finish."""
     keys = [a.storage_key for a in case.artifacts if a.kind == "source_document"]
-    await _cleanup_stored_keys(storage, case.id, keys)
+    await cleanup_stored_keys(storage, case.id, keys)
 
 
 async def get_case(store: CoreStore, *, case_id: str, account_id: str | None) -> CaseResponse:

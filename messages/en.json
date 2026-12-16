@@ -1098,6 +1098,13 @@
     "cancelRun": "Cancel run",
     "runAgain": "Run again",
     "runAgainStarted": "Running again on the same documents.",
+    "replaceDocument": "Replace",
+    "replaceDocumentNamed": "Replace {name}",
+    "replaceTitle": "Replace {name}?",
+    "replaceHint": "The whole case is read again with “{file}”, and its reading counts toward your credits. The old file stays in the case, marked as replaced.",
+    "replaceConfirm": "Replace and read again",
+    "replaceStarted": "File replaced. The case is being read again.",
+    "documentReplaced": "Replaced",
     "cancellingRun": "Cancelling…",
     "pipelineCancelled": "Pipeline run cancelled.",
     "deleteCase": "Delete case",
@@ -1157,6 +1164,7 @@
       "case": {
         "created": "Case created",
         "deleted": "Case deleted",
+        "documents_replaced": "Document replaced",
         "files_deleted": "Files deleted",
         "exported": "List exported"
       },

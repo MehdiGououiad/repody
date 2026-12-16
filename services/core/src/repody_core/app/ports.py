@@ -25,6 +25,7 @@ from repody_core.schemas.approvals import (
 )
 from repody_core.schemas.audit import AuditEventResponse, PersonResponse, PlatformCounts
 from repody_core.schemas.cases import (
+    ArtifactCreate,
     ArtifactResponse,
     CaseListResponse,
     CaseResponse,
@@ -207,6 +208,10 @@ class CoreStore(
         commit: bool = True,
         record_audit: bool = True,
     ) -> CaseResponse: ...
+
+    async def replace_artifacts(
+        self, case_id: str, *, actor_sub: str, replacements: dict[str, ArtifactCreate]
+    ) -> dict[str, str]: ...
 
     async def get_artifact(
         self,

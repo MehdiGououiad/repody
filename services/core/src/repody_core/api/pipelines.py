@@ -134,28 +134,38 @@ async def get_pipeline(
     responses={
         402: {"description": "The account cannot reserve credits for extraction."},
         409: {"description": "The run is in progress, or a person decided the case."},
+        422: {"description": "A file does not name a current document of the case to replace."},
         429: FRAUD_LIMIT_RESPONSE,
+        503: STORAGE_UNAVAILABLE,
     },
+    max_body_size=MAX_MULTIPART_BODY_BYTES,  # NOSONAR(S930)
 )
 async def rerun_pipeline(
     pipeline_id: ResourceId,
     store: StoreDep,
     dispatcher: DispatcherDep,
     entitlements: EntitlementDep,
+    storage: StorageDep,
     user: Annotated[CoreUser, require("case:write")],
+    files: Annotated[list[UploadFile], File(default_factory=list, max_length=MAX_CASE_FILES)],
+    replaces: Annotated[list[str], Form(default_factory=list, max_length=MAX_CASE_FILES)],
 ) -> PipelineRunResponse:
-    """Run a finished pipeline again on the same documents, with the workflow published now.
+    """Run a finished pipeline again, with the workflow published now.
 
-    A run is run again once: repeating the call returns the run it started.
+    It reads the same documents, except those ``replaces`` names: each is read from the file sent
+    in the same position. A run is run again once: repeating the call returns the run it started.
     """
     return await workflow_runs.rerun_pipeline(
         store,
         dispatcher,
         entitlements,
+        storage,
         pipeline_id=pipeline_id,
         actor_sub=user.subject,
         account_id=user.account,
         is_platform_admin=user.is_platform_admin,
+        uploads=await read_case_uploads(files),
+        replaces=replaces,
     )
 
 

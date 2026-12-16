@@ -91,7 +91,13 @@ function DocumentPages({
   caseId,
   document,
   target,
-}: Readonly<{ caseId: string; document: SourceDocument; target: ViewerTarget | null }>) {
+  action,
+}: Readonly<{
+  caseId: string;
+  document: SourceDocument;
+  target: ViewerTarget | null;
+  action?: React.ReactNode;
+}>) {
   const t = useTranslations("cases");
   const fileQuery = useQuery({
     queryKey: ["case-document", caseId, document.id],
@@ -171,6 +177,7 @@ function DocumentPages({
           <span>{t("pageIndicator", { page, pages })}</span>
         </div>
         <div className="flex items-center gap-1">
+          {action}
           <Tooltip label={t("viewerZoomOut")}>
             <Button
               type="button"
@@ -310,12 +317,15 @@ export function DocumentViewer({
   documents,
   names,
   target,
+  renderAction,
 }: Readonly<{
   caseId: string;
   documents: readonly SourceDocument[];
   /** What the values call each document, by its id. */
   names: ReadonlyMap<string, string>;
   target: ViewerTarget | null;
+  /** What can be done with the document shown, in its toolbar. */
+  renderAction?: (document: SourceDocument) => React.ReactNode;
 }>) {
   const t = useTranslations("cases");
   // The document the reviewer opened, until they pick a value of another one.
@@ -347,6 +357,7 @@ export function DocumentViewer({
         caseId={caseId}
         document={document}
         target={target?.documentId === document.id ? target : null}
+        action={renderAction?.(document)}
       />
     </section>
   );

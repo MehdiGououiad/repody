@@ -12,12 +12,13 @@ from sqlalchemy.orm import selectinload, undefer
 from repody_common.ids import new_id
 from repody_common.storage_keys import case_file_prefixes
 from repody_core.domain.case_contents import HeadlineValue, search_terms
-from repody_core.domain.errors import CommitUnconfirmedError, NotFoundError
+from repody_core.domain.errors import CommitUnconfirmedError, ConflictError, NotFoundError
 from repody_core.domain.submission import SubmissionIdentity
 from repody_core.infra.models import ApprovalTask, Artifact, Case, DeletedCase, PipelineRun
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import (
+    ArtifactCreate,
     ArtifactResponse,
     CaseListResponse,
     CaseResponse,
@@ -231,6 +232,55 @@ class CasesRepo:
         )
         await self._session.delete(row)
         await self._session.commit()
+
+    async def replace_artifacts(
+        self, case_id: str, *, actor_sub: str, replacements: dict[str, ArtifactCreate]
+    ) -> dict[str, str]:
+        """Add a document in the place of each one named. The caller commits."""
+        # The case before the audit trail: the order every status write locks them in.
+        case = await self._session.scalar(select(Case).where(Case.id == case_id).with_for_update())
+        if case is None:
+            raise NotFoundError(f"Case {case_id} was not found.")
+        replaced: dict[str, str] = {}
+        for artifact in await self._session.scalars(
+            select(Artifact)
+            .where(Artifact.case_id == case_id, Artifact.id.in_(replacements))
+            .execution_options(populate_existing=True)
+        ):
+            if artifact.superseded_by is not None:
+                raise ConflictError("This document was already replaced.", code="newer_run")
+            item = replacements[artifact.id]
+            replaced[artifact.id] = artifact.superseded_by = replacement = new_id("art")
+            self._session.add(
+                Artifact(
+                    id=replacement,
+                    case_id=case_id,
+                    module=item.module,
+                    kind=item.kind,
+                    storage_key=item.storage_key,
+                    bucket=item.bucket,
+                    sha256=item.sha256,
+                    mime_type=item.mime_type,
+                    byte_size=item.byte_size,
+                    position=artifact.position,
+                    page_count=item.page_count,
+                    created_at=datetime.now(UTC),
+                )
+            )
+        await self._session.flush()
+        self._session.expire(case, ["artifacts"])
+        await self._audit.append(
+            actor_sub=actor_sub,
+            account_id=case.account_id,
+            module="core",
+            action="case.documents_replaced",
+            resource_id=case_id,
+            detail={
+                "document_sha256": [item.sha256 for item in replacements.values()],
+                "replaced": sorted(replaced),
+            },
+        )
+        return replaced
 
     async def get_artifact(
         self,

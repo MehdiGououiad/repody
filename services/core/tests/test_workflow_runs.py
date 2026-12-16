@@ -404,3 +404,67 @@ async def test_a_finished_run_is_run_again_once_with_the_workflow_published_now(
         )
         refused = await client.post(f"/v1/pipelines/{third.json()['id']}/rerun")
         assert refused.status_code == 409, refused.text
+
+
+async def test_a_wrong_document_is_replaced_and_the_case_is_read_again(
+    core_store: CoreStore,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Any,
+) -> None:
+    app = _submission_app(core_gateway, core_storage, entitlement_factory(("idp",)))
+    actor = CoreUser("maker", frozenset({"admin"}), "tenant-a")
+    app.dependency_overrides[optional_user] = lambda: actor
+    definition = {"documents": [{"id": "receipt", "markdownExtraction": True}]}
+    right = [("files", ("a.pdf", b"%PDF-right", "application/pdf"))]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        workflow = (
+            await client.post("/v1/workflows", json={"name": "Receipts", "definition": definition})
+        ).json()
+        publish = f"/v1/workflows/{workflow['id']}/publish"
+        assert (await client.post(publish, json={"expected_revision": 1})).is_success
+        first = (
+            await client.post(
+                f"/v1/workflows/{workflow['id']}/runs",
+                data={"documents": ["receipt", "receipt"]},
+                files=[
+                    ("files", ("a.pdf", b"%PDF-wrong", "application/pdf")),
+                    ("files", ("b.pdf", b"%PDF-kept", "application/pdf")),
+                ],
+            )
+        ).json()
+        wrong, kept = [d["artifact_id"] for d in first["stages"][0]["documents"]]
+        await core_store.set_pipeline_status(first["id"], "failed", error="unreadable")
+
+        rerun = f"/v1/pipelines/{first['id']}/rerun"
+        stored = len(core_storage.objects)
+        for replaces, files in [([], right), ([wrong], []), (["art-other"], right)]:
+            refused = await client.post(rerun, data={"replaces": replaces}, files=files)
+            assert refused.status_code == 422, refused.text
+        assert len(core_storage.objects) == stored
+
+        replies = await asyncio.gather(
+            *(client.post(rerun, data={"replaces": [wrong]}, files=right) for _ in range(2))
+        )
+        assert [reply.status_code for reply in replies] == [202, 202], replies[0].text
+        second = replies[0].json()
+        assert second["id"] == replies[1].json()["id"]
+        assert len(core_storage.objects) == stored + 1
+
+        replacement, unchanged = [d["artifact_id"] for d in second["stages"][0]["documents"]]
+        assert unchanged == kept
+        read = {a.artifact_id for a in core_gateway.dispatched[-1].case.artifacts}
+        assert read == {replacement, kept}
+        case = (await client.get(f"/v1/cases/{first['case_id']}")).json()
+        documents = {a["id"]: a["superseded_by"] for a in case["artifacts"]}
+        assert documents == {wrong: replacement, kept: None, replacement: None}
+        for document, content in [(wrong, b"%PDF-wrong"), (replacement, b"%PDF-right")]:
+            url = f"/v1/cases/{case['id']}/artifacts/{document}"
+            assert (await client.get(url)).content == content
+
+        # The replaced document cannot come back in a later run.
+        await core_store.set_pipeline_status(second["id"], "failed", error="unreadable")
+        again = await client.post(
+            f"/v1/pipelines/{second['id']}/rerun", data={"replaces": [wrong]}, files=right
+        )
+        assert again.status_code == 422

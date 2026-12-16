@@ -145,22 +145,45 @@ async def rerun_pipeline(
     store: CoreStore,
     dispatcher: PipelineDispatcher,
     entitlements: EntitlementProvider,
+    storage: CaseArtifactStorage,
     *,
     pipeline_id: str,
     actor_sub: str,
     account_id: str | None,
     is_platform_admin: bool,
+    uploads: tuple[cases.SourceUpload, ...] = (),
+    replaces: list[str],
 ) -> PipelineRunResponse:
-    """Start a finished run's stages again on its case, once however often it is asked."""
+    """Start a finished run's stages again on its case, once however often it is asked.
+
+    Each upload takes the place of the document ``replaces`` names in the same position.
+    """
     run = await pipelines.get_pipeline(store, pipeline_id=pipeline_id, account_id=account_id)
     case = await cases.get_case(store, case_id=run.case_id, account_id=account_id)
-    submission = submission_identity(scoped_key("rerun", case.account_id, "", run.id), ())
+    submission = submission_identity(
+        scoped_key("rerun", case.account_id, "", run.id), uploads, replaces=replaces
+    )
     existing = await find_pipeline_submission(
         store, kind="pipeline", account=case.account_id, submission=submission
     )
     if existing is not None:
         return existing
-    await _assert_can_rerun(store, run, case)
+    replaced: dict[str, str] = {}
+    stored: list[str] = []
+    try:
+        await _assert_can_rerun(store, run, case)
+        if uploads or replaces:
+            replaced, stored = await cases.replace_documents(
+                store, storage, case=case, actor_sub=actor_sub, replaces=replaces, uploads=uploads
+            )
+    except ConflictError:
+        # The same request, sent twice at once: the other one started the run meanwhile.
+        existing = await find_pipeline_submission(
+            store, kind="pipeline", account=case.account_id, submission=submission
+        )
+        if existing is None:
+            raise
+        return existing
     try:
         new_run, task_input = await pipelines.prepare_pipeline(
             store,
@@ -168,12 +191,20 @@ async def rerun_pipeline(
             case_id=case.id,
             actor_sub=actor_sub,
             account_id=account_id,
-            request=StartPipelineRequest(stages=[_requested_again(s) for s in run.stages]),
+            request=StartPipelineRequest(
+                stages=[_requested_again(s, replaced) for s in run.stages]
+            ),
             submission=submission,
             is_platform_admin=is_platform_admin,
         )
     except DuplicatePipelineSubmissionError as exc:
+        await cases.cleanup_stored_keys(storage, case.id, stored)
         return exc.existing
+    except CommitUnconfirmedError:
+        raise
+    except Exception:
+        await cases.cleanup_stored_keys(storage, case.id, stored)
+        raise
     return await pipelines.dispatch_prepared_pipeline(store, dispatcher, new_run, task_input)
 
 
@@ -195,17 +226,29 @@ async def _assert_can_rerun(store: CoreStore, run: PipelineRunResponse, case: Ca
         )
 
 
-def _requested_again(stage: PipelineStage) -> RequestedPipelineStage:
+def _requested_again(stage: PipelineStage, replaced: dict[str, str]) -> RequestedPipelineStage:
     if isinstance(stage, PublishedWorkflowStage):
         # No version: a rule corrected since the first run applies.
         return IdpWorkflowStageRequest(
             workflow_id=stage.workflow_id,
             documents=[
                 WorkflowSourceAssignment(
-                    artifact_id=entry.artifact_id, template_id=entry.template.id
+                    artifact_id=replaced.get(entry.artifact_id, entry.artifact_id),
+                    template_id=entry.template.id,
                 )
                 for entry in stage.documents
             ],
+        )
+    if isinstance(stage, IdpDocumentsStage):
+        return stage.model_copy(
+            update={
+                "documents": [
+                    entry.model_copy(
+                        update={"artifact_id": replaced.get(entry.artifact_id, entry.artifact_id)}
+                    )
+                    for entry in stage.documents
+                ]
+            }
         )
     if isinstance(stage, FourEyesGateStage):
         return stage.model_copy(update={"approval_id": None})

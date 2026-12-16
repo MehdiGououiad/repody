@@ -25,6 +25,7 @@ import type {
 
 import type {
   BodyLaunchPipeline,
+  BodyRerunPipeline,
   ListCasePipelinesParams,
   PipelineRunResponse,
   ProblemDetails,
@@ -480,20 +481,38 @@ export const getRerunPipelineUrl = (pipelineId: string,) => {
 }
 
 /**
- * Run a finished pipeline again on the same documents, with the workflow published now.
+ * Run a finished pipeline again, with the workflow published now.
  *
- * A run is run again once: repeating the call returns the run it started.
+ * It reads the same documents, except those ``replaces`` names: each is read from the file sent
+ * in the same position. A run is run again once: repeating the call returns the run it started.
  * @summary Rerun Pipeline
  */
-export const rerunPipeline = async (pipelineId: string, options?: Parameters<typeof coreFetch>[1]): Promise<PipelineRunResponse> => {
+export const rerunPipeline = async (pipelineId: string,
+    bodyRerunPipeline?: BodyRerunPipeline, options?: Parameters<typeof coreFetch>[1]): Promise<PipelineRunResponse> => {
+    const formData = bodyRerunPipeline === undefined ? undefined : (() => {
+const formData = new FormData();
+if(bodyRerunPipeline?.files !== undefined) {
+ bodyRerunPipeline?.files.forEach(value => formData.append(`files`, value));
+ }
+if(bodyRerunPipeline?.replaces !== undefined) {
+ bodyRerunPipeline?.replaces.forEach(value => formData.append(`replaces`, value));
+ }
+return formData;
+})();
 
-  return coreFetch<PipelineRunResponse>(getRerunPipelineUrl(pipelineId),
-  {
+  const requestInit: { body?: unknown } & NonNullable<Parameters<typeof coreFetch>[1]> = {
     ...options,
     method: 'POST'
 
 
+  };
+  if (formData === undefined) {
+    delete requestInit.body;
+  } else {
+    requestInit.body = formData;
   }
+  return coreFetch<PipelineRunResponse>(getRerunPipelineUrl(pipelineId),
+  requestInit
 );}
 
 
@@ -517,9 +536,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof rerunPipeline>>, RerunPipelineMutationVariables> = (props) => {
-          const {pipelineId} = props ?? {};
+          const {pipelineId,data} = props ?? {};
 
-          return  rerunPipeline(pipelineId,requestOptions)
+          return  rerunPipeline(pipelineId,data,requestOptions)
         }
 
 
@@ -530,14 +549,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type RerunPipelineMutationResult = NonNullable<Awaited<ReturnType<typeof rerunPipeline>>>
-
+    export type RerunPipelineMutationBody = BodyRerunPipeline | undefined
     export type RerunPipelineMutationError = ErrorType<void | ProblemDetails>
-    export type RerunPipelineMutationVariables = {pipelineId: string}
+    export type RerunPipelineMutationVariables = {pipelineId: string;data?: BodyRerunPipeline}
 
     /**
- * Run a finished pipeline again on the same documents, with the workflow published now.
+ * Run a finished pipeline again, with the workflow published now.
  *
- * A run is run again once: repeating the call returns the run it started.
+ * It reads the same documents, except those ``replaces`` names: each is read from the file sent
+ * in the same position. A run is run again once: repeating the call returns the run it started.
  * @summary Rerun Pipeline
  */
 export const useRerunPipeline = <TError = ErrorType<void | ProblemDetails>,
