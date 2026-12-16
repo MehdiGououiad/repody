@@ -83,6 +83,7 @@
     "unavailable": "Repody ne répond pas. Réessayez dans un instant."
   },
   "common": {
+    "doneBySystem": "Repody (automatique)",
     "saveDraft": "Enregistrer le brouillon",
     "cancel": "Annuler",
     "remove": "Supprimer",
