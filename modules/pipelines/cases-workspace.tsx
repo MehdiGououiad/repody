@@ -2,10 +2,18 @@
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
-import { ChevronLeft, ChevronRight, Paperclip, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Paperclip,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { useCan } from "@/components/auth/access-context";
@@ -22,6 +30,7 @@ import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { cn } from "@/lib/utils";
 import { verifyAuditChain } from "@/lib/api/generated/core/audit/audit";
 import {
+  getExportCasesUrl,
   getListCasesQueryKey,
   getListCasesQueryOptions,
 } from "@/lib/api/generated/core/cases/cases";
@@ -136,6 +145,7 @@ function CaseRow({
 
 export function CasesWorkspace() {
   const t = useTranslations("cases");
+  const locale = useLocale();
   const errorMessage = useErrorMessage();
   const searchParams = useSearchParams();
   const hydrated = useHydrated();
@@ -220,6 +230,8 @@ export function CasesWorkspace() {
     show({ filter: "all", query: "" });
   }
 
+  const { status, q } = worklistParams({ filter, query, page });
+  const exportUrl = `/api/core${getExportCasesUrl({ status, q, language: locale })}`;
   const isFiltered = filter !== "all" || query.length > 0;
 
   return (
@@ -314,6 +326,16 @@ export function CasesWorkspace() {
                   commitSearch(next);
                 }}
               />
+              {totalCount > 0 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  render={<a href={exportUrl} download aria-label={t("export")} />}
+                >
+                  <Download className="size-3.5" aria-hidden />
+                  <span className="max-sm:hidden">{t("export")}</span>
+                </Button>
+              ) : null}
             </div>
           </>
         }

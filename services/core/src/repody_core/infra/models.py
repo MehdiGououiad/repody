@@ -3,6 +3,7 @@
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -129,6 +130,8 @@ class Case(Base):
     input_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     status: Mapped[CaseStatus] = mapped_column(default="open")
     # What its documents say (domain/case_contents.py), kept for the list and its search.
+    # JSON, not JSONB: it keeps the order of the fields.
+    extracted: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), deferred=True)
     headline: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list, server_default="[]")
     search_text: Mapped[str] = mapped_column(Text, default="", server_default="", deferred=True)
     created_by: Mapped[str] = mapped_column(default="")

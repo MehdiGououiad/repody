@@ -5,12 +5,14 @@ import asyncio
 import hashlib
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from hatchet_sdk import Context, NonRetryableError
 from httpx import ASGITransport, AsyncClient
+from openpyxl import load_workbook
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +40,7 @@ from repody_core.app.approvals import (
     submit_maker_review,
     verify_stored_audit_chain,
 )
+from repody_core.app.case_export import CaseSelection, write_case_export
 from repody_core.app.pipelines import build_idp_stage_record
 from repody_core.app.ports import CoreStore, PipelineDispatcher
 from repody_core.infra import db
@@ -334,6 +337,7 @@ async def test_idp_redelivery_returns_committed_fields_and_debit(
     core_storage: Any,
     idp_payload: FinalizeIdpStageInput,
     owner_session: AsyncSession,
+    tmp_path: Path,
 ) -> None:
     payload = idp_payload
     account = payload.account_id
@@ -417,6 +421,10 @@ async def test_idp_redelivery_returns_committed_fields_and_debit(
     )
     assert await found("42") == []
     assert await found("57,50") == [("total", "57.5")]
+    selection = CaseSelection(account, q="57,50")
+    assert await write_case_export(core_store, selection, tmp_path / "x.xlsx", language="fr") == 1
+    titles, row = load_workbook(tmp_path / "x.xlsx")["Dossiers"].iter_rows(values_only=True)
+    assert dict(zip(titles, row, strict=True))["total"] == 57.5
     [usage] = await core_store.list_credit_usage(
         account_id=account, include_all=False, limit=25, offset=0
     )

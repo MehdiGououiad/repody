@@ -97,6 +97,8 @@ export * from './effectiveCapabilityMeteringUnit';
 export * from './entitlementState';
 export * from './entitlementStateModulesItem';
 export * from './entitlementStateStatus';
+export * from './exportCasesLanguage';
+export * from './exportCasesParams';
 export * from './fieldOverrideInput';
 export * from './fieldOverrideResponse';
 export * from './fieldRef';

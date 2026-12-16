@@ -21,6 +21,7 @@ class HeadlineValue(BaseModel):
 
 
 class CaseContents(BaseModel):
+    extracted: dict[str, Any]  # each document's fields, in the order of its template
     headline: list[HeadlineValue]
     search_text: str
 
@@ -34,18 +35,25 @@ def read_case_contents(extracted: dict[str, Any]) -> CaseContents:
         for field, value in cast(dict[str, Any], fields).items()
         if _is_filled(value)
     ]
-    return CaseContents(headline=headline[:HEADLINE_VALUES], search_text=_search_text(extracted))
+    return CaseContents(
+        extracted=extracted,
+        headline=headline[:HEADLINE_VALUES],
+        search_text=_search_text(extracted),
+    )
 
 
-def correct_case_contents(headline: list[HeadlineValue], extracted: dict[str, Any]) -> CaseContents:
-    """The same headline fields with the values a person corrected."""
+def correct_case_contents(
+    headline: list[HeadlineValue], before: dict[str, Any] | None, extracted: dict[str, Any]
+) -> CaseContents:
+    """The same fields, in the same order, with the values a person corrected."""
+    extracted = _in_order_of(before, extracted)
     kept: list[HeadlineValue] = []
     for item in headline:
         fields = extracted.get(item.document)
         value = cast(dict[str, Any], fields).get(item.field) if isinstance(fields, dict) else None
         if _is_filled(value):
             kept.append(item.model_copy(update={"value": _shown(value)}))
-    return CaseContents(headline=kept, search_text=_search_text(extracted))
+    return CaseContents(extracted=extracted, headline=kept, search_text=_search_text(extracted))
 
 
 def search_terms(query: str) -> set[str]:
@@ -57,6 +65,26 @@ def search_terms(query: str) -> set[str]:
     if _AMOUNT.fullmatch(compact):
         terms.add(f"{Decimal(compact.replace(',', '.')).normalize():f}")
     return terms
+
+
+def _in_order_of(before: Any, value: Any) -> Any:
+    """``value`` with its fields where ``before`` had them: a review's JSONB loses their order."""
+    if isinstance(value, dict):
+        fields = cast(dict[str, Any], value)
+        known = cast(dict[str, Any], before) if isinstance(before, dict) else {}
+        names = [
+            *(name for name in known if name in fields),
+            *(n for n in fields if n not in known),
+        ]
+        return {name: _in_order_of(known.get(name), fields[name]) for name in names}
+    if isinstance(value, list):
+        items = cast(list[Any], value)
+        others = cast(list[Any], before) if isinstance(before, list) else []
+        return [
+            _in_order_of(others[i] if i < len(others) else None, item)
+            for i, item in enumerate(items)
+        ]
+    return value
 
 
 def _is_filled(value: Any) -> bool:

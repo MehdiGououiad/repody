@@ -29,6 +29,7 @@ from repody_core.schemas.cases import (
     CaseListResponse,
     CaseResponse,
     CaseStatus,
+    CaseValues,
     CreateCaseRequest,
     PipelineStatus,
     RunErrorCode,
@@ -224,6 +225,20 @@ class CoreStore(
         limit: int = 25,
         offset: int = 0,
     ) -> CaseListResponse: ...
+
+    async def case_values(
+        self,
+        *,
+        account: str | None,
+        statuses: Sequence[CaseStatus],
+        q: str | None,
+        after: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[CaseValues]: ...
+
+    async def record_case_export(
+        self, *, account: str | None, actor_sub: str, cases: int
+    ) -> None: ...
 
     async def create_pipeline_run(
         self,

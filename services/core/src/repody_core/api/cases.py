@@ -1,13 +1,19 @@
 """Domain-agnostic cases and artifact download API routes."""
 
+from datetime import UTC, datetime
+from pathlib import Path as FilePath
+from tempfile import TemporaryDirectory
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Path, Query, Response, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import StringConstraints, ValidationError
+from starlette.background import BackgroundTask
 
 from repody_common.contracts import MAX_CASE_FILES
 from repody_core.api.deps import StorageDep, StoreDep, require
 from repody_core.app import cases as app_cases
+from repody_core.app.case_export import CaseSelection, ExportLanguage, write_case_export
 from repody_core.domain.errors import CoreError
 from repody_core.domain.identity import CoreUser
 from repody_core.schemas.cases import (
@@ -19,6 +25,7 @@ from repody_core.schemas.cases import (
 )
 
 router = APIRouter(prefix="/cases", tags=["cases"])
+EXCEL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 STORAGE_UNAVAILABLE = {
     "description": "Document storage is temporarily unavailable.",
     "headers": {
@@ -100,6 +107,39 @@ async def list_cases(
         q=q,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get(
+    "/export",
+    response_class=FileResponse,
+    responses={200: {"content": {EXCEL: {}}, "description": "The workbook."}},
+)
+async def export_cases(
+    store: StoreDep,
+    user: Annotated[CoreUser, require("case:read")],
+    status: Annotated[
+        list[CaseStatus] | None, Query(description="Any of these; all cases without it.")
+    ] = None,
+    q: Annotated[str | None, Query(max_length=256)] = None,
+    language: ExportLanguage = "en",
+) -> FileResponse:
+    """The cases of a list with every value read from their documents, as an Excel workbook."""
+    folder = TemporaryDirectory(prefix="repody-export-")
+    try:
+        path = FilePath(folder.name) / "cases.xlsx"
+        selection = CaseSelection(user.account, tuple(status or ()), (q or "").strip() or None)
+        count = await write_case_export(store, selection, path, language=language)
+        await store.record_case_export(account=user.account, actor_sub=user.subject, cases=count)
+    except BaseException:
+        folder.cleanup()
+        raise
+    return FileResponse(
+        path,
+        media_type=EXCEL,
+        filename=f"repody-{datetime.now(UTC):%Y-%m-%d}.xlsx",
+        headers={"Cache-Control": "no-store"},
+        background=BackgroundTask(folder.cleanup),
     )
 
 

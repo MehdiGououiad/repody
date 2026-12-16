@@ -28,6 +28,7 @@ import type {
   CaseListResponse,
   CaseResponse,
   CreateCaseRequest,
+  ExportCasesParams,
   ListCasesParams,
   ProblemDetails
 } from '../model';
@@ -278,7 +279,135 @@ export const useCreateCase = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getCreateCaseMutationOptions(options), queryClient);
     }
-    export const getGetCaseUrl = (caseId: string,) => {
+    export const getExportCasesUrl = (params?: ExportCasesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/cases/export?${stringifiedParams}` : `/v1/cases/export`
+}
+
+/**
+ * The cases of a list with every value read from their documents, as an Excel workbook.
+ * @summary Export Cases
+ */
+export const exportCases = async (params?: ExportCasesParams, options?: Parameters<typeof coreFetch>[1]): Promise<ProblemDetails> => {
+
+  return coreFetch<ProblemDetails>(getExportCasesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportCasesQueryKey = (params?: ExportCasesParams,) => {
+    return [
+    `/v1/cases/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportCasesQueryOptions = <TData = Awaited<ReturnType<typeof exportCases>>, TError = ErrorType<ProblemDetails>>(params?: ExportCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportCasesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportCases>>> = ({ signal }) => exportCases(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportCases>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ExportCasesQueryResult = NonNullable<Awaited<ReturnType<typeof exportCases>>>
+export type ExportCasesQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * The cases of a list with every value read from their documents, as an Excel workbook.
+ * @summary Export Cases
+ */
+export function useExportCases<TData = Awaited<ReturnType<typeof exportCases>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  ExportCasesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCases>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportCases>>,
+          TError,
+          Awaited<ReturnType<typeof exportCases>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The cases of a list with every value read from their documents, as an Excel workbook.
+ * @summary Export Cases
+ */
+export function useExportCases<TData = Awaited<ReturnType<typeof exportCases>>, TError = ErrorType<ProblemDetails>>(
+ params?: ExportCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCases>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportCases>>,
+          TError,
+          Awaited<ReturnType<typeof exportCases>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The cases of a list with every value read from their documents, as an Excel workbook.
+ * @summary Export Cases
+ */
+export function useExportCases<TData = Awaited<ReturnType<typeof exportCases>>, TError = ErrorType<ProblemDetails>>(
+ params?: ExportCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The cases of a list with every value read from their documents, as an Excel workbook.
+ * @summary Export Cases
+ */
+export function useExportCases<TData = Awaited<ReturnType<typeof exportCases>>, TError = ErrorType<ProblemDetails>>(
+ params?: ExportCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getExportCasesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetCaseUrl = (caseId: string,) => {
 
 
 

@@ -47,11 +47,13 @@ def test_a_search_finds_values_however_they_are_typed() -> None:
 
 def test_a_correction_changes_the_value_and_keeps_the_fields() -> None:
     headline = read_case_contents(EXTRACTED).headline
-    corrected = {"invoice_1": {**EXTRACTED["invoice_1"], "supplier": "BNP", "total": None}}
-    contents = correct_case_contents(headline, corrected)
+    changed = {**EXTRACTED["invoice_1"], "supplier": "BNP", "total": None, "added": 1}
+    corrected = {"invoice_1": dict(sorted(changed.items()))}  # as JSONB gives it back
+    contents = correct_case_contents(headline, EXTRACTED, corrected)
     assert [(item.field, item.value) for item in contents.headline] == [
         ("supplier", "BNP"),
         ("iban", "FR76 3000 4000 0312 3456 7890 143"),
     ]
+    assert [*contents.extracted["invoice_1"]] == [*EXTRACTED["invoice_1"], "added"]
     assert "bnp" in contents.search_text
     assert "societe" not in contents.search_text
