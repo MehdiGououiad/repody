@@ -122,15 +122,15 @@ def asking_pages(doc: DocumentDef, pages: int) -> DocumentDef:
     return doc.model_copy(update={"schema_fields": [*doc.schema_fields, question]})
 
 
-def invoice_count(answer: Any) -> int | None:
-    """How many invoices the pages belong to, when it is more than one."""
+def invoice_numbers(answer: Any) -> list[str]:
+    """The different invoices the pages belong to."""
     rows = answer if isinstance(answer, list) else []
     numbers = {
         "".join(number.split()).casefold()
         for row in rows
         if isinstance(row, dict) and isinstance(number := row.get("invoice_number"), str)
-    } - {""}
-    return len(numbers) if len(numbers) > 1 else None
+    }
+    return sorted(numbers - {""})
 
 
 def _field_notes(fields: list[SchemaField], prefix: str = "") -> Iterator[str]:

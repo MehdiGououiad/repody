@@ -171,7 +171,7 @@ async def test_what_sends_a_report_to_review(why: str) -> None:
     answer = Answer(
         data={"total": 120.5},
         other_kind="payslip" if why == "kind" else None,
-        invoice_count=2 if why == "invoices" else None,
+        invoice_numbers=["a-1", "a-2"] if why == "invoices" else [],
     )
     _leave(storage, answer, Line(printed, 1, "ocr"))
     step = _finish_input(document, pages=25 if why == "pages were left out" else 1)

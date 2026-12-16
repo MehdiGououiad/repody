@@ -275,6 +275,34 @@ async def test_several_invoices_in_a_file_are_noticed(
     assert result.fields == {"total": 250.5}
 
 
+@pytest.mark.parametrize("most_rows", [5, 1], ids=["read in parts", "cut off, then halved"])
+async def test_the_invoices_of_a_long_file_are_counted_across_its_parts(
+    monkeypatch: pytest.MonkeyPatch, most_rows: int
+) -> None:
+    monkeypatch.setattr(get_settings(), "pages_per_call", 2 if most_rows == 5 else 10)
+    seen: list[int] = []
+
+    async def chat(request: dict[str, Any]) -> inference_client.Reply:
+        wanted = json.loads(request["extra_body"]["chat_template_kwargs"]["template"])
+        pages = sum(part["type"] == "image_url" for part in request["messages"][-1]["content"])
+        data: dict[str, Any] = {"bank": "Atlas", "lines": [], nuextract.KIND: "invoice"}
+        if nuextract.PAGES in wanted and pages <= most_rows:
+            seen.append(pages)
+            data[nuextract.PAGES] = [
+                {"page": at, "invoice_number": f"F-{len(seen)}-{at}"} for at in range(pages)
+            ]
+        text = json.dumps({key: data.get(key) for key in wanted})
+        return inference_client.Reply(text, truncated="lines" in wanted and pages > most_rows)
+
+    monkeypatch.setattr(inference_client, "chat", chat)
+    monkeypatch.setattr(ocr, "read", lambda _image, _page: [])
+    doc = STATEMENT.model_copy(update={"expected_kind": "invoice"})
+    result = await pipeline.extract(doc, _pdf_bytes(pages=5))
+    assert sum(seen) == 5  # every page is asked about once, a part of one page too
+    assert result.meta.invoice_count == 5
+    assert result.fields == {"bank": "Atlas", "lines": None}
+
+
 def test_the_invoice_of_each_page_is_asked_only_for_several_pages_of_a_bill() -> None:
     invoice = TOTAL.model_copy(update={"expected_kind": "invoice"})
     statement = TOTAL.model_copy(update={"expected_kind": "bank_statement"})

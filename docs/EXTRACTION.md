@@ -185,8 +185,8 @@ receipts, payslips and bank statements, digital, scanned and photographed), each
 template and once with a wrong one, it flagged the 27 wrong readings and none of the right ones.
 
 **Several invoices in one file.** When a template expects an invoice, a credit note or a receipt and the
-file has several pages, the same request also asks which invoice each page belongs to. With more than one
-number, the report says how many (`meta.invoiceCount`), the run needs review, and no rule can reject the
+file has several pages, the request that reads the tables also asks which invoice each page belongs to; a
+long file is asked in page ranges, and the numbers are put together. With more than one number, the report says how many (`meta.invoiceCount`), the run needs review, and no rule can reject the
 case on its values. Measured on staging on 16 December 2026 on 118 documents: a file of 20 invoices was
 noticed, and no other file was, among them 10 invoices of 2 to 8 pages. The question is about pages, so
 two invoices on the same page are read as one.
