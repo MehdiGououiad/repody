@@ -274,7 +274,7 @@ describe("value checks", () => {
       report: { fields: {}, meta: { invoiceCount } },
     });
     expect(bundledInvoices([read("a", null), read("b", 20), invoice])).toEqual([
-      { id: "b", documentId: "doc-b", count: 20 },
+      { id: "b", documentId: "doc-b" },
     ]);
   });
 

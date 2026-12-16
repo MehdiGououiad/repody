@@ -175,7 +175,8 @@ class ExtractionMeta(CamelModel):
     invoice_count: int | None = Field(
         default=None,
         ge=2,
-        description="How many separate invoices the file holds, when it is more than one.",
+        description="How many different invoice numbers its pages gave, when it is more than "
+        "one. Pages whose number was not read are not counted.",
     )
     error: str | None = Field(
         default=None, description="Why extraction failed or its answer was unusable."
