@@ -36,7 +36,7 @@ def test_the_headline_is_the_first_filled_values_of_the_template() -> None:
     headline = read_case_contents(EXTRACTED).headline
     assert [(item.field, item.value) for item in headline] == [
         ("supplier", "Société Générale"),
-        ("total", "1234.5"),
+        ("total", 1234.5),
         ("iban", "FR76 3000 4000 0312 3456 7890 143"),
     ]
 

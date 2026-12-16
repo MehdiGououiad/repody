@@ -30,8 +30,8 @@ export function Page({
   return (
     <div className="flex min-h-full flex-col">
       <header className="sticky top-0 z-20 shrink-0 border-b border-line bg-panel/90 backdrop-blur-md">
-        <div className="flex min-h-14 items-center gap-3 px-4 py-2 md:px-6">
-          <div className="min-w-0">
+        <div className="flex min-h-14 items-center gap-x-3 gap-y-2 px-4 py-2 max-md:flex-wrap md:px-6">
+          <div className="min-w-0 max-md:flex-1">
             <h1 className="flex min-w-0 items-center gap-1.5 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
               {trail}
               {title}
@@ -42,11 +42,13 @@ export function Page({
           </div>
           {status}
           {actions ? (
-            <div className="ms-auto flex shrink-0 items-center gap-1">{actions}</div>
+            <div className="ms-auto flex shrink-0 items-center gap-1 max-md:-mx-4 max-md:-my-1 max-md:basis-[calc(100%+2rem)] max-md:overflow-x-auto max-md:px-4 max-md:py-1">
+              {actions}
+            </div>
           ) : null}
         </div>
         {toolbar ? (
-          <div className="flex h-11 items-center gap-1.5 border-t border-line px-3 md:px-5">
+          <div className="flex min-h-11 items-center gap-1.5 border-t border-line px-3 max-md:flex-wrap max-md:py-2 md:h-11 md:px-5">
             {toolbar}
           </div>
         ) : null}

@@ -133,7 +133,7 @@ class Case(Base):
     # What its documents say (domain/case_contents.py), kept for the list and its search.
     # JSON, not JSONB: it keeps the order of the fields.
     extracted: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), deferred=True)
-    headline: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list, server_default="[]")
+    headline: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     search_text: Mapped[str] = mapped_column(Text, default="", server_default="", deferred=True)
     document_keys: Mapped[list[str]] = mapped_column(
         ARRAY(Text), default=list, server_default="{}", deferred=True

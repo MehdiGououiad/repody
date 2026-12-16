@@ -38,6 +38,7 @@ import {
   getGetPlatformSummaryQueryKey,
   getGetPlatformSummaryQueryOptions,
 } from "@/lib/api/generated/core/platform/platform";
+import { FieldValue } from "./field-value";
 import { caseStatusToGlyph, shownStatus, statusToneClass } from "./helpers";
 import { NewPipelineDrawer } from "./new-pipeline-drawer";
 import type { AuditChainVerification, CaseSummaryItem } from "./types";
@@ -109,7 +110,7 @@ function CaseRow({
           {item.headline.map(({ document, field, value }, index) => (
             <span key={`${document}.${field}`} title={`${field}: ${value}`}>
               {index ? <span className="text-ink-4"> · </span> : null}
-              {value}
+              <FieldValue value={value} />
             </span>
           ))}
         </span>
@@ -285,6 +286,7 @@ export function CasesWorkspace() {
           <>
             <SegmentedControl
               aria-label={t("filterStatusLabel")}
+              className="max-w-full overflow-x-auto"
               value={filter}
               onValueChange={(next) => {
                 if (next) show({ filter: next as WorklistFilter });
