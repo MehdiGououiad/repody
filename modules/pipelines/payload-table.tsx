@@ -9,12 +9,14 @@ import { StatusGlyph } from "@/components/ui/status-glyph";
 import { cn } from "@/lib/utils";
 import {
   formatFieldValue,
+  groupLines,
   isUnconfirmed,
   splitDocumentPath,
   unconfirmedMessage,
   type FlattenedField,
   type ValueCheck,
 } from "./helpers";
+import { LineTable } from "./line-table";
 import type { ApprovalTask } from "./types";
 
 function CheckMark({ check }: Readonly<{ check: ValueCheck }>) {
@@ -148,7 +150,26 @@ export function PayloadTable({
                   </th>
                 </tr>
               ) : null}
-              {group.map(({ row, name }) => {
+              {(shown === rows ? groupLines(group) : group).map((item) => {
+                if ("lines" in item) {
+                  return (
+                    <tr key={item.lines.name}>
+                      <td colSpan={columns} className="p-0">
+                        <LineTable
+                          lines={item.lines}
+                          checks={checks}
+                          overrideByPath={overrideByPath}
+                          locatedPath={locatedPath}
+                          actionLabel={(field) =>
+                            onOverride ? t("overrideFieldAction") : t("viewerShow", { field })
+                          }
+                          onPick={onOverride ?? onLocate}
+                        />
+                      </td>
+                    </tr>
+                  );
+                }
+                const { row, name } = item;
                 const override = overrideByPath.get(row.path);
                 const check = checks.get(row.path);
                 return (

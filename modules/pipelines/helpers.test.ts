@@ -16,6 +16,8 @@ import {
   formatFieldValue,
   isExtractionStageKind,
   locateValue,
+  groupLines,
+  inDocumentOrder,
   shownStatus,
   mergeIdpReportPayloads,
   newestApproval,
@@ -490,5 +492,64 @@ describe("status mapping and worklist filtering", () => {
       { index: 0, kind: "fraud_pre_check", state: "completed" },
       { index: 1, kind: "published_idp_workflow", state: "active" },
     ]);
+  });
+});
+
+describe("fields as the document lists them", () => {
+  const report = {
+    fields: {
+      supplier: "ACME",
+      lines: [
+        { label: "Paper", amount: 12 },
+        { label: "Ink", vat: 20, amount: 30 },
+      ],
+      total: 42,
+    },
+  };
+  const reports = [{ id: "r1", documentId: "a1", report }];
+  // What the database gives back: the same values in its own order.
+  const saved = {
+    idp_report_ids: ["r1"],
+    extracted_data: {
+      invoice_1: {
+        lines: [
+          { amount: 12, label: "Paper" },
+          { vat: 20, label: "Ink", amount: 30 },
+        ],
+        total: 42,
+        added: "by hand",
+        supplier: "ACME",
+      },
+    },
+  };
+
+  test("puts a saved review back in the order of its documents", () => {
+    const rows = flattenPayload({ extracted_data: saved.extracted_data });
+    const ordered = inDocumentOrder(rows, saved, ["r1"], reports).map(({ path }) =>
+      path.replace("extracted_data.invoice_1.", ""),
+    );
+    expect(ordered).toEqual([
+      "supplier",
+      "lines",
+      "lines.0.label",
+      "lines.0.amount",
+      "lines.1.label",
+      "lines.1.vat",
+      "lines.1.amount",
+      "total",
+      "added",
+    ]);
+  });
+
+  test("shows a list as one table, where it stands among the fields", () => {
+    const named = flattenPayload(report.fields)
+      .filter(({ value }) => !Array.isArray(value))
+      .map((row) => ({ row, name: row.path }));
+    const [first, table, last] = groupLines(named);
+    expect(first).toMatchObject({ name: "supplier" });
+    expect(last).toMatchObject({ name: "total" });
+    if (!table || !("lines" in table)) throw new Error("no table");
+    expect(table.lines.columns).toEqual(["label", "amount", "vat"]);
+    expect(table.lines.items.map(({ cells }) => cells.get("vat")?.value)).toEqual([undefined, 20]);
   });
 });

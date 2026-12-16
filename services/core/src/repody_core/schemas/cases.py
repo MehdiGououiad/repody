@@ -40,6 +40,11 @@ PipelineStatus = Literal[
 ]
 
 
+# Why a run failed, for the apps to explain: its documents cannot be read, a service it needs did
+# not answer, it passed its deadline, or anything else.
+RunErrorCode = Literal["document_refused", "service_unavailable", "timed_out", "failed"]
+
+
 class ArtifactCreate(ApiModel):
     """Metadata for attaching an artifact reference to a case."""
 

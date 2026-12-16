@@ -153,6 +153,7 @@ export * from './literalValue';
 export * from './makerSubmitRequest';
 export * from './permission';
 export * from './pipelineRunResponse';
+export * from './pipelineRunResponseErrorCode';
 export * from './pipelineRunResponseKind';
 export * from './pipelineRunResponseStatus';
 export * from './platformCapabilitiesResponse';

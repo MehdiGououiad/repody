@@ -32,7 +32,7 @@ from repody_core.infra.repos.audit import AuditRepo
 from repody_core.infra.repos.credits import CreditsRepo
 from repody_core.infra.repos.fraud_reads import FRAUD_STAGE_KINDS as _FRAUD_STAGE_KINDS
 from repody_core.schemas.approvals import ApprovalTaskResponse
-from repody_core.schemas.cases import CaseStatus, PipelineStatus
+from repody_core.schemas.cases import CaseStatus, PipelineStatus, RunErrorCode
 from repody_core.schemas.pipelines import (
     FinalizeIdpStageInput,
     FinalizeIdpStageOutput,
@@ -262,7 +262,10 @@ class PipelinesRepo:
         attempts = run.dispatch_attempts
         if attempts >= max_attempts:
             await self._update_pipeline_status(
-                run, "failed", error="The pipeline could not be started."
+                run,
+                "failed",
+                error="The pipeline could not be started.",
+                error_code="service_unavailable",
             )
         await self._session.commit()
         return attempts
@@ -386,6 +389,7 @@ class PipelinesRepo:
         *,
         hatchet_run_id: str | None = None,
         error: str | None = None,
+        error_code: RunErrorCode | None = None,
         latest_approval_id: str | None = None,
     ) -> None:
         run = await self._session.get(
@@ -403,7 +407,11 @@ class PipelinesRepo:
                 raise ConflictError("Another Hatchet run owns this pipeline.")
             _bind_run(run, hatchet_run_id)
         await self._update_pipeline_status(
-            run, status, error=error, latest_approval_id=latest_approval_id
+            run,
+            status,
+            error=error,
+            error_code=error_code,
+            latest_approval_id=latest_approval_id,
         )
         await self._session.commit()
 
@@ -413,12 +421,14 @@ class PipelinesRepo:
         status: PipelineStatus,
         *,
         error: str | None = None,
+        error_code: RunErrorCode | None = None,
         latest_approval_id: str | None = None,
     ) -> None:
         now = datetime.now(UTC)
         run.status = status
         if error is not None:
             run.error = error
+            run.error_code = error_code or "failed"
         if latest_approval_id is not None:
             run.latest_approval_id = latest_approval_id
         if status == "running":

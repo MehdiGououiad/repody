@@ -22,7 +22,7 @@ from repody_common.contracts import ArtifactKind, FraudSeverity, ModuleSource
 from repody_core.infra.db import Base, CreatedAt, UpdatedAt, UtcDateTime
 from repody_core.schemas.access import AccessStatus
 from repody_core.schemas.approvals import ApprovalStatus
-from repody_core.schemas.cases import CaseStatus, PipelineStatus
+from repody_core.schemas.cases import CaseStatus, PipelineStatus, RunErrorCode
 from repody_core.schemas.pipelines import PipelineKind
 
 
@@ -230,6 +230,7 @@ class PipelineRun(Base):
     pending_cancellations: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     hatchet_check_at: Mapped[UtcDateTime | None]
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_code: Mapped[RunErrorCode | None] = mapped_column(String(32), nullable=True)
     latest_approval_id: Mapped[str | None] = mapped_column(nullable=True)
     dispatch_input: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     dispatch_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

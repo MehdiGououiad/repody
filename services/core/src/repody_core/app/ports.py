@@ -31,6 +31,7 @@ from repody_core.schemas.cases import (
     CaseStatus,
     CreateCaseRequest,
     PipelineStatus,
+    RunErrorCode,
 )
 from repody_core.schemas.credits import AccountUsage, CreditGrant, CreditGrantRequest
 from repody_core.schemas.fraud import FraudAnalysisDetail, FraudAnalysisListResponse
@@ -259,6 +260,7 @@ class CoreStore(
         *,
         hatchet_run_id: str | None = None,
         error: str | None = None,
+        error_code: RunErrorCode | None = None,
         latest_approval_id: str | None = None,
     ) -> None: ...
 

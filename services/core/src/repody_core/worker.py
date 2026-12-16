@@ -46,7 +46,12 @@ from repody_core.app.pipelines import (
     execute_pipeline_stages,
 )
 from repody_core.app.ports import EventPublisher, PipelineDispatcher, StageInvoker
-from repody_core.domain.errors import ConflictError, CoreError, NotFoundError
+from repody_core.domain.errors import (
+    ConflictError,
+    CoreError,
+    DocumentsRefusedError,
+    NotFoundError,
+)
 from repody_core.infra import db
 from repody_core.infra.models import DeletedCase
 from repody_core.infra.queue import (
@@ -60,7 +65,7 @@ from repody_core.infra.queue import (
 from repody_core.infra.repos.pipelines import RunCheck
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.infra.storage import get_case_storage
-from repody_core.schemas.cases import PipelineStatus
+from repody_core.schemas.cases import PipelineStatus, RunErrorCode
 from repody_core.schemas.pipelines import (
     ExtractionCreditStart,
     FinalizeIdpStageInput,
@@ -114,6 +119,17 @@ def client_error(exc: BaseException) -> str:
         return "Pipeline stage failed."
     first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
     return first_line[:500] or "Pipeline stage failed."
+
+
+def failure_code(exc: BaseException) -> RunErrorCode:
+    if isinstance(exc, PipelineDeadlineExceededError):
+        return "timed_out"
+    if isinstance(exc, StorageUnavailableError) or any(
+        error.exc_type == StorageUnavailableError.__name__ for error in task_errors(exc)
+    ):
+        return "service_unavailable"
+    refused = isinstance(exc, DocumentsRefusedError) or refusal_reason(exc) is not None
+    return "document_refused" if refused else "failed"
 
 
 @contextmanager
@@ -277,6 +293,7 @@ async def record_pipeline_status(
                     input.status,
                     hatchet_run_id=input.hatchet_run_id,
                     error=input.error,
+                    error_code=input.error_code,
                     latest_approval_id=input.latest_approval_id,
                 )
             except ConflictError as exc:
@@ -677,6 +694,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
             status: PipelineStatus,
             *,
             error: str | None = None,
+            error_code: RunErrorCode | None = None,
             latest_approval_id: str | None = None,
         ) -> bool:
             nonlocal status_step
@@ -688,6 +706,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
                     status=status,
                     hatchet_run_id=ctx.workflow_run_id,
                     error=error,
+                    error_code=error_code,
                     latest_approval_id=latest_approval_id,
                 ),
                 child_key=f"status:{pipeline_id}:{status_step}",
@@ -774,7 +793,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
                 permanent = _is_permanent_error(exc)
                 report = log.error if permanent and not _is_expected_failure(exc) else log.warning
                 report("pipeline_failed", pipeline_id=pipeline_id, exc_info=exc)
-                await set_status("failed", error=client_error(exc))
+                await set_status("failed", error=client_error(exc), error_code=failure_code(exc))
                 if permanent:
                     raise NonRetryableError(str(exc)) from exc
                 raise
@@ -782,6 +801,7 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
                 return result
             status: PipelineStatus
             error_msg: str | None = None
+            error_code: RunErrorCode | None = None
             if result["status"] == "completed":
                 status = "done"
             elif result["status"] == "rejected":
@@ -789,7 +809,8 @@ def build_workflows(client: Hatchet) -> list[Workflow[Any] | Standalone[Any, Any
             else:
                 status = "failed"
                 error_msg = f"Pipeline ended with status: {result['status']}."
-            await set_status(status, error=error_msg)
+                error_code = "timed_out" if result["status"] == "timed_out" else "failed"
+            await set_status(status, error=error_msg, error_code=error_code)
             return result
 
     @pipeline.on_failure_task(retries=2, execution_timeout=_DB_HELPER_TIMEOUT)
