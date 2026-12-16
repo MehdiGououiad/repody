@@ -511,6 +511,24 @@
         "documentHint": "Le type de document que vous allez déposer, comme Facture ou Bulletin de paie.",
         "create": "Créer le workflow"
       },
+      "changes": {
+        "title": "Modifications depuis la version {version}",
+        "none": "Le brouillon est identique à la version {version}.",
+        "unnamed": "sans nom",
+        "workflowRenamed": "Workflow renommé : {item}",
+        "documentAdded": "Document ajouté : {item}",
+        "documentRemoved": "Document supprimé : {item}",
+        "documentRenamed": "Document renommé : {before} → {item}",
+        "documentChanged": "Réglages du document modifiés : {item}",
+        "fieldAdded": "Champ ajouté : {item} ({document})",
+        "fieldRemoved": "Champ supprimé : {item} ({document})",
+        "fieldRenamed": "Champ renommé : {before} → {item} ({document})",
+        "fieldChanged": "Champ modifié : {item} ({document})",
+        "ruleAdded": "Règle ajoutée : {item}",
+        "ruleRemoved": "Règle supprimée : {item}",
+        "ruleRenamed": "Règle renommée : {before} → {item}",
+        "ruleChanged": "Règle modifiée : {item}"
+      },
       "versions": {
         "title": "Versions publiées",
         "hint": "Les nouveaux dossiers utilisent la dernière.",

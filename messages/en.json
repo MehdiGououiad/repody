@@ -511,6 +511,24 @@
         "documentHint": "The kind of document you will upload, like Invoice or Payslip.",
         "create": "Create workflow"
       },
+      "changes": {
+        "title": "Changes since version {version}",
+        "none": "The draft is the same as version {version}.",
+        "unnamed": "unnamed",
+        "workflowRenamed": "Workflow renamed: {item}",
+        "documentAdded": "Document added: {item}",
+        "documentRemoved": "Document removed: {item}",
+        "documentRenamed": "Document renamed: {before} → {item}",
+        "documentChanged": "Document settings changed: {item}",
+        "fieldAdded": "Field added: {item} ({document})",
+        "fieldRemoved": "Field removed: {item} ({document})",
+        "fieldRenamed": "Field renamed: {before} → {item} ({document})",
+        "fieldChanged": "Field changed: {item} ({document})",
+        "ruleAdded": "Rule added: {item}",
+        "ruleRemoved": "Rule removed: {item}",
+        "ruleRenamed": "Rule renamed: {before} → {item}",
+        "ruleChanged": "Rule changed: {item}"
+      },
       "versions": {
         "title": "Published versions",
         "hint": "New cases use the latest one.",
