@@ -74,7 +74,11 @@ export const fr = {
       { value: "1", label: "passage de l'image du document aux champs typés" },
       { value: "24", label: "types de champs, des dates aux IBAN et aux tableaux" },
       { value: "30", label: "pages par exécution par défaut (configurable jusqu'à 99)" },
-      { value: "0", label: "octet de vos documents hors de votre réseau" },
+      {
+        value: "0",
+        label:
+          "octet de vos documents hors de votre réseau, avec Repody et le modèle installés chez vous",
+      },
     ],
     video: {
       title: "Repody en deux minutes",
@@ -166,11 +170,11 @@ export const fr = {
     },
     security: {
       title: "Sécurité et souveraineté, par conception",
-      lead: "Repody est conçu pour des environnements régulés : vos documents ne quittent pas votre infrastructure et chaque accès passe par votre fournisseur d'identité.",
+      lead: "Repody est conçu pour des environnements régulés : quand il est installé chez vous avec votre GPU, vos documents ne quittent pas votre infrastructure, et chaque accès passe par votre fournisseur d'identité.",
       items: [
         {
           title: "Vos données restent chez vous",
-          body: "Base de données, stockage et modèle tournent dans votre réseau : aucun document n'en sort.",
+          body: "Installés chez vous, la base de données, le stockage et le modèle tournent dans votre réseau : aucun document n'en sort. Avec un GPU managé, les pages lui sont envoyées le temps de la lecture.",
         },
         {
           title: "Votre SSO, vos rôles",

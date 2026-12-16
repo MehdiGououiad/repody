@@ -76,7 +76,11 @@ export const en: Dict = {
       { value: "1", label: "pass from the document image to typed fields" },
       { value: "24", label: "field types, from dates to IBANs and tables" },
       { value: "30", label: "pages per run by default (configurable up to 99)" },
-      { value: "0", label: "bytes of your documents leaving your network" },
+      {
+        value: "0",
+        label:
+          "bytes of your documents leaving your network, with Repody and the model installed on it",
+      },
     ],
     video: {
       title: "Repody in two minutes",
@@ -168,11 +172,11 @@ export const en: Dict = {
     },
     security: {
       title: "Secure and sovereign by design",
-      lead: "Repody is built for regulated environments: your documents never leave your infrastructure, and every access goes through your identity provider.",
+      lead: "Repody is built for regulated environments: when it is installed on your side with your GPU, your documents never leave your infrastructure, and every access goes through your identity provider.",
       items: [
         {
           title: "Your data stays with you",
-          body: "Database, storage and model run inside your network, so no document leaves it.",
+          body: "Installed on your side, the database, storage and model run inside your network, so no document leaves it. With a managed GPU, pages are sent to it while they are read.",
         },
         {
           title: "Your SSO, your roles",
