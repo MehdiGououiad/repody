@@ -852,7 +852,7 @@ export function CaseInspector({
   }
 
   const dossierPane = (
-    <section className="flex h-full flex-col gap-4 overflow-y-auto bg-canvas/35 p-5">
+    <section className="relative flex h-full flex-col gap-4 overflow-y-auto bg-canvas/35 p-5">
       {pipelineRun ? (
         <RuleResults
           caseId={caseRecord.id}
@@ -1057,6 +1057,7 @@ export function CaseInspector({
       title={caseDisplayTitle}
       description={<span className="font-mono">{initialCase.id}</span>}
       bleed
+      className="relative"
       status={
         <span
           className={cn(
@@ -1128,7 +1129,7 @@ export function CaseInspector({
       }
     >
       {isDesktop ? (
-        <div className="h-[calc(100dvh-3.5rem)]">
+        <div className="absolute inset-0">
           <ResizableGroup orientation="horizontal" autoSaveId={panes.id}>
             <ResizablePanel id="case-dossier" defaultSize={48} minSize={30}>
               {panes.first}
