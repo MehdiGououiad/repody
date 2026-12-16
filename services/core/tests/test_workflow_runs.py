@@ -406,7 +406,7 @@ async def test_a_finished_run_is_run_again_once_with_the_workflow_published_now(
         assert refused.status_code == 409, refused.text
 
 
-async def test_a_wrong_document_is_replaced_and_the_case_is_read_again(
+async def test_documents_are_replaced_and_added_and_the_case_is_read_again(
     core_store: CoreStore,
     core_gateway: Any,
     core_storage: Any,
@@ -462,9 +462,27 @@ async def test_a_wrong_document_is_replaced_and_the_case_is_read_again(
             url = f"/v1/cases/{case['id']}/artifacts/{document}"
             assert (await client.get(url)).content == content
 
-        # The replaced document cannot come back in a later run.
+        extra = [("files", ("c.pdf", b"%PDF-extra", "application/pdf"))]
         await core_store.set_pipeline_status(second["id"], "failed", error="unreadable")
+        rerun = f"/v1/pipelines/{second['id']}/rerun"
+        for adds, files in [(["receipt"], []), (["other"], extra), (["receipt"] * 2, extra)]:
+            refused = await client.post(rerun, data={"adds": adds}, files=files)
+            assert refused.status_code == 422, refused.text
+        replies = await asyncio.gather(
+            *(client.post(rerun, data={"adds": ["receipt"]}, files=extra) for _ in range(2))
+        )
+        assert [reply.status_code for reply in replies] == [202, 202], replies[0].text
+        third = replies[0].json()
+        assert third["id"] == replies[1].json()["id"]
+        *before, added = [d["artifact_id"] for d in third["stages"][0]["documents"]]
+        assert before == [replacement, kept]
+        case = (await client.get(f"/v1/cases/{first['case_id']}")).json()
+        assert [a["id"] for a in case["artifacts"] if not a["superseded_by"]] == [*before, added]
+        assert len(core_storage.objects) == stored + 2
+
+        # The replaced document cannot come back in a later run.
+        await core_store.set_pipeline_status(third["id"], "failed", error="unreadable")
         again = await client.post(
-            f"/v1/pipelines/{second['id']}/rerun", data={"replaces": [wrong]}, files=right
+            f"/v1/pipelines/{third['id']}/rerun", data={"replaces": [wrong]}, files=right
         )
         assert again.status_code == 422

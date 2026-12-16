@@ -233,10 +233,18 @@ class CasesRepo:
         await self._session.delete(row)
         await self._session.commit()
 
-    async def replace_artifacts(
-        self, case_id: str, *, actor_sub: str, replacements: dict[str, ArtifactCreate]
-    ) -> dict[str, str]:
-        """Add a document in the place of each one named. The caller commits."""
+    async def change_documents(
+        self,
+        case_id: str,
+        *,
+        actor_sub: str,
+        replacements: dict[str, ArtifactCreate],
+        added: list[ArtifactCreate],
+    ) -> tuple[dict[str, str], list[str]]:
+        """Put a document in the place of each one named, and ``added`` after them all.
+
+        Returns the new id of each one replaced and of each one added. The caller commits.
+        """
         # The case before the audit trail: the order every status write locks them in.
         case = await self._session.scalar(select(Case).where(Case.id == case_id).with_for_update())
         if case is None:
@@ -249,38 +257,52 @@ class CasesRepo:
         ):
             if artifact.superseded_by is not None:
                 raise ConflictError("This document was already replaced.", code="newer_run")
-            item = replacements[artifact.id]
-            replaced[artifact.id] = artifact.superseded_by = replacement = new_id("art")
-            self._session.add(
-                Artifact(
-                    id=replacement,
-                    case_id=case_id,
-                    module=item.module,
-                    kind=item.kind,
-                    storage_key=item.storage_key,
-                    bucket=item.bucket,
-                    sha256=item.sha256,
-                    mime_type=item.mime_type,
-                    byte_size=item.byte_size,
-                    position=artifact.position,
-                    page_count=item.page_count,
-                    created_at=datetime.now(UTC),
-                )
+            replaced[artifact.id] = artifact.superseded_by = self._add_document(
+                case_id, replacements[artifact.id], position=artifact.position
             )
+        last = await self._session.scalar(
+            select(func.max(Artifact.position)).where(Artifact.case_id == case_id)
+        )
+        new = [
+            self._add_document(case_id, item, position=position)
+            for position, item in enumerate(added, start=0 if last is None else last + 1)
+        ]
         await self._session.flush()
         self._session.expire(case, ["artifacts"])
-        await self._audit.append(
-            actor_sub=actor_sub,
-            account_id=case.account_id,
-            module="core",
-            action="case.documents_replaced",
-            resource_id=case_id,
-            detail={
-                "document_sha256": [item.sha256 for item in replacements.values()],
-                "replaced": sorted(replaced),
-            },
+        for action, items, detail in (
+            ("case.documents_replaced", [*replacements.values()], {"replaced": sorted(replaced)}),
+            ("case.documents_added", added, {"added": new}),
+        ):
+            if items:
+                await self._audit.append(
+                    actor_sub=actor_sub,
+                    account_id=case.account_id,
+                    module="core",
+                    action=action,
+                    resource_id=case_id,
+                    detail={"document_sha256": [item.sha256 for item in items], **detail},
+                )
+        return replaced, new
+
+    def _add_document(self, case_id: str, item: ArtifactCreate, *, position: int) -> str:
+        document_id = new_id("art")
+        self._session.add(
+            Artifact(
+                id=document_id,
+                case_id=case_id,
+                module=item.module,
+                kind=item.kind,
+                storage_key=item.storage_key,
+                bucket=item.bucket,
+                sha256=item.sha256,
+                mime_type=item.mime_type,
+                byte_size=item.byte_size,
+                position=position,
+                page_count=item.page_count,
+                created_at=datetime.now(UTC),
+            )
         )
-        return replaced
+        return document_id
 
     async def get_artifact(
         self,

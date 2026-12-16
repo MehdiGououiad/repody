@@ -318,6 +318,8 @@ export function DocumentViewer({
   names,
   target,
   renderAction,
+  addAction,
+  onOpen,
 }: Readonly<{
   caseId: string;
   documents: readonly SourceDocument[];
@@ -326,6 +328,9 @@ export function DocumentViewer({
   target: ViewerTarget | null;
   /** What can be done with the document shown, in its toolbar. */
   renderAction?: (document: SourceDocument) => React.ReactNode;
+  /** Adds a document to the case, beside the list of them. */
+  addAction?: React.ReactNode;
+  onOpen?: (documentId: string) => void;
 }>) {
   const t = useTranslations("cases");
   // The document the reviewer opened, until they pick a value of another one.
@@ -336,7 +341,7 @@ export function DocumentViewer({
 
   return (
     <section aria-label={t("viewerTitle")} className="flex h-full min-h-0 flex-col">
-      {documents.length > 1 ? (
+      {documents.length > 1 || addAction ? (
         <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-panel px-3 py-1.5">
           {documents.map(({ id }, index) => (
             <Button
@@ -345,11 +350,15 @@ export function DocumentViewer({
               variant={id === document.id ? "secondary" : "ghost"}
               size="xs"
               aria-pressed={id === document.id}
-              onClick={() => setOpened({ pick: target?.pick, id })}
+              onClick={() => {
+                setOpened({ pick: target?.pick, id });
+                onOpen?.(id);
+              }}
             >
               {names.get(id) ?? t("viewerDocument", { number: index + 1 })}
             </Button>
           ))}
+          {addAction}
         </div>
       ) : null}
       <DocumentPages

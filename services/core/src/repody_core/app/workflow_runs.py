@@ -153,27 +153,34 @@ async def rerun_pipeline(
     is_platform_admin: bool,
     uploads: tuple[cases.SourceUpload, ...] = (),
     replaces: list[str],
+    adds: list[str],
 ) -> PipelineRunResponse:
     """Start a finished run's stages again on its case, once however often it is asked.
 
-    Each upload takes the place of the document ``replaces`` names in the same position.
+    The first uploads take the place of the documents ``replaces`` names. The others are new
+    documents, each read with the template ``adds`` names.
     """
     run = await pipelines.get_pipeline(store, pipeline_id=pipeline_id, account_id=account_id)
     case = await cases.get_case(store, case_id=run.case_id, account_id=account_id)
     submission = submission_identity(
-        scoped_key("rerun", case.account_id, "", run.id), uploads, replaces=replaces
+        scoped_key("rerun", case.account_id, "", run.id), uploads, replaces=replaces, adds=adds
     )
     existing = await find_pipeline_submission(
         store, kind="pipeline", account=case.account_id, submission=submission
     )
     if existing is not None:
         return existing
+    if len(uploads) != len(replaces) + len(adds):
+        raise CoreError(422, "Say for each file which document it replaces, or its template.")
+    if not _template_ids(run.stages).issuperset(adds):
+        raise CoreError(422, "Choose a template this run reads documents with.")
     replaced: dict[str, str] = {}
+    added: list[str] = []
     stored: list[str] = []
     try:
         await _assert_can_rerun(store, run, case)
-        if uploads or replaces:
-            replaced, stored = await cases.replace_documents(
+        if uploads:
+            replaced, added, stored = await cases.change_documents(
                 store, storage, case=case, actor_sub=actor_sub, replaces=replaces, uploads=uploads
             )
     except ConflictError:
@@ -192,7 +199,10 @@ async def rerun_pipeline(
             actor_sub=actor_sub,
             account_id=account_id,
             request=StartPipelineRequest(
-                stages=[_requested_again(s, replaced) for s in run.stages]
+                stages=[
+                    _requested_again(s, replaced, [*zip(added, adds, strict=True)])
+                    for s in run.stages
+                ]
             ),
             submission=submission,
             is_platform_admin=is_platform_admin,
@@ -226,27 +236,39 @@ async def _assert_can_rerun(store: CoreStore, run: PipelineRunResponse, case: Ca
         )
 
 
-def _requested_again(stage: PipelineStage, replaced: dict[str, str]) -> RequestedPipelineStage:
-    if isinstance(stage, PublishedWorkflowStage):
-        # No version: a rule corrected since the first run applies.
-        return IdpWorkflowStageRequest(
-            workflow_id=stage.workflow_id,
-            documents=[
-                WorkflowSourceAssignment(
-                    artifact_id=replaced.get(entry.artifact_id, entry.artifact_id),
-                    template_id=entry.template.id,
-                )
-                for entry in stage.documents
-            ],
-        )
-    if isinstance(stage, IdpDocumentsStage):
+def _template_ids(stages: list[PipelineStage]) -> set[str]:
+    return {
+        entry.template.id
+        for stage in stages
+        if isinstance(stage, (PublishedWorkflowStage, IdpDocumentsStage))
+        for entry in stage.documents
+    }
+
+
+def _requested_again(
+    stage: PipelineStage, replaced: dict[str, str], added: list[tuple[str, str]]
+) -> RequestedPipelineStage:
+    """``added``: each new document and its template, for every stage that reads with it."""
+    if isinstance(stage, (PublishedWorkflowStage, IdpDocumentsStage)):
+        templates = {entry.template.id: entry.template for entry in stage.documents}
+        documents = [
+            (replaced.get(entry.artifact_id, entry.artifact_id), entry.template)
+            for entry in stage.documents
+        ] + [(document, templates[kind]) for document, kind in added if kind in templates]
+        if isinstance(stage, PublishedWorkflowStage):
+            # No version: a rule corrected since the first run applies.
+            return IdpWorkflowStageRequest(
+                workflow_id=stage.workflow_id,
+                documents=[
+                    WorkflowSourceAssignment(artifact_id=document, template_id=template.id)
+                    for document, template in documents
+                ],
+            )
         return stage.model_copy(
             update={
                 "documents": [
-                    entry.model_copy(
-                        update={"artifact_id": replaced.get(entry.artifact_id, entry.artifact_id)}
-                    )
-                    for entry in stage.documents
+                    IdpDocumentAssignment(artifact_id=document, template=template)
+                    for document, template in documents
                 ]
             }
         )

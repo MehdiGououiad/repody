@@ -209,9 +209,14 @@ class CoreStore(
         record_audit: bool = True,
     ) -> CaseResponse: ...
 
-    async def replace_artifacts(
-        self, case_id: str, *, actor_sub: str, replacements: dict[str, ArtifactCreate]
-    ) -> dict[str, str]: ...
+    async def change_documents(
+        self,
+        case_id: str,
+        *,
+        actor_sub: str,
+        replacements: dict[str, ArtifactCreate],
+        added: list[ArtifactCreate],
+    ) -> tuple[dict[str, str], list[str]]: ...
 
     async def get_artifact(
         self,

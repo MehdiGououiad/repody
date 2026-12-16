@@ -12,6 +12,7 @@ import {
   isUnconfirmed,
   splitDocumentPath,
   unconfirmedMessage,
+  valuesAnchor,
   type FlattenedField,
   type ValueCheck,
 } from "./helpers";
@@ -137,6 +138,7 @@ export function PayloadTable({
           {groupByDocument(shown).map(({ document, rows: group }) => (
             <tbody
               key={document ?? ""}
+              id={document ? valuesAnchor(document) : undefined}
               className="divide-y divide-line border-b border-line last:border-b-0"
             >
               {document ? (

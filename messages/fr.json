@@ -1108,6 +1108,12 @@
     "cancelRun": "Annuler l’exécution",
     "runAgain": "Relancer",
     "runAgainStarted": "Nouvelle exécution lancée sur les mêmes documents.",
+    "addDocument": "Ajouter un document",
+    "addDocumentTitle": "Ajouter un document ?",
+    "addDocumentHint": "Tout le dossier est relu avec « {file} » en plus, et cette lecture est décomptée de vos crédits.",
+    "addDocumentKind": "De quel document s’agit-il ?",
+    "addDocumentConfirm": "Ajouter et relire",
+    "addDocumentStarted": "Document ajouté. Le dossier est en cours de relecture.",
     "replaceDocument": "Remplacer",
     "replaceDocumentNamed": "Remplacer {name}",
     "replaceTitle": "Remplacer {name} ?",
@@ -1174,6 +1180,7 @@
       "case": {
         "created": "Dossier créé",
         "deleted": "Dossier supprimé",
+        "documents_added": "Document ajouté",
         "documents_replaced": "Document remplacé",
         "files_deleted": "Fichiers supprimés",
         "exported": "Liste exportée"

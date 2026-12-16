@@ -70,6 +70,8 @@ import {
   artifactName,
   canRunAgain,
   readsDocument,
+  readTemplates,
+  valuesAnchor,
   caseStatusToGlyph,
   checksByPath,
   derivePipelineStages,
@@ -92,6 +94,7 @@ import {
   splitDocumentPath,
   statusToneClass,
 } from "./helpers";
+import { AddDocument } from "./add-document";
 import { PayloadTable } from "./payload-table";
 import { ReplaceDocument } from "./replace-document";
 import { RuleResults } from "./rule-results";
@@ -550,6 +553,7 @@ export function CaseInspector({
   const canRerun = Boolean(
     canCancelPipeline && pipelineRun && canRunAgain(pipelineRun, caseRecord, approval),
   );
+  const templates = pipelineRun ? readTemplates(pipelineRun) : [];
   // Beside a document there is room for one pane: the values when some were extracted to compare,
   // else the review there is to do.
   const hasReview = Boolean(approval || waitingForPipeline || failedPipeline);
@@ -622,14 +626,13 @@ export function CaseInspector({
     }
   }
 
-  async function handleRunAgain(replacement?: { id: string; file: File }) {
+  async function handleRunAgain(
+    change?: { files: File[] } & ({ replaces: string[] } | { adds: string[] }),
+  ) {
     if (!pipelineRun) return;
     setRerunning(true);
     try {
-      const next = await rerunPipeline(
-        pipelineRun.id,
-        replacement && { files: [replacement.file], replaces: [replacement.id] },
-      );
+      const next = await rerunPipeline(pipelineRun.id, change);
       setPickedTab(null);
       setPickedValue(null);
       void queryClient.invalidateQueries({ queryKey: getGetCaseQueryKey(initialCase.id) });
@@ -638,7 +641,8 @@ export function CaseInspector({
       router.replace(
         `/cases/${encodeURIComponent(next.case_id)}?${new URLSearchParams({ pipelineId: next.id, ...(list && { list }) })}`,
       );
-      toast.success(t(replacement ? "replaceStarted" : "runAgainStarted"));
+      const started = change && "adds" in change ? "addDocumentStarted" : "replaceStarted";
+      toast.success(t(change ? started : "runAgainStarted"));
     } catch (err) {
       toast.error(errorMessage(err, t("actionFailed")));
     } finally {
@@ -652,9 +656,15 @@ export function CaseInspector({
       <ReplaceDocument
         name={names.get(art.id) ?? t("viewerDocument", { number: documents.indexOf(art) + 1 })}
         disabled={rerunning}
-        onReplace={(file) => handleRunAgain({ id: art.id, file })}
+        onReplace={(file) => handleRunAgain({ files: [file], replaces: [art.id] })}
       />
     );
+  }
+
+  function handleOpenDocument(id: string) {
+    const name = names.get(id);
+    // Below the document, its values would scroll it out of view.
+    if (name && isDesktop) document.getElementById(valuesAnchor(name))?.scrollIntoView();
   }
 
   async function handleDelete() {
@@ -991,6 +1001,18 @@ export function CaseInspector({
               names={names}
               target={target}
               renderAction={renderReplace}
+              addAction={
+                canRerun && templates.length > 0 ? (
+                  <AddDocument
+                    templates={templates}
+                    disabled={rerunning}
+                    onAdd={(file, templateId) =>
+                      handleRunAgain({ files: [file], adds: [templateId] })
+                    }
+                  />
+                ) : null
+              }
+              onOpen={handleOpenDocument}
             />
           ),
           second: dossierPane,
