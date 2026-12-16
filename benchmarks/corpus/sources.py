@@ -128,4 +128,64 @@ SOURCES: tuple[Source, ...] = (
         licence_url="https://zenodo.org/records/17063366",
         use="IDP and Fraud: fictional ID cards, genuine and manipulated",
     ),
+    Source(
+        name="french-conditions",
+        origin=HuggingFace(
+            "Sowmipriya/french-invoices-synthetic",
+            "3220e656f7267b210ee1f8221ecc4bef22263b6e",
+            ("test.jsonl",),
+        ),
+        licence="CC-BY-4.0",
+        licence_url="https://huggingface.co/datasets/Sowmipriya/french-invoices-synthetic",
+        use="IDP: French invoices, credit notes and receipts: clean, scanned, photographed, faxed",
+    ),
+    Source(
+        name="invoice-difficulty",
+        origin=HuggingFace(
+            "drew-ipp/invoice-extraction-benchmark",
+            "446bab08662790cb39457792243bff5704373b95",
+            (
+                "DATA_LICENSE",
+                "corpus/v1/manifest.json",
+            ),
+        ),
+        licence="CC-BY-4.0",
+        licence_url="https://huggingface.co/datasets/drew-ipp/invoice-extraction-benchmark/blob/main/DATA_LICENSE",
+        use="IDP: easy to hard invoices, some handwritten or several to a file (made by a vendor)",
+    ),
+    Source(
+        name="invoice-photos",
+        origin=HuggingFace(
+            "Francisco-Cruz/InvoicesReceiptsPT",
+            "a3f7a8ad4b8cfd37495293153f14e22d072327ea",
+            (),
+        ),
+        licence="Apache-2.0",
+        licence_url="https://huggingface.co/datasets/Francisco-Cruz/InvoicesReceiptsPT",
+        use="IDP: real photos of Portuguese invoices and receipts",
+        third_party_documents=True,
+    ),
+    Source(
+        name="arabic-receipts",
+        origin=HuggingFace(
+            "abdoelsayed/CORU",
+            "b032b74f26346da8c4c090d37079b51adbadcb6d",
+            (),
+        ),
+        licence="CC-BY-4.0",
+        licence_url="https://huggingface.co/datasets/abdoelsayed/CORU",
+        use="IDP: real Arabic and English receipts",
+        third_party_documents=True,
+    ),
+    Source(
+        name="invoice-injection",
+        origin=HuggingFace(
+            "Divya52/indian-gst-invoices",
+            "fece40b9a96ac3949934fc05c714853a5283d730",
+            ("injection/metadata.jsonl",),
+        ),
+        licence="CC-BY-4.0",
+        licence_url="https://huggingface.co/datasets/Divya52/indian-gst-invoices",
+        use="IDP: invoices that print an order to the model that reads them",
+    ),
 )
