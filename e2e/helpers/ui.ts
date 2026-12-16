@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { type APIRequestContext, expect, type Locator, type Page } from "@playwright/test";
 import { API, apiAuthHeaders } from "./api";
 
 /**
@@ -104,4 +104,14 @@ export async function loseNextResponse(page: Page, pathname: string, count = 1) 
     },
     { target: pathname, count },
   );
+}
+
+/** Show the steps and the case details, folded in the launch drawer. */
+export async function openLaunchOptions(drawer: Locator) {
+  const options = drawer.getByRole("button", { name: "Steps and case details" });
+  // A click or a text before the page is interactive is lost: open the options, then fill the form.
+  await expect(async () => {
+    if ((await options.getAttribute("aria-expanded")) !== "true") await options.click();
+    await expect(options).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+  }).toPass();
 }

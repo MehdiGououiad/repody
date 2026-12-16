@@ -883,7 +883,10 @@
     "chainVerifiedBadge": "{count} events verified",
     "chainBrokenBadge": "Audit chain broken",
     "newPipeline": "New pipeline",
-    "drawerDescription": "Add documents or case details, then choose which steps to run.",
+    "drawerDescription": "Add the documents and choose the workflow that reads them.",
+    "launchOptions": "Steps and case details",
+    "documentsDropHint": "Drop the documents here",
+    "documentsFormatsHint": "PDF, PNG, JPEG or WebP, 25 MB in total",
     "externalRefLabel": "External reference",
     "externalRefHint": "Optional client, dossier, or transaction reference (e.g. CASE-2026-001).",
     "sourceDocuments": "Source documents",
@@ -919,7 +922,6 @@
     "payloadJsonObjectError": "Case details must be a JSON object.",
     "stagesLegend": "Pipeline stages",
     "pipelineFlowLabel": "Ordered pipeline stages",
-    "activeStagesCount": "{count, plural, =0 {0 active} one {1 active} other {# active}}",
     "noStagesSelected": "With no steps selected, this creates a case with the details you entered.",
     "moduleUnlicensed": "Not licensed",
     "stageFraudPre": "Fraud Inspection",
@@ -1072,7 +1074,7 @@
     "confirmDecisionDescription": "Case {ref} · {overrides, plural, =0 {no overrides} one {1 override} other {# overrides}} · SHA-256 {hash}…",
     "actionFailed": "Action failed.",
     "decisionToast": {
-      "approved": "Case approved and locked in audit trail.",
+      "approved": "Approval recorded in the audit trail.",
       "returned_to_maker": "Case returned to Maker for revision.",
       "rejected": "Case rejected and recorded in audit trail."
     },

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { loseNextResponse } from "../helpers/ui";
+import { loseNextResponse, openLaunchOptions } from "../helpers/ui";
 import { MANAGER_STORAGE_PATH, WEB_URL } from "../helpers/env";
 
 const base = process.env.E2E_COMPOSE_WEB_URL ?? WEB_URL;
@@ -16,6 +16,7 @@ test("recovers a committed review launch after a lost response and reload", asyn
   const url = `${base}/cases?new=1`;
   async function prepareReview() {
     await page.goto(url);
+    await openLaunchOptions(drawer);
     await reference.fill(name);
     for (const stage of ["Fraud Inspection", "IDP Extract"]) {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
@@ -70,6 +71,7 @@ test("refreshes case status and checkpoint after a temporary pipeline outage and
   const name = `Reconnect case ${crypto.randomUUID()}`;
   const drawer = page.getByRole("dialog", { name: "New pipeline" });
   await page.goto(`${base}/cases?new=1`);
+  await openLaunchOptions(drawer);
   await drawer.getByLabel("External reference").fill(name);
   for (const stage of ["Fraud Inspection", "IDP Extract"]) {
     const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
@@ -146,6 +148,7 @@ test("a standalone upload survives a lost response and reload", async ({ page })
   const review = drawer.getByRole("checkbox", { name: /Four-Eyes Approval Gate/ });
   async function prepare() {
     await page.goto(`${base}/cases?new=1`);
+    await openLaunchOptions(drawer);
     await drawer.getByLabel("External reference").fill(name);
     for (const stage of ["Fraud Inspection", "IDP Extract", "Four-Eyes Approval Gate"]) {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
@@ -184,25 +187,31 @@ test("a standalone upload survives a lost response and reload", async ({ page })
 async function prepareLaunch(page: Page, request: APIRequestContext, scenario: string) {
   const name = `${scenario} ${crypto.randomUUID().slice(0, 8)}`;
   const headers = { Origin: new URL(base).origin };
-  const workflow = await request.post(api("/workflows"), {
-    headers,
-    data: {
-      name,
-      definition: {
-        documents: [
-          { id: "invoice", documentType: "Invoice", markdownExtraction: true },
-          { id: "statement", documentType: "Bank statement", markdownExtraction: true },
-        ],
+  async function publish(workflowName: string): Promise<string> {
+    const workflow = await request.post(api("/workflows"), {
+      headers,
+      data: {
+        name: workflowName,
+        definition: {
+          documents: [
+            { id: "invoice", documentType: "Invoice", markdownExtraction: true },
+            { id: "statement", documentType: "Bank statement", markdownExtraction: true },
+          ],
+        },
       },
-    },
-  });
-  expect(workflow.status()).toBe(201);
-  const { id: workflowId } = await workflow.json();
-  const published = await request.post(api(`/workflows/${workflowId}/publish`), {
-    headers,
-    data: { expected_revision: 1 },
-  });
-  expect(published.status()).toBe(200);
+    });
+    expect(workflow.status()).toBe(201);
+    const { id } = await workflow.json();
+    const published = await request.post(api(`/workflows/${id}/publish`), {
+      headers,
+      data: { expected_revision: 1 },
+    });
+    expect(published.status()).toBe(200);
+    return id;
+  }
+  // Two, because the only published workflow is chosen on its own.
+  await publish(`${name} (other)`);
+  const workflowId = await publish(name);
 
   const legacyRequests: string[] = [];
   const caseWrites: string[] = [];
@@ -217,6 +226,7 @@ async function prepareLaunch(page: Page, request: APIRequestContext, scenario: s
   await page.goto(`${base}/cases?new=1`);
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByRole("heading", { name: "New pipeline" })).toBeVisible();
+  await openLaunchOptions(drawer);
   await drawer.getByLabel("External reference").fill("Core workflow browser smoke");
   for (const stage of ["Fraud Inspection", "Four-Eyes Approval Gate"]) {
     const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, ChevronDown, FileUp, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -20,6 +20,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import {
   FileInput,
+  FileInputDropzone,
   FileInputItem,
   FileInputItemRemove,
   FileInputList,
@@ -128,6 +129,8 @@ export function NewPipelineDrawer({
   const [rows, setRows] = useState<KeyValueRow[]>(() =>
     initialRowsForContext(fraudAnalysisId ?? null, auditId ?? null),
   );
+  // Opened on its own when the case details come from another screen, or no workflow reads files.
+  const [optionsOpen, setOptionsOpen] = useState(!hasIdp || Boolean(fraudAnalysisId || auditId));
   const [jsonOpen, setJsonOpen] = useState(false);
   const [rawJson, setRawJson] = useState("");
   const [jsonDirty, setJsonDirty] = useState(false);
@@ -149,7 +152,9 @@ export function NewPipelineDrawer({
     enabled: open && needsWorkflow,
   });
   const workflows = publishedQuery.data ?? [];
-  const chosen = workflows.find((workflow) => workflow.key === workflowKey);
+  // With one workflow there is nothing to choose.
+  const onlyWorkflow = workflowKey === null && workflows.length === 1 ? workflows[0] : undefined;
+  const chosen = workflows.find((workflow) => workflow.key === workflowKey) ?? onlyWorkflow;
   const publishedVersion = chosen?.version ?? null;
   const chosenId = chosen?.id;
   const versionQuery = useQuery({
@@ -314,7 +319,7 @@ export function NewPipelineDrawer({
           setError(t("workflowsOfflineHint"));
           return;
         }
-        if (!latest.data.some((workflow) => workflow.key === workflowKey)) {
+        if (!latest.data.some((workflow) => workflow.key === chosen?.key)) {
           setWorkflowKey(null);
           setError(t("workflowChanged"));
           return;
@@ -375,17 +380,6 @@ export function NewPipelineDrawer({
         <DrawerHeader title={t("newPipeline")} description={t("drawerDescription")} />
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <DrawerBody className="flex flex-col gap-5">
-            <Field name="external_ref">
-              <FieldLabel>{t("externalRefLabel")}</FieldLabel>
-              <Input
-                value={externalRef}
-                onChange={(e) => setExternalRef(e.target.value)}
-                placeholder="CASE-2026-001"
-                autoComplete="off"
-              />
-              <FieldDescription>{t("externalRefHint")}</FieldDescription>
-            </Field>
-
             <Field name="case_documents" invalid={fileError ? true : undefined}>
               <FieldLabel>{t("sourceDocuments")}</FieldLabel>
               <FileInput
@@ -404,7 +398,14 @@ export function NewPipelineDrawer({
                 }}
                 onReject={() => setFileError(t("sourceDocumentsInvalid"))}
               >
-                <FileInputTrigger variant="secondary">{t("chooseDocuments")}</FileInputTrigger>
+                <FileInputDropzone>
+                  <FileUp className="size-5 text-ink-3" aria-hidden />
+                  <p className="text-[13px] font-medium text-ink">{t("documentsDropHint")}</p>
+                  <p className="text-xs text-ink-3">{t("documentsFormatsHint")}</p>
+                  <FileInputTrigger variant="secondary" size="xs" className="mt-1">
+                    {t("chooseDocuments")}
+                  </FileInputTrigger>
+                </FileInputDropzone>
                 <FileInputList aria-label={t("sourceDocuments")}>
                   <FileInputItem>
                     {({ file }) => (
@@ -420,67 +421,6 @@ export function NewPipelineDrawer({
               </FileInput>
               {fileError ? <FieldError match>{fileError}</FieldError> : null}
             </Field>
-
-            <section className="flex flex-col gap-3 rounded-lg border border-line bg-panel p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="eyebrow text-ink-2">{t("stagesLegend")}</h3>
-                <span className="text-xs tabular-nums text-ink-3">
-                  {t("activeStagesCount", { count: activeStages.length })}
-                </span>
-              </div>
-
-              <ol
-                aria-label={t("pipelineFlowLabel")}
-                className="flex flex-wrap items-center gap-1.5 rounded-md border border-line bg-canvas px-2.5 py-2"
-              >
-                {activeStages.length > 0 ? (
-                  activeStages.map((step, idx) => (
-                    <li key={step.id} className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-panel px-2 py-0.5 text-xs font-medium text-ink">
-                        <span className="font-mono text-2xs tabular-nums text-accent-ink">
-                          {step.index}
-                        </span>
-                        <span>{step.label}</span>
-                      </span>
-                      {idx < activeStages.length - 1 ? (
-                        <ArrowRight className="size-3 shrink-0 text-ink-3" aria-hidden />
-                      ) : null}
-                    </li>
-                  ))
-                ) : (
-                  <li className="text-xs text-ink-3">{t("noStagesSelected")}</li>
-                )}
-              </ol>
-
-              <div className="grid gap-2 sm:grid-cols-2">
-                {stageSteps.map((step) => (
-                  <label
-                    key={step.id}
-                    htmlFor={`stage-toggle-${step.id}`}
-                    className={cn(
-                      "flex cursor-pointer items-center justify-between gap-2 rounded-md border border-line px-2.5 py-2 text-xs transition-colors",
-                      step.licensed ? "hover:bg-hover" : "cursor-not-allowed opacity-55",
-                      step.enabled && "border-accent/40 bg-accent-wash/40",
-                    )}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Checkbox
-                        id={`stage-toggle-${step.id}`}
-                        checked={step.enabled}
-                        disabled={!step.licensed || busy}
-                        onCheckedChange={(v) => step.toggle(Boolean(v))}
-                      />
-                      <span className="truncate font-medium text-ink">
-                        {step.index}. {step.label}
-                      </span>
-                    </span>
-                    {!step.licensed ? (
-                      <span className="shrink-0 text-2xs text-ink-3">{t("moduleUnlicensed")}</span>
-                    ) : null}
-                  </label>
-                ))}
-              </div>
-            </section>
 
             {needsWorkflow ? (
               <div className="flex flex-col gap-3">
@@ -547,87 +487,169 @@ export function NewPipelineDrawer({
               </div>
             ) : null}
 
-            <section className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="eyebrow text-ink-2">{t("initialFieldsTitle")}</h3>
-                  <p className="text-xs text-ink-3">{t("initialFieldsHint")}</p>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={handleAddRow}
-                  disabled={busy}
-                >
-                  <Plus className="size-3" aria-hidden />
-                  <span>{t("addField")}</span>
-                </Button>
-              </div>
+            <Field name="external_ref">
+              <FieldLabel>{t("externalRefLabel")}</FieldLabel>
+              <Input
+                value={externalRef}
+                onChange={(e) => setExternalRef(e.target.value)}
+                placeholder="CASE-2026-001"
+                autoComplete="off"
+              />
+              <FieldDescription>{t("externalRefHint")}</FieldDescription>
+            </Field>
 
-              {rows.length > 0 ? (
-                <div className="flex flex-col gap-2">
-                  {rows.map((row) => (
-                    <div key={row.id} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-                      <Input
-                        compact
-                        aria-label={t("overrideField")}
-                        value={row.key}
-                        onChange={(e) => handleUpdateRow(row.id, { key: e.target.value })}
-                        placeholder="invoice.total"
-                        className="font-mono text-xs"
-                        disabled={busy}
-                      />
-                      <Input
-                        compact
-                        aria-label={t("fieldValueLabel")}
-                        value={row.value}
-                        onChange={(e) => handleUpdateRow(row.id, { value: e.target.value })}
-                        placeholder="1000.00"
-                        className="font-mono text-xs"
-                        disabled={busy}
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={t("removeField")}
-                        onClick={() => handleRemoveRow(row.id)}
-                        disabled={busy}
-                      >
-                        <Trash2 className="size-3.5 text-ink-3" aria-hidden />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="rounded-md border border-dashed border-line px-3 py-2 text-xs text-ink-3">
-                  {t("emptyFieldsHint")}
-                </p>
-              )}
-
-              <Collapsible open={jsonOpen} onOpenChange={setJsonOpen} className="pt-1">
-                <CollapsibleTrigger className="text-xs text-ink-3 hover:text-ink">
+            <section aria-label={t("stagesLegend")} className="flex flex-col gap-3">
+              <ol
+                aria-label={t("pipelineFlowLabel")}
+                className="flex flex-wrap items-center gap-1.5 rounded-md border border-line bg-canvas px-2.5 py-2"
+              >
+                {activeStages.length > 0 ? (
+                  activeStages.map((step, idx) => (
+                    <li key={step.id} className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-panel px-2 py-0.5 text-xs font-medium text-ink">
+                        <span className="font-mono text-2xs tabular-nums text-accent-ink">
+                          {step.index}
+                        </span>
+                        <span>{step.label}</span>
+                      </span>
+                      {idx < activeStages.length - 1 ? (
+                        <ArrowRight className="size-3 shrink-0 text-ink-3" aria-hidden />
+                      ) : null}
+                    </li>
+                  ))
+                ) : (
+                  <li className="text-xs text-ink-3">{t("noStagesSelected")}</li>
+                )}
+              </ol>
+              <Collapsible open={optionsOpen} onOpenChange={setOptionsOpen}>
+                <CollapsibleTrigger className="text-xs text-ink-2 hover:text-ink">
                   <ChevronDown
                     className={cn(
                       "size-3.5 transition-transform duration-150",
-                      jsonOpen && "rotate-180",
+                      optionsOpen && "rotate-180",
                     )}
                     aria-hidden
                   />
-                  <span>{t("advancedJsonToggle")}</span>
+                  <span>{t("launchOptions")}</span>
                 </CollapsibleTrigger>
-                <CollapsibleContent className="pt-2">
-                  <Field name="payload_json" invalid={jsonError ? true : undefined}>
-                    <FieldLabel>{t("payloadLabel")}</FieldLabel>
-                    <Textarea
-                      value={displayJson}
-                      onChange={(e) => handleJsonChange(e.target.value)}
-                      className="min-h-28 font-mono text-xs"
-                      disabled={busy}
-                    />
-                    {jsonError ? <FieldError match>{jsonError}</FieldError> : null}
-                  </Field>
+                <CollapsibleContent className="flex flex-col gap-5 pt-3">
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {stageSteps.map((step) => (
+                      <label
+                        key={step.id}
+                        htmlFor={`stage-toggle-${step.id}`}
+                        className={cn(
+                          "flex cursor-pointer items-center justify-between gap-2 rounded-md border border-line px-2.5 py-2 text-xs transition-colors",
+                          step.licensed ? "hover:bg-hover" : "cursor-not-allowed opacity-55",
+                          step.enabled && "border-accent/40 bg-accent-wash/40",
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Checkbox
+                            id={`stage-toggle-${step.id}`}
+                            checked={step.enabled}
+                            disabled={!step.licensed || busy}
+                            onCheckedChange={(v) => step.toggle(Boolean(v))}
+                          />
+                          <span className="truncate font-medium text-ink">
+                            {step.index}. {step.label}
+                          </span>
+                        </span>
+                        {!step.licensed ? (
+                          <span className="shrink-0 text-2xs text-ink-3">
+                            {t("moduleUnlicensed")}
+                          </span>
+                        ) : null}
+                      </label>
+                    ))}
+                  </div>
+                  <section className="flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="eyebrow text-ink-2">{t("initialFieldsTitle")}</h3>
+                        <p className="text-xs text-ink-3">{t("initialFieldsHint")}</p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={handleAddRow}
+                        disabled={busy}
+                      >
+                        <Plus className="size-3" aria-hidden />
+                        <span>{t("addField")}</span>
+                      </Button>
+                    </div>
+
+                    {rows.length > 0 ? (
+                      <div className="flex flex-col gap-2">
+                        {rows.map((row) => (
+                          <div
+                            key={row.id}
+                            className="grid grid-cols-[1fr_1fr_auto] items-center gap-2"
+                          >
+                            <Input
+                              compact
+                              aria-label={t("overrideField")}
+                              value={row.key}
+                              onChange={(e) => handleUpdateRow(row.id, { key: e.target.value })}
+                              placeholder="invoice.total"
+                              className="font-mono text-xs"
+                              disabled={busy}
+                            />
+                            <Input
+                              compact
+                              aria-label={t("fieldValueLabel")}
+                              value={row.value}
+                              onChange={(e) => handleUpdateRow(row.id, { value: e.target.value })}
+                              placeholder="1000.00"
+                              className="font-mono text-xs"
+                              disabled={busy}
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label={t("removeField")}
+                              onClick={() => handleRemoveRow(row.id)}
+                              disabled={busy}
+                            >
+                              <Trash2 className="size-3.5 text-ink-3" aria-hidden />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="rounded-md border border-dashed border-line px-3 py-2 text-xs text-ink-3">
+                        {t("emptyFieldsHint")}
+                      </p>
+                    )}
+
+                    <Collapsible open={jsonOpen} onOpenChange={setJsonOpen} className="pt-1">
+                      <CollapsibleTrigger className="text-xs text-ink-3 hover:text-ink">
+                        <ChevronDown
+                          className={cn(
+                            "size-3.5 transition-transform duration-150",
+                            jsonOpen && "rotate-180",
+                          )}
+                          aria-hidden
+                        />
+                        <span>{t("advancedJsonToggle")}</span>
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="pt-2">
+                        <Field name="payload_json" invalid={jsonError ? true : undefined}>
+                          <FieldLabel>{t("payloadLabel")}</FieldLabel>
+                          <Textarea
+                            value={displayJson}
+                            onChange={(e) => handleJsonChange(e.target.value)}
+                            className="min-h-28 font-mono text-xs"
+                            disabled={busy}
+                          />
+                          {jsonError ? <FieldError match>{jsonError}</FieldError> : null}
+                        </Field>
+                      </CollapsibleContent>
+                    </Collapsible>
+                  </section>
                 </CollapsibleContent>
               </Collapsible>
             </section>
