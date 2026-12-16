@@ -1121,6 +1121,57 @@
     "dismissExistingRun": "Masquer",
     "colHeadline": "Lu dans les documents",
     "colStatus": "Statut",
-    "nextCase": "Dossier suivant"
+    "nextCase": "Dossier suivant",
+    "unconfirmedValue": "Non confirmé sur le document",
+    "pipelineLongWaitHint": "C’est plus long que d’habitude. Beaucoup de documents passent peut-être avant. Si rien n’a bougé au bout d’une demi-heure, annulez puis relancez : ce qui n’a pas été lu ne coûte aucun crédit.",
+    "runErrors": {
+      "document_refused": {
+        "title": "Un document n’a pas pu être lu",
+        "hint": "Vérifiez que le fichier s’ouvre, sans mot de passe et sans dommage, puis créez un nouveau dossier avec un fichier lisible."
+      },
+      "service_unavailable": {
+        "title": "Un service ne répondait pas",
+        "hint": "Vos documents ne sont pas en cause. Patientez un instant, puis relancez ce dossier."
+      },
+      "timed_out": {
+        "title": "Le traitement a dépassé sa durée maximale",
+        "hint": "Relancez ce dossier. Les fichiers très longs sont parfois à découper."
+      },
+      "failed": {
+        "title": "Le traitement s’est arrêté sur une erreur technique",
+        "hint": "Relancez ce dossier. S’il échoue une deuxième fois, contactez le support avec l’identifiant du dossier."
+      }
+    },
+    "artifactKinds": {
+      "source_document": "Document",
+      "page_preview": "Image de page",
+      "json_report": "Rapport"
+    },
+    "auditActions": {
+      "case": {
+        "created": "Dossier créé",
+        "deleted": "Dossier supprimé",
+        "files_deleted": "Fichiers supprimés"
+      },
+      "pipeline": {
+        "started": "Traitement lancé",
+        "cancelled": "Traitement annulé"
+      },
+      "approval": {
+        "created": "Revue ouverte",
+        "maker_submitted": "Revue envoyée au Checker",
+        "checker_decided": "Décision du Checker",
+        "cancelled": "Revue fermée"
+      },
+      "credits": {
+        "granted": "Crédits ajoutés"
+      },
+      "workflow": {
+        "created": "Workflow créé",
+        "saved": "Workflow enregistré",
+        "published": "Workflow publié",
+        "archived": "Workflow archivé"
+      }
+    }
   }
 }

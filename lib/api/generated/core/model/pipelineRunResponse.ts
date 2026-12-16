@@ -9,6 +9,7 @@ import type { FraudPostVerifyStageOutput } from './fraudPostVerifyStageOutput';
 import type { FraudPreCheckStageOutput } from './fraudPreCheckStageOutput';
 import type { FraudScanStageOutput } from './fraudScanStageOutput';
 import type { IdpDocumentsStageOutput } from './idpDocumentsStageOutput';
+import type { PipelineRunResponseErrorCode } from './pipelineRunResponseErrorCode';
 import type { PipelineRunResponseKind } from './pipelineRunResponseKind';
 import type { PipelineRunResponseStatus } from './pipelineRunResponseStatus';
 import type { PublishedWorkflowStage } from './publishedWorkflowStage';
@@ -28,6 +29,7 @@ export interface PipelineRunResponse {
   stage_started_at: string | null;
   hatchet_run_id: string | null;
   error: string | null;
+  error_code: PipelineRunResponseErrorCode;
   latest_approval_id: string | null;
   stage_results: StageResultResponse[];
   created_at: string;

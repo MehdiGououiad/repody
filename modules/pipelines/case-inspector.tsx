@@ -52,6 +52,7 @@ import {
 } from "@/lib/api/generated/core/audit/audit";
 import {
   deleteCase,
+  getDownloadCaseArtifactUrl,
   getGetCaseQueryKey,
   getGetCaseQueryOptions,
   getListCasesQueryKey,
@@ -65,6 +66,7 @@ import { DocumentViewer } from "./document-viewer";
 import { FourEyesDrawer } from "./four-eyes-drawer";
 import { caseAfter, caseHref, readWorklist, worklistParams } from "./worklist";
 import {
+  artifactName,
   canRunAgain,
   caseStatusToGlyph,
   checksByPath,
@@ -74,6 +76,7 @@ import {
   extractCrossModuleLinks,
   formatElapsedSeconds,
   formatFieldValue,
+  inDocumentOrder,
   isExtractionStageKind,
   isUnconfirmed,
   locateValue,
@@ -169,7 +172,11 @@ function AuditTrailTab({
               <TimelineContent
                 title={
                   <span className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-xs text-ink">{ev.action}</span>
+                    <span className="text-xs font-medium text-ink" title={ev.action}>
+                      {t.has(`auditActions.${ev.action}` as "auditActions.case.created")
+                        ? t(`auditActions.${ev.action}` as "auditActions.case.created")
+                        : ev.action}
+                    </span>
                     <span className="rounded bg-selected px-1.5 py-0.5 text-2xs font-medium text-ink-2">
                       {ev.module}
                     </span>
@@ -216,6 +223,7 @@ function AuditTrailTab({
 }
 
 const COLD_START_HINT_SECONDS = 20;
+const LONG_WAIT_SECONDS = 10 * 60;
 
 const STAGE_LABEL_KEYS = {
   fraud_pre_check: "stageKinds.fraud_pre_check",
@@ -271,11 +279,12 @@ function PipelinePendingPane({
   const elapsedSeconds = Number.isFinite(startedMs)
     ? Math.max(0, Math.floor((nowMs - startedMs) / 1_000))
     : null;
-  const showColdStartHint =
-    run?.status === "running" &&
-    isExtractionStageKind(activeKind) &&
-    elapsedSeconds !== null &&
-    elapsedSeconds >= COLD_START_HINT_SECONDS;
+  const extracting = run?.status === "running" && isExtractionStageKind(activeKind);
+  let waitHint: "pipelineColdStartHint" | "pipelineLongWaitHint" | null = null;
+  if (extracting && elapsedSeconds !== null && elapsedSeconds >= COLD_START_HINT_SECONDS) {
+    waitHint =
+      elapsedSeconds >= LONG_WAIT_SECONDS ? "pipelineLongWaitHint" : "pipelineColdStartHint";
+  }
 
   let heading = t("pipelineStatusLoading");
   if (run?.status === "queued") {
@@ -347,9 +356,9 @@ function PipelinePendingPane({
           </ol>
         ) : null}
 
-        {showColdStartHint ? (
+        {waitHint ? (
           <p className="rounded-md border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink">
-            {t("pipelineColdStartHint")}
+            {t(waitHint)}
           </p>
         ) : (
           <p className="text-xs text-ink-3">{t("pipelineReviewPending")}</p>
@@ -519,8 +528,13 @@ export function CaseInspector({
   }
   const extractedMarkdowns = extracted.markdowns;
   // A list is shown by its items; the drawer also offers it whole.
-  const rows = reviewableFields(activePayload).filter(
-    ({ value }) => !Array.isArray(value) || value.length === 0,
+  const rows = inDocumentOrder(
+    reviewableFields(activePayload).filter(
+      ({ value }) => !Array.isArray(value) || value.length === 0,
+    ),
+    activePayload,
+    idpReportIds,
+    reports,
   );
   const checks = checksByPath(activePayload, idpReportIds, reports);
   const documents = caseRecord.artifacts.filter(
@@ -733,9 +747,14 @@ export function CaseInspector({
     reviewPane = (
       <div className="bg-ruled flex h-full min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
         <StatusGlyph status="failed" className="size-5" />
-        <p className="max-w-sm text-[13px] font-medium text-ink">{t("actionFailed")}</p>
+        <p className="max-w-sm text-[13px] font-medium text-ink">
+          {t(`runErrors.${failedPipeline.error_code ?? "failed"}.title`)}
+        </p>
+        <p className="max-w-sm text-xs text-ink-2">
+          {t(`runErrors.${failedPipeline.error_code ?? "failed"}.hint`)}
+        </p>
         {failedPipeline.error ? (
-          <p className="max-w-md break-words font-mono text-xs text-fail-ink">
+          <p className="max-w-md break-words font-mono text-2xs text-ink-3">
             {failedPipeline.error}
           </p>
         ) : null}
@@ -878,10 +897,16 @@ export function CaseInspector({
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <Paperclip className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-                        <span className="rounded bg-selected px-1.5 py-0.5 text-2xs font-medium text-ink-2">
-                          {art.module}
+                        <a
+                          href={`/api/core${getDownloadCaseArtifactUrl(caseRecord.id, art.id)}`}
+                          download={artifactName(art)}
+                          className="truncate font-medium text-ink underline-offset-2 hover:underline"
+                        >
+                          {artifactName(art)}
+                        </a>
+                        <span className="shrink-0 rounded bg-selected px-1.5 py-0.5 text-2xs font-medium text-ink-2">
+                          {t(`artifactKinds.${art.kind}`)}
                         </span>
-                        <span className="truncate font-medium text-ink">{art.kind}</span>
                       </span>
                       <span className="flex items-center gap-2 font-mono text-ink-3 tabular-nums">
                         <span>{formatBytes(art.byte_size, locale)}</span>

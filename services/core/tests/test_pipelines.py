@@ -64,6 +64,7 @@ from repody_core.worker import (
     _is_permanent_error,  # pyright: ignore[reportPrivateUsage]
     build_workflows,
     client_error,
+    failure_code,
     wait_for_pipeline_approval,
 )
 
@@ -1358,6 +1359,10 @@ def test_the_client_sees_one_line_never_the_child_traceback() -> None:
     failure = _child_failure(IDP_DOCUMENT_REFUSED_ERROR, "The PDF requires a password to open.")
     assert client_error(failure) == "The PDF requires a password to open."
     assert client_error(DocumentsRefusedError("Unreadable.")) == "Unreadable."
+    assert failure_code(DocumentsRefusedError("Unreadable.")) == "document_refused"
+    assert failure_code(failure) == "document_refused"
+    assert failure_code(_child_failure("StorageUnavailableError", "")) == "service_unavailable"
+    assert failure_code(RuntimeError("")) == "failed"
     assert client_error(RuntimeError("")) == "Pipeline stage failed."
     private = "http://storage.internal/private-key"
     assert client_error(RuntimeError(private)) == "Pipeline stage failed."

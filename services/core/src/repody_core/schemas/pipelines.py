@@ -18,7 +18,7 @@ from repody_common.document_templates import DocumentDef
 from repody_common.models import ApiModel
 from repody_core.domain.case_contents import CaseContents
 from repody_core.schemas.approvals import ApprovalStatus
-from repody_core.schemas.cases import CaseMetadata, PipelineStatus
+from repody_core.schemas.cases import CaseMetadata, PipelineStatus, RunErrorCode
 from repody_core.schemas.workflows import WorkflowDefinition
 from repody_rules import Rule
 
@@ -234,6 +234,7 @@ class PipelineRunResponse(ApiModel):
     stage_started_at: datetime | None = None
     hatchet_run_id: str | None
     error: str | None = None
+    error_code: RunErrorCode | None = None
     latest_approval_id: str | None = None
     stage_results: list[StageResultResponse] = Field(default_factory=list)
     created_at: datetime
@@ -292,6 +293,7 @@ class PipelineStatusUpdate(ApiModel):
     status: PipelineStatus
     hatchet_run_id: str | None = None
     error: str | None = None
+    error_code: RunErrorCode | None = None
     latest_approval_id: str | None = None
 
 

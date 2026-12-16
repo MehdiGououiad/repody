@@ -280,16 +280,64 @@ function locateReports(
   }
   // Core names each document `<type>_<position>` and keeps the last extraction stage's fields,
   // whose reports are the last ones listed.
-  const positions = Object.keys(extracted).flatMap((key) => {
-    const position = Number(/_(\d+)$/.exec(key)?.[1]);
-    return position > 0 ? [{ key, position }] : [];
-  });
+  const positions = Object.keys(extracted)
+    .flatMap((key) => {
+      const position = Number(/_(\d+)$/.exec(key)?.[1]);
+      return position > 0 ? [{ key, position }] : [];
+    })
+    .toSorted((one, other) => one.position - other.position);
   const stageIds = reportIds.slice(-positions.length);
   return positions.flatMap(({ key, position }) => {
     const found = reports.find(({ id }) => id === stageIds[position - 1]);
     if (!found || !isPlainRecord(found.report)) return [];
     const { report, documentId = null } = found;
     return [{ report, documentId, path: `extracted_data.${key}` }];
+  });
+}
+
+/** The rows as the documents list them: a saved review keeps its values but not their order. */
+export function inDocumentOrder(
+  rows: readonly FlattenedField[],
+  payload: Record<string, unknown> | null | undefined,
+  reportIds: readonly string[],
+  reports: readonly IdpReport[],
+): FlattenedField[] {
+  const order = new Map<string, number>();
+  for (const { report, path: prefix } of locateReports(payload ?? {}, reportIds, reports)) {
+    for (const { path } of flattenPayload(report.fields)) {
+      order.set(prefix ? `${prefix}.${path}` : path, order.size);
+    }
+  }
+  const place = ({ path }: FlattenedField) => order.get(path) ?? order.size;
+  return rows.toSorted((one, other) => place(one) - place(other));
+}
+
+/** The items of a list, with the fields they have as columns. */
+export type LineTable = {
+  name: string;
+  columns: string[];
+  items: { index: string; cells: Map<string, FlattenedField> }[];
+};
+
+type NamedRow = { row: FlattenedField; name: string };
+
+/** A document's rows, the items of each list together where its first one is. */
+export function groupLines(rows: readonly NamedRow[]): (NamedRow | { lines: LineTable })[] {
+  const tables = new Map<string, LineTable>();
+  return rows.flatMap<NamedRow | { lines: LineTable }>((item) => {
+    const [, name, index, column] = /^(.+?)\.(\d+)\.(.+)$/.exec(item.name) ?? [];
+    if (!name || !index || !column) return [item];
+    const known = tables.get(name);
+    const lines = known ?? { name, columns: [], items: [] };
+    tables.set(name, lines);
+    if (!lines.columns.includes(column)) lines.columns.push(column);
+    let line = lines.items.find((other) => other.index === index);
+    if (!line) {
+      line = { index, cells: new Map() };
+      lines.items.push(line);
+    }
+    line.cells.set(column, item.row);
+    return known ? [] : [{ lines }];
   });
 }
 
@@ -510,4 +558,11 @@ export function derivePipelineStages(run: {
     }
     return { index, kind: stage.kind, state: "pending" };
   });
+}
+
+/** The name a stored file was sent or written with. */
+export function artifactName({
+  storage_key,
+}: Pick<CaseRecord["artifacts"][number], "storage_key">) {
+  return storage_key.slice(storage_key.lastIndexOf("/") + 1);
 }

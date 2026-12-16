@@ -8557,6 +8557,23 @@
             ],
             "title": "Error"
           },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "document_refused",
+                  "service_unavailable",
+                  "timed_out",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
           "latest_approval_id": {
             "anyOf": [
               {
@@ -8605,6 +8622,7 @@
           "stage_started_at",
           "hatchet_run_id",
           "error",
+          "error_code",
           "latest_approval_id",
           "stage_results",
           "created_at",

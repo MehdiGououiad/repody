@@ -1121,6 +1121,57 @@
     "dismissExistingRun": "Dismiss",
     "colHeadline": "Read from the documents",
     "colStatus": "Status",
-    "nextCase": "Next case"
+    "nextCase": "Next case",
+    "unconfirmedValue": "Not confirmed on the document",
+    "pipelineLongWaitHint": "This is taking longer than usual. Many documents may be ahead of it. If nothing has moved in half an hour, cancel the run and start it again: a cancelled run costs no credits for what was not read.",
+    "runErrors": {
+      "document_refused": {
+        "title": "A document could not be read",
+        "hint": "Check that the file opens, has no password and is not damaged, then start a new case with a readable file."
+      },
+      "service_unavailable": {
+        "title": "A service was not answering",
+        "hint": "Your documents are fine. Wait a moment, then run this case again."
+      },
+      "timed_out": {
+        "title": "The run passed its time limit",
+        "hint": "Run this case again. Very long files may need to be split."
+      },
+      "failed": {
+        "title": "The run stopped on a technical error",
+        "hint": "Run this case again. If it fails a second time, contact support with the case id."
+      }
+    },
+    "artifactKinds": {
+      "source_document": "Document",
+      "page_preview": "Page image",
+      "json_report": "Report"
+    },
+    "auditActions": {
+      "case": {
+        "created": "Case created",
+        "deleted": "Case deleted",
+        "files_deleted": "Files deleted"
+      },
+      "pipeline": {
+        "started": "Run started",
+        "cancelled": "Run cancelled"
+      },
+      "approval": {
+        "created": "Review opened",
+        "maker_submitted": "Review sent to the Checker",
+        "checker_decided": "Checker decided",
+        "cancelled": "Review closed"
+      },
+      "credits": {
+        "granted": "Credits added"
+      },
+      "workflow": {
+        "created": "Workflow created",
+        "saved": "Workflow saved",
+        "published": "Workflow published",
+        "archived": "Workflow archived"
+      }
+    }
   }
 }
