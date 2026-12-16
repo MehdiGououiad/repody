@@ -390,12 +390,12 @@ async def test_idp_redelivery_returns_committed_fields_and_debit(
     assert case is not None
     assert [item.id for item in case.artifacts] == first.generated_artifact_ids
 
-    async def found(query: str) -> list[tuple[str, str]]:
+    async def found(query: str) -> list[tuple[str, Any]]:
         cases = await core_store.list_cases(account=account, q=query)
         return [(value.field, value.value) for item in cases.items for value in item.headline]
 
     # The list shows what was read and finds it, then what a person corrected.
-    assert await found("42") == [("total", "42")]
+    assert await found("42") == [("total", 42)]
     review = await create_approval(
         core_store,
         actor_sub="maker",
@@ -420,7 +420,7 @@ async def test_idp_redelivery_returns_committed_fields_and_debit(
         ),
     )
     assert await found("42") == []
-    assert await found("57,50") == [("total", "57.5")]
+    assert await found("57,50") == [("total", 57.5)]
     selection = CaseSelection(account, q="57,50")
     assert await write_case_export(core_store, selection, tmp_path / "x.xlsx", language="fr") == 1
     titles, row = load_workbook(tmp_path / "x.xlsx")["Dossiers"].iter_rows(values_only=True)

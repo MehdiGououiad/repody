@@ -17,7 +17,7 @@ _AMOUNT = re.compile(r"-?\d+[.,]\d{1,2}")
 class HeadlineValue(BaseModel):
     document: str
     field: str
-    value: str
+    value: str | int | float  # a number stays one: each reader sees it in their own format
 
 
 class CaseContents(BaseModel):
@@ -91,8 +91,8 @@ def _is_filled(value: Any) -> bool:
     return isinstance(value, (str, int, float)) and not isinstance(value, bool) and value != ""
 
 
-def _shown(value: Any) -> str:
-    return " ".join(str(value).split())[:HEADLINE_VALUE_CHARS]
+def _shown(value: Any) -> str | float:
+    return " ".join(value.split())[:HEADLINE_VALUE_CHARS] if isinstance(value, str) else value
 
 
 def _folded(text: str) -> str:

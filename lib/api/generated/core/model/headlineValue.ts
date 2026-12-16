@@ -8,5 +8,5 @@
 export interface HeadlineValue {
   document: string;
   field: string;
-  value: string;
+  value: string | number;
 }
