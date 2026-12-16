@@ -15,7 +15,13 @@ import {
   getDownloadCaseArtifactUrl,
 } from "@/lib/api/generated/core/cases/cases";
 import { cn } from "@/lib/utils";
-import { isUnconfirmed, unconfirmedMessage, type ValueBox, type ValueLocation } from "./helpers";
+import {
+  documentLabel,
+  isUnconfirmed,
+  unconfirmedMessage,
+  type ValueBox,
+  type ValueLocation,
+} from "./helpers";
 import type { CaseRecord } from "./types";
 
 const PdfPage = dynamic(() => import("./pdf-page"), { ssr: false });
@@ -343,21 +349,24 @@ export function DocumentViewer({
     <section aria-label={t("viewerTitle")} className="flex h-full min-h-0 flex-col">
       {documents.length > 1 || addAction ? (
         <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-panel px-3 py-1.5">
-          {documents.map(({ id }, index) => (
-            <Button
-              key={id}
-              type="button"
-              variant={id === document.id ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={id === document.id}
-              onClick={() => {
-                setOpened({ pick: target?.pick, id });
-                onOpen?.(id);
-              }}
-            >
-              {names.get(id) ?? t("viewerDocument", { number: index + 1 })}
-            </Button>
-          ))}
+          {documents.map(({ id }, index) => {
+            const name = names.get(id);
+            return (
+              <Button
+                key={id}
+                type="button"
+                variant={id === document.id ? "secondary" : "ghost"}
+                size="xs"
+                aria-pressed={id === document.id}
+                onClick={() => {
+                  setOpened({ pick: target?.pick, id });
+                  onOpen?.(id);
+                }}
+              >
+                {name ? documentLabel(name) : t("viewerDocument", { number: index + 1 })}
+              </Button>
+            );
+          })}
           {addAction}
         </div>
       ) : null}

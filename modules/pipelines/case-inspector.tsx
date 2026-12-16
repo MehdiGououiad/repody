@@ -76,6 +76,7 @@ import {
   caseStatusToGlyph,
   checksByPath,
   derivePipelineStages,
+  documentLabel,
   documentNames,
   evaluateFourEyesGuard,
   extractCrossModuleLinks,
@@ -670,9 +671,12 @@ export function CaseInspector({
 
   function renderReplace(art: CaseRecord["artifacts"][number]) {
     if (!canChangeFiles || art.superseded_by) return null;
+    const name = names.get(art.id);
     return (
       <ReplaceDocument
-        name={names.get(art.id) ?? t("viewerDocument", { number: documents.indexOf(art) + 1 })}
+        name={
+          name ? documentLabel(name) : t("viewerDocument", { number: documents.indexOf(art) + 1 })
+        }
         disabled={rerunning}
         onReplace={(file) => handleRunAgain({ files: [file], replaces: [art.id] })}
       />

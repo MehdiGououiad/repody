@@ -8,6 +8,7 @@ import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmen
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { cn } from "@/lib/utils";
 import {
+  documentLabel,
   groupLines,
   isUnconfirmed,
   splitDocumentPath,
@@ -146,9 +147,9 @@ export function PayloadTable({
                   <th
                     colSpan={columns}
                     scope="rowgroup"
-                    className="px-3 py-1.5 text-start font-mono font-medium text-ink-2"
+                    className="px-3 py-1.5 text-start font-medium text-ink-2"
                   >
-                    {document}
+                    {documentLabel(document)}
                   </th>
                 </tr>
               ) : null}

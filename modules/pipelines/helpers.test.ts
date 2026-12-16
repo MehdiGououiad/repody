@@ -9,6 +9,7 @@ import {
   caseStatusToGlyph,
   checksByPath,
   derivePipelineStages,
+  documentLabel,
   documentNames,
   evaluateFourEyesGuard,
   extractCrossModuleLinks,
@@ -228,6 +229,10 @@ describe("value checks", () => {
     expect(canRunAgain({ ...run, finished_at: null }, { status: "open" }, null)).toBe(false);
   });
 
+  test("names a document the way people read it", () => {
+    expect(documentLabel("bulletin_de_paie_1")).toBe("Bulletin de paie 1");
+  });
+
   test("changes the files of a case until a person has started on it", () => {
     const waiting = { kind: "pipeline", status: "waiting_approval", finished_at: null } as const;
     const maker = { status: "waiting_maker" } as const;
@@ -279,7 +284,9 @@ describe("value checks", () => {
       documentId: "doc-1",
     });
     const two = mergeIdpReportPayloads([invoice, receipt]).payload;
-    expect(checksByPath(two, [], [invoice, receipt]).has("document_2.total")).toBe(true);
+    expect(checksByPath(two, [], [invoice, receipt]).has("extracted_data.document_2.total")).toBe(
+      true,
+    );
     const old = { id: "old", report: { fields: { total: 1 } } };
     expect(checksByPath({ total: 1 }, ["old"], [old, { id: "bad", report: "x" }]).size).toBe(0);
   });
@@ -458,8 +465,10 @@ describe("status mapping and worklist filtering", () => {
       ]),
     ).toEqual({
       payload: {
-        document_1: { total_amount: 1200 },
-        document_2: { debit_amount: 450 },
+        extracted_data: {
+          document_1: { total_amount: 1200 },
+          document_2: { debit_amount: 450 },
+        },
       },
       markdowns: [{ id: "art-2", text: "# Statement\n450 MAD" }],
     });

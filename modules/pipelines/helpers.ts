@@ -101,7 +101,8 @@ function mergedDocuments(reports: readonly IdpReport[]) {
   );
   return documents.map((document, idx) => ({
     ...document,
-    path: documents.length === 1 ? "" : `document_${idx + 1}`,
+    name: `document_${idx + 1}`,
+    path: documents.length === 1 ? "" : `extracted_data.document_${idx + 1}`,
   }));
 }
 
@@ -116,10 +117,11 @@ export function mergeIdpReportPayloads(reports: readonly IdpReport[]): MergedIdp
   }
 
   const documents = mergedDocuments(reports);
+  // Several documents are laid out as Core lays them out for a review.
   const payload =
-    documents.length === 1
-      ? (documents[0]?.fields ?? {})
-      : Object.fromEntries(documents.map(({ path, fields }) => [path, fields]));
+    documents.length > 1
+      ? { extracted_data: Object.fromEntries(documents.map(({ name, fields }) => [name, fields])) }
+      : (documents[0]?.fields ?? {});
   return { payload, markdowns };
 }
 
@@ -461,6 +463,12 @@ const EXTRACTED_PATH = /^extracted_data\.([^.]+)\.(.+)$/;
 export function splitDocumentPath(path: string): { document: string | null; name: string } {
   const [, document = null, name = path] = EXTRACTED_PATH.exec(path) ?? [];
   return { document, name };
+}
+
+/** `bulletin_de_paie_1` as people read it: `Bulletin de paie 1`. */
+export function documentLabel(name: string): string {
+  const words = name.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** The extraction's name of each document, by the document's id. */
