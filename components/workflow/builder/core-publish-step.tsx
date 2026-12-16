@@ -11,6 +11,7 @@ import { useErrorMessage } from "@/lib/hooks/use-error-message";
 import { hasCompleteConditions } from "@/lib/rules/conditions";
 import type { DocumentDef, CoreWorkflow, WorkflowRule } from "@/lib/types";
 import { LaunchRecovery, useLaunchIntent } from "@/modules/pipelines/launch-intent";
+import { PublishChanges } from "./publish-changes";
 import { VersionHistory } from "./version-history";
 import type { BuilderSync } from "./use-builder-workflow";
 
@@ -157,6 +158,13 @@ export function CorePublishStep({
           title={t("publishTitle")}
           hint={t(publishedVersion !== null ? "publishedHint" : "publishHint")}
         >
+          {publishedVersion !== null ? (
+            <PublishChanges
+              workflowId={testProps.workflowId}
+              publishedVersion={publishedVersion}
+              draft={{ name: testProps.name, documents: testProps.documents, rules }}
+            />
+          ) : null}
           {canPublish ? (
             <>
               <p id={helpId} className="text-xs text-ink-3">
