@@ -262,6 +262,57 @@ async function prepareLaunch(page: Page, request: APIRequestContext, scenario: s
   return { drawer, workflowId, name, legacyRequests, caseWrites };
 }
 
+test("starts one case per file and keeps the refused one to send again", async ({ page }) => {
+  const version = { workflow_id: "wf-one", version: 1 };
+  await page.route("**/api/core/v1/workflows?**", (route) =>
+    route.fulfill({ json: [{ id: "wf-one", name: "Invoices", published_version: 1 }] }),
+  );
+  await page.route(api("/workflows/wf-one/versions/1"), (route) =>
+    route.fulfill({
+      json: { ...version, definition: { documents: [{ id: "d1", documentType: "Invoice" }] } },
+    }),
+  );
+  const keys: string[] = [];
+  await page.route(api("/pipelines"), async (route) => {
+    const sent = route.request();
+    keys.push(sent.headers()["idempotency-key"] ?? "");
+    if (sent.postDataBuffer()?.includes("locked.pdf")) {
+      await route.fulfill({
+        status: 422,
+        contentType: "application/problem+json",
+        body: JSON.stringify({
+          detail: "Locked",
+          code: "file_locked",
+          params: { name: "locked.pdf" },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 202, json: { id: "pipe-1", case_id: "case-1" } });
+  });
+
+  await page.goto(`${base}/cases?new=1`);
+  const drawer = page.getByRole("dialog", { name: "New pipeline" });
+  // The chosen workflow comes from the browser, so the page is ready to take files.
+  await expect(drawer.getByLabel("IDP workflow", { exact: true })).toHaveText(/Invoices/);
+  const pdf = (name: string) => ({
+    name,
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7"),
+  });
+  await drawer
+    .locator('input[type="file"]')
+    .setInputFiles([pdf("first.pdf"), pdf("locked.pdf"), pdf("third.pdf")]);
+  await expect(drawer.getByRole("checkbox", { name: "One case per file" })).toBeChecked();
+  await drawer.getByRole("button", { name: "Launch 3 cases" }).click();
+
+  await expect(page.getByText("2 cases started.")).toBeVisible();
+  await expect(drawer.getByText(/locked\.pdf” is protected by a password/)).toBeVisible();
+  await expect(drawer.getByText("first.pdf")).toHaveCount(0);
+  await expect(drawer.getByRole("button", { name: "Launch 1 case" })).toBeEnabled();
+  expect(new Set(keys).size).toBe(3);
+});
+
 // Publishing is for the company's administrators.
 test.describe("with a published workflow", () => {
   test.use({ storageState: MANAGER_STORAGE_PATH });
