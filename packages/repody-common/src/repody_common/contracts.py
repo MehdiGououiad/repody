@@ -5,7 +5,7 @@ from typing import Any, Literal, Self
 
 from pydantic import Field, JsonValue, model_validator
 
-from repody_common.document_templates import DocumentDef
+from repody_common.document_templates import DocumentDef, DocumentKind
 from repody_common.models import ApiModel, CamelModel
 from repody_common.storage_keys import fraud_prefix
 
@@ -168,6 +168,10 @@ class ExtractionMeta(CamelModel):
     pages_sent: int = 0
     raw_text: str | None = Field(default=None, description="The model's JSON answer.")
     markdown_text: str | None = None
+    other_kind: DocumentKind | None = Field(
+        default=None,
+        description="What the file is, when it is not the template's ``expectedKind``.",
+    )
     error: str | None = Field(
         default=None, description="Why extraction failed or its answer was unusable."
     )

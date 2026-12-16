@@ -303,6 +303,15 @@ export function partlyReadDocuments(reports: readonly IdpReport[]) {
   });
 }
 
+/** The files that are another kind of document than their template expects, with that kind. */
+export function unexpectedKinds(reports: readonly IdpReport[]) {
+  return reports.flatMap(({ id, report, documentId }) => {
+    const meta = isPlainRecord(report) ? report.meta : null;
+    const kind = isPlainRecord(meta) ? meta.otherKind : null;
+    return typeof kind === "string" ? [{ id, documentId, kind }] : [];
+  });
+}
+
 /** Each report with the path its fields have in the payload. */
 function locateReports(
   payload: Record<string, unknown>,

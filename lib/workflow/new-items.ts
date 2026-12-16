@@ -24,6 +24,7 @@ export function newDocument(): DocumentDef {
   return {
     id: `doc${shortId()}`,
     documentType: "",
+    expectedKind: null,
     schema: [],
     extractionInstructions: "",
     markdownExtraction: false,

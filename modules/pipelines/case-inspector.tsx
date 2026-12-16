@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useMessages, useTranslations } from "next-intl";
 import { use, useEffect, useState } from "react";
 import { AccessProvider, useCan } from "@/components/auth/access-context";
 import { Crumb, Page } from "@/components/layout/page";
@@ -93,6 +93,7 @@ import {
   reviewableFields,
   splitDocumentPath,
   statusToneClass,
+  unexpectedKinds,
 } from "./helpers";
 import { AddDocument } from "./add-document";
 import { PayloadTable } from "./payload-table";
@@ -545,6 +546,7 @@ export function CaseInspector({
   );
   const checks = checksByPath(activePayload, idpReportIds, reports);
   const names = documentNames(checks);
+  const kinds = useMessages().documentKinds;
   const documents = caseRecord.artifacts.filter(
     (art) =>
       art.kind === "source_document" &&
@@ -649,6 +651,15 @@ export function CaseInspector({
     } finally {
       setRerunning(false);
     }
+  }
+
+  function kindName(kind: string) {
+    return Object.hasOwn(kinds, kind) ? kinds[kind as keyof typeof kinds] : kinds.other;
+  }
+
+  function fileName(documentId: string | null | undefined) {
+    const document = documents.find(({ id }) => id === documentId);
+    return document ? artifactName(document) : t("viewerTitle");
   }
 
   function renderReplace(art: CaseRecord["artifacts"][number]) {
@@ -894,6 +905,14 @@ export function CaseInspector({
             ) : null}
 
             <SimilarCases caseRecord={caseRecord} />
+            {unexpectedKinds(reports).map(({ id, documentId, kind }) => (
+              <output
+                key={id}
+                className="rounded-lg border border-warn/40 bg-warn-wash px-3 py-2 text-xs text-warn-ink"
+              >
+                {t("otherKind", { file: fileName(documentId), kind: kindName(kind) })}
+              </output>
+            ))}
 
             {partlyReadDocuments(reports).map(({ id, read, total }) => (
               <output

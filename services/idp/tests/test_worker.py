@@ -161,12 +161,15 @@ async def test_each_step_finds_in_storage_what_the_others_left(
     assert (stored.checks["total"].status, stored.checks["total"].box) == ("confirmed", box)
 
 
-@pytest.mark.parametrize("why", ["nothing", "a value is not printed", "pages were left out"])
+@pytest.mark.parametrize(
+    "why", ["nothing", "a value is not printed", "pages were left out", "kind"]
+)
 async def test_what_sends_a_report_to_review(why: str) -> None:
     storage = InMemoryReportStorage()
     document = _document(storage, _png_bytes())
     printed = "Total 99,10" if why == "a value is not printed" else "Total 120,50"
-    _leave(storage, Answer(data={"total": 120.5}), Line(printed, 1, "ocr"))
+    answer = Answer(data={"total": 120.5}, other_kind="payslip" if why == "kind" else None)
+    _leave(storage, answer, Line(printed, 1, "ocr"))
     step = _finish_input(document, pages=25 if why == "pages were left out" else 1)
     out = await steps.finish_document(step, storage=storage)
     assert out.requires_review is (why != "nothing")

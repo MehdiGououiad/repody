@@ -25,6 +25,7 @@ import {
   parseOverrideValue,
   parseRuleResults,
   partlyReadDocuments,
+  unexpectedKinds,
   payloadReportIds,
   reviewableFields,
   ruleNames,
@@ -233,6 +234,17 @@ describe("value checks", () => {
     });
     expect(partlyReadDocuments([read("a", 30, 250), read("b", 2, 2), invoice])).toEqual([
       { id: "a", read: 30, total: 250 },
+    ]);
+  });
+
+  test("tells which documents are another kind than expected", () => {
+    const read = (id: string, otherKind: string | null) => ({
+      id,
+      documentId: `doc-${id}`,
+      report: { fields: {}, meta: { otherKind } },
+    });
+    expect(unexpectedKinds([read("a", null), read("b", "payslip"), invoice])).toEqual([
+      { id: "b", documentId: "doc-b", kind: "payslip" },
     ]);
   });
 

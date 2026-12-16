@@ -82,6 +82,19 @@
     "http_429": "Too many requests. Wait a moment, then try again.",
     "unavailable": "Repody is not answering. Try again in a moment."
   },
+  "documentKinds": {
+    "invoice": "invoice",
+    "credit_note": "credit note",
+    "receipt": "receipt",
+    "quote": "quote",
+    "purchase_order": "purchase order",
+    "delivery_note": "delivery note",
+    "payslip": "payslip",
+    "bank_statement": "bank statement",
+    "identity_document": "identity document",
+    "contract": "contract",
+    "other": "other document"
+  },
   "common": {
     "doneBySystem": "Repody (automatic)",
     "saveDraft": "Save draft",
@@ -152,6 +165,8 @@
         "dropPrompt": "Drop a file or click to choose"
       },
       "docSource": {
+        "expectedKindLabel": "Kind of document expected",
+        "expectedKindNone": "Kind not checked",
         "title": "Documents",
         "documentTypeLabel": "Document name",
         "addDocument": "Add a document",
@@ -1021,6 +1036,7 @@
     "similarTitle": "Possible duplicate",
     "similarFile": "has the same file ({date})",
     "similarValues": "was read with the same values ({date})",
+    "otherKind": "“{file}” was recognised as: {kind}. This workflow expects another document. Check that it is the right file, or replace it.",
     "pagesNotRead": "Only the first {read} of {total} pages were read. Values on the other pages are missing.",
     "checksSummary": "{unconfirmed, plural, =0 {No value to check} one {1 value to check} other {# values to check}} · {confirmed} confirmed",
     "checksHint": "Values without a mark were not looked up on the document.",

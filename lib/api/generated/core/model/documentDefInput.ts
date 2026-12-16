@@ -4,6 +4,7 @@
  * Repody Core
  * OpenAPI spec version: 0.1.0
  */
+import type { DocumentDefInputExpectedKind } from './documentDefInputExpectedKind';
 import type { IclExample } from './iclExample';
 import type { SchemaFieldInput } from './schemaFieldInput';
 
@@ -12,6 +13,8 @@ export interface DocumentDefInput {
   id: string;
   /** @maxLength 200 */
   documentType?: string;
+  /** A file of another kind needs a review. Not checked when empty. */
+  expectedKind?: DocumentDefInputExpectedKind;
   /** @maxItems 300 */
   schema?: SchemaFieldInput[];
   /** @maxLength 20000 */
