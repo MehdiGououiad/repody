@@ -293,6 +293,8 @@ test("starts one case per file and keeps the refused one to send again", async (
 
   await page.goto(`${base}/cases?new=1`);
   const drawer = page.getByRole("dialog", { name: "New pipeline" });
+  // The chosen workflow comes from the browser, so the page is ready to take files.
+  await expect(drawer.getByLabel("IDP workflow", { exact: true })).toHaveText(/Invoices/);
   const pdf = (name: string) => ({
     name,
     mimeType: "application/pdf",
