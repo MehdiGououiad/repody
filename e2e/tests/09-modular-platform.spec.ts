@@ -145,8 +145,8 @@ test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are 
   await expect(page).toHaveURL(/\/fraud\/frd[_-][^/?#]+$/);
   await expect.poll(() => page.title()).toContain(invoiceName);
   await expect(page.getByRole("meter", { name: "Forensic Risk Score" })).toBeVisible();
-  await expect(page.getByText("INCOMPLETE_PAGE_COVERAGE", { exact: true })).toBeVisible();
-  await expect(page.getByText("Four-Eyes review required", { exact: true })).toBeVisible();
+  await expect(page.getByText("IMAGE_METADATA_ONLY", { exact: true })).toBeVisible();
+  await expect(page.getByText("Four-Eyes review required", { exact: true })).toHaveCount(0);
   const viewer = page.getByRole("toolbar", { name: "Forensic viewer controls" });
   await viewer.getByRole("button", { name: "Zoom in" }).click();
   await viewer.getByRole("button", { name: "Reset zoom" }).click();

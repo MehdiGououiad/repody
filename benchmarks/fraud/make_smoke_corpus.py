@@ -257,7 +257,7 @@ def generate(root: Path) -> Path:
         expected_codes=["PDF_SIG_UNTRUSTED_CA"],
     )
 
-    # 4. Genuine clean image scan (goes to review via INCOMPLETE_PAGE_COVERAGE)
+    # 4. Genuine clean image scan (passes, with a notice that its pixels were not checked)
     _render_image(root / "pay-scan-clean.jpg", ["REPODY TEST SPECIMEN", "Payslip", "Net 2400.00"])
     record(
         "pay-scan-clean",
@@ -267,7 +267,7 @@ def generate(root: Path) -> Path:
         locale="fr-FR",
         variant="scan",
         label="genuine",
-        expected_codes=["INCOMPLETE_PAGE_COVERAGE"],
+        expected_codes=["IMAGE_METADATA_ONLY"],
     )
 
     # 5. Fraud: single-revision PDF with opaque whiteout box covering original total

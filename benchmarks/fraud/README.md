@@ -32,7 +32,7 @@ page's font (`PDF_FONT_SUBSETS_MIXED`, context only: it does not route the file 
 decision benchmark counts it as fraud passed without review).
 
 Use these specimens to verify per-code recall and report paths. Fraud Shield never auto-rejects a
-document; flagged files and images go to Four-Eyes review. Use the held-out corpus below to
+document; flagged files go to Four-Eyes review. Use the held-out corpus below to
 estimate production error rates.
 
 ## Evaluate a held-out corpus

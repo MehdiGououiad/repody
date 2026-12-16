@@ -1,4 +1,4 @@
-"""Fraud single-file use cases: nothing is rejected automatically; edits and images go to review."""
+"""Fraud single-file use cases: nothing is rejected automatically; edits go to review."""
 
 import hashlib
 from unittest.mock import AsyncMock
@@ -92,12 +92,13 @@ async def test_an_edited_pdf_goes_to_review(
     assert "PDF_REVISION_AMOUNT_ALTERED" in out.review_codes
 
 
-async def test_an_image_is_marked_not_inspected_and_reviewed(
+async def test_an_image_is_marked_not_inspected_without_routing_to_review(
     service: FraudService, storage: InMemoryStorage
 ) -> None:
     out = await service.inspect(_input(storage, png_bytes(), mime="image/png"))
+    assert [f.code for f in out.findings] == ["IMAGE_METADATA_ONLY"]
     assert out.incomplete_page_coverage is True
-    assert out.requires_review is True
+    assert out.requires_review is False
     assert len(out.previews) == 1
     assert out.previews[0].mime_type == "image/webp"
 
