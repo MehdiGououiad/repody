@@ -11,5 +11,6 @@ import type { Permission } from './permission';
  */
 export interface ActorResponse {
   subject: string;
+  account_id: string | null;
   permissions: Permission[];
 }

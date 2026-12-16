@@ -536,7 +536,8 @@
     "account": {
       "title": "Votre compte",
       "name": "Nom",
-      "email": "Adresse e-mail"
+      "email": "Adresse e-mail",
+      "changePassword": "Changer mon mot de passe"
     },
     "entitlements": {
       "title": "Modules sous licence",
@@ -562,7 +563,8 @@
       "available": "Disponible",
       "held": "Réservé",
       "pagesCharged": "Pages facturées"
-    }
+    },
+    "team": "Votre équipe"
   },
   "error": {
     "title": "Une erreur est survenue",
@@ -649,7 +651,7 @@
     "firstName": "Prénom",
     "lastName": "Nom",
     "role": "Rôle",
-    "roleHint": "Lecteur consulte ; opérateur crée aussi, publie et lance ; administrateur supprime aussi.",
+    "roleHint": "Le lecteur consulte. L’opérateur lance et corrige les dossiers, et prépare les workflows. Le vérificateur approuve. L’administrateur fait tout cela, publie, supprime et gère l’équipe.",
     "invite": "Inviter",
     "passwordTitle": "Mot de passe temporaire de {email}",
     "passwordHint": "Affiché uniquement maintenant. Transmettez-le en privé ; il le remplace à sa première connexion.",
@@ -667,9 +669,9 @@
     "resetPassword": "Nouveau mot de passe temporaire",
     "disable": "Désactiver",
     "enable": "Réactiver",
-    "remove": "Retirer du client",
+    "remove": "Retirer de l’entreprise",
     "removeTitle": "Retirer {email} ?",
-    "removeHint": "Il quitte {account} et est désactivé. Keycloak conserve le compte.",
+    "removeHint": "Cette personne quitte {account} et ne peut plus se connecter.",
     "userRemoved": "{email} retiré",
     "failed": "Cela n'a pas fonctionné. Réessayez.",
     "grantConfirm": "Donne {amount} crédits à {account}",
@@ -709,7 +711,8 @@
     "roleConfirmTitle": "Changer le rôle de {email} ?",
     "roleConfirmHint": "Le rôle sera défini sur {role}.",
     "disableConfirm": "Désactiver le compte de {email} ? Cette personne ne pourra plus se connecter.",
-    "enableConfirm": "Réactiver le compte de {email} ?"
+    "enableConfirm": "Réactiver le compte de {email} ?",
+    "you": "vous"
   },
   "credits": {
     "low": "Il reste {balance} crédits. Les exécutions s'arrêtent quand ils sont épuisés : contactez-nous pour en obtenir.",

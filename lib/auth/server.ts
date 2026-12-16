@@ -28,7 +28,7 @@ const keycloak = {
 export const oidcEnabled = isOidcEnabled();
 
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
-export const KEYCLOAK = "keycloak";
+const KEYCLOAK = "keycloak";
 
 export const auth = betterAuth({
   appName: "Repody",
@@ -63,6 +63,24 @@ export const auth = betterAuth({
     nextCookies(), // Server actions can set the session cookies.
   ],
 });
+
+/**
+ * The address of Keycloak's sign-in page. `params` go to its authorization endpoint, such as
+ * `ui_locales`, or `kc_action` for a page of the account
+ * (https://www.keycloak.org/docs/latest/server_admin/#con-aia_server_administration_guide).
+ */
+export async function keycloakUrl(
+  callbackURL: string,
+  params: Record<string, string>,
+  requestHeaders: Headers,
+): Promise<string> {
+  const { url } = await auth.api.signInSocial({
+    body: { provider: KEYCLOAK, callbackURL, errorCallbackURL: "/login", additionalParams: params },
+    headers: requestHeaders,
+  });
+  if (!url) throw new Error("Keycloak sign-in did not return an authorization URL.");
+  return url;
+}
 
 /** The signed-in user's session, or null (also when sign-in is off). */
 export async function session(headers: Headers) {

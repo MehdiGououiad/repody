@@ -55,6 +55,7 @@ class ActorResponse(ApiModel):
     """Authenticated caller and what Core lets them do (the web app shows only those actions)."""
 
     subject: str
+    account_id: str | None
     permissions: list[Permission]
 
 

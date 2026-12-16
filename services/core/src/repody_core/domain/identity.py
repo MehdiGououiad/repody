@@ -16,6 +16,7 @@ type Permission = Literal[
     "approval:check",
     "audit:read",
     "audit:verify",
+    "team:manage",
     "clients:manage",
 ]
 
@@ -29,7 +30,9 @@ def _grant(*permissions: Permission) -> frozenset[Permission]:
 _READ = _grant("case:read", "approval:read", "audit:read", "audit:verify")
 _MAKE = _grant("case:write", "credits:read", "approval:make")
 # A published workflow decides for every later case, so a Maker drafts it and an admin publishes it.
-_ADMIN = _grant("approval:check", "case:delete", "workflow:publish", "workflow:delete")
+_ADMIN = _grant(
+    "approval:check", "case:delete", "workflow:publish", "workflow:delete", "team:manage"
+)
 
 CORE_PERMISSIONS: dict[str, frozenset[Permission]] = {
     "viewer": _READ,

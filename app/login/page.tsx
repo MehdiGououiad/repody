@@ -5,7 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Button } from "@/components/ui/button";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { safeCallbackUrl } from "@/lib/auth/public-paths";
-import { auth, KEYCLOAK, oidcEnabled, session } from "@/lib/auth/server";
+import { keycloakUrl, oidcEnabled, session } from "@/lib/auth/server";
 import { currentBrand } from "@/lib/theme/brand";
 
 export async function generateMetadata() {
@@ -29,18 +29,9 @@ export default async function LoginPage({
 
   async function signInWithKeycloak() {
     "use server";
-    const { url } = await auth.api.signInSocial({
-      body: {
-        provider: KEYCLOAK,
-        callbackURL: destination,
-        errorCallbackURL: "/login",
-        // OpenID Connect: the sign-in page speaks the language chosen here.
-        additionalParams: { ui_locales: await getLocale() },
-      },
-      headers: await headers(),
-    });
-    if (!url) throw new Error("Keycloak sign-in did not return an authorization URL.");
-    redirect(url);
+    // OpenID Connect: the sign-in page speaks the language chosen here.
+    const params = { ui_locales: await getLocale() };
+    redirect(await keycloakUrl(destination, params, await headers()));
   }
 
   return (

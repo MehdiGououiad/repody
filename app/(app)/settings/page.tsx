@@ -1,9 +1,12 @@
 import { headers } from "next/headers";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { redirect } from "next/navigation";
+import { getFormatter, getLocale, getTranslations } from "next-intl/server";
+import { TeamSection } from "@/components/admin/team-section";
 import { Page, Section } from "@/components/layout/page";
+import { Button } from "@/components/ui/button";
 import { StatusGlyph } from "@/components/ui/status-glyph";
-import { fetchCoreCredits } from "@/lib/api/core-server";
-import { currentAccount } from "@/lib/auth/server";
+import { fetchCoreActor, fetchCoreCredits } from "@/lib/api/core-server";
+import { currentAccount, keycloakUrl, oidcEnabled } from "@/lib/auth/server";
 import { hasCore, hasModule, type LicenseStatus } from "@/modules/core/entitlements";
 import { fetchEntitlements } from "@/modules/core/server-entitlements";
 
@@ -30,9 +33,16 @@ function Rows({ rows }: { rows: ReadonlyArray<readonly [string, React.ReactNode]
   );
 }
 
+/** Keycloak asks for the new password, then comes back here. */
+async function changePassword() {
+  "use server";
+  const params = { kc_action: "UPDATE_PASSWORD", ui_locales: await getLocale() };
+  redirect(await keycloakUrl("/settings", params, await headers()));
+}
+
 export default async function SettingsPage() {
-  const [tNav, tHints, tEnt, tSettings, format, entitlements, account, credits] = await Promise.all(
-    [
+  const [tNav, tHints, tEnt, tSettings, format, entitlements, account, credits, actor] =
+    await Promise.all([
       getTranslations("nav"),
       getTranslations("pageHints"),
       getTranslations("settings.entitlements"),
@@ -41,8 +51,8 @@ export default async function SettingsPage() {
       fetchEntitlements(),
       headers().then(currentAccount),
       fetchCoreCredits(),
-    ],
-  );
+      fetchCoreActor(),
+    ]);
   const hasIdp = hasModule(entitlements, "idp");
   const hasFraud = hasModule(entitlements, "fraud");
   const coreEnabled = hasCore(entitlements);
@@ -88,9 +98,24 @@ export default async function SettingsPage() {
         </Section>
 
         {profileRows.length ? (
-          <Section title={tSettings("account.title")}>
+          <Section
+            title={tSettings("account.title")}
+            actions={
+              oidcEnabled ? (
+                <form action={changePassword}>
+                  <Button type="submit" size="sm">
+                    {tSettings("account.changePassword")}
+                  </Button>
+                </form>
+              ) : null
+            }
+          >
             <Rows rows={profileRows} />
           </Section>
+        ) : null}
+
+        {actor?.account_id && actor.permissions.includes("team:manage") ? (
+          <TeamSection account={actor.account_id} title={tSettings("team")} />
         ) : null}
 
         {credits ? (

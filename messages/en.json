@@ -536,7 +536,8 @@
     "account": {
       "title": "Your account",
       "name": "Name",
-      "email": "Email address"
+      "email": "Email address",
+      "changePassword": "Change my password"
     },
     "entitlements": {
       "title": "Licensed modules",
@@ -562,7 +563,8 @@
       "available": "Available",
       "held": "Reserved",
       "pagesCharged": "Pages charged"
-    }
+    },
+    "team": "Your team"
   },
   "error": {
     "title": "Something went wrong",
@@ -649,7 +651,7 @@
     "firstName": "First name",
     "lastName": "Last name",
     "role": "Role",
-    "roleHint": "Viewer reads; operator also builds, publishes and runs; admin also deletes.",
+    "roleHint": "Viewer reads. Operator launches and corrects cases, and drafts workflows. Checker approves. Admin does all of it, publishes, deletes and manages the team.",
     "invite": "Invite",
     "passwordTitle": "Temporary password for {email}",
     "passwordHint": "Shown only now. Send it to them privately; they replace it at their first sign-in.",
@@ -667,9 +669,9 @@
     "resetPassword": "New temporary password",
     "disable": "Disable",
     "enable": "Enable",
-    "remove": "Remove from client",
+    "remove": "Remove from the company",
     "removeTitle": "Remove {email}?",
-    "removeHint": "They leave {account} and are disabled. Keycloak keeps the account.",
+    "removeHint": "They leave {account} and can no longer sign in.",
     "userRemoved": "{email} removed",
     "failed": "That did not work. Try again.",
     "grantConfirm": "Gives {amount} credits to {account}",
@@ -709,7 +711,8 @@
     "roleConfirmTitle": "Change role for {email}?",
     "roleConfirmHint": "Their role will be updated to {role}.",
     "disableConfirm": "Disable {email}? They will no longer be able to sign in.",
-    "enableConfirm": "Re-enable {email}?"
+    "enableConfirm": "Re-enable {email}?",
+    "you": "you"
   },
   "credits": {
     "low": "{balance} credits left. Runs stop when they run out: contact us for more.",
