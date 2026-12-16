@@ -104,7 +104,7 @@ export function Section({
           <h2 className="eyebrow flex items-center gap-2 text-ink-2">
             {title}
             {count != null ? (
-              <span className="font-normal tabular-nums text-ink-4">{count}</span>
+              <span className="font-normal tabular-nums text-ink-3">{count}</span>
             ) : null}
           </h2>
           {hint ? <p className="mt-0.5 text-xs text-ink-3">{hint}</p> : null}

@@ -185,7 +185,7 @@ export function ExtractionWorkbench({
               <DocChip index={index}>
                 {doc.documentType || `${tDoc("unnamedDoc")} ${index + 1}`}
               </DocChip>
-              <span className="text-xs tabular-nums text-ink-4">
+              <span className="text-xs tabular-nums text-ink-3">
                 {doc.schema.filter((f) => f.name.trim()).length}
               </span>
               {files[doc.id] ? (

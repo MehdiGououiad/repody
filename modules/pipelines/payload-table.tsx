@@ -8,7 +8,6 @@ import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmen
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { cn } from "@/lib/utils";
 import {
-  formatFieldValue,
   groupLines,
   isUnconfirmed,
   splitDocumentPath,
@@ -16,6 +15,7 @@ import {
   type FlattenedField,
   type ValueCheck,
 } from "./helpers";
+import { FieldValue } from "./field-value";
 import { LineTable } from "./line-table";
 import type { ApprovalTask } from "./types";
 
@@ -189,15 +189,17 @@ export function PayloadTable({
                         <div className="flex flex-col gap-0.5">
                           <div className="flex flex-wrap items-center gap-1.5 font-mono">
                             <span className="text-ink-3 line-through">
-                              {formatFieldValue(override.before_value)}
+                              <FieldValue value={override.before_value} />
                             </span>
-                            <span className="font-medium text-pass-ink">{row.displayValue}</span>
+                            <span className="font-medium text-pass-ink">
+                              <FieldValue value={row.value} />
+                            </span>
                           </div>
                           <span className="text-ink-3">{override.reason}</span>
                         </div>
                       ) : (
                         <span dir="auto" className="font-mono wrap-anywhere text-ink-2">
-                          {row.displayValue}
+                          <FieldValue value={row.value} />
                         </span>
                       )}
                     </td>

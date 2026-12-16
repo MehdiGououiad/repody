@@ -18,7 +18,7 @@ export const FIELD_GRID =
 
 /** A cell input that looks like text until hovered or focused. */
 export const CELL_INPUT =
-  "h-7 w-full min-w-0 rounded-md bg-transparent px-2 text-[13px] text-ink outline-none transition-colors duration-100 placeholder:text-ink-4 hover:bg-hover focus-visible:bg-field focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] focus-visible:outline-none";
+  "h-7 w-full min-w-0 rounded-md bg-transparent px-2 text-[13px] text-ink outline-none transition-colors duration-100 placeholder:text-ink-3 hover:bg-hover focus-visible:bg-field focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] focus-visible:outline-none";
 
 /** Nested content hangs off its field on a rail, indented one step. */
 function Nested({ label, children }: { label: string; children: React.ReactNode }) {
@@ -101,7 +101,7 @@ function ChildrenEditor({
   return (
     <Nested label={table ? t("rowColumnsLabel") : t("objectFieldsLabel")}>
       {fields.length === 0 ? (
-        <p className="px-2 py-1 text-sm text-ink-4">
+        <p className="px-2 py-1 text-sm text-ink-3">
           {table ? t("rowColumnsEmpty") : t("objectFieldsEmpty")}
         </p>
       ) : (

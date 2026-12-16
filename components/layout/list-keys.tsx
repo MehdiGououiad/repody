@@ -25,7 +25,7 @@ export function useListKeys(scope: React.RefObject<HTMLElement | null>) {
 export function ListKeysHint({ extra }: { extra?: React.ReactNode }) {
   const t = useTranslations("shell.keys");
   return (
-    <span className="hidden items-center gap-3 text-xs text-ink-4 lg:flex">
+    <span className="hidden items-center gap-3 text-xs text-ink-3 lg:flex">
       <span className="flex items-center gap-1">
         <Kbd>J</Kbd>
         <Kbd>K</Kbd>

@@ -27,6 +27,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import { useState } from "react";
+import { useDebounce } from "use-debounce";
 import { useCan } from "@/components/auth/access-context";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { popupItem, popupLabel } from "@/components/ui/popup";
@@ -109,7 +110,9 @@ export function CommandPalette() {
       retry: false,
     }).data ?? [];
   const fraudAnalyses = useRecentFraudAnalyses(open && hasFraud, 6).data?.items ?? [];
-  const recentCases = useRecentCases(open && hasCore, 6).data?.items ?? [];
+  const [query, setQuery] = useState("");
+  const [caseQuery] = useDebounce(query.trim(), 250);
+  const foundCases = useRecentCases(open && hasCore, 6, caseQuery).data?.items ?? [];
 
   const hasActions = canCreateWorkflow || canCreateScan || canCreatePipeline || canVerify;
 
@@ -144,11 +147,20 @@ export function CommandPalette() {
   };
 
   return (
-    <Dialog controller={palette} onOpenChange={setOpen}>
+    <Dialog
+      controller={palette}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setQuery("");
+      }}
+    >
       <DialogBackdrop />
       <DialogContent className="top-[12vh] w-[min(620px,calc(100vw-2rem))]">
         <DialogTitle className="sr-only">{tBar("searchPlaceholder")}</DialogTitle>
         <Command
+          filter="contains"
+          query={query}
+          onQueryChange={setQuery}
           onAction={(value) => {
             if (actions[value]) actions[value]();
             else go(value);
@@ -160,7 +172,7 @@ export function CommandPalette() {
             <CommandInput
               aria-label={tBar("searchPlaceholder")}
               placeholder={tBar("searchPlaceholder")}
-              className="h-12 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-4"
+              className="h-12 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-3"
             />
           </div>
           <CommandEmpty className="px-4 py-8 text-center text-[13px] text-ink-3">
@@ -282,18 +294,19 @@ export function CommandPalette() {
                 })}
               </CommandGroup>
             ) : null}
-            {recentCases.length ? (
+            {foundCases.length ? (
               <CommandGroup>
                 <CommandGroupLabel className={popupLabel}>
                   {tBar("commandGroups.cases")}
                 </CommandGroupLabel>
-                {recentCases.map((entry) => {
+                {foundCases.map((entry) => {
                   const title = entry.external_ref || entry.id.slice(-8);
                   return (
                     <CommandItem
                       key={entry.id}
                       value={`/cases/${entry.id}`}
-                      keywords={[title, entry.id, entry.status]}
+                      // Core matched it, perhaps by a value of its documents.
+                      keywords={[query]}
                       className={item}
                     >
                       <StatusGlyph

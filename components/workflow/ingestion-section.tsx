@@ -63,7 +63,7 @@ function DocumentSlot({
             <FileInputTrigger className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-md px-3 text-start text-sm focus-visible:outline-2 focus-visible:outline-focus">
               <Upload className="size-4 shrink-0" aria-hidden />
               <span className="truncate">{t("dropPrompt")}</span>
-              <span className="ms-auto hidden shrink-0 text-xs text-ink-4 sm:inline">
+              <span className="ms-auto hidden shrink-0 text-xs text-ink-3 sm:inline">
                 {t("fileHint")}
               </span>
             </FileInputTrigger>

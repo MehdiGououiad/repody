@@ -1,7 +1,6 @@
 """Core-owned Fraud Shield scan submission and report routes (ADR 002)."""
 
-import json
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import (
     APIRouter,
@@ -14,6 +13,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from repody_common.contracts import MAX_CASE_FILES, FraudSeverity
 from repody_core.api.cases import (
@@ -45,18 +45,18 @@ router = APIRouter(prefix="/fraud", tags=["fraud"])
 ResourceId = Annotated[str, Path(min_length=1, max_length=128)]
 
 
-def _parse_extracted_json(raw: str | None) -> dict[str, Any] | None:
+_JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
+
+
+def _parse_extracted_json(raw: str | None) -> dict[str, JsonValue] | None:
     if raw is None or not raw.strip():
         return None
     if len(raw.encode()) > MAX_INPUT_PAYLOAD_BYTES:
         raise HTTPException(422, f"extracted_data is larger than {MAX_INPUT_PAYLOAD_BYTES} bytes.")
     try:
-        parsed = json.loads(raw)
-    except (ValueError, RecursionError) as exc:
-        raise HTTPException(422, "extracted_data must be valid JSON.") from exc
-    if not isinstance(parsed, dict):
-        raise HTTPException(422, "extracted_data must be a JSON object.")
-    return parsed
+        return _JSON_OBJECT.validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(422, "extracted_data must be a JSON object.") from exc
 
 
 @router.post(

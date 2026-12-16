@@ -282,6 +282,19 @@ From your machine, run `tailscale ssh deploy@<server>`, then `cd /opt/repody` (o
 | Restart one service | `docker compose --env-file .env --env-file release.env restart core-worker`  |
 | Disk                | `docker system df`                                                           |
 
+The realm file is read only when the realm does not exist yet. A change to its settings reaches a
+running Keycloak from the stack's directory, like this one (sign-in pages in French and English,
+needed once on a realm created before v2.2.0):
+
+```bash
+docker compose --env-file .env --env-file release.env exec -T keycloak sh -eu -c '
+  kc=/opt/keycloak/bin/kcadm.sh
+  KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" $kc config credentials \
+    --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME"
+  $kc update realms/repody -s internationalizationEnabled=true \
+    -s "supportedLocales=[\"en\",\"fr\"]" -s defaultLocale=fr'
+```
+
 ## Troubleshooting
 
 | Symptom                                                     | Check                                                                                                    |

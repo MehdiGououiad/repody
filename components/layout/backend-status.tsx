@@ -28,7 +28,7 @@ type ServiceProbe = {
 async function probeCore(): Promise<ServiceProbe> {
   const started = performance.now();
   try {
-    const response = await fetch("/api/core/v1/healthz/live", { cache: "no-store" });
+    const response = await fetch("/api/core/v1/healthz", { cache: "no-store" });
     const latencyMs = Math.max(1, Math.round(performance.now() - started));
     return { id: "core", serviceName: "repody-core", ok: response.ok, latencyMs };
   } catch {

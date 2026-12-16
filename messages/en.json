@@ -15,6 +15,7 @@
   "auth": {
     "signInTitle": "Sign in to {name}",
     "signInSubtitle": "Use your organisation account.",
+    "forgotPassword": "Forgot your password? Your company's administrator can give you a new one.",
     "continueWithKeycloak": "Continue",
     "continueToApp": "Continue to app",
     "devModeOnLogin": "Sign-in is disabled in this environment (OIDC not configured).",
@@ -27,7 +28,7 @@
     "backToDashboard": "Back to dashboard",
     "switchAccount": "Switch account",
     "errorAccessDenied": "Access was denied. You may not have permission to use this application.",
-    "errorOAuth": "Sign-in with Keycloak failed. Try again.",
+    "errorOAuth": "Sign-in failed. Try again.",
     "signIn": "Sign in"
   },
   "topbar": {
@@ -969,6 +970,7 @@
     "viewerDocument": "Document {number}",
     "viewerPage": "Page {page}",
     "viewerZoomIn": "Zoom in",
+    "viewerPages": "Pages",
     "viewerZoomOut": "Zoom out",
     "viewerDownload": "Download the document",
     "viewerShow": "{field}, show on the document",

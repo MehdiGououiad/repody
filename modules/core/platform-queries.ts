@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getListCasesQueryOptions } from "@/lib/api/generated/core/cases/cases";
 import { getListFraudAnalysesQueryOptions } from "@/lib/api/generated/core/fraud/fraud";
 import { getGetPlatformSummaryQueryOptions } from "@/lib/api/generated/core/platform/platform";
@@ -29,6 +29,12 @@ export function useRecentFraudAnalyses(enabled: boolean, limit = 6) {
   return useQuery({ ...getListFraudAnalysesQueryOptions({ limit }), ...live, enabled });
 }
 
-export function useRecentCases(enabled: boolean, limit = 6) {
-  return useQuery({ ...getListCasesQueryOptions({ limit }), ...live, enabled });
+/** The latest cases, or the latest that `q` finds in their reference or their documents. */
+export function useRecentCases(enabled: boolean, limit = 6, q?: string) {
+  return useQuery({
+    ...getListCasesQueryOptions({ limit, q: q || undefined }),
+    ...live,
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }

@@ -6,8 +6,9 @@ import { createWorkflow, dropWorkflow, openBuilder, watchErrors } from "../helpe
 // Both journeys enter credentials in fresh Keycloak sessions.
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
-test("a viewer reads Core pages without write or admin controls", async ({ browser }) => {
+test("a viewer reads Core pages without write or admin controls", async ({ browser, request }) => {
   test.skip(!(await fetchOidcEnabled()), "OIDC disabled on this stack");
+  const workflow = await createWorkflow(request);
   const context = await browser.newContext({
     baseURL: WEB_URL,
     storageState: { cookies: [], origins: [] },
@@ -21,6 +22,10 @@ test("a viewer reads Core pages without write or admin controls", async ({ brows
     await expect(nav.getByRole("link", { name: /^Admin/ })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "New workflow" })).toHaveCount(0);
 
+    await openBuilder(page, workflow.id);
+    await expect(page.getByRole("button", { name: "Save draft" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add field" })).toBeDisabled();
+
     await nav.getByRole("link", { name: /^Settings/ }).click();
     await expect(page.getByRole("heading", { name: "Your account" })).toBeVisible();
     await expect(
@@ -30,6 +35,7 @@ test("a viewer reads Core pages without write or admin controls", async ({ brows
     watch.expectNoErrors();
   } finally {
     await context.close();
+    await dropWorkflow(request, workflow.id);
   }
 });
 

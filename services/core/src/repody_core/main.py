@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from repody_common.keycloak_admin import KeycloakAdmin, KeycloakError
@@ -34,6 +35,8 @@ from repody_core.schemas.problems import ProblemDetails
 from repody_core.settings import get_settings
 
 MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
+# Postgres: character_not_in_repertoire, untranslatable_character.
+UNSTORABLE_TEXT = frozenset({"22021", "22P05"})
 
 
 def _problem_response(
@@ -136,6 +139,13 @@ def create_app() -> FastAPI:
     @app.exception_handler(KeycloakError)
     async def keycloak_error(_request: Request, exc: KeycloakError) -> JSONResponse:
         return _problem_response(exc.status, exc.detail)
+
+    @app.exception_handler(DBAPIError)
+    async def database_error(_request: Request, exc: DBAPIError) -> JSONResponse:
+        # A NUL character is valid in JSON and in an address, and Postgres stores none.
+        if getattr(exc.orig, "sqlstate", None) in UNSTORABLE_TEXT:
+            return _problem_response(422, "Text cannot contain a NUL character.")
+        raise exc
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(_request: Request, exc: StarletteHTTPException) -> JSONResponse:

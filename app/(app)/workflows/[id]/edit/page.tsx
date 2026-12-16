@@ -26,7 +26,8 @@ const getDraft = cache(async (id: string) => {
   if (!hasModule(entitlements, "idp")) {
     notFound();
   }
-  if (!actor?.permissions.includes("case:write")) {
+  // Without `case:write` the builder opens read-only.
+  if (!actor?.permissions.includes("case:read")) {
     redirect("/unauthorized");
   }
   const draft = await readOrNull(getWorkflow(id, await coreServerRequest()));
