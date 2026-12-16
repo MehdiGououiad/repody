@@ -1,6 +1,6 @@
 """Turn findings into a review decision. Nothing is rejected automatically.
 
-Every finding belongs to one of five mutually exclusive dimensions:
+Every finding belongs to one of six mutually exclusive dimensions:
 - ``INTEGRITY_CODES``: cryptographic proofs failed (invalid signature, post-sign modification,
   shadow attack, invalid timestamp, untrusted signer when a trust store is configured).
 - ``CONTRADICTION_CODES``: deterministic self-contradictions inside the file (text or rendered
@@ -9,6 +9,8 @@ Every finding belongs to one of five mutually exclusive dimensions:
 - ``AI_CODES``: signed provenance in the file declares generative AI.
 - ``NOT_INSPECTED`` (coverage): the file could not be fully checked (unsupported type, encrypted,
   size/page/sandbox limit, unreadable structure, unverified signature or revision).
+- ``METADATA_ONLY``: an image, whose pixels no check reads. It is said to the reviewer and sets
+  ``incomplete_page_coverage``, like an image inside a PDF it does not route to review.
 - Everything else (editor names, font subsets, benign incremental saves, embedded files/JS,
   timestamp skew) is ``context`` shown to the reviewer and never routes to review on its own.
 """
@@ -24,6 +26,7 @@ from repody_fraud.detectors.intake import (
 )
 
 INCOMPLETE_COVERAGE = "INCOMPLETE_PAGE_COVERAGE"
+METADATA_ONLY = "IMAGE_METADATA_ONLY"
 
 # Cryptographic integrity failures.
 INTEGRITY_CODES = frozenset(

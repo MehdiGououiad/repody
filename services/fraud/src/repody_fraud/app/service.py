@@ -5,8 +5,7 @@ files, page and pixel limits), then deterministic file checks run:
 - PDFs: signatures (pyHanko + AcroForm), edit history (PDFium), visual whiteout/hidden text
   (PDFium), fonts embedded twice on a page (PDFium), and metadata (DocInfo, bounded XMP,
   trailer ID).
-- Images: Pillow EXIF/PNG/XMP metadata checks plus a coverage notice so a human reviews pixel
-  authenticity.
+- Images: Pillow EXIF/PNG/XMP metadata checks, with a notice that the pixels were not checked.
 
 All parsing of one file runs in an isolated Linux child process with address-space, RSS, CPU,
 wall-clock, and IPC caps (``app/sandbox.py``): a hostile file goes to review and never crashes the
@@ -40,7 +39,12 @@ from repody_common.contracts import (
 from repody_common.storage_keys import fraud_prefix
 from repody_fraud.app.ports import ArtifactStorage
 from repody_fraud.app.sandbox import SandboxFailure, SandboxLimits, inspect_isolated
-from repody_fraud.app.scoring import INCOMPLETE_COVERAGE, NOT_INSPECTED, score_findings
+from repody_fraud.app.scoring import (
+    INCOMPLETE_COVERAGE,
+    METADATA_ONLY,
+    NOT_INSPECTED,
+    score_findings,
+)
 from repody_fraud.detectors.barcodes import analyze_image_barcodes, analyze_pdf_barcodes
 from repody_fraud.detectors.c2pa_check import analyze_c2pa
 from repody_fraud.detectors.document import Document, PageLimitExceededError, load_document
@@ -71,14 +75,20 @@ log = structlog.get_logger(__name__)
 _INLINE_REPORT_BYTES = MAX_TASK_PAYLOAD_BYTES // (3 * MAX_CASE_FILES)
 
 
-def _coverage_finding(doc: Document, detail: str) -> FraudFinding:
+def _coverage_finding(
+    doc: Document,
+    detail: str,
+    *,
+    code: str = INCOMPLETE_COVERAGE,
+    title: str = "Not fully inspected",
+) -> FraudFinding:
     return FraudFinding(
         detector="scan_coverage",
-        code=INCOMPLETE_COVERAGE,
+        code=code,
         severity="low",
         signal_class="contextual",
         signal_family="scan_coverage",
-        title="Not fully inspected",
+        title=title,
         detail=f"{doc.artifact.storage_key.rsplit('/', 1)[-1]}: {detail}",
         source_artifact_id=doc.artifact.artifact_id,
         evidence_data={"total_pages": doc.page_count},
@@ -121,7 +131,10 @@ def _inspect_document(
             ),
             *_run_detector_safely("c2pa", doc, lambda: analyze_c2pa(doc.raw_bytes)),
             _coverage_finding(
-                doc, "images have metadata checks only; a person should review pixel authenticity."
+                doc,
+                "an image has metadata checks only; its pixels were not checked.",
+                code=METADATA_ONLY,
+                title="Pixels not checked",
             ),
         ]
 
@@ -336,7 +349,9 @@ class FraudService:
             policy_version=POLICY_VERSION,
             document_type=doc_type,
             page_count=inspection.page_count,
-            incomplete_page_coverage=any(f.code in NOT_INSPECTED for f in findings),
+            incomplete_page_coverage=any(
+                f.code in NOT_INSPECTED or f.code == METADATA_ONLY for f in findings
+            ),
             requires_review=bool(review_codes),
             review_codes=review_codes,
             risk_score=score,

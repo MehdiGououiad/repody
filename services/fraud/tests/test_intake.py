@@ -83,7 +83,7 @@ async def test_a_genuine_jpeg_gets_its_preview(
     service: FraudService, storage: InMemoryStorage
 ) -> None:
     out = await _scan(service, storage, _image("JPEG"), "image/jpeg")
-    assert [f.code for f in out.findings] == ["INCOMPLETE_PAGE_COVERAGE"]
+    assert [f.code for f in out.findings] == ["IMAGE_METADATA_ONLY"]
     assert len(out.previews) == 1
 
 
