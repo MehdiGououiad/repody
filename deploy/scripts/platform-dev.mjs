@@ -241,7 +241,8 @@ Repody local platform is ready:
   Core API http://localhost:${corePort}/v1/healthz
   Keycloak http://localhost:${keycloakPort}
   Hatchet  http://localhost:${hatchetPort}
-  Sign-in  operator@repody.local / repody-dev   (admin@repody.local for platform admin)
+  Sign-in  operator@repody.local / repody-dev
+           (manager@repody.local publishes workflows, admin@repody.local is platform admin)
 
   bun run platform status | logs | stop
 `);

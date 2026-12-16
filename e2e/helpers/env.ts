@@ -12,6 +12,11 @@ export const KEYCLOAK_VIEWER = {
   name: process.env.E2E_KEYCLOAK_VIEWER ?? "viewer@repody.local",
   password: process.env.E2E_KEYCLOAK_VIEWER_PASSWORD ?? KEYCLOAK_PASSWORD,
 };
+/** An administrator of the client company: publishes workflows (`workflow:publish`). */
+export const KEYCLOAK_MANAGER = {
+  name: process.env.E2E_KEYCLOAK_MANAGER ?? "manager@repody.local",
+  password: process.env.E2E_KEYCLOAK_MANAGER_PASSWORD ?? KEYCLOAK_PASSWORD,
+};
 /** Deleting workflows is admin-only (`workflow:delete`): the dev realm's admin does it. */
 export const KEYCLOAK_ADMIN = {
   name: process.env.E2E_KEYCLOAK_ADMIN ?? "admin@repody.local",
@@ -19,4 +24,5 @@ export const KEYCLOAK_ADMIN = {
 };
 
 export const AUTH_STORAGE_PATH = "e2e/.auth/operator.json";
+export const MANAGER_STORAGE_PATH = "e2e/.auth/manager.json";
 export const API_TOKEN_PATH = "e2e/.auth/api-token.txt";

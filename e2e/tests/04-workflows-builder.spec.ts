@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { loseNextResponse } from "../helpers/ui";
 import { API, apiAuthHeaders } from "../helpers/api";
+import { MANAGER_STORAGE_PATH } from "../helpers/env";
 import {
   createWorkflow,
   dropWorkflow,
@@ -26,6 +27,9 @@ function waitForDraftSave(page: Page, id: string) {
       response.request().method() === "PUT" && response.url().endsWith(`/workflows/${id}/draft`),
   );
 }
+
+// Publishing is for the company's administrators.
+test.use({ storageState: MANAGER_STORAGE_PATH });
 
 test.describe("Core Workflows", () => {
   let workflow: TempWorkflow;

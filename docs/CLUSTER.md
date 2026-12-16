@@ -143,7 +143,7 @@ production Keycloak. Create the realm with:
 | Admin area (optional) | Client `repody-admin`: confidential, service accounts only (no standard flow, no direct grants), full scope off. Its service account gets realm-management's `manage-users`, `view-users`, `query-users`, `query-groups`; map those four to the client's scope (Client scopes -> Dedicated scope -> Scope), and add the client scope `kc-admin-api` as a default scope (Keycloak 26.8.2+ refuses Admin API tokens without it). Its secret goes into the runtime Secret as `KEYCLOAK_ADMIN_CLIENT_SECRET` (pre-configured in [`deploy/keycloak/realm-repody.production.json`](../deploy/keycloak/realm-repody.production.json)). |
 
 The APIs accept only access tokens (`typ: Bearer`) signed by the realm, for that audience.
-The e2e tests' service account (`repody-e2e`, client credentials, operator role) belongs only in
+The e2e tests' service account (`repody-e2e`, client credentials, admin role) belongs only in
 a test realm.
 
 ## Install

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { fetchOidcEnabled, loginViaKeycloak } from "../helpers/auth";
 import { KEYCLOAK_ADMIN, KEYCLOAK_VIEWER, WEB_URL } from "../helpers/env";
-import { watchErrors } from "../helpers/ui";
+import { createWorkflow, dropWorkflow, openBuilder, watchErrors } from "../helpers/ui";
 
 // Both journeys enter credentials in fresh Keycloak sessions.
 test.use({ trace: "off", screenshot: "off", video: "off" });
@@ -30,6 +30,30 @@ test("a viewer reads Core pages without write or admin controls", async ({ brows
     watch.expectNoErrors();
   } finally {
     await context.close();
+  }
+});
+
+test("an operator edits a workflow and leaves publishing to an administrator", async ({
+  page,
+  request,
+}) => {
+  test.skip(!(await fetchOidcEnabled()), "OIDC disabled on this stack");
+  const workflow = await createWorkflow(request);
+  try {
+    await openBuilder(page, workflow.id);
+    await page
+      .getByRole("toolbar", { name: "Steps" })
+      .getByRole("button", { name: /Test & deploy/ })
+      .click();
+    await expect(page.getByText(/Only an administrator of your company can publish/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Publish version" })).toHaveCount(0);
+    const refused = await page.request.post(
+      `${WEB_URL}/api/core/v1/workflows/${workflow.id}/publish`,
+      { headers: { Origin: new URL(WEB_URL).origin }, data: { expected_revision: 1 } },
+    );
+    expect(refused.status()).toBe(403);
+  } finally {
+    await dropWorkflow(request, workflow.id);
   }
 });
 
