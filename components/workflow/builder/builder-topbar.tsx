@@ -9,13 +9,14 @@ import { AppLink } from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { BareInput, inlineFieldClass } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
+import { PublicationBadge } from "@/components/workflow/publication-badge";
 import type { BuilderSync, SaveState } from "@/components/workflow/builder/use-builder-workflow";
 import { cn } from "@/lib/utils";
 
 export function BuilderTopbar({
   name,
-  deployed,
   publishedVersion,
+  unpublishedChanges,
   sync,
   saveState,
   steps,
@@ -23,8 +24,8 @@ export function BuilderTopbar({
   onSaveDraft,
 }: {
   name: string;
-  deployed: boolean;
   publishedVersion: number | null;
+  unpublishedChanges: boolean;
   sync: BuilderSync;
   saveState: SaveState;
   steps?: React.ReactNode;
@@ -63,19 +64,8 @@ export function BuilderTopbar({
             "h-7 w-auto min-w-24 max-w-64 font-semibold [field-sizing:content]",
           )}
         />
-        <span
-          className={cn(
-            "hidden h-5 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium sm:inline-flex",
-            deployed ? "bg-pass-wash text-pass-ink" : "bg-selected text-ink-3",
-          )}
-        >
-          <span
-            className={cn("size-1.5 rounded-full", deployed ? "bg-pass" : "bg-ink-4")}
-            aria-hidden
-          />
-          {publishedVersion !== null
-            ? t("core.published", { version: publishedVersion })
-            : t("statusDraft")}
+        <span className="hidden shrink-0 sm:inline-flex">
+          <PublicationBadge version={publishedVersion} unpublishedChanges={unpublishedChanges} />
         </span>
 
         {steps ? (

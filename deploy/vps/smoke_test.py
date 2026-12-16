@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from repody_core.bootstrap import dispose_database
 from repody_core.infra.uow import SqlUnitOfWork
 from repody_core.schemas.credits import CreditGrantRequest
 from repody_core.settings import get_settings
@@ -195,6 +196,7 @@ async def top_up() -> None:
                 actor_sub="smoke-test",
             )
             print(f"      topped up {ACCOUNT}: +{TOP_UP} credits", flush=True)
+    await dispose_database()  # its connections belong to this event loop
 
 
 def get_account_credits(api: httpx.Client) -> dict:
@@ -216,12 +218,17 @@ def ensure_published_workflow(api: httpx.Client) -> tuple[str, int]:
     created = api.post("/workflows", json={"name": WORKFLOW_NAME, "definition": DEFINITION})
     check(created.status_code == 201, f"workflow created ({created.status_code})")
     wf = created.json()
-    published = api.post(
-        f"/workflows/{wf['id']}/publish",
-        json={"expected_revision": wf["revision"]},
-    )
-    check(published.status_code == 200, f"workflow published ({published.status_code})")
-    return wf["id"], int(published.json()["version"])
+    return wf["id"], asyncio.run(publish(wf["id"], wf["revision"]))
+
+
+async def publish(workflow_id: str, revision: int) -> int:
+    """Publish for the tester: its company has no admin who would."""
+    async with SqlUnitOfWork(is_platform_admin=True) as store:
+        version = await store.publish_workflow(
+            workflow_id, expected_revision=revision, account=ACCOUNT, actor_sub="smoke-test"
+        )
+    await dispose_database()
+    return version.version
 
 
 def main() -> None:

@@ -125,7 +125,10 @@
         "publishHint": "Publish this draft to make it available in the case drawer.",
         "publishTestWarning": "You can publish without a test. Run a draft test first to check the extraction and rules.",
         "publishUnfinishedRule": "Complete the conditions in “{name}” before publishing.",
-        "ruleNumber": "Rule {number}"
+        "ruleNumber": "Rule {number}",
+        "publishedWithChanges": "Version {version} · changes not published",
+        "publishNeedsAdmin": "Only an administrator of your company can publish. Your draft is saved: ask one of them to publish it.",
+        "previewFailed": "The test could not start."
       },
       "steps": {
         "navTitle": "Steps",
@@ -139,7 +142,6 @@
       },
       "namePlaceholder": "Untitled workflow",
       "backToWorkflows": "Workflows",
-      "statusDraft": "Draft",
       "ingestion": {
         "fileHint": "PDF, PNG, JPEG, WebP",
         "noDocsHint": "Name a document in the Fields step first.",
@@ -504,6 +506,18 @@
         "documentPlaceholder": "Invoice",
         "documentHint": "The kind of document you will upload, like Invoice or Payslip.",
         "create": "Create workflow"
+      },
+      "versions": {
+        "title": "Published versions",
+        "hint": "New cases use the latest one.",
+        "version": "Version {version}",
+        "inUse": "In use",
+        "restore": "Restore",
+        "restoreTitle": "Restore version {version}",
+        "restoreHint": "It replaces the current draft. New cases change only once you publish.",
+        "restored": "Version {version} is back in the draft",
+        "notEditable": "This version uses rules that this editor cannot show.",
+        "failed": "Could not load the versions."
       }
     },
     "searchPlaceholder": "Search workflows…",

@@ -7,6 +7,7 @@ type Permission = Literal[
     "case:read",
     "case:write",
     "case:delete",
+    "workflow:publish",
     "workflow:delete",
     "credits:read",
     "credits:grant",
@@ -27,15 +28,15 @@ def _grant(*permissions: Permission) -> frozenset[Permission]:
 # role that reads the audit trail may verify it (an auditor's main task).
 _READ = _grant("case:read", "approval:read", "audit:read", "audit:verify")
 _MAKE = _grant("case:write", "credits:read", "approval:make")
+# A published workflow decides for every later case, so a Maker drafts it and an admin publishes it.
+_ADMIN = _grant("approval:check", "case:delete", "workflow:publish", "workflow:delete")
 
 CORE_PERMISSIONS: dict[str, frozenset[Permission]] = {
     "viewer": _READ,
     "operator": _READ | _MAKE,
     "checker": _READ | _grant("approval:check"),
-    "admin": _READ | _MAKE | _grant("approval:check", "case:delete", "workflow:delete"),
-    "platform_admin": _READ
-    | _MAKE
-    | _grant("approval:check", "case:delete", "workflow:delete", "credits:grant", "clients:manage"),
+    "admin": _READ | _MAKE | _ADMIN,
+    "platform_admin": _READ | _MAKE | _ADMIN | _grant("credits:grant", "clients:manage"),
 }
 
 

@@ -12,6 +12,8 @@ export interface WorkflowResponse {
   name: string;
   revision: number;
   published_version: number | null;
+  /** The draft was saved again after its last publication. */
+  unpublished_changes: boolean;
   updated_at: string;
   definition: WorkflowDefinitionOutput;
 }

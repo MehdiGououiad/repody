@@ -78,13 +78,20 @@ function editableRule(rule: RuleOutput): WorkflowRule | null {
   };
 }
 
-export function workflowForEditor(workflow: CoreWorkflow, defaults: Workflow): Workflow | null {
+/** The rules as the builder edits them, or null when one uses what the builder cannot show. */
+export function rulesForEditor(definition: CoreWorkflow["definition"]): WorkflowRule[] | null {
   const rules: WorkflowRule[] = [];
-  for (const rule of workflow.definition.rules ?? []) {
+  for (const rule of definition.rules ?? []) {
     const editable = editableRule(rule);
     if (!editable) return null;
     rules.push(editable);
   }
+  return rules;
+}
+
+export function workflowForEditor(workflow: CoreWorkflow, defaults: Workflow): Workflow | null {
+  const rules = rulesForEditor(workflow.definition);
+  if (!rules) return null;
   return {
     id: workflow.id,
     name: workflow.name,
@@ -94,6 +101,7 @@ export function workflowForEditor(workflow: CoreWorkflow, defaults: Workflow): W
     rules,
     revision: workflow.revision,
     publishedVersion: workflow.published_version,
+    unpublishedChanges: workflow.unpublished_changes ?? false,
     locale: workflow.definition.locale,
     timezone: workflow.definition.timezone,
   };

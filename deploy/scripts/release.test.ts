@@ -76,6 +76,7 @@ fake_kcadm() {
     "get clients") echo client-id ;;
     "get clients/client-id/service-account-user") printf '%s\\n' "$account" ;;
     "get roles/operator") echo role-id,operator ;;
+    "get roles/admin") echo admin-id,admin ;;
     "get groups") echo group-id,client-repody-test ;;
     "get users")
       [[ "$*" == *email=tester@example.test* ]] || return 1
@@ -101,6 +102,8 @@ ${tester}`;
 test("provisioning binds each tester's role and group to the same Keycloak ID", () => {
   const result = run(`account=service-id\n${provision}`);
   expect(result.code).toBe(0);
+  expect(result.output).toContain("--uid service-id --rolename admin");
+  expect(result.output).not.toContain("--uid browser-id --rolename admin");
   for (const id of ["service-id", "browser-id"]) {
     expect(result.output).toContain(`--uid ${id} --rolename operator`);
     expect(result.output).toContain(`users/${id}/groups/group-id`);

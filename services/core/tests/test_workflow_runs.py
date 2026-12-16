@@ -33,7 +33,7 @@ async def test_draft_preview_binds_samples_once_and_rejects_changed_templates(
 ) -> None:
     app = _submission_app(core_gateway, core_storage, entitlement_factory(("idp",)))
     app.dependency_overrides[optional_user] = lambda: CoreUser(
-        "maker", frozenset({"operator"}), "tenant-a"
+        "maker", frozenset({"admin"}), "tenant-a"
     )
     samples = [
         ("files", ("second.pdf", b"%PDF-receipt", "application/pdf")),
@@ -86,8 +86,8 @@ async def test_launch_retries_share_case_sources_run_and_reservation(
     monkeypatch.setattr(get_settings(), "credits_enforced", True)
     monkeypatch.setattr(get_settings(), "credit_page_limit", 2)
     app = _submission_app(core_gateway, core_storage, entitlement_factory(("idp", "fraud")))
-    operator = CoreUser("maker", frozenset({"operator"}), "tenant-a")
-    actor = operator
+    admin = CoreUser("maker", frozenset({"admin"}), "tenant-a")
+    actor = admin
     app.dependency_overrides[optional_user] = lambda: actor
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -138,7 +138,7 @@ async def test_launch_retries_share_case_sources_run_and_reservation(
             json={"account_id": "tenant-a", "amount": 2, "note": "Launch test"},
         )
         assert grant.status_code == 201
-        actor = operator
+        actor = admin
         first, concurrent = await asyncio.gather(submit(), submit())
         replay = await submit()
         for response in (first, concurrent, replay):
@@ -159,7 +159,7 @@ async def test_review_launch_requires_a_scoped_key_and_new_approval(
     db_session: Any, core_gateway: Any, core_storage: Any, entitlement_factory: Any
 ) -> None:
     app = _submission_app(core_gateway, core_storage, entitlement_factory(("fraud",)))
-    actor = CoreUser("maker", frozenset({"operator"}), "tenant-a")
+    actor = CoreUser("maker", frozenset({"admin"}), "tenant-a")
     app.dependency_overrides[optional_user] = lambda: actor
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -193,9 +193,9 @@ async def test_direct_workflow_submission_is_tenant_scoped_atomic_and_idempotent
     db_session: Any, core_gateway: Any, core_storage: Any, entitlement_factory: Any
 ) -> None:
     app = _submission_app(core_gateway, core_storage, entitlement_factory(("idp",)))
-    actor = CoreUser(subject="integration", roles=frozenset({"operator"}), client="tenant-a")
+    actor = CoreUser(subject="integration", roles=frozenset({"admin"}), client="tenant-a")
     app.dependency_overrides[optional_user] = lambda: actor
-    operator = actor
+    admin = actor
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         created = await client.post(
@@ -240,7 +240,7 @@ async def test_direct_workflow_submission_is_tenant_scoped_atomic_and_idempotent
         assert core_storage.objects == {}
         assert core_gateway.dispatched == []
 
-        actor = operator
+        actor = admin
         large_draft = await client.post(
             "/v1/workflows",
             json={
@@ -323,7 +323,7 @@ async def test_direct_workflow_submission_is_tenant_scoped_atomic_and_idempotent
 
         actor = CoreUser("other", frozenset({"operator"}), "tenant-b")
         assert (await client.get(status_url)).status_code == 404
-        actor = operator
+        actor = admin
         app.dependency_overrides[get_entitlement_provider] = lambda: entitlement_factory(("fraud",))
         assert (await client.post(url, data=assignment, files=files)).status_code == 403
 
@@ -335,7 +335,7 @@ async def test_a_finished_run_is_run_again_once_with_the_workflow_published_now(
     entitlement_factory: Any,
 ) -> None:
     app = _submission_app(core_gateway, core_storage, entitlement_factory(("idp",)))
-    actor = CoreUser("maker", frozenset({"operator"}), "tenant-a")
+    actor = CoreUser("maker", frozenset({"admin"}), "tenant-a")
     app.dependency_overrides[optional_user] = lambda: actor
     definition = {"documents": [{"id": "receipt", "markdownExtraction": True}]}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -374,7 +374,7 @@ async def test_a_finished_run_is_run_again_once_with_the_workflow_published_now(
 
         actor = CoreUser("other", frozenset({"operator"}), "tenant-b")
         assert (await client.post(rerun)).status_code == 404
-        actor = CoreUser("maker", frozenset({"operator"}), "tenant-a")
+        actor = CoreUser("maker", frozenset({"admin"}), "tenant-a")
         replies = await asyncio.gather(client.post(rerun), client.post(rerun))
         assert [reply.status_code for reply in replies] == [202, 202]
         [second, repeated] = [reply.json() for reply in replies]

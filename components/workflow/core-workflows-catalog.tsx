@@ -16,6 +16,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { confirmAction } from "@/components/ui/overlays";
 import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import { StatusGlyph } from "@/components/ui/status-glyph";
+import { PublicationBadge } from "@/components/workflow/publication-badge";
 import {
   archiveWorkflow,
   duplicateWorkflow,
@@ -24,7 +25,6 @@ import {
 } from "@/lib/api/generated/core/workflows/workflows";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 import type { CoreWorkflowSummary } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 type StatusFilter = "all" | "published" | "draft";
 
@@ -40,6 +40,7 @@ export function CoreWorkflowsCatalog({
   const router = useRouter();
   const queryClient = useQueryClient();
   const canEdit = useCan("case:write");
+  const canArchive = useCan("workflow:delete");
   const listRef = useRef<HTMLDivElement>(null);
   useListKeys(listRef);
 
@@ -139,16 +140,10 @@ export function CoreWorkflowsCatalog({
                 </Link>
 
                 <div className="flex shrink-0 items-center gap-2">
-                  <span
-                    className={cn(
-                      "inline-flex h-5 items-center rounded-full px-2 text-xs font-medium",
-                      published ? "bg-pass-wash text-pass-ink" : "bg-selected text-ink-3",
-                    )}
-                  >
-                    {published
-                      ? tCore("published", { version: workflow.published_version ?? 1 })
-                      : tCore("draft")}
-                  </span>
+                  <PublicationBadge
+                    version={workflow.published_version}
+                    unpublishedChanges={workflow.unpublished_changes ?? false}
+                  />
 
                   {canEdit ? (
                     <Menu>
@@ -173,23 +168,27 @@ export function CoreWorkflowsCatalog({
                           <Copy className="size-3.5" aria-hidden />
                           {tCore("duplicate")}
                         </MenuItem>
-                        <MenuSeparator />
-                        <MenuItem
-                          danger
-                          onClick={async () => {
-                            const yes = await confirmAction({
-                              title: tCore("archiveTitle", { name: workflow.name }),
-                              description: tCore("archiveHint"),
-                              confirmLabel: tCore("archive"),
-                              cancelLabel: tCommon("cancel"),
-                              danger: true,
-                            });
-                            if (yes) archive.mutate(workflow);
-                          }}
-                        >
-                          <Archive className="size-3.5" aria-hidden />
-                          {tCore("archive")}
-                        </MenuItem>
+                        {canArchive ? (
+                          <>
+                            <MenuSeparator />
+                            <MenuItem
+                              danger
+                              onClick={async () => {
+                                const yes = await confirmAction({
+                                  title: tCore("archiveTitle", { name: workflow.name }),
+                                  description: tCore("archiveHint"),
+                                  confirmLabel: tCore("archive"),
+                                  cancelLabel: tCommon("cancel"),
+                                  danger: true,
+                                });
+                                if (yes) archive.mutate(workflow);
+                              }}
+                            >
+                              <Archive className="size-3.5" aria-hidden />
+                              {tCore("archive")}
+                            </MenuItem>
+                          </>
+                        ) : null}
                       </MenuContent>
                     </Menu>
                   ) : null}

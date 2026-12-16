@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { loseNextResponse } from "../helpers/ui";
-import { WEB_URL } from "../helpers/env";
+import { MANAGER_STORAGE_PATH, WEB_URL } from "../helpers/env";
 
 const base = process.env.E2E_COMPOSE_WEB_URL ?? WEB_URL;
 test.skip(process.env.E2E_COMPOSE_MODE === "fraud", "Requires the IDP module.");
@@ -252,131 +252,139 @@ async function prepareLaunch(page: Page, request: APIRequestContext, scenario: s
   return { drawer, workflowId, name, legacyRequests, caseWrites };
 }
 
-for (const change of ["removed", "republished"]) {
-  test(`stops before upload when the selected workflow is ${change}`, async ({ page, request }) => {
-    const { drawer, workflowId, name, caseWrites } = await prepareLaunch(
+// Publishing is for the company's administrators.
+test.describe("with a published workflow", () => {
+  test.use({ storageState: MANAGER_STORAGE_PATH });
+
+  for (const change of ["removed", "republished"]) {
+    test(`stops before upload when the selected workflow is ${change}`, async ({
       page,
       request,
-      `Selection ${change}`,
-    );
-    await page.route("**/api/core/v1/workflows?**", (route) =>
-      route.fulfill({
-        json: change === "removed" ? [] : [{ id: workflowId, name, published_version: 2 }],
-      }),
-    );
-    await drawer.getByRole("button", { name: "Launch pipeline" }).click();
-    await expect(drawer.getByRole("alert")).toHaveText(/selected version is no longer available/);
-    await expect(drawer.getByLabel(/Template for file 1/)).toHaveCount(0);
-    expect(caseWrites).toEqual([]);
-  });
-}
+    }) => {
+      const { drawer, workflowId, name, caseWrites } = await prepareLaunch(
+        page,
+        request,
+        `Selection ${change}`,
+      );
+      await page.route("**/api/core/v1/workflows?**", (route) =>
+        route.fulfill({
+          json: change === "removed" ? [] : [{ id: workflowId, name, published_version: 2 }],
+        }),
+      );
+      await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+      await expect(drawer.getByRole("alert")).toHaveText(/selected version is no longer available/);
+      await expect(drawer.getByLabel(/Template for file 1/)).toHaveCount(0);
+      expect(caseWrites).toEqual([]);
+    });
+  }
 
-test("launches a published Core workflow with a template for each uploaded file", async ({
-  page,
-  request,
-}) => {
-  test.skip(!process.env.E2E_COMPOSE_WEB_URL, "Requires a running extraction model.");
-  const { drawer, workflowId, legacyRequests, caseWrites } = await prepareLaunch(
+  test("launches a published Core workflow with a template for each uploaded file", async ({
     page,
     request,
-    "Document assignment test",
-  );
-  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
-  await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-/);
-  expect(caseWrites).toEqual([api("/pipelines")]);
+  }) => {
+    test.skip(!process.env.E2E_COMPOSE_WEB_URL, "Requires a running extraction model.");
+    const { drawer, workflowId, legacyRequests, caseWrites } = await prepareLaunch(
+      page,
+      request,
+      "Document assignment test",
+    );
+    await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+    await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-/);
+    expect(caseWrites).toEqual([api("/pipelines")]);
 
-  const url = new URL(page.url());
-  const caseId = url.pathname.split("/").at(-1);
-  const pipelineId = url.searchParams.get("pipelineId");
-  await expect
-    .poll(
-      async () => {
-        const response = await request.get(api(`/pipelines/${pipelineId}`));
-        return (await response.json()).status;
+    const url = new URL(page.url());
+    const caseId = url.pathname.split("/").at(-1);
+    const pipelineId = url.searchParams.get("pipelineId");
+    await expect
+      .poll(
+        async () => {
+          const response = await request.get(api(`/pipelines/${pipelineId}`));
+          return (await response.json()).status;
+        },
+        { timeout: 120_000 },
+      )
+      .toBe("done");
+    const run = await (await request.get(api(`/pipelines/${pipelineId}`))).json();
+    const dossier = await (await request.get(api(`/cases/${caseId}`))).json();
+    const uploaded = dossier.artifacts.filter(
+      (artifact: { kind: string }) => artifact.kind === "source_document",
+    );
+    expect(run.stages[0]).toMatchObject({
+      kind: "published_idp_workflow",
+      workflow_id: workflowId,
+      workflow_version: 1,
+      documents: [
+        { artifact_id: uploaded[0].id, template: { id: "statement" } },
+        { artifact_id: uploaded[1].id, template: { id: "invoice" } },
+      ],
+    });
+    expect(legacyRequests).toEqual([]);
+  });
+
+  test("authors, previews and publishes on the standalone IDP stack", async ({ page, request }) => {
+    test.skip(!process.env.E2E_COMPOSE_WEB_URL, "Requires a running extraction model.");
+    const legacyRequests: string[] = [];
+    page.on("request", (event) => {
+      if (/^\/api\/(idp\/)?v1\//.test(new URL(event.url()).pathname)) {
+        legacyRequests.push(event.url());
+      }
+    });
+    await page.goto(`${base}/workflows`);
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await nav.getByRole("link", { name: "Pipelines & Approvals" }).click();
+    await nav.getByRole("link", { name: "Workflows" }).click();
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: /New workflow/ })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "New workflow" });
+    await dialog.getByRole("textbox", { name: "Workflow name" }).fill("Core browser authoring");
+    await dialog.getByRole("textbox", { name: "First document" }).fill("Invoice");
+    await dialog.getByRole("button", { name: "Create workflow" }).click();
+    await page.getByRole("button", { name: "Add field" }).click();
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Invoice reference");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page).toHaveURL(/\/workflows\/wf-[^/]+\/edit$/);
+    const workflowId = new URL(page.url()).pathname.split("/").at(-2);
+    const draftPath = `${base}/api/core/v1/workflows/${workflowId}`;
+    const draft = await (await request.get(draftPath)).json();
+    expect(draft).toMatchObject({
+      name: "Core browser authoring",
+      published_version: null,
+      definition: {
+        documents: [{ documentType: "Invoice", schema: [{ name: "Invoice reference" }] }],
       },
-      { timeout: 120_000 },
-    )
-    .toBe("done");
-  const run = await (await request.get(api(`/pipelines/${pipelineId}`))).json();
-  const dossier = await (await request.get(api(`/cases/${caseId}`))).json();
-  const uploaded = dossier.artifacts.filter(
-    (artifact: { kind: string }) => artifact.kind === "source_document",
-  );
-  expect(run.stages[0]).toMatchObject({
-    kind: "published_idp_workflow",
-    workflow_id: workflowId,
-    workflow_version: 1,
-    documents: [
-      { artifact_id: uploaded[0].id, template: { id: "statement" } },
-      { artifact_id: uploaded[1].id, template: { id: "invoice" } },
-    ],
-  });
-  expect(legacyRequests).toEqual([]);
-});
+    });
 
-test("authors, previews and publishes on the standalone IDP stack", async ({ page, request }) => {
-  test.skip(!process.env.E2E_COMPOSE_WEB_URL, "Requires a running extraction model.");
-  const legacyRequests: string[] = [];
-  page.on("request", (event) => {
-    if (/^\/api\/(idp\/)?v1\//.test(new URL(event.url()).pathname)) {
-      legacyRequests.push(event.url());
-    }
-  });
-  await page.goto(`${base}/workflows`);
-  const nav = page.getByRole("navigation", { name: "Main" });
-  await nav.getByRole("link", { name: "Pipelines & Approvals" }).click();
-  await nav.getByRole("link", { name: "Workflows" }).click();
-  await page
-    .getByRole("main")
-    .getByRole("link", { name: /New workflow/ })
-    .click();
-  const dialog = page.getByRole("dialog", { name: "New workflow" });
-  await dialog.getByRole("textbox", { name: "Workflow name" }).fill("Core browser authoring");
-  await dialog.getByRole("textbox", { name: "First document" }).fill("Invoice");
-  await dialog.getByRole("button", { name: "Create workflow" }).click();
-  await page.getByRole("button", { name: "Add field" }).click();
-  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Invoice reference");
-  await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page).toHaveURL(/\/workflows\/wf-[^/]+\/edit$/);
-  const workflowId = new URL(page.url()).pathname.split("/").at(-2);
-  const draftPath = `${base}/api/core/v1/workflows/${workflowId}`;
-  const draft = await (await request.get(draftPath)).json();
-  expect(draft).toMatchObject({
-    name: "Core browser authoring",
-    published_version: null,
-    definition: {
-      documents: [{ documentType: "Invoice", schema: [{ name: "Invoice reference" }] }],
-    },
-  });
+    await page.getByRole("button", { name: /Test & deploy/ }).click();
+    const runTest = page.getByRole("button", { name: "Run draft test" });
+    await expect(runTest).toBeDisabled();
+    await page
+      .locator('section[aria-label="Test & deploy"] input[type="file"]')
+      .setInputFiles(path.join(process.cwd(), "e2e", "fixtures", "documents", "Facture.pdf"));
+    await runTest.click();
+    const caseLink = page.getByRole("link", { name: "Open test case" });
+    await expect(caseLink).toHaveAttribute("href", /\/cases\/case-.*\?pipelineId=pipe-/);
+    const href = await caseLink.getAttribute("href");
+    if (!href) throw new Error("The draft test did not return its case link.");
+    const pipelineId = new URL(href, base).searchParams.get("pipelineId");
+    await expect
+      .poll(
+        async () => {
+          const response = await request.get(`${base}/api/core/v1/pipelines/${pipelineId}`);
+          return (await response.json()).status;
+        },
+        { timeout: 120_000 },
+      )
+      .toBe("done");
+    expect((await (await request.get(draftPath)).json()).published_version).toBeNull();
 
-  await page.getByRole("button", { name: /Test & deploy/ }).click();
-  const runTest = page.getByRole("button", { name: "Run draft test" });
-  await expect(runTest).toBeDisabled();
-  await page
-    .locator('section[aria-label="Test & deploy"] input[type="file"]')
-    .setInputFiles(path.join(process.cwd(), "e2e", "fixtures", "documents", "Facture.pdf"));
-  await runTest.click();
-  const caseLink = page.getByRole("link", { name: "Open test case" });
-  await expect(caseLink).toHaveAttribute("href", /\/cases\/case-.*\?pipelineId=pipe-/);
-  const href = await caseLink.getAttribute("href");
-  if (!href) throw new Error("The draft test did not return its case link.");
-  const pipelineId = new URL(href, base).searchParams.get("pipelineId");
-  await expect
-    .poll(
-      async () => {
-        const response = await request.get(`${base}/api/core/v1/pipelines/${pipelineId}`);
-        return (await response.json()).status;
-      },
-      { timeout: 120_000 },
-    )
-    .toBe("done");
-  expect((await (await request.get(draftPath)).json()).published_version).toBeNull();
-
-  await page.getByRole("button", { name: "Publish version" }).click();
-  await expect
-    .poll(async () => (await (await request.get(draftPath)).json()).published_version)
-    .toBe(1);
-  await page.goto(`${base}/workflows`);
-  await expect(page.getByRole("link", { name: "Core browser authoring" })).toBeVisible();
-  expect(legacyRequests).toEqual([]);
+    await page.getByRole("button", { name: "Publish version" }).click();
+    await expect
+      .poll(async () => (await (await request.get(draftPath)).json()).published_version)
+      .toBe(1);
+    await page.goto(`${base}/workflows`);
+    await expect(page.getByRole("link", { name: "Core browser authoring" })).toBeVisible();
+    expect(legacyRequests).toEqual([]);
+  });
 });

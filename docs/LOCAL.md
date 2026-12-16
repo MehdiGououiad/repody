@@ -92,6 +92,7 @@ The optional `oidc` profile adds a bundled Keycloak. For Kubernetes/OpenShift mo
 | What       | Where                                                                                            |
 | ---------- | ------------------------------------------------------------------------------------------------ |
 | Web app    | http://localhost:3000, `operator@repody.local` / `repody-dev`                                    |
+|            | `manager@repody.local` publishes workflows, `admin@repody.local` is platform admin               |
 | API health | http://localhost:8000/v1/healthz/live                                                            |
 | Keycloak   | http://localhost:8080 (`admin` / `KEYCLOAK_BOOTSTRAP_PASSWORD` in `.env.platform.local`)         |
 | Hatchet    | http://localhost:8888 (`admin@repody.local` / `HATCHET_ADMIN_PASSWORD` in `.env.platform.local`) |

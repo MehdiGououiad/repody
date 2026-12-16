@@ -12,6 +12,6 @@ export interface WorkflowVersionResponse {
   version: number;
   source_revision: number;
   name: string;
-  definition: WorkflowDefinitionOutput;
   published_at: string;
+  definition: WorkflowDefinitionOutput;
 }

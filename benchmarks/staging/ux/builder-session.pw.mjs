@@ -36,7 +36,7 @@ test("UX-501–506 builder: name, fields, rules, test on a sample, publish, use"
   page,
 }) => {
   test.setTimeout(900_000);
-  await signIn(page, "tester", "/workflows/new");
+  await signIn(page, "admin", "/workflows/new");
 
   await step(page, "UX-501", "name the workflow and its first document", async () => {
     const dialog = page.getByRole("dialog", { name: "New workflow" });

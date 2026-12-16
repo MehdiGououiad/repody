@@ -1663,6 +1663,83 @@
         }
       }
     },
+    "/v1/workflows/{workflow_id}/versions": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "List Workflow Versions",
+        "description": "The published versions of a workflow, newest first.",
+        "operationId": "list_workflow_versions",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Workflow Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowVersionSummary"
+                  },
+                  "title": "Response List Workflow Versions"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The call failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workflows/{workflow_id}/versions/{version}": {
       "get": {
         "tags": [
@@ -8304,6 +8381,7 @@
           "case:read",
           "case:write",
           "case:delete",
+          "workflow:publish",
           "workflow:delete",
           "credits:read",
           "credits:grant",
@@ -10626,6 +10704,12 @@
             ],
             "title": "Published Version"
           },
+          "unpublished_changes": {
+            "type": "boolean",
+            "title": "Unpublished Changes",
+            "description": "The draft was saved again after its last publication.",
+            "default": false
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time",
@@ -10642,6 +10726,7 @@
           "name",
           "revision",
           "published_version",
+          "unpublished_changes",
           "updated_at",
           "definition"
         ],
@@ -10758,6 +10843,12 @@
             ],
             "title": "Published Version"
           },
+          "unpublished_changes": {
+            "type": "boolean",
+            "title": "Unpublished Changes",
+            "description": "The draft was saved again after its last publication.",
+            "default": false
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time",
@@ -10771,6 +10862,7 @@
           "name",
           "revision",
           "published_version",
+          "unpublished_changes",
           "updated_at"
         ],
         "title": "WorkflowSummary"
@@ -10804,8 +10896,55 @@
             "type": "string",
             "title": "Name"
           },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          },
           "definition": {
             "$ref": "#/components/schemas/WorkflowDefinition-Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workflow_id",
+          "account_id",
+          "version",
+          "source_revision",
+          "name",
+          "published_at",
+          "definition"
+        ],
+        "title": "WorkflowVersionResponse"
+      },
+      "WorkflowVersionSummary": {
+        "properties": {
+          "workflow_id": {
+            "type": "string",
+            "title": "Workflow Id"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "source_revision": {
+            "type": "integer",
+            "title": "Source Revision"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
           },
           "published_at": {
             "type": "string",
@@ -10820,10 +10959,9 @@
           "version",
           "source_revision",
           "name",
-          "definition",
           "published_at"
         ],
-        "title": "WorkflowVersionResponse"
+        "title": "WorkflowVersionSummary"
       }
     },
     "securitySchemes": {

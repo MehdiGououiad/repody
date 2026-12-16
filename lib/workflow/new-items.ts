@@ -54,5 +54,6 @@ export function newWorkflow(): Workflow {
     rules: [],
     revision: null,
     publishedVersion: null,
+    unpublishedChanges: false,
   };
 }

@@ -63,6 +63,9 @@ class WorkflowSummary(ApiModel):
     name: str
     revision: int
     published_version: int | None
+    unpublished_changes: bool = Field(
+        default=False, description="The draft was saved again after its last publication."
+    )
     updated_at: datetime
 
 
@@ -70,11 +73,14 @@ class WorkflowResponse(WorkflowSummary):
     definition: WorkflowDefinition
 
 
-class WorkflowVersionResponse(ApiModel):
+class WorkflowVersionSummary(ApiModel):
     workflow_id: str
     account_id: str | None
     version: int
     source_revision: int
     name: str
-    definition: WorkflowDefinition
     published_at: datetime
+
+
+class WorkflowVersionResponse(WorkflowVersionSummary):
+    definition: WorkflowDefinition

@@ -12,6 +12,7 @@ import { ApiError } from "@/lib/api/api-error";
 import { saveCoreWorkflow } from "@/lib/api/core-workflows";
 import {
   getListWorkflowsQueryKey,
+  getListWorkflowVersionsQueryKey,
   publishWorkflow,
 } from "@/lib/api/generated/core/workflows/workflows";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
@@ -19,7 +20,8 @@ import { confirmAction } from "@/components/ui/overlays";
 import { useLeaveGuard } from "@/lib/navigation-guard";
 import { hasCompleteConditions } from "@/lib/rules/conditions";
 import { followRenames, missingReference } from "@/lib/rules/references";
-import type { DocumentDef, Workflow, WorkflowRule } from "@/lib/types";
+import type { DocumentDef, Workflow, CoreWorkflow, WorkflowRule } from "@/lib/types";
+import { rulesForEditor } from "@/lib/workflow/core-editor";
 
 const AUTOSAVE_MS = 2_500;
 
@@ -73,6 +75,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const tCommon = useTranslations("common");
   const errorMessage = useErrorMessage();
   const canEdit = useCan("case:write");
+  const canPublish = useCan("workflow:publish");
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -101,6 +104,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const [publishedVersion, setPublishedVersion] = useState<number | null>(
     workflow.publishedVersion,
   );
+  const [savedUnpublished, setSavedUnpublished] = useState(workflow.unpublishedChanges);
   const [step, setStep] = useState<BuilderStep>(0);
   const [sampleFiles, setSampleFiles] = useState<Record<string, File>>({});
   const [saveError, setSaveError] = useState<SaveError | null>(null);
@@ -145,6 +149,15 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const setRules = (rules: WorkflowRule[]) =>
     setEdited((previous) => ({ ...previous, rules, rulesFor: previous.documents }));
 
+  /** Put a published version in the draft; false when the builder cannot show its rules. */
+  const restore = (name: string, definition: CoreWorkflow["definition"]) => {
+    const rules = rulesForEditor(definition);
+    if (!rules) return false;
+    const documents = definition.documents ?? [];
+    setEdited({ name, documents, rules, rulesFor: documents });
+    return true;
+  };
+
   const setSampleFile = (docId: string, file: File | null) => {
     setSampleFiles((previous) => {
       if (!file) {
@@ -185,6 +198,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     setWorkflowId(stored.id);
     setRevision(stored.revision);
     setPublishedVersion(stored.published_version);
+    setSavedUnpublished(stored.unpublished_changes ?? false);
     if (wasNew && !leaving) {
       const href = `/workflows/${encodeURIComponent(stored.id)}/edit`;
       if (navigate) router.replace(href);
@@ -237,7 +251,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   useLeaveGuard(dirty && canEdit, leave);
 
   const handlePublish = async () => {
-    if (!canEdit || sync !== "idle") return;
+    if (!canPublish || sync !== "idle") return;
     try {
       const savedDraft = await persist(draft, false);
       const result = await publishMutation.mutateAsync({
@@ -245,8 +259,12 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
         expectedRevision: savedDraft.revision,
       });
       setPublishedVersion(result.version);
+      setSavedUnpublished(false);
       setStep(2);
       void queryClient.invalidateQueries({ queryKey: getListWorkflowsQueryKey() });
+      void queryClient.invalidateQueries({
+        queryKey: getListWorkflowVersionsQueryKey(savedDraft.id),
+      });
       void queryClient.invalidateQueries({ queryKey: ["case-published-workflows"] });
       toast.success(t("toasts.deployed"), { description: t("toasts.deployedDetail") });
     } catch (error) {
@@ -272,13 +290,15 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     rules: draft.rules,
     setRules,
     canEdit,
-    deployed: publishedVersion !== null,
+    canPublish,
     publishedVersion,
+    unpublishedChanges: publishedVersion !== null && (dirty || savedUnpublished),
     sync,
     saveState,
     sampleFiles,
     setSampleFiles,
     setSampleFile,
+    restore,
     handlePublish,
     handleSaveDraft,
   };

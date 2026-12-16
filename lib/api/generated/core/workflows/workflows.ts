@@ -26,6 +26,7 @@ import type {
 import type {
   BodyStartWorkflowRun,
   DuplicateWorkflowRequest,
+  ListWorkflowVersionsParams,
   ListWorkflowsParams,
   PipelineRunResponse,
   ProblemDetails,
@@ -36,7 +37,8 @@ import type {
   WorkflowResponse,
   WorkflowRuleChecks,
   WorkflowSummary,
-  WorkflowVersionResponse
+  WorkflowVersionResponse,
+  WorkflowVersionSummary
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
@@ -803,7 +805,135 @@ export const useStartWorkflowRun = <TError = ErrorType<void | ProblemDetails>,
       > => {
       return useMutation(getStartWorkflowRunMutationOptions(options), queryClient);
     }
-    export const getGetWorkflowVersionUrl = (workflowId: string,
+    export const getListWorkflowVersionsUrl = (workflowId: string,
+    params?: ListWorkflowVersionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/workflows/${encodeURIComponent(String(workflowId))}/versions?${stringifiedParams}` : `/v1/workflows/${encodeURIComponent(String(workflowId))}/versions`
+}
+
+/**
+ * The published versions of a workflow, newest first.
+ * @summary List Workflow Versions
+ */
+export const listWorkflowVersions = async (workflowId: string,
+    params?: ListWorkflowVersionsParams, options?: Parameters<typeof coreFetch>[1]): Promise<WorkflowVersionSummary[]> => {
+
+  return coreFetch<WorkflowVersionSummary[]>(getListWorkflowVersionsUrl(workflowId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWorkflowVersionsQueryKey = (workflowId: string,
+    params?: ListWorkflowVersionsParams,) => {
+    return [
+    `/v1/workflows/${workflowId}/versions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListWorkflowVersionsQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowVersions>>, TError = ErrorType<ProblemDetails>>(workflowId: string,
+    params?: ListWorkflowVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersions>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowVersionsQueryKey(workflowId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowVersions>>> = ({ signal }) => listWorkflowVersions(workflowId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWorkflowVersionsQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowVersions>>>
+export type ListWorkflowVersionsQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * The published versions of a workflow, newest first.
+ * @summary List Workflow Versions
+ */
+export function useListWorkflowVersions<TData = Awaited<ReturnType<typeof listWorkflowVersions>>, TError = ErrorType<ProblemDetails>>(
+ workflowId: string,
+    params: undefined |  ListWorkflowVersionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowVersions>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowVersions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The published versions of a workflow, newest first.
+ * @summary List Workflow Versions
+ */
+export function useListWorkflowVersions<TData = Awaited<ReturnType<typeof listWorkflowVersions>>, TError = ErrorType<ProblemDetails>>(
+ workflowId: string,
+    params?: ListWorkflowVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowVersions>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowVersions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The published versions of a workflow, newest first.
+ * @summary List Workflow Versions
+ */
+export function useListWorkflowVersions<TData = Awaited<ReturnType<typeof listWorkflowVersions>>, TError = ErrorType<ProblemDetails>>(
+ workflowId: string,
+    params?: ListWorkflowVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersions>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The published versions of a workflow, newest first.
+ * @summary List Workflow Versions
+ */
+export function useListWorkflowVersions<TData = Awaited<ReturnType<typeof listWorkflowVersions>>, TError = ErrorType<ProblemDetails>>(
+ workflowId: string,
+    params?: ListWorkflowVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersions>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowVersionsQueryOptions(workflowId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetWorkflowVersionUrl = (workflowId: string,
     version: number,) => {
 
 

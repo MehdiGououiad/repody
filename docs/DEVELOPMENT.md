@@ -67,7 +67,8 @@ that can create databases. (IDP and Fraud workers are stateless and require no d
 Playwright against a Compose stack: set `E2E_API_URL`, `E2E_WEB_URL=http://localhost:3000` and
 `E2E_AUTH_URL`, then `bun run test:platform`. The tests sign in as `E2E_KEYCLOAK_USER` /
 `E2E_KEYCLOAK_PASSWORD` in the browser, and call the API as the `repody-e2e` service account
-(`E2E_KEYCLOAK_CLIENT_ID` / `E2E_KEYCLOAK_CLIENT_SECRET`, with the operator role).
+(`E2E_KEYCLOAK_CLIENT_ID` / `E2E_KEYCLOAK_CLIENT_SECRET`, with the admin role). Specs that publish sign in as
+`E2E_KEYCLOAK_MANAGER`, an administrator of the company.
 
 ## Scripts
 
