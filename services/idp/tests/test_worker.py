@@ -162,13 +162,17 @@ async def test_each_step_finds_in_storage_what_the_others_left(
 
 
 @pytest.mark.parametrize(
-    "why", ["nothing", "a value is not printed", "pages were left out", "kind"]
+    "why", ["nothing", "a value is not printed", "pages were left out", "kind", "invoices"]
 )
 async def test_what_sends_a_report_to_review(why: str) -> None:
     storage = InMemoryReportStorage()
     document = _document(storage, _png_bytes())
     printed = "Total 99,10" if why == "a value is not printed" else "Total 120,50"
-    answer = Answer(data={"total": 120.5}, other_kind="payslip" if why == "kind" else None)
+    answer = Answer(
+        data={"total": 120.5},
+        other_kind="payslip" if why == "kind" else None,
+        invoice_count=2 if why == "invoices" else None,
+    )
     _leave(storage, answer, Line(printed, 1, "ocr"))
     step = _finish_input(document, pages=25 if why == "pages were left out" else 1)
     out = await steps.finish_document(step, storage=storage)

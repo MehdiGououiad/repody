@@ -48,6 +48,7 @@ class Answer(ApiModel):
     data: dict[str, Any] = Field(default_factory=dict)
     markdown: str | None = None
     other_kind: DocumentKind | None = None  # what the file is, when its template expects another
+    invoice_count: int | None = None  # the separate invoices in the file, when there are several
     error: str | None = None  # why the answer is unusable or incomplete
 
     @property
@@ -79,23 +80,32 @@ def request_for(
     return nuextract.markdown_request(model, max_tokens=max_tokens)
 
 
+def asking(doc: DocumentDef, pages: int) -> DocumentDef:
+    """``doc`` with the questions about the file itself."""
+    return nuextract.asking_pages(nuextract.asking_kind(doc), pages)
+
+
 async def read(
     doc: DocumentDef, data: bytes, plan: Plan, call: Call, *, locale: str | None = None
 ) -> Answer:
     """One request's answer."""
     part = doc.model_copy(update={"schema_fields": asked(doc, call)})
-    asking = part if call.fields == "tables" else nuextract.asking_kind(part)
-    request = request_for(asking, get_settings(), locale=locale)
+    wanted = part if call.fields == "tables" else asking(part, len(call.pages))
+    request = request_for(wanted, get_settings(), locale=locale)
     reply = await _ask(data, plan, request, call.pages, with_text=bool(doc.schema_fields))
     if not doc.schema_fields:
         if not reply.text:
             raise PermanentExtractionError("The model returned no Markdown for the document.")
         return Answer(markdown=reply.text, error=TRUNCATED if reply.truncated else None)
     found, error = parse_answer(reply.text)
-    kind = None if asking is part else found.pop(nuextract.KIND, None)
+    own = nuextract.template(part.schema_fields)
+    about = {
+        key: found.pop(key, None) for key in nuextract.template(wanted.schema_fields).keys() - own
+    }
     return Answer(
         data=found,
-        other_kind=nuextract.other_kind(doc, kind),
+        other_kind=nuextract.other_kind(doc, about.get(nuextract.KIND)),
+        invoice_count=nuextract.invoice_count(about.get(nuextract.PAGES)),
         error=TRUNCATED if reply.truncated else error,
     )
 
@@ -115,6 +125,7 @@ def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
     return Answer(
         data=data,
         other_kind=next((one.other_kind for one in ordered if one.other_kind), None),
+        invoice_count=next((one.invoice_count for one in ordered if one.invoice_count), None),
         error=next((one.error for one in ordered if one.error), None),
     )
 

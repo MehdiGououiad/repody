@@ -17,6 +17,7 @@ from repody_idp.extraction import render
 TEMPERATURE = 0.2
 TOKENS_PER_FIELD = 256
 KIND = "document_kind"
+PAGES = "page_numbers"
 KINDS: dict[str, DocumentKind] = {
     kind.replace("_", " "): kind for kind in (*get_args(ExpectedKind), "other")
 }
@@ -93,6 +94,43 @@ def other_kind(doc: DocumentDef, answer: Any) -> DocumentKind | None:
     if found is None or found == doc.expected_kind or {found, doc.expected_kind} <= _BILLS:
         return None
     return found
+
+
+def asking_pages(doc: DocumentDef, pages: int) -> DocumentDef:
+    """``doc`` with one more table, the invoice each page belongs to, when there are several pages.
+
+    Asked for the invoice numbers of the file, the model gives a list only now and then. Asked page
+    by page, it repeats the number of a long invoice on every page, and gives each one of a bundle.
+    """
+    if pages < 2 or doc.expected_kind not in _BILLS or not doc.schema_fields:
+        return doc
+    if PAGES in template(doc.schema_fields):
+        return doc
+    question = SchemaField(
+        name=PAGES,
+        template_type="object-array",
+        description="One row per page of the file",
+        children=[
+            SchemaField(name="page", template_type="integer", description="The page, from 1"),
+            SchemaField(
+                name="invoice_number",
+                template_type="verbatim-string",
+                description="The number of the invoice this page belongs to, as printed on the page",
+            ),
+        ],
+    )
+    return doc.model_copy(update={"schema_fields": [*doc.schema_fields, question]})
+
+
+def invoice_count(answer: Any) -> int | None:
+    """How many invoices the pages belong to, when it is more than one."""
+    rows = answer if isinstance(answer, list) else []
+    numbers = {
+        "".join(number.split()).casefold()
+        for row in rows
+        if isinstance(row, dict) and isinstance(number := row.get("invoice_number"), str)
+    } - {""}
+    return len(numbers) if len(numbers) > 1 else None
 
 
 def _field_notes(fields: list[SchemaField], prefix: str = "") -> Iterator[str]:

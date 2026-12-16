@@ -1041,6 +1041,7 @@
     "similarFile": "has the same file ({date})",
     "similarValues": "was read with the same values ({date})",
     "otherKind": "“{file}” was recognised as: {kind}. This workflow expects another document. Check that it is the right file, or replace it.",
+    "severalInvoices": "“{file}” holds {count} invoices. Split it and start one case per invoice: the values below mix them.",
     "pagesNotRead": "Only the first {read} of {total} pages were read. Values on the other pages are missing.",
     "checksSummary": "{unconfirmed, plural, =0 {No value to check} one {1 value to check} other {# values to check}} · {confirmed} confirmed",
     "checksHint": "Values without a mark were not looked up on the document.",
