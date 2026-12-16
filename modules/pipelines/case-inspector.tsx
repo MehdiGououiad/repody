@@ -95,6 +95,7 @@ import {
 import { PayloadTable } from "./payload-table";
 import { ReplaceDocument } from "./replace-document";
 import { RuleResults } from "./rule-results";
+import { SimilarCases } from "./similar-cases";
 import type { ApprovalTask, AuditChainVerification, AuditEventRecord, CaseRecord } from "./types";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
@@ -881,6 +882,8 @@ export function CaseInspector({
                 </Button>
               </output>
             ) : null}
+
+            <SimilarCases caseRecord={caseRecord} />
 
             {partlyReadDocuments(reports).map(({ id, read, total }) => (
               <output

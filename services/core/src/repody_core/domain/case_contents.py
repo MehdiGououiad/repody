@@ -1,5 +1,8 @@
-"""What the documents of a case say: the values its list row shows, and the text a search finds."""
+"""What the documents of a case say: the values its list row shows, the text a search finds, and
+what another case with the same document has in common with it."""
 
+import hashlib
+import json
 import re
 import unicodedata
 from collections.abc import Iterator
@@ -11,6 +14,9 @@ from pydantic import BaseModel
 HEADLINE_VALUES = 3
 HEADLINE_VALUE_CHARS = 120
 SEARCH_TEXT_CHARS = 200_000
+# With fewer values, two different documents can say the same.
+DOCUMENT_KEY_VALUES = 4
+_POSITION = re.compile(r"_\d+$")
 _AMOUNT = re.compile(r"-?\d+[.,]\d{1,2}")
 
 
@@ -24,6 +30,7 @@ class CaseContents(BaseModel):
     extracted: dict[str, Any]  # each document's fields, in the order of its template
     headline: list[HeadlineValue]
     search_text: str
+    document_keys: list[str]  # one for each document that says enough to be told from another
 
 
 def read_case_contents(extracted: dict[str, Any]) -> CaseContents:
@@ -39,6 +46,7 @@ def read_case_contents(extracted: dict[str, Any]) -> CaseContents:
         extracted=extracted,
         headline=headline[:HEADLINE_VALUES],
         search_text=_search_text(extracted),
+        document_keys=_document_keys(extracted),
     )
 
 
@@ -53,7 +61,12 @@ def correct_case_contents(
         value = cast(dict[str, Any], fields).get(item.field) if isinstance(fields, dict) else None
         if _is_filled(value):
             kept.append(item.model_copy(update={"value": _shown(value)}))
-    return CaseContents(extracted=extracted, headline=kept, search_text=_search_text(extracted))
+    return CaseContents(
+        extracted=extracted,
+        headline=kept,
+        search_text=_search_text(extracted),
+        document_keys=_document_keys(extracted),
+    )
 
 
 def search_terms(query: str) -> set[str]:
@@ -111,6 +124,31 @@ def _search_text(extracted: dict[str, Any]) -> str:
         lines[text] = None
         lines["".join(text.split())] = None
     return "\n".join(lines)[:SEARCH_TEXT_CHARS]
+
+
+def _document_keys(extracted: dict[str, Any]) -> list[str]:
+    """The same for two readings of one document: its kind and every value outside its tables.
+
+    Every value, because a few are not enough: the payslips of one person share all but the dates
+    and the amounts.
+    """
+    keys: list[str] = []
+    for document, fields in extracted.items():
+        values = {
+            name: "".join(_folded(value).split()) for name, value in _single_values(fields, "")
+        }
+        if len(values) >= DOCUMENT_KEY_VALUES:
+            said = json.dumps([_POSITION.sub("", document), values], sort_keys=True)
+            keys.append(hashlib.sha256(said.encode()).hexdigest())
+    return keys
+
+
+def _single_values(value: Any, name: str) -> Iterator[tuple[str, str]]:
+    if isinstance(value, dict):
+        for field, item in cast(dict[str, Any], value).items():
+            yield from _single_values(item, f"{name}.{field}")
+    elif _is_filled(value):
+        yield name, str(value)
 
 
 def _leaves(value: Any) -> Iterator[str]:

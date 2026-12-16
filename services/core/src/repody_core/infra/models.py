@@ -120,6 +120,7 @@ class Case(Base):
             unique=True,
             postgresql_where=text("submission_key IS NOT NULL"),
         ),
+        Index("ix_cases_document_keys", "document_keys", postgresql_using="gin"),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)
@@ -134,6 +135,9 @@ class Case(Base):
     extracted: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), deferred=True)
     headline: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list, server_default="[]")
     search_text: Mapped[str] = mapped_column(Text, default="", server_default="", deferred=True)
+    document_keys: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default="{}", deferred=True
+    )
     created_by: Mapped[str] = mapped_column(default="")
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
@@ -166,6 +170,7 @@ class Artifact(Base):
     """S3-backed immutable artifact attached to a case by any module."""
 
     __tablename__ = "artifacts"
+    __table_args__ = (Index("ix_artifacts_sha256", "sha256"),)
 
     id: Mapped[str] = mapped_column(primary_key=True)
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)

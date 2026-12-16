@@ -22,6 +22,7 @@ from repody_core.schemas.cases import (
     CaseResponse,
     CaseStatus,
     CreateCaseRequest,
+    SimilarCase,
 )
 
 router = APIRouter(prefix="/cases", tags=["cases"])
@@ -169,6 +170,16 @@ async def get_case(
 ) -> CaseResponse:
     """Retrieve a case scoped to the caller's account."""
     return await app_cases.get_case(store, case_id=case_id, account_id=user.account)
+
+
+@router.get("/{case_id}/similar")
+async def list_similar_cases(
+    case_id: ResourceId,
+    store: StoreDep,
+    user: Annotated[CoreUser, require("case:read")],
+) -> list[SimilarCase]:
+    """The last 5 other cases with the same document: the same file, or the same values."""
+    return await store.similar_cases(case_id, account=user.account, limit=5)
 
 
 @router.delete("/{case_id}", status_code=204)

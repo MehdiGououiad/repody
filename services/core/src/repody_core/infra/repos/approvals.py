@@ -176,6 +176,7 @@ class ApprovalsRepo:
             case.extracted = contents.extracted
             case.headline = [item.model_dump() for item in contents.headline]
             case.search_text = contents.search_text
+            case.document_keys = contents.document_keys
 
         for item, before_val in overrides:
             self._session.add(

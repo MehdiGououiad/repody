@@ -30,7 +30,8 @@ import type {
   CreateCaseRequest,
   ExportCasesParams,
   ListCasesParams,
-  ProblemDetails
+  ProblemDetails,
+  SimilarCase
 } from '../model';
 
 import { coreFetch } from '../../../core-fetch';
@@ -601,7 +602,120 @@ export const useDeleteCase = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getDeleteCaseMutationOptions(options), queryClient);
     }
-    export const getDownloadCaseArtifactUrl = (caseId: string,
+    export const getListSimilarCasesUrl = (caseId: string,) => {
+
+
+
+
+  return `/v1/cases/${encodeURIComponent(String(caseId))}/similar`
+}
+
+/**
+ * The last 5 other cases with the same document: the same file, or the same values.
+ * @summary List Similar Cases
+ */
+export const listSimilarCases = async (caseId: string, options?: Parameters<typeof coreFetch>[1]): Promise<SimilarCase[]> => {
+
+  return coreFetch<SimilarCase[]>(getListSimilarCasesUrl(caseId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSimilarCasesQueryKey = (caseId: string,) => {
+    return [
+    `/v1/cases/${caseId}/similar`
+    ] as const;
+    }
+
+
+export const getListSimilarCasesQueryOptions = <TData = Awaited<ReturnType<typeof listSimilarCases>>, TError = ErrorType<ProblemDetails>>(caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSimilarCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSimilarCasesQueryKey(caseId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSimilarCases>>> = ({ signal }) => listSimilarCases(caseId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: caseId !== null && caseId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSimilarCases>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSimilarCasesQueryResult = NonNullable<Awaited<ReturnType<typeof listSimilarCases>>>
+export type ListSimilarCasesQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * The last 5 other cases with the same document: the same file, or the same values.
+ * @summary List Similar Cases
+ */
+export function useListSimilarCases<TData = Awaited<ReturnType<typeof listSimilarCases>>, TError = ErrorType<ProblemDetails>>(
+ caseId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSimilarCases>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSimilarCases>>,
+          TError,
+          Awaited<ReturnType<typeof listSimilarCases>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The last 5 other cases with the same document: the same file, or the same values.
+ * @summary List Similar Cases
+ */
+export function useListSimilarCases<TData = Awaited<ReturnType<typeof listSimilarCases>>, TError = ErrorType<ProblemDetails>>(
+ caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSimilarCases>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSimilarCases>>,
+          TError,
+          Awaited<ReturnType<typeof listSimilarCases>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The last 5 other cases with the same document: the same file, or the same values.
+ * @summary List Similar Cases
+ */
+export function useListSimilarCases<TData = Awaited<ReturnType<typeof listSimilarCases>>, TError = ErrorType<ProblemDetails>>(
+ caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSimilarCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The last 5 other cases with the same document: the same file, or the same values.
+ * @summary List Similar Cases
+ */
+export function useListSimilarCases<TData = Awaited<ReturnType<typeof listSimilarCases>>, TError = ErrorType<ProblemDetails>>(
+ caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSimilarCases>>, TError, TData>>, request?: SecondParameter<typeof coreFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSimilarCasesQueryOptions(caseId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getDownloadCaseArtifactUrl = (caseId: string,
     artifactId: string,) => {
 
 

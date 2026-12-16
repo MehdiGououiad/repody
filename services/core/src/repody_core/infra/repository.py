@@ -50,6 +50,7 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.delete_case = self.cases.delete_case
         self.get_artifact = self.cases.get_artifact
         self.list_cases = self.cases.list_cases
+        self.similar_cases = self.cases.similar_cases
         self.case_values = self.cases.case_values
         self.record_case_export = self.cases.record_case_export
 
