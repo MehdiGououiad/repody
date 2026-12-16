@@ -115,7 +115,7 @@ function DocumentPages({
   }
   const page = Math.min(wantedPage, pages);
 
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const element = scroller.current;
@@ -216,7 +216,13 @@ function DocumentPages({
 
       {target ? <TargetNote target={target} /> : null}
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-auto overscroll-contain bg-canvas">
+      <section
+        ref={scroller}
+        aria-label={t("viewerPages")}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- arrow keys scroll it.
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-auto overscroll-contain bg-canvas outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--focus)]"
+      >
         {failed ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
             <p role="alert" className="max-w-sm text-[13px] text-ink-2">
@@ -265,7 +271,7 @@ function DocumentPages({
             ) : null}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

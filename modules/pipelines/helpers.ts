@@ -57,13 +57,21 @@ export function formatFieldValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-export function parseOverrideValue(raw: string): unknown {
+/** What a person typed, as the kind of value it corrects: a text stays a text, an amount is read
+ * as it is written here or in French (`1 234,50`). */
+export function parseOverrideValue(raw: string, before?: unknown): unknown {
   const trimmed = raw.trim();
-  if (!trimmed) return "";
+  if (!trimmed || typeof before === "string") return trimmed;
+  if (typeof before === "number") {
+    const amount = /^-?[\d\s]+([.,]\d+)?$/.test(trimmed)
+      ? Number(trimmed.replace(/\s/g, "").replace(",", "."))
+      : Number.NaN;
+    if (!Number.isNaN(amount)) return amount;
+  }
   try {
     return JSON.parse(trimmed) as unknown;
   } catch {
-    return raw;
+    return trimmed;
   }
 }
 

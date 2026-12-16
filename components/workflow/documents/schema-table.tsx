@@ -31,7 +31,7 @@ const ROW_WITH_RESULTS =
 function FieldValue({ result, stale }: { result: FieldResult | undefined; stale: boolean }) {
   const t = useTranslations("workflows.builder.schema");
   const locale = useLocale();
-  if (!result) return <span className="truncate text-xs text-ink-4">—</span>;
+  if (!result) return <span className="truncate text-xs text-ink-3">—</span>;
   const text = result.extracted ? formatExtractedFieldValue(result.value, locale) : t("notFound");
   return (
     <AnimatePresence mode="popLayout" initial={false}>
@@ -183,7 +183,7 @@ export function SchemaTable({
       />
       <div
         className={cn(
-          "h-7 border-b border-line px-2 text-xs font-medium text-ink-4",
+          "h-7 border-b border-line px-2 text-xs font-medium text-ink-3",
           showResults ? ROW_WITH_RESULTS : ROW_BASE,
         )}
       >

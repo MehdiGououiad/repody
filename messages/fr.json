@@ -15,6 +15,7 @@
   "auth": {
     "signInTitle": "Se connecter à {name}",
     "signInSubtitle": "Utilisez le compte de votre organisation.",
+    "forgotPassword": "Mot de passe oublié ? L’administrateur de votre entreprise peut vous en donner un nouveau.",
     "continueWithKeycloak": "Continuer",
     "continueToApp": "Continuer vers l'application",
     "devModeOnLogin": "La connexion est désactivée (OIDC non configuré).",
@@ -27,7 +28,7 @@
     "backToDashboard": "Retour au tableau de bord",
     "switchAccount": "Changer de compte",
     "errorAccessDenied": "Accès refusé. Vous n'avez peut-être pas le droit d'utiliser cette application.",
-    "errorOAuth": "Échec de la connexion Keycloak. Réessayez.",
+    "errorOAuth": "La connexion a échoué. Réessayez.",
     "signIn": "Connexion"
   },
   "topbar": {
@@ -969,6 +970,7 @@
     "viewerDocument": "Document {number}",
     "viewerPage": "Page {page}",
     "viewerZoomIn": "Agrandir",
+    "viewerPages": "Pages",
     "viewerZoomOut": "Réduire",
     "viewerDownload": "Télécharger le document",
     "viewerShow": "{field}, montrer sur le document",

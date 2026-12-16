@@ -84,7 +84,7 @@ export function BuilderTopbar({
               transition={{ duration: 0.15 }}
               className={cn(
                 "hidden items-center gap-1 text-xs lg:flex",
-                saveState.kind === "failed" ? "text-warn-ink" : "text-ink-4",
+                saveState.kind === "failed" ? "text-warn-ink" : "text-ink-3",
               )}
               aria-live="polite"
             >

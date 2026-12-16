@@ -2,9 +2,9 @@
 
 import json
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import AfterValidator, ConfigDict, Field, JsonValue, TypeAdapter, field_validator
 
 from repody_common.contracts import ArtifactKind, ModuleSource
 from repody_common.models import ApiModel
@@ -13,6 +13,9 @@ from repody_core.domain.lifecycle import ApprovalState
 
 # A case payload is copied into each agent task; Hatchet messages stop at 4 MB.
 MAX_INPUT_PAYLOAD_BYTES = 256 * 1024
+
+# Any JSON value, and an error for one nested too deeply to handle.
+BoundedJson = Annotated[Any, AfterValidator(TypeAdapter(JsonValue).validate_python)]
 
 CaseStatus = Literal[
     "open",
@@ -75,11 +78,11 @@ class CaseMetadata(ApiModel):
     """Caller-supplied fields shared by standalone cases and new pipeline runs."""
 
     external_ref: str | None = Field(default=None, max_length=255)
-    input_payload: dict[str, Any] = Field(default_factory=dict)
+    input_payload: dict[str, BoundedJson] = Field(default_factory=dict)
 
     @field_validator("input_payload")
     @classmethod
-    def _payload_fits_in_a_task(cls, value: dict[str, Any]) -> dict[str, Any]:
+    def _payload_fits_in_a_task(cls, value: dict[str, BoundedJson]) -> dict[str, BoundedJson]:
         """The payload travels in every agent task's input, under Hatchet's 4 MB gRPC limit;
         documents and other large data go as artifacts."""
         size = len(json.dumps(value, separators=(",", ":"), default=str).encode())

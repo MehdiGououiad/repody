@@ -313,6 +313,11 @@ describe("value formatting and override parsing", () => {
     expect(parseOverrideValue('{"currency":"EUR"}')).toEqual({ currency: "EUR" });
     expect(parseOverrideValue("IBAN-FR76")).toBe("IBAN-FR76");
     expect(parseOverrideValue("   ")).toBe("");
+    expect(parseOverrideValue("1 234,50", 12)).toBe(1234.5);
+    expect(parseOverrideValue("1\u202f234,5", 12)).toBe(1234.5);
+    expect(parseOverrideValue("12 EUR", 12)).toBe("12 EUR");
+    expect(parseOverrideValue("00123456789012345678", "FR76")).toBe("00123456789012345678");
+    expect(parseOverrideValue("2026", "2025")).toBe("2026");
   });
 });
 

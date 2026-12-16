@@ -45,6 +45,7 @@ import {
   parseOverrideValue,
   statusToneClass,
 } from "./helpers";
+import { FieldValue } from "./field-value";
 import type { ApprovalTask, FourEyesDecision } from "./types";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
@@ -161,7 +162,7 @@ export function FourEyesDrawer({
       setOverrideReasonError(t("overrideReasonRequired"));
       return;
     }
-    const parsedAfter = parseOverrideValue(afterValue);
+    const parsedAfter = parseOverrideValue(afterValue, activeBeforeEntry?.value);
     setStagedOverrides((prev) => [
       ...prev.filter((item) => item.field_path !== activeFieldPath),
       {
@@ -205,7 +206,7 @@ export function FourEyesDrawer({
       }
       pendingOverrides.push({
         field_path: activeFieldPath,
-        after_value: parseOverrideValue(afterValue),
+        after_value: parseOverrideValue(afterValue, activeBeforeEntry?.value),
         reason: overrideReason.trim(),
       });
     }
@@ -512,10 +513,10 @@ export function FourEyesDrawer({
                   <tr key={ov.id}>
                     <td className="px-3 py-2 font-mono text-ink">{ov.field_path}</td>
                     <td className="px-3 py-2 font-mono text-ink-3 line-through">
-                      {formatFieldValue(ov.before_value)}
+                      <FieldValue value={ov.before_value} />
                     </td>
                     <td className="px-3 py-2 font-mono text-pass-ink">
-                      {formatFieldValue(ov.after_value)}
+                      <FieldValue value={ov.after_value} />
                     </td>
                     <td className="px-3 py-2 text-ink-2">{ov.reason}</td>
                   </tr>
@@ -606,7 +607,7 @@ export function FourEyesDrawer({
                 <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-panel px-2.5 py-1.5 font-mono text-xs">
                   <span className="text-ink-3">{activeFieldPath}:</span>
                   <span className="text-ink-3 line-through">
-                    {activeBeforeEntry ? activeBeforeEntry.displayValue : "—"}
+                    <FieldValue value={activeBeforeEntry?.value} />
                   </span>
                   <ArrowRight className="size-3 shrink-0 text-ink-3" aria-hidden />
                   <span className="font-medium text-pass-ink">
@@ -659,10 +660,12 @@ export function FourEyesDrawer({
                         <div className="flex flex-wrap items-center gap-1.5 font-mono">
                           <span className="font-medium text-ink">{ov.field_path}</span>
                           <span className="text-ink-3 line-through">
-                            {formatFieldValue(ov.before_value)}
+                            <FieldValue value={ov.before_value} />
                           </span>
                           <ArrowRight className="size-3 text-ink-3" aria-hidden />
-                          <span className="text-pass-ink">{formatFieldValue(ov.after_value)}</span>
+                          <span className="text-pass-ink">
+                            <FieldValue value={ov.after_value} />
+                          </span>
                         </div>
                         <p className="text-ink-3">{ov.reason}</p>
                       </div>

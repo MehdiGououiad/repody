@@ -65,7 +65,7 @@ export function FieldSelect({
             className="font-mono text-xs"
           >
             {option.name}
-            <span className="ms-auto ps-3 font-sans text-xs text-ink-4">{option.type}</span>
+            <span className="ms-auto ps-3 font-sans text-xs text-ink-3">{option.type}</span>
           </SelectItem>
         ))}
         {options.length === 0 ? (

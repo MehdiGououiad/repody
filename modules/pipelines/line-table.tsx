@@ -2,12 +2,12 @@ import { useTranslations } from "next-intl";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { cn } from "@/lib/utils";
 import {
-  formatFieldValue,
   isUnconfirmed,
   type FlattenedField,
   type LineTable as Lines,
   type ValueCheck,
 } from "./helpers";
+import { FieldValue } from "./field-value";
 import type { ApprovalTask } from "./types";
 
 /** A list of the document as the table it was read from. */
@@ -36,10 +36,12 @@ export function LineTable({
           <StatusGlyph status="warning" label={t("unconfirmedValue")} className="size-3 shrink-0" />
         ) : null}
         {before ? (
-          <span className="text-ink-3 line-through">{formatFieldValue(before.before_value)}</span>
+          <span className="text-ink-3 line-through">
+            <FieldValue value={before.before_value} />
+          </span>
         ) : null}
         <span dir="auto" className={cn("font-mono", before ? "text-pass-ink" : "text-ink-2")}>
-          {row.displayValue}
+          <FieldValue value={row.value} />
         </span>
       </>
     );

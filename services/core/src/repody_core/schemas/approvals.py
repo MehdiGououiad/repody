@@ -10,14 +10,14 @@ from repody_common.contracts import FourEyesDecision
 from repody_common.models import ApiModel
 from repody_core.domain.lifecycle import REVIEW_EVIDENCE_FIELDS
 from repody_core.domain.lifecycle import ApprovalState as ApprovalStatus
-from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES
+from repody_core.schemas.cases import MAX_INPUT_PAYLOAD_BYTES, BoundedJson
 
 
 class FieldOverrideInput(ApiModel):
     """Human field correction proposed during Maker review."""
 
     field_path: str = Field(min_length=1, max_length=256)
-    after_value: Any
+    after_value: BoundedJson
     reason: str = Field(min_length=1, max_length=2000)
 
 
@@ -26,11 +26,11 @@ class CreateApprovalRequest(ApiModel):
 
     case_id: str = Field(min_length=1, max_length=128)
     stage_name: str = Field(min_length=1, max_length=128)
-    payload_snapshot: dict[str, Any] = Field(default_factory=dict)
+    payload_snapshot: dict[str, BoundedJson] = Field(default_factory=dict)
 
     @field_validator("payload_snapshot")
     @classmethod
-    def _validate_payload_snapshot(cls, value: dict[str, Any]) -> dict[str, Any]:
+    def _validate_payload_snapshot(cls, value: dict[str, BoundedJson]) -> dict[str, BoundedJson]:
         if not REVIEW_EVIDENCE_FIELDS.isdisjoint(value):
             raise ValueError("Only Core can attach review evidence references.")
         encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

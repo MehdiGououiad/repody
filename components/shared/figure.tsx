@@ -27,7 +27,7 @@ export function Figure({
         >
           {value}
         </span>
-        {foot ? <span className="truncate text-xs text-ink-4">{foot}</span> : null}
+        {foot ? <span className="truncate text-xs text-ink-3">{foot}</span> : null}
       </div>
       {chart ? <span className="max-sm:hidden">{chart}</span> : null}
     </div>

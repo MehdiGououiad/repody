@@ -103,7 +103,7 @@ export function DocumentCard({
             rows={2}
             className="min-h-14"
           />
-          <span className="text-xs text-ink-4">{t("docSource.extractionInstructionsHint")}</span>
+          <span className="text-xs text-ink-3">{t("docSource.extractionInstructionsHint")}</span>
         </label>
       ) : null}
 

@@ -80,7 +80,7 @@ export function RuleCard({
           onChange={(e) => onChange({ name: e.target.value })}
           placeholder={t("ruleName")}
           aria-label={t("ruleName")}
-          className="h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[14px] font-semibold text-ink outline-none transition-colors duration-100 placeholder:text-ink-4 hover:bg-hover focus-visible:bg-field focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] focus-visible:outline-none"
+          className="h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[14px] font-semibold text-ink outline-none transition-colors duration-100 placeholder:text-ink-3 hover:bg-hover focus-visible:bg-field focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] focus-visible:outline-none"
         />
         <ScopeToggle scope={rule.scope} onChange={switchScope} canCross={documents.length >= 2} />
         <Menu
