@@ -1,7 +1,8 @@
 """Image forensics via Pillow: EXIF/PNG/XMP context and localized EXIF thumbnail contradiction.
 
-Editor names and timestamp skew are strictly ``contextual`` (never route to review alone, because
-OS galleries, messaging apps, and time-zone offsets produce frequent false positives).
+Photo apps that crop and light a picture, and timestamp skew, are strictly ``contextual`` (never
+route to review alone, because galleries and time-zone offsets produce frequent false positives).
+``IMAGE_PIXEL_EDITOR`` names a program that paints over pixels, and goes to review.
 
 ``IMAGE_EXIF_THUMBNAIL_MISMATCH`` is a deterministic contradiction: when an EXIF IFD1 thumbnail
 matches the main image's framing and overall luminance after orientation normalization (low median
@@ -12,25 +13,29 @@ edited without regenerating the embedded thumbnail.
 from __future__ import annotations
 
 import io
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from PIL import ExifTags, Image, ImageChops, ImageFilter, ImageOps
 
 from repody_common.contracts import FraudFinding
-from repody_fraud.detectors.pdf_metadata import EDITOR_PRODUCERS
 from repody_fraud.detectors.xmp import parse_xmp
 
-_IMAGE_EDITORS: tuple[str, ...] = (
-    *EDITOR_PRODUCERS,
-    "canva",
+# Programs that paint over pixels. A photo of a document has no reason to pass through one.
+_PIXEL_EDITORS: tuple[str, ...] = (
+    "photoshop",
+    "gimp",
     "paint.net",
-    "pixelmator",
-    "affinity",
-    "snapseed",
     "photopea",
-    "lightroom",
+    "pixelmator",
+    "affinity photo",
+    "canva",
+    "adobe illustrator",
+    "inkscape",
 )
+# Programs that crop, turn and light a photo. "Adobe Photoshop Lightroom" is one of these.
+_PHOTO_APPS = re.compile(r"(?:photoshop )?lightroom|snapseed")
 _EXIF_SOFTWARE = 0x0131
 _EXIF_DATETIME = 0x0132
 _EXIF_SUB_IFD = 0x8769
@@ -242,8 +247,31 @@ def analyze_image_metadata(data: bytes) -> list[FraudFinding]:
     software_values.extend(_extract_xmp_software(info))
 
     combined = " ".join(software_values).lower()
-    matched = sorted({tool for tool in _IMAGE_EDITORS if tool in combined})
-    if matched:
+    photo_apps = sorted(set(_PHOTO_APPS.findall(combined)))
+    combined = _PHOTO_APPS.sub(" ", combined)
+    pixel_editors = sorted({tool for tool in _PIXEL_EDITORS if tool in combined})
+    if pixel_editors:
+        findings.append(
+            FraudFinding(
+                detector="image_metadata",
+                code="IMAGE_PIXEL_EDITOR",
+                severity="medium",
+                signal_class="corroborating",
+                signal_family="image_metadata",
+                confidence=0.6,
+                title="Saved by a program that edits pictures",
+                detail=(
+                    f"The image says it was saved by {', '.join(pixel_editors)}. "
+                    "Compare it with the original document."
+                ),
+                evidence_data={
+                    "kind": "image_editor_metadata",
+                    "matched_tools": pixel_editors,
+                    "software": software_values[:6],
+                },
+            )
+        )
+    if photo_apps:
         findings.append(
             FraudFinding(
                 detector="image_metadata",
@@ -252,11 +280,11 @@ def analyze_image_metadata(data: bytes) -> list[FraudFinding]:
                 signal_class="contextual",
                 signal_family="image_metadata",
                 confidence=0.6,
-                title="Image metadata names an image editor",
-                detail=f"Embedded image metadata names {', '.join(matched)}.",
+                title="Image metadata names a photo app",
+                detail=f"Embedded image metadata names {', '.join(photo_apps)}.",
                 evidence_data={
                     "kind": "image_editor_metadata",
-                    "matched_tools": matched,
+                    "matched_tools": photo_apps,
                     "software": software_values[:6],
                 },
             )

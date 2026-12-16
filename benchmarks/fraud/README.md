@@ -26,8 +26,8 @@ tampered/anomalous): clean digital, linearized, and signed PDFs; a clean JPEG sc
 vector whiteout (`PDF_TEXT_COVERED`); incremental amount edits including edits hidden behind 10
 dummy saves (`PDF_REVISION_AMOUNT_ALTERED`); post-signing modifications
 (`PDF_SIG_MODIFIED_AFTER_SIGNING`); AcroForm value-vs-appearance shadow attacks
-(`PDF_SIG_SHADOW_ATTACK`); opaque image patches over text (`PDF_IMAGE_OVER_TEXT`); EXIF editor/timestamp context
-(`IMAGE_EDITOR_METADATA`, `IMAGE_TIMESTAMP_PARADOX`); and an amount drawn with a second subset of the
+(`PDF_SIG_SHADOW_ATTACK`); opaque image patches over text (`PDF_IMAGE_OVER_TEXT`); an image saved by a pixel editor
+(`IMAGE_PIXEL_EDITOR`, with `IMAGE_TIMESTAMP_PARADOX` as context); and an amount drawn with a second subset of the
 page's font (`PDF_FONT_SUBSETS_MIXED`, context only: it does not route the file to review, so the
 decision benchmark counts it as fraud passed without review).
 

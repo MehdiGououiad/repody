@@ -443,13 +443,14 @@ def test_one_subset_per_font_is_not_a_finding() -> None:
 # Zero-ML Pillow image metadata forensics.
 
 
-def test_image_editor_metadata_and_timestamp_paradox_are_caught() -> None:
+def test_a_pixel_editor_goes_to_review_and_timestamp_paradox_is_context() -> None:
     png_out = io.BytesIO()
     info = PngImagePlugin.PngInfo()
     info.add_text("Software", "Adobe Photoshop 26.0")
     Image.new("RGB", (64, 64), (255, 255, 255)).save(png_out, format="PNG", pnginfo=info)
     png_findings = analyze_image_metadata(png_out.getvalue())
-    assert [f.code for f in png_findings] == ["IMAGE_EDITOR_METADATA"]
+    assert [f.code for f in png_findings] == ["IMAGE_PIXEL_EDITOR"]
+    assert score_findings(png_findings) == (30, "medium", ["IMAGE_PIXEL_EDITOR"])
 
     jpg_out = io.BytesIO()
     img = Image.new("RGB", (64, 64), (255, 255, 255))
@@ -459,9 +460,20 @@ def test_image_editor_metadata_and_timestamp_paradox_are_caught() -> None:
     exif.get_ifd(0x8769)[0x9003] = "2026:06:15 12:00:00"
     img.save(jpg_out, format="JPEG", exif=exif.tobytes())
     jpg_codes = {f.code for f in analyze_image_metadata(jpg_out.getvalue())}
-    assert {"IMAGE_EDITOR_METADATA", "IMAGE_TIMESTAMP_PARADOX"} <= jpg_codes
+    assert {"IMAGE_PIXEL_EDITOR", "IMAGE_TIMESTAMP_PARADOX"} <= jpg_codes
     # Timestamp skew is context-only (camera/OS timezone drift never routes alone).
     assert "IMAGE_TIMESTAMP_PARADOX" not in REVIEW_CODES
+
+
+@pytest.mark.parametrize("app", ["Adobe Photoshop Lightroom Classic 15.0", "Snapseed 2.0"])
+def test_a_photo_app_is_context_only(app: str) -> None:
+    info = PngImagePlugin.PngInfo()
+    info.add_text("Software", app)
+    out = io.BytesIO()
+    Image.new("RGB", (64, 64), (255, 255, 255)).save(out, format="PNG", pnginfo=info)
+    findings = analyze_image_metadata(out.getvalue())
+    assert [f.code for f in findings] == ["IMAGE_EDITOR_METADATA"]
+    assert "IMAGE_EDITOR_METADATA" not in REVIEW_CODES
 
 
 def _jpeg_with_exif_thumbnail(main_img: Image.Image, thumb_img: Image.Image) -> bytes:

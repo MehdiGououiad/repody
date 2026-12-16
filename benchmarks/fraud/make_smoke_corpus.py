@@ -427,7 +427,7 @@ def generate(root: Path) -> Path:
         locale="en-GB",
         variant="image_exif_paradox",
         label="fraud",
-        expected_codes=["IMAGE_EDITOR_METADATA", "IMAGE_TIMESTAMP_PARADOX"],
+        expected_codes=["IMAGE_PIXEL_EDITOR", "IMAGE_TIMESTAMP_PARADOX"],
     )
 
     # 12. Fraud: an amount drawn with a second subset of the page's font (context only)
