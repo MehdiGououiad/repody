@@ -132,6 +132,19 @@ class CaseSummaryOut(ApiModel):
     approval_status: ApprovalState | None = None
 
 
+class CaseValues(ApiModel):
+    """What an export says of a case."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    account_id: str | None
+    external_ref: str | None
+    status: CaseStatus
+    created_at: datetime
+    extracted: dict[str, Any] | None
+
+
 class CaseListResponse(ApiModel):
     """Paginated list of cases ordered newest first."""
 

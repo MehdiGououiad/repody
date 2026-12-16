@@ -933,6 +933,7 @@
     "searchPlaceholder": "Référence, fournisseur, numéro, montant…",
     "clearSearch": "Effacer la recherche",
     "clearFilters": "Réinitialiser les filtres",
+    "export": "Exporter vers Excel",
     "kpiPendingMaker": "En attente Maker",
     "kpiWaitingChecker": "En attente Checker",
     "kpiApproved": "Approuvés",
@@ -1151,7 +1152,8 @@
       "case": {
         "created": "Dossier créé",
         "deleted": "Dossier supprimé",
-        "files_deleted": "Fichiers supprimés"
+        "files_deleted": "Fichiers supprimés",
+        "exported": "Liste exportée"
       },
       "pipeline": {
         "started": "Traitement lancé",

@@ -4,10 +4,10 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, true, update
+from sqlalchemy import delete, func, or_, select, true, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, undefer
 
 from repody_common.ids import new_id
 from repody_common.storage_keys import case_file_prefixes
@@ -23,6 +23,7 @@ from repody_core.schemas.cases import (
     CaseResponse,
     CaseStatus,
     CaseSummaryOut,
+    CaseValues,
     CreateCaseRequest,
 )
 
@@ -253,20 +254,7 @@ class CasesRepo:
         limit: int = 25,
         offset: int = 0,
     ) -> CaseListResponse:
-        filters: list[Any] = []
-        if account is not None:
-            filters.append(Case.account_id == account)
-        if statuses:
-            filters.append(Case.status.in_(statuses))
-        if q:
-            filters.append(
-                or_(
-                    Case.external_ref.icontains(q, autoescape=True),
-                    Case.id.icontains(q, autoescape=True),
-                    *(Case.search_text.contains(term, autoescape=True) for term in search_terms(q)),
-                )
-            )
-
+        filters = _case_filters(account, statuses, q)
         total = int((await self._session.scalar(select(func.count(Case.id)).where(*filters))) or 0)
         if total == 0:
             return CaseListResponse(items=[], total=0)
@@ -338,3 +326,51 @@ class CasesRepo:
             for case in cases
         ]
         return CaseListResponse(items=items, total=total)
+
+    async def case_values(
+        self,
+        *,
+        account: str | None,
+        statuses: Sequence[CaseStatus],
+        q: str | None,
+        after: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[CaseValues]:
+        """The cases of a list with all their values, newest first, from below ``after``."""
+        stmt = select(Case).options(undefer(Case.extracted))
+        if after is not None:
+            stmt = stmt.where(tuple_(Case.created_at, Case.id) < after)
+        cases = await self._session.scalars(
+            stmt.where(*_case_filters(account, statuses, q))
+            .order_by(Case.created_at.desc(), Case.id.desc())
+            .limit(limit)
+        )
+        return [CaseValues.model_validate(case) for case in cases]
+
+    async def record_case_export(self, *, account: str | None, actor_sub: str, cases: int) -> None:
+        await self._audit.append(
+            actor_sub=actor_sub,
+            account_id=account,
+            module="core",
+            action="case.exported",
+            resource_id=account or "all",
+            detail={"cases": cases},
+        )
+        await self._session.commit()
+
+
+def _case_filters(account: str | None, statuses: Sequence[CaseStatus], q: str | None) -> list[Any]:
+    filters: list[Any] = []
+    if account is not None:
+        filters.append(Case.account_id == account)
+    if statuses:
+        filters.append(Case.status.in_(statuses))
+    if q:
+        filters.append(
+            or_(
+                Case.external_ref.icontains(q, autoescape=True),
+                Case.id.icontains(q, autoescape=True),
+                *(Case.search_text.contains(term, autoescape=True) for term in search_terms(q)),
+            )
+        )
+    return filters

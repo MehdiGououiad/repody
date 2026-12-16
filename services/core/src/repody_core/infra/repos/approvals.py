@@ -7,7 +7,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, undefer
 
 from repody_common.contracts import FourEyesApprovalEvent, FourEyesDecision
 from repody_common.ids import new_id
@@ -149,7 +149,7 @@ class ApprovalsRepo:
             raise ConflictError(
                 "Approval is not ready for Maker review.", code="approval_not_ready"
             )
-        case = await self._session.get(Case, task.case_id)
+        case = await self._session.get(Case, task.case_id, options=[undefer(Case.extracted)])
         if case is None:
             raise NotFoundError(f"Case {task.case_id} was not found.")
 
@@ -170,8 +170,10 @@ class ApprovalsRepo:
         if overrides and isinstance(extracted, dict):
             contents = correct_case_contents(
                 [HeadlineValue.model_validate(item) for item in case.headline],
+                case.extracted,
                 cast(dict[str, Any], extracted),
             )
+            case.extracted = contents.extracted
             case.headline = [item.model_dump() for item in contents.headline]
             case.search_text = contents.search_text
 
