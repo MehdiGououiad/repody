@@ -1,5 +1,5 @@
 {
-  "name": "Test plan: invoice 2",
+  "name": "Test plan: invoice 3",
   "definition": {
     "documents": [
       {
@@ -65,19 +65,13 @@
             "id": "f-rates",
             "name": "tax_by_rate",
             "templateType": "object-array",
-            "description": "The tax of each rate: one row per tax rate; when no tax is charged, one row with rate 0 and tax 0",
+            "description": "The tax of each rate as printed: one row per tax rate; when no tax is charged, one row with rate 0 and tax 0",
             "children": [
               {
                 "id": "f-r-rate",
                 "name": "rate",
                 "templateType": "number",
                 "description": "The rate in percent"
-              },
-              {
-                "id": "f-r-base",
-                "name": "base",
-                "templateType": "number",
-                "description": "The amount before tax at this rate"
               },
               {
                 "id": "f-r-tax",
