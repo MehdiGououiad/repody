@@ -185,6 +185,7 @@ export * from './ruleOutputScope';
 export * from './ruleOutputSeverity';
 export * from './schemaFieldInput';
 export * from './schemaFieldOutput';
+export * from './similarCase';
 export * from './stageResultResponse';
 export * from './stageResultResponseOutput';
 export * from './stageResultResponseSeverity';

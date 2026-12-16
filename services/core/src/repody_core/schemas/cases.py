@@ -143,6 +143,17 @@ class CaseSummaryOut(ApiModel):
     approval_status: ApprovalState | None = None
 
 
+class SimilarCase(ApiModel):
+    """Another case that holds the same document."""
+
+    id: str
+    external_ref: str | None
+    created_at: datetime
+    same_file: bool = Field(
+        description="It has the same file. If not, another file was read with the same values."
+    )
+
+
 class CaseValues(ApiModel):
     """What an export says of a case."""
 

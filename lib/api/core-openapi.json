@@ -687,6 +687,60 @@
         }
       }
     },
+    "/v1/cases/{case_id}/similar": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "summary": "List Similar Cases",
+        "description": "The last 5 other cases with the same document: the same file, or the same values.",
+        "operationId": "list_similar_cases",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Case Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimilarCase"
+                  },
+                  "title": "Response List Similar Cases"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The call failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/cases/{case_id}/artifacts/{artifact_id}": {
       "get": {
         "tags": [
@@ -9673,6 +9727,44 @@
         ],
         "title": "SchemaField",
         "description": "One field of the Repody VLM template.\n\n``template_type`` is a leaf type (``verbatim-string``, ``number``, \u2026),\n``<leaf>-list``, ``enum`` / ``multi-enum`` (with ``enum_values``) or ``object`` /\n``object-array`` (with ``children``)."
+      },
+      "SimilarCase": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "same_file": {
+            "type": "boolean",
+            "title": "Same File",
+            "description": "It has the same file. If not, another file was read with the same values."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "external_ref",
+          "created_at",
+          "same_file"
+        ],
+        "title": "SimilarCase",
+        "description": "Another case that holds the same document."
       },
       "StageResultResponse": {
         "properties": {

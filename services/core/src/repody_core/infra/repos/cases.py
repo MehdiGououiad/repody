@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, true, tuple_, update
+from sqlalchemy import Select, delete, func, or_, select, true, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
@@ -26,6 +26,7 @@ from repody_core.schemas.cases import (
     CaseSummaryOut,
     CaseValues,
     CreateCaseRequest,
+    SimilarCase,
 )
 
 
@@ -130,6 +131,46 @@ class CasesRepo:
             stmt = stmt.where(Case.account_id == account)
         case = await self._session.scalar(stmt)
         return CaseResponse.model_validate(case) if case else None
+
+    async def similar_cases(
+        self, case_id: str, *, account: str | None, limit: int
+    ) -> list[SimilarCase]:
+        """Other cases of the same account with a file of this one, or a document that says the
+        same, newest first."""
+        this = select(Case).options(undefer(Case.document_keys)).where(Case.id == case_id)
+        if account is not None:
+            this = this.where(Case.account_id == account)
+        case = await self._session.scalar(this)
+        if case is None:
+            raise NotFoundError(f"Case {case_id} was not found.")
+
+        def documents(of_case: Any) -> Select[str]:
+            return select(Artifact.sha256).where(
+                Artifact.case_id == of_case,
+                Artifact.kind == "source_document",
+                Artifact.superseded_by.is_(None),
+            )
+
+        same_file = documents(Case.id).where(Artifact.sha256.in_(documents(case_id))).exists()
+        rows = await self._session.execute(
+            select(Case, same_file.label("same_file"))
+            .where(
+                Case.id != case_id,
+                Case.account_id.is_not_distinct_from(case.account_id),
+                or_(same_file, Case.document_keys.overlap(case.document_keys)),
+            )
+            .order_by(Case.created_at.desc(), Case.id.desc())
+            .limit(limit)
+        )
+        return [
+            SimilarCase(
+                id=other.id,
+                external_ref=other.external_ref,
+                created_at=other.created_at,
+                same_file=found,
+            )
+            for other, found in rows
+        ]
 
     async def delete_case(self, case_id: str, *, account: str | None, actor_sub: str) -> None:
         """Delete a case with everything recorded on it. The audit trail and the credit ledger stay;

@@ -34,6 +34,7 @@ from repody_core.schemas.cases import (
     CreateCaseRequest,
     PipelineStatus,
     RunErrorCode,
+    SimilarCase,
 )
 from repody_core.schemas.credits import AccountUsage, CreditGrant, CreditGrantRequest
 from repody_core.schemas.fraud import FraudAnalysisDetail, FraudAnalysisListResponse
@@ -230,6 +231,10 @@ class CoreStore(
         limit: int = 25,
         offset: int = 0,
     ) -> CaseListResponse: ...
+
+    async def similar_cases(
+        self, case_id: str, *, account: str | None, limit: int
+    ) -> list[SimilarCase]: ...
 
     async def case_values(
         self,
