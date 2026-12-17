@@ -5855,6 +5855,14 @@
               }
             ],
             "title": "Approval Status"
+          },
+          "waiting_for": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReason"
+            },
+            "type": "array",
+            "title": "Waiting For",
+            "description": "Why a ``waiting_maker`` case needs a person, the most serious first."
           }
         },
         "type": "object",
@@ -5869,7 +5877,8 @@
           "headline",
           "artifact_count",
           "approval_id",
-          "approval_status"
+          "approval_status",
+          "waiting_for"
         ],
         "title": "CaseSummaryOut",
         "description": "Lightweight case list row including latest Four-Eyes approval state."
@@ -9424,6 +9433,37 @@
         ],
         "title": "ReviewPreview",
         "description": "What submitting a review would say, without submitting it."
+      },
+      "ReviewReason": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "authenticity",
+              "unreadable",
+              "other_document",
+              "several_invoices",
+              "pages_not_read",
+              "rules_failed",
+              "rules_not_checked",
+              "values",
+              "approval"
+            ],
+            "title": "Kind"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Count",
+            "description": "How many documents, rules or values.",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "ReviewReason"
       },
       "Round-Input": {
         "properties": {

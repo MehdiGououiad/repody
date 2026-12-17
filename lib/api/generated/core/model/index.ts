@@ -178,6 +178,8 @@ export * from './problemDetailsParams';
 export * from './publishedWorkflowStage';
 export * from './publishWorkflowRequest';
 export * from './reviewPreview';
+export * from './reviewReason';
+export * from './reviewReasonKind';
 export * from './roundInput';
 export * from './roundInputMode';
 export * from './roundOutput';

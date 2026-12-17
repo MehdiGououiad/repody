@@ -1153,6 +1153,17 @@
       "failed": "Échec",
       "cancelled": "Annulé"
     },
+    "waitingFor": {
+      "authenticity": "Traces de modification dans un document",
+      "unreadable": "{count, plural, one {Un document n’a pas pu être lu} other {# documents n’ont pas pu être lus}}",
+      "other_document": "Ce n’est pas le document attendu",
+      "several_invoices": "Plusieurs factures dans un fichier",
+      "pages_not_read": "Des pages n’ont pas été lues",
+      "rules_failed": "{count, plural, one {1 règle non respectée} other {# règles non respectées}}",
+      "rules_not_checked": "{count, plural, one {1 règle n’a pas pu être vérifiée} other {# règles n’ont pas pu être vérifiées}}",
+      "values": "{count, plural, one {1 valeur à vérifier} other {# valeurs à vérifier}}",
+      "approval": "Rien à vérifier, seulement la validation"
+    },
     "pipelineReviewPending": "Cette page se met à jour toute seule à chaque étape terminée.",
     "pipelineStatusLoading": "Chargement de l’état…",
     "pipelineQueued": "En file d’attente",
