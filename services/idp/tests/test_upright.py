@@ -18,7 +18,7 @@ def _invoice() -> Image.Image:
     draw = ImageDraw.Draw(page)
     font = ImageFont.load_default(36)
     draw.text((90, 80), "FACTURE F2024-0286", fill="black", font=ImageFont.load_default(60))
-    for row in range(14):
+    for row in range(6):
         draw.text((90, 300 + 70 * row), f"Prestation de conseil numero {row}", "black", font)
         draw.text((950, 300 + 70 * row), f"{row + 1} 418,90", "black", font)
     draw.text((700, 1400), "Total TTC 30 144,98", "black", font)
