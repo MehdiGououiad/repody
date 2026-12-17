@@ -15,6 +15,14 @@ describe("what publishing would change", () => {
     expect(edit(() => {})).toEqual([]);
   });
 
+  it("says when cases stop or start finishing without approval", () => {
+    expect(
+      edit((draft) => {
+        draft.alwaysApprove = true;
+      }),
+    ).toEqual([{ kind: "approvalAlways", item: "" }]);
+  });
+
   it("names the fields and rules added, removed and changed", () => {
     const [document] = published.documents;
     const [first, second] = document.schema;

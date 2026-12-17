@@ -165,5 +165,6 @@ export function workflowForEditor(workflow: CoreWorkflow, defaults: Workflow): W
     unpublishedChanges: workflow.unpublished_changes ?? false,
     locale: workflow.definition.locale,
     timezone: workflow.definition.timezone,
+    alwaysApprove: workflow.definition.always_approve,
   };
 }

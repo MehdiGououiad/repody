@@ -54,6 +54,7 @@ export function newWorkflow(): Workflow {
     name: "",
     documents: [newDocument()],
     rules: [],
+    alwaysApprove: false,
     revision: null,
     publishedVersion: null,
     unpublishedChanges: false,

@@ -145,7 +145,10 @@
         "ruleNumber": "Rule {number}",
         "publishedWithChanges": "Version {version} · changes not published",
         "publishNeedsAdmin": "Only an administrator of your company can publish. Your draft is saved: ask one of them to publish it.",
-        "previewFailed": "The test could not start."
+        "previewFailed": "The test could not start.",
+        "approvalTitle": "Approval",
+        "approvalHint": "A case with nothing to check finishes on its own. As soon as a value, a rule or the authenticity of a document is in doubt, a person is asked.",
+        "approvalAlways": "Ask two people to approve every case, even a clean one"
       },
       "steps": {
         "navTitle": "Steps",
@@ -568,7 +571,9 @@
         "ruleAdded": "Rule added: {item}",
         "ruleRemoved": "Rule removed: {item}",
         "ruleRenamed": "Rule renamed: {before} → {item}",
-        "ruleChanged": "Rule changed: {item}"
+        "ruleChanged": "Rule changed: {item}",
+        "approvalAlways": "Two people approve every case",
+        "approvalWhenNeeded": "Clean cases finish on their own"
       },
       "versions": {
         "title": "Published versions",
@@ -1171,6 +1176,7 @@
     "stageFraudPre": "Check authenticity",
     "stageIdp": "Read and check the rules",
     "stageFourEyes": "Approval by two people",
+    "cleanCasesHint": "A person is asked only if something needs checking, or if the workflow always asks for approval.",
     "launchCase": "Start the case",
     "oneCasePerFile": "One case per file",
     "launchCases": "Launch {count, plural, one {1 case} other {# cases}}",

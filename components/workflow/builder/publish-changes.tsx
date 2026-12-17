@@ -15,7 +15,12 @@ export function PublishChanges({
 }: Readonly<{
   workflowId: string;
   publishedVersion: number;
-  draft: { name: string; documents: DocumentDef[]; rules: WorkflowRule[] };
+  draft: {
+    name: string;
+    documents: DocumentDef[];
+    rules: WorkflowRule[];
+    alwaysApprove: boolean;
+  };
 }>) {
   const t = useTranslations("workflows.builder.changes");
   const { data: published } = useQuery({
@@ -29,6 +34,7 @@ export function PublishChanges({
       name: published.name,
       documents: published.definition.documents ?? [],
       rules: rulesForEditor(published.definition),
+      alwaysApprove: published.definition.always_approve,
     },
     draft,
   );

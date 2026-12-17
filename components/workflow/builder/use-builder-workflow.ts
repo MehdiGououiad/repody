@@ -29,6 +29,7 @@ interface Draft {
   name: string;
   documents: DocumentDef[];
   rules: WorkflowRule[];
+  alwaysApprove: boolean;
 }
 
 function autosaveSnapshot(draft: Draft, saved: Draft): Draft | null {
@@ -83,6 +84,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     name: workflow.name,
     documents: workflow.documents,
     rules: workflow.rules,
+    alwaysApprove: workflow.alwaysApprove,
     rulesFor: workflow.documents,
   }));
   // The rules name fields. They follow a field renamed since they were last written.
@@ -91,12 +93,15 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
       name: edited.name,
       documents: edited.documents,
       rules: followRenames(edited.rules, edited.rulesFor, edited.documents),
+      alwaysApprove: edited.alwaysApprove,
     }),
     [edited],
   );
   // A ready-made workflow has a name and nothing saved yet.
   const [saved, setSaved] = useState<Draft>(
-    mode === "new" && workflow.name ? { name: "", documents: [], rules: [] } : draft,
+    mode === "new" && workflow.name
+      ? { name: "", documents: [], rules: [], alwaysApprove: false }
+      : draft,
   );
   const dirty = !dequal(draft, saved);
 
@@ -119,18 +124,21 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
       name,
       documents,
       rules,
+      alwaysApprove,
     }: {
       id: string;
       expectedRevision: number | null;
       name: string;
       documents: DocumentDef[];
       rules: WorkflowRule[];
+      alwaysApprove: boolean;
     }) =>
       saveCoreWorkflow(id, expectedRevision, name, {
         documents,
         rules: coreRules(rules),
         locale: workflow.locale ?? undefined,
         timezone: workflow.timezone ?? undefined,
+        always_approve: alwaysApprove,
       }),
   });
 
@@ -152,10 +160,19 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const setRules = (rules: WorkflowRule[]) =>
     setEdited((previous) => ({ ...previous, rules, rulesFor: previous.documents }));
 
+  const setAlwaysApprove = (alwaysApprove: boolean) =>
+    setEdited((previous) => ({ ...previous, alwaysApprove }));
+
   /** Put a published version in the draft. */
   const restore = (name: string, definition: CoreWorkflow["definition"]) => {
     const documents = definition.documents ?? [];
-    setEdited({ name, documents, rules: rulesForEditor(definition), rulesFor: documents });
+    setEdited({
+      name,
+      documents,
+      rules: rulesForEditor(definition),
+      alwaysApprove: definition.always_approve,
+      rulesFor: documents,
+    });
   };
 
   const setSampleFile = (docId: string, file: File | null) => {
@@ -193,6 +210,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
       name: snapshot.name,
       documents: snapshot.documents,
       rules: snapshot.rules,
+      alwaysApprove: snapshot.alwaysApprove,
     });
     const wasNew = revision === null;
     setWorkflowId(stored.id);
@@ -289,6 +307,8 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     setDocuments,
     rules: draft.rules,
     setRules,
+    alwaysApprove: draft.alwaysApprove,
+    setAlwaysApprove,
     canEdit,
     canPublish,
     publishedVersion,

@@ -14,4 +14,6 @@ export interface WorkflowDefinitionOutput {
   rules: RuleOutput[];
   locale: string | null;
   timezone: string | null;
+  /** Two people approve every case. Otherwise a case is reviewed only when something in it needs a person, and a clean one finishes on its own. */
+  always_approve: boolean;
 }

@@ -7230,6 +7230,12 @@
             ],
             "title": "Timezone"
           },
+          "always_approve": {
+            "type": "boolean",
+            "title": "Always Approve",
+            "description": "Two people approve every case. Otherwise a case is reviewed only when something in it needs a person, and a clean one finishes on its own.",
+            "default": false
+          },
           "kind": {
             "type": "string",
             "const": "idp_draft",
@@ -9401,6 +9407,11 @@
             "type": "integer",
             "minimum": 1.0,
             "title": "Workflow Version"
+          },
+          "always_approve": {
+            "type": "boolean",
+            "title": "Always Approve",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -9412,7 +9423,8 @@
           "timezone",
           "kind",
           "workflow_id",
-          "workflow_version"
+          "workflow_version",
+          "always_approve"
         ],
         "title": "PublishedWorkflowStage",
         "description": "Server-resolved snapshot of a published document workflow."
@@ -11303,6 +11315,12 @@
               }
             ],
             "title": "Timezone"
+          },
+          "always_approve": {
+            "type": "boolean",
+            "title": "Always Approve",
+            "description": "Two people approve every case. Otherwise a case is reviewed only when something in it needs a person, and a clean one finishes on its own.",
+            "default": false
           }
         },
         "type": "object",
@@ -11349,6 +11367,12 @@
               }
             ],
             "title": "Timezone"
+          },
+          "always_approve": {
+            "type": "boolean",
+            "title": "Always Approve",
+            "description": "Two people approve every case. Otherwise a case is reviewed only when something in it needs a person, and a clean one finishes on its own.",
+            "default": false
           }
         },
         "type": "object",
@@ -11356,7 +11380,8 @@
           "documents",
           "rules",
           "locale",
-          "timezone"
+          "timezone",
+          "always_approve"
         ],
         "title": "WorkflowDefinition"
       },

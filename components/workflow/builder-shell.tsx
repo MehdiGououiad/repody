@@ -33,6 +33,8 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
     setDocuments,
     rules,
     setRules,
+    alwaysApprove,
+    setAlwaysApprove,
     canEdit,
     canPublish,
     publishedVersion,
@@ -146,6 +148,8 @@ function BuilderShellCore({ workflow, mode }: { workflow: Workflow; mode: Builde
                       rules={rules}
                       locale={workflow.locale}
                       timezone={workflow.timezone}
+                      alwaysApprove={alwaysApprove}
+                      onAlwaysApproveChange={setAlwaysApprove}
                       files={sampleFiles}
                       onFilesChange={setSampleFiles}
                       canEdit={canEdit}

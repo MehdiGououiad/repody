@@ -89,6 +89,8 @@ export type Workflow = {
   unpublishedChanges: boolean;
   locale?: string | null;
   timezone?: string | null;
+  /** Two people approve every case, even a clean one. */
+  alwaysApprove: boolean;
 };
 export type RuleCheck = WorkflowRuleCheck;
 export type Catalog = CoreCatalog;

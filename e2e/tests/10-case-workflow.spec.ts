@@ -22,6 +22,7 @@ test("recovers a committed review launch after a lost response and reload", asyn
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
       if (await toggle.isChecked()) await toggle.press("Space");
     }
+    await drawer.getByRole("checkbox", { name: /Approval by two people/ }).press("Space");
     await expect(drawer.getByRole("checkbox", { name: /authenticity after/ })).toHaveCount(0);
   }
   const calls: string[] = [];
@@ -77,6 +78,7 @@ test("refreshes case status and checkpoint after a temporary pipeline outage and
     const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
     if (await toggle.isChecked()) await toggle.press("Space");
   }
+  await drawer.getByRole("checkbox", { name: /Approval by two people/ }).press("Space");
 
   let failing = true;
   await page.route(api("/pipelines/*"), async (route) => {

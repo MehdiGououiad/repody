@@ -205,7 +205,9 @@ required `Idempotency-Key` scoped to the account and caller. Send `launch` as a 
 text field with `external_ref`, `input_payload` and ordered `stages`. Repeat the
 `files` field for each source. An `idp_workflow` stage requires a pinned
 `workflow_version`, `workflow_id` and one `template_ids` entry per file in order.
-A `four_eyes_gate` opens a new review when reached. It cannot reuse an approval.
+A `four_eyes_gate` opens a new review when reached. It cannot reuse an approval. Without one, Core
+opens a review only when a Fraud or reading stage needs a person, or when the workflow has
+`always_approve`; a clean case becomes `completed`.
 
 An `idp_draft` preview sends the draft definition with one sample per template in
 document order. Core binds each template to the uploaded artifact at that position

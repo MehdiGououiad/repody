@@ -23,8 +23,9 @@ Chosen option: 2.
 - `audit_events` is append-only (a database trigger refuses updates and deletes) and each event
   carries the SHA-256 of the previous one for its account. A daily cron anchors each chain's tip in
   `audit_checkpoints` and in the logs.
-- A pipeline opens a four-eyes gate when a Fraud stage requires it. The checker must not be the
-  maker; a corrected value is stored as an override, the rules run again, and the decision wakes
+- A pipeline opens a four-eyes gate when a Fraud or reading stage requires it, or when the workflow
+  asks for an approval on every case (`always_approve`). Otherwise a clean case completes without a
+  person. The checker must not be the maker; a corrected value is stored as an override, the rules run again, and the decision wakes
   the pipeline through a durable event ([003](./003-hatchet-runs-background-work.md)).
 
 ### Consequences

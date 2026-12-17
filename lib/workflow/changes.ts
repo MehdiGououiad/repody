@@ -2,11 +2,16 @@ import { dequal } from "dequal";
 import { followRenames } from "@/lib/rules/references";
 import type { DocumentDef, SchemaField, WorkflowRule } from "@/lib/types";
 
-type Content = { name: string; documents: DocumentDef[]; rules: WorkflowRule[] };
+type Content = {
+  name: string;
+  documents: DocumentDef[];
+  rules: WorkflowRule[];
+  alwaysApprove: boolean;
+};
 
 /** One difference between two versions of a workflow. `item` is the name it has now, or had. */
 export type WorkflowChange =
-  | { kind: "workflowRenamed"; item: string }
+  | { kind: "workflowRenamed" | "approvalAlways" | "approvalWhenNeeded"; item: string }
   | { kind: "documentAdded" | "documentRemoved" | "documentChanged"; item: string }
   | { kind: "documentRenamed" | "ruleRenamed"; item: string; before: string }
   | { kind: "fieldAdded" | "fieldRemoved" | "fieldChanged"; item: string; document: string }
@@ -78,5 +83,15 @@ export function workflowChanges(before: Content, after: Content): WorkflowChange
       }
       return changes;
     }),
+    ...(before.alwaysApprove === after.alwaysApprove
+      ? []
+      : [
+          {
+            kind: after.alwaysApprove
+              ? ("approvalAlways" as const)
+              : ("approvalWhenNeeded" as const),
+            item: "",
+          },
+        ]),
   ];
 }

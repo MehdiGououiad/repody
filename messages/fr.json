@@ -145,7 +145,10 @@
         "ruleNumber": "Règle {number}",
         "publishedWithChanges": "Version {version} · modifications non publiées",
         "publishNeedsAdmin": "Seul un administrateur de votre entreprise peut publier. Votre brouillon est enregistré : demandez-lui de le publier.",
-        "previewFailed": "Le test n’a pas pu démarrer."
+        "previewFailed": "Le test n’a pas pu démarrer.",
+        "approvalTitle": "Validation",
+        "approvalHint": "Un dossier sans rien à vérifier se termine tout seul. Dès qu'une valeur, une règle ou l'authenticité d'un document pose question, une personne est sollicitée.",
+        "approvalAlways": "Faire valider chaque dossier par deux personnes, même sans rien à vérifier"
       },
       "steps": {
         "navTitle": "Étapes",
@@ -568,7 +571,9 @@
         "ruleAdded": "Règle ajoutée : {item}",
         "ruleRemoved": "Règle supprimée : {item}",
         "ruleRenamed": "Règle renommée : {before} → {item}",
-        "ruleChanged": "Règle modifiée : {item}"
+        "ruleChanged": "Règle modifiée : {item}",
+        "approvalAlways": "Deux personnes valident chaque dossier",
+        "approvalWhenNeeded": "Les dossiers sans rien à vérifier se terminent tout seuls"
       },
       "versions": {
         "title": "Versions publiées",
@@ -1171,6 +1176,7 @@
     "stageFraudPre": "Contrôler l’authenticité",
     "stageIdp": "Lire et vérifier les règles",
     "stageFourEyes": "Validation par deux personnes",
+    "cleanCasesHint": "Une personne est sollicitée seulement si quelque chose est à vérifier, ou si le workflow demande toujours une validation.",
     "launchCase": "Lancer le dossier",
     "oneCasePerFile": "Un dossier par fichier",
     "launchCases": "Lancer {count, plural, one {1 dossier} other {# dossiers}}",

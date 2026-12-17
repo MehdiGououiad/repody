@@ -364,7 +364,7 @@ async def test_a_finished_run_is_run_again_once_with_the_workflow_published_now(
             f"/v1/workflows/{workflow['id']}/draft",
             json={
                 "name": "Receipts",
-                "definition": definition | {"locale": "fr"},
+                "definition": definition | {"locale": "fr", "always_approve": True},
                 "expected_revision": 1,
             },
         )
@@ -381,7 +381,11 @@ async def test_a_finished_run_is_run_again_once_with_the_workflow_published_now(
         assert second["id"] == repeated["id"] != first["id"]
         assert second["case_id"] == first["case_id"]
         [stage] = second["stages"]
-        assert (stage["workflow_version"], stage["locale"]) == (2, "fr")
+        assert (stage["workflow_version"], stage["locale"], stage["always_approve"]) == (
+            2,
+            "fr",
+            True,
+        )
         assert (
             stage["documents"][0]["artifact_id"]
             == (first["stages"][0]["documents"][0]["artifact_id"])
