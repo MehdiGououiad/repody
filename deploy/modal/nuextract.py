@@ -100,10 +100,9 @@ def download() -> None:
     # Scale to zero, and one container at most: a second GPU would double the cost.
     min_containers=0,
     max_containers=1,
-    # Idle time before the container stops: ten minutes, so a person testing in the builder (run,
-    # adjust, run again) keeps a warm model. Up to ~$0.13 of idle L4 time after the last request.
-    # Staging's is 2 minutes, set after each deploy by prewarm.py (it serves only tests).
-    scaledown_window=10 * MINUTES,
+    # Idle time before the container stops. Every merge's smoke test starts the model, and its idle
+    # time was most of the cost at ten minutes. A later start restores a snapshot in seconds.
+    scaledown_window=2 * MINUTES,
     timeout=10 * MINUTES,  # per request
     # The container's start (@modal.enter) gets its own limit: without one, `timeout` bounds it
     # too (modal.com/docs/guide/timeouts), and a start that builds a snapshot measured 507 s

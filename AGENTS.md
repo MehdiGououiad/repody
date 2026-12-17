@@ -85,8 +85,7 @@ blocks the task, stop and ask the owner.
 **The model (Modal)**
 
 - Do not deploy the Modal app (`deploy/modal`) without asking the owner. Then deploy through
-  Actions → Deploy model: staging first, check it with a smoke run, then `main` (production). The
-  workflow pre-warms after deploying; that pre-warm also sets staging's 2-minute idle time.
+  Actions → Deploy model, which pre-warms it, and check it with the smoke test.
 - GPU time costs credits (`modal billing report`): avoid needless model starts, and say what a step
   will cost before spending more than a few starts.
 

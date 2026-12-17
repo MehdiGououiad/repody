@@ -2,16 +2,11 @@ name: Deploy model
 
 # The NuExtract model app on Modal (deploy/modal): deploy it, then pre-warm it so the slow starts
 # that build its memory snapshots happen here, not on a client's run (deploy/modal/README.md).
-# Run by hand (Actions -> Deploy model) after changing deploy/modal/nuextract.py, staging first.
+# Run by hand (Actions -> Deploy model) after changing deploy/modal/nuextract.py.
 # Modal's guide: https://modal.com/docs/guide/continuous-deployment
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: Modal environment (staging, or main for production)
-        type: choice
-        options: [staging, main]
-        default: staging
       deploy:
         description: Deploy the app before pre-warming (off pre-warms what is deployed)
         type: boolean
@@ -21,9 +16,9 @@ on:
         type: number
         default: 8
 
-# One model change at a time per environment; a second one waits instead of racing the first.
+# One model change at a time; a second one waits instead of racing the first.
 concurrency:
-  group: model-${{ inputs.environment }}
+  group: model
   cancel-in-progress: false
 
 permissions:
@@ -32,14 +27,13 @@ permissions:
 jobs:
   model:
     runs-on: ubuntu-latest
-    # Production Modal deploys ("main") require GitHub production environment approval.
-    environment: ${{ inputs.environment == 'main' && 'production' || 'staging' }}
+    environment: production
     # Eight starts: up to ~6 build a snapshot (~8 minutes each), the rest restore in seconds.
     timeout-minutes: 75
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      MODAL_ENVIRONMENT: ${{ inputs.environment }}
+      MODAL_ENVIRONMENT: main
       # The client the app was written and tested with, and its dependencies, locked with hashes
       # (deploy/modal/requirements.txt, from requirements.in): no unpinned or built package runs
       # with the token.
@@ -55,4 +49,4 @@ jobs:
       - name: Pre-warm
         env:
           STARTS: ${{ inputs.starts }}
-        run: $MODAL python deploy/modal/prewarm.py --env "$MODAL_ENVIRONMENT" --starts "$STARTS"
+        run: $MODAL python deploy/modal/prewarm.py --starts "$STARTS"
