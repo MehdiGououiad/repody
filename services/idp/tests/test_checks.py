@@ -372,13 +372,14 @@ def test_a_date_that_reads_two_ways_follows_the_documents_other_dates() -> None:
     confirmed = ("confirmed", None, 1)
     assert _dated("2026-11-05", "USD", "05/11/2026", "25/10/2026") == confirmed
     assert _dated("2026-05-11", "USD", "05/11/2026", "25/10/2026") == doubtful
+    assert _dated("2026-05-11", "USD", "05/11/2026", "10/25/2026") == confirmed
     assert _dated("2026-11-05", "EUR", "05/11/2026", "10/25/2026") == doubtful
 
 
 def test_a_date_that_reads_two_ways_follows_the_currency() -> None:
     doubtful, confirmed = ("not_checked", "day_month", 1), ("confirmed", None, 1)
     assert _dated("2026-11-05", "USD", "05/11/2026") == doubtful
-    assert _dated("2026-05-11", "USD", "05/11/2026") == confirmed
+    assert _dated("2026-05-11", "USD", "05/11/2026") == doubtful  # invoices in dollars do both
     assert _dated("2026-05-11", "MAD", "05/11/2026") == doubtful
     assert _dated("2026-11-05", "MAD", "05/11/2026") == confirmed
     assert _dated("2026-05-11", None, "05/11/2026") == confirmed  # nothing tells
