@@ -172,8 +172,9 @@ code (`SIRET42074353689602`), a lost first letter (`R67695587568` for `FR6769558
 A currency is a `mismatch` when it is no currency at all, or when every currency the page names beside
 its amounts is another one (`N$` is the Namibian dollar, not New Zealand's). A bare `$` or `R` fits
 several and proves nothing, so a currency the page does not contradict has no entry.
-`05/11/2026` is two dates. The document's other dates tell which (`25/11/2026`), else its currency does:
-dollars are American, month first. A date read the other way is `not_checked`, reason `day_month`.
+`05/11/2026` is two dates. The document's other dates tell which (`25/11/2026`). Else the day comes
+first, except on a document in US dollars: both orders are in use there. A date read the other way, or one
+in dollars that nothing settles, is `not_checked`, reason `day_month`.
 An IBAN field left empty is a `mismatch`, reason `missing`, when the page prints a valid IBAN or RIB that
 no other field holds. Other empty fields are not flagged: a missing VAT number would be a false alarm
 each time only the customer's is printed, so ask for it with an "exists" rule.

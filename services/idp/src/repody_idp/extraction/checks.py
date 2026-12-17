@@ -25,8 +25,8 @@ the minus is wrong when every place that prints it has one, in the PDF's own tex
 An IBAN must also have valid check digits: a VAT number printed on the page is not one. An IBAN field
 left empty is ``missing`` when the page prints a valid one.
 
-``05/11/2026`` is two dates. The document's other dates tell which (``25/11/2026``), else its currency
-does: dollars are American, month first. A date read the other way is ``day_month``.
+``05/11/2026`` is two dates. The document's other dates tell which (``25/11/2026``). Else the day comes
+first, except in dollars: both orders are in use there, so a person looks. ``day_month`` says so.
 
 A currency is wrong when every currency the page names is another one (``currency``).
 
@@ -234,14 +234,15 @@ class _Printed:
                     self._either[day].add(order)
 
     def swapped(self, value: Any, currencies: Set[str]) -> bool:
-        """Whether a date was read day first where the document writes the month first, or the
-        other way round. Not when nothing on the document tells."""
+        """Whether the day and the month of a date may have been read the wrong way round. Not
+        when the document has no currency and no other date that tells."""
+        order: _Order | None = None  # either
         if len(self._orders) == 1:
             (order,) = self._orders
-        elif currencies:
-            order = "month_first" if currencies == {"USD"} else "day_first"
-        else:
+        elif not currencies:
             return False
+        elif "USD" not in currencies:
+            order = "day_first"
         days = set(_dates(_normal(str(value))[:10]))
         return any(
             day in self._either and day not in self._certain and order not in self._either[day]
