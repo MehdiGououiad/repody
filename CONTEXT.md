@@ -117,7 +117,7 @@ Every Python service and package enforces unidirectional dependencies via `bun r
 | Lane                           | Path / Tool                                                                 | Guide                                          |
 | ------------------------------ | --------------------------------------------------------------------------- | ---------------------------------------------- |
 | Local laptop & contributor dev | `bun run platform` / `bun run platform dev` (`deploy/compose.modules.yaml`) | [docs/LOCAL.md](./docs/LOCAL.md)               |
-| Hosted VPS (staging & prod)    | `deploy/vps/compose.yaml`, `deploy.yml` (rollback-safe), `release.yml`      | [deploy/vps/README.md](./deploy/vps/README.md) |
+| Hosted VPS (app.repody.com)    | `deploy/vps/compose.yaml`, `deploy.yml` (rollback-safe), each merge         | [deploy/vps/README.md](./deploy/vps/README.md) |
 | Client Kubernetes / OpenShift  | Helm chart `deploy/helm/repody/`, CNPG, External Secrets                    | [docs/CLUSTER.md](./docs/CLUSTER.md)           |
 | External NuExtract3 GPU        | Modal vLLM (`deploy/modal/`) or host `llama-server` (`deploy/llamacpp/`)    | [docs/EXTRACTION.md](./docs/EXTRACTION.md)     |
 

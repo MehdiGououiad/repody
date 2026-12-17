@@ -17,7 +17,7 @@ Pick what you need to do. New here: start with the [project README](../README.md
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | The hosted demo on a VPS: what it is                 | [deploy/vps/README.md](../deploy/vps/README.md)                                                                    |
 | Set up a server or a stack (once)                    | [deploy/vps/SETUP.md](../deploy/vps/SETUP.md)                                                                      |
-| Release, staging, backups, logs, errors              | [deploy/vps/OPERATIONS.md](../deploy/vps/OPERATIONS.md)                                                            |
+| Release, backups, logs, errors                       | [deploy/vps/OPERATIONS.md](../deploy/vps/OPERATIONS.md)                                                            |
 | Install on a client's Kubernetes or OpenShift (Helm) | [CLUSTER.md](./CLUSTER.md)                                                                                         |
 | Run the model (NuExtract3 on Modal, or llama-server) | [deploy/modal/README.md](../deploy/modal/README.md) · [deploy/llamacpp/README.md](../deploy/llamacpp/README.md)    |
 | Publish or pull images                               | [deploy/registry/README.md](../deploy/registry/README.md) · [CLUSTER.md, images](./CLUSTER.md#images-and-releases) |

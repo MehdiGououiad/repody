@@ -1,28 +1,24 @@
 # Operate Repody on a VPS
 
-Releasing, staging, backups, resources, logs and errors, day to day. What the stack is:
+Releasing, backups, resources, logs and errors, day to day. What the stack is:
 [README.md](README.md). Setting it up: [SETUP.md](SETUP.md).
 
 ## Tools
 
 Each deploy copies these to `tools/` in the stack's directory (the release's own versions). Run
-them from that directory (`/opt/repody`, or `/home/deploy/repody-staging` for staging):
+them from that directory (`/opt/repody`):
 
-| Tool                                | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sh tools/setup-tester-client.sh`   | Creates the smoke test's account: the service account `repody-tester`, operator in the client company `client-repody-test` (and admin on staging, where the test harnesses publish workflows); its secret (`TESTER_CLIENT_SECRET`) is created in `.env` and never printed. On staging only, also `tester@staging.repody.com`, a person in the same company who signs in in the browser for UI tests (password `UI_TESTER_PASSWORD` in `.env`) |
-| `tools/smoke_test.py`               | One real pipeline run, end to end, as `repody-tester`: a generated one-page invoice through extraction on the GPU, the report, the credits charged, and nothing visible outside its company. A few credits and a little GPU time per run                                                                                                                                                                                                      |
-| `tools/backup.sh`                   | Encrypted nightly off-site backup (`restic`), repository check, and isolated `restore-test`                                                                                                                                                                                                                                                                                                                                                   |
-| `tools/recreate_changed_configs.py` | Recreates services whose inline Compose `configs:` SHA-256 changed on deploy                                                                                                                                                                                                                                                                                                                                                                  |
+| Tool                                | What it does                                                                                                                                                                                                                             |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sh tools/setup-tester-client.sh`   | Creates the smoke test's account: the service account `repody-tester`, operator in the client company `client-repody-test`; its secret (`TESTER_CLIENT_SECRET`) is created in `.env` and never printed.                                  |
+| `tools/smoke_test.py`               | One real pipeline run, end to end, as `repody-tester`: a generated one-page invoice through extraction on the GPU, the report, the credits charged, and nothing visible outside its company. A few credits and a little GPU time per run |
+| `tools/backup.sh`                   | Encrypted nightly off-site backup (`restic`), repository check, and isolated `restore-test`                                                                                                                                              |
+| `tools/recreate_changed_configs.py` | Recreates services whose inline Compose `configs:` SHA-256 changed on deploy                                                                                                                                                             |
 
 Automatic deployments check for the tester before changing the stack. A manual deployment
-can bootstrap a stack without a tester but produces no promotion evidence. A failed SSH
+can bootstrap a stack without a tester; the smoke test is then skipped. A failed SSH
 connection or unreadable configuration stops the deployment. Provision the account with
-`sh tools/setup-tester-client.sh` and rerun master CI to qualify a build for release.
-
-The staging browser tester receives `UI_TESTER_PASSWORD` only at creation. Rerunning
-setup preserves the existing password and required actions. Rotate the credential
-separately in Keycloak and staging configuration.
+`sh tools/setup-tester-client.sh`.
 
 To run the smoke test by hand:
 
@@ -36,70 +32,19 @@ automatically when low (100 at a time), and its runs count in the GPU spend.
 
 ## Releasing
 
-Build once, deploy twice: production runs exactly the images staging tested.
+**Merge to `master`.** CI tests the commit, builds and signs its five images (tagged with the
+commit's first 12 characters), deploys them, and runs the smoke test
+([ADR 019](../../docs/adr/019-one-hosted-environment.md)). There are no release tags and no approval:
+the pull request's checks are the gate.
 
-1. **Merge to `master`.** CI tests the commit, builds and signs its images (tagged with the
-   commit's first 12 characters), and deploys them to staging with the smoke test.
-2. **Check staging**, then tag that commit:
+The deploy accepts only images signed by `images-ghcr.yml` on `master`, and pins the server to the
+digests it verified. The smoke test must print its completion line and exit without an error. It runs
+after the switch to the new release: when it fails, the new release stays up, so read the logs and
+fix forward or roll back.
 
-   ```bash
-   git tag v1.7.0 <commit> && git push origin v1.7.0
-   ```
-
-   A successful smoke command must also print its completion line. Only a master push
-   that passes staging publishes `staged-images-<attempt>`, a GitHub Actions artifact
-   containing the five signed image references by digest. It contains no credentials.
-   Retention is 90 days. For missing or expired evidence, rerun all jobs of the original
-   master CI run and verify the new staging result before retrying the release.
-
-   `release.yml` checks master ancestry and downloads the receipt from the successful
-   master CI attempt for the tagged commit. It verifies every reference and master
-   signature before creating any version tags. Automatic production deployment compares
-   the resolved image list with the receipt checksum before connecting to the VPS.
-   A mismatch stops deployment. Investigate changed registry tags before retrying.
-
-3. **To try a branch on staging before merging**, tag it as a pre-release:
-   `git tag v1.7.0-rc.1 && git push origin v1.7.0-rc.1`. CI tests and builds it, and deploys it
-   to staging only. The next merge to `master` replaces it.
-
-**Rolling back:** run **Actions → Deploy** from the older release's tag (_Use workflow from →
-Tags → v1.6.2_) with that version and the target `production`.
-This manual path verifies signed version tags independently of staging artifact retention.
-It does not repeat the automatic promotion checksum comparison.
-
-## Staging
-
-Setting it up: [SETUP.md, step 7](SETUP.md#7-staging-once).
-
-Staging runs the same single-Postgres Core-only stack ([`compose.yaml`](compose.yaml)) beside
-production in `/home/deploy/repody-staging` with `COMPOSE_PROJECT_NAME=repody-staging` and
-`DEPLOYMENT_ENVIRONMENT=staging`. Every merge to `master` deploys verified digests to staging and
-runs the end-to-end smoke test (`tools/smoke_test.py`).
-
-Staging is a second, separate copy of the stack on the same server. It runs every commit merged
-to `master` a few minutes after the merge, so production only ever gets what has already run
-there. It shares nothing with production except the server and the Docker engine:
-
-|                            | Production                                                             | Staging                                                                                                                 |
-| -------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Directory, Compose project | `/opt/repody`, `repody`                                                | `/home/deploy/repody-staging`, `repody-staging` (`COMPOSE_PROJECT_NAME` in its `.env`)                                  |
-| Data                       | its volumes and network                                                | its own (`repody-staging_*`): its own Postgres, Keycloak, Hatchet and SeaweedFS                                         |
-| Secrets                    | `/opt/repody/.env`                                                     | its own `.env`, generated on the server; never copied from production                                                   |
-| Hostnames                  | `app`, `auth`, `kc-admin` `.repody.com`                                | `staging`, `staging-auth`, `staging-kc-admin` `.repody.com`                                                             |
-| Tunnel                     | `repody`                                                               | `repody-staging`: its own token                                                                                         |
-| Who can reach it           | the public (sign-in pages); the admin console behind Cloudflare Access | **everything** behind Cloudflare Access (application _Repody staging_): your email, and the deploy's service token      |
-| GPU                        | Modal environment `main`                                               | Modal environment `staging`: its own app, weights volume and proxy token, so staging never queues behind a client's run |
-| Deploys                    | a `v*` tag, promoting the build staging ran                            | each `master` commit (images tagged with the commit), or a pre-release tag such as `v1.7.0-rc.1`                        |
-| GitHub environment         | `production`                                                           | `staging`                                                                                                               |
-| Admin and testers          | your account                                                           | `admin@staging.repody.com`, and the testers (`sh tools/setup-tester-client.sh`)                                         |
-| Access requests            | on (the site's form)                                                   | off                                                                                                                     |
-| Hatchet dashboard          | `127.0.0.1:8888`                                                       | `127.0.0.1:8889`                                                                                                        |
-
-Each deploy checks that the stack's `.env` names the Compose project it expects before it touches
-anything, so a wrong directory or variable stops the deploy instead of recreating the other
-stack. Both stacks share the server's memory, disk and Docker engine; the memory limits keep
-staging from starving production. Moving staging to its own server later means changing only the
-`DEPLOY_HOST` variable of the `staging` environment.
+**Rolling back:** run **Actions → Deploy** from `master` with an earlier commit's first 12
+characters. The commit of the last deploys is in the server's `release.env` and `release.env.prev`,
+and in the names of the `backups/pre-*.sql.gz` files.
 
 ## Backups
 
@@ -209,7 +154,7 @@ volume when absent.
 
 Every container logs to the server's journal (`logging` in compose.yaml), tagged with its name:
 `repody-core-api-1`, `repody-core-worker-1`, `repody-idp-worker-1`, `repody-fraud-worker-1`,
-`repody-web-1`, … and `repody-staging-core-api-1` for staging. The journal is on disk
+`repody-web-1`, … The journal is on disk
 (`/var/log/journal`), so logs outlive container recreations and reboots. journald keeps at most
 10% of the disk, capped at 4 GB, dropping the oldest first. All 4 Python services write one JSON
 object per line; answered health checks are not logged.
@@ -231,8 +176,8 @@ journal as a member of `systemd-journal` ("Prepare the server").
 
 ### Searching them in Grafana
 
-With the `logs` profile, Alloy reads this stack's lines from the journal (read only; staging's
-and the system's stay out), Loki keeps them 30 days, and Grafana shows them at `LOGS_HOST` behind
+With the `logs` profile, Alloy reads this stack's lines from the journal (read only; the
+system's stay out), Loki keeps them 30 days, and Grafana shows them at `LOGS_HOST` behind
 Cloudflare Access. In Grafana, **Drilldown → Logs** or **Explore** with the Loki source:
 
 ```logql
@@ -252,7 +197,7 @@ are attached as Loki 3.x structured metadata. OpenTelemetry SDK tracing is disab
 (`OTEL_SDK_DISABLED=true`).
 
 Grafana also provisions three alert rules from `compose.yaml`: **No good backup in 26 hours** (set
-`BACKUP_ALERT_PAUSED=true` in `.env` on stacks without off-site backups, such as staging),
+`BACKUP_ALERT_PAUSED=true` in `.env` on a stack without off-site backups),
 **Error-level log lines** (any `error` or `critical` line from any service except Postgres in the
 last 5 minutes), and **A Postgres process crashed or was killed** (Postgres `was terminated by
 signal` or `PANIC:` lines, so routine handled constraint errors don't false-alert). All three notify
@@ -272,8 +217,7 @@ email alerts unless Bugsink gets an SMTP server (`EMAIL_HOST`, …): open its pa
 
 ## Operating it
 
-From your machine, run `tailscale ssh deploy@<server>`, then `cd /opt/repody` (or
-`cd ~/repody-staging`: its `.env` names its own project, so the same commands act on staging only):
+From your machine, run `tailscale ssh deploy@<server>`, then `cd /opt/repody`:
 
 | Task                | Command                                                                      |
 | ------------------- | ---------------------------------------------------------------------------- |

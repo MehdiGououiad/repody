@@ -1,10 +1,9 @@
 # ruff: noqa: T201 - a script: it reports on stdout
 """Refuse a stack that reaches outside itself, before it is started (deploy.yml).
 
-Reads ``docker compose config --format json`` on stdin. Two stacks share the server
-(production and staging), and a staging deploy runs whatever master holds without a person
-looking at it at deploy time: its compose.yaml must not mount host paths (the other stack's
-.env, the Docker socket), use another project's volumes or networks, or ask for privileges or
+Reads ``docker compose config --format json`` on stdin. Each merge to master deploys
+without a person looking at it: compose.yaml must not mount host paths (an .env, the Docker
+socket), use another project's volumes or networks, or ask for privileges or
 the host's namespaces. Exits 1 with the reasons. The only host paths allowed are the journal,
 read only, for the log collector (JOURNAL below).
 """

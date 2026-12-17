@@ -3,8 +3,7 @@
 #
 #   docker compose --env-file .env --env-file release.env up -d --wait
 #
-# The same file runs staging beside production (its own directory, COMPOSE_PROJECT_NAME, volumes,
-# network, secrets, tunnel, and Modal staging GPU). One Postgres 19 cluster hosts repody_core
+# One Postgres 19 cluster hosts repody_core
 # (least-privilege migrator + NOBYPASSRLS app roles), keycloak, hatchet, and optional bugsink.
 # Product modules (idp-worker, fraud-worker) are 100% stateless Hatchet workers with zero DB access.
 

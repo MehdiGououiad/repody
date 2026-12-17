@@ -14,16 +14,14 @@ Repody does not ship Argo CD for client production.
 ## Where Repody's own images are
 
 CI publishes five images to GHCR — `ghcr.io/mehdigououiad/repody-{core,idp,fraud,web,keycloak}` —
-and signs each digest with cosign:
+and signs each digest with cosign.
 
-- every master commit whose tests pass, tagged with the commit (12 characters), which staging
-  runs;
-- every release tag `v1.2.3`, which promotes that commit's images by digest as `1.2.3`
-  (`release.yml`): a release is never rebuilt.
+Every master commit whose tests pass is published once, tagged with the commit (12 characters), and
+the same build is deployed to app.repody.com.
 
 The packages are private. Pull them after `docker login ghcr.io` with a token that has
 `read:packages`. To run a release on a laptop:
-`REPODY_IMAGE_REGISTRY=ghcr.io/mehdigououiad REPODY_IMAGE_TAG=2.0.0 bun run platform`
+`REPODY_IMAGE_REGISTRY=ghcr.io/mehdigououiad REPODY_IMAGE_TAG=<commit> bun run platform`
 (plain `bun run platform` builds from the checkout, [docs/LOCAL.md](../../docs/LOCAL.md)).
 
 The five release images hold Core Spine (`repody-core`), stateless IDP worker (`repody-idp`),
