@@ -39,6 +39,10 @@ pytestmark = pytest.mark.skipif(
     reason="Runs on Linux with REPODY_TEST_HATCHET_EMBEDDED=1.",
 )
 
+# One port for each pytest-xdist worker (gw0, gw1...): engines that start together would all take
+# Hatchet's default port.
+API_PORT = 28300 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw"))
+
 STATEMENT = DocumentDef(
     id="statement",
     schema=[
@@ -73,7 +77,7 @@ async def hatchet() -> AsyncGenerator[Hatchet]:
         client = Hatchet.from_embedded(
             ClientConfig(
                 embedded=EmbeddedHatchetConfig(
-                    database_url=database, ready_timeout=timedelta(seconds=90)
+                    database_url=database, api_port=API_PORT, ready_timeout=timedelta(seconds=90)
                 )
             )
         )
