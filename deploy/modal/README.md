@@ -52,20 +52,17 @@ Notes from the [Memory Snapshots](https://modal.com/docs/guide/memory-snapshots)
 
 The Starter plan includes [$30 of compute a month](https://modal.com/pricing): about 37 hours on an L4
 ($0.80/h) or 27 on an A10 ($1.10/h). CPU and memory cost a little more on top. A burst of runs costs
-the 15 s start, the extractions, and ten idle minutes before the container stops
-(`scaledown_window=10 * MINUTES`). The ten minutes keep the model warm while someone tests in the
-builder (run, adjust, run again), for up to ~$0.13 of idle time after the last request.
-Staging's model stops after 2 minutes instead: it serves only tests, and in November its idle
-time after each merge's smoke test was most of its cost (two-thirds of the month's spend was
-staging). `prewarm.py` sets it after each deploy, which resets it.
+the 15 s start, the extractions, and two idle minutes before the container stops
+(`scaledown_window=2 * MINUTES`). Each merge's smoke test starts the model, and at ten minutes the
+idle time after it was most of the cost.
 
 | Usage (L4; A10 about 1.4×)                                   | GPU time    | Cost        |
 | ------------------------------------------------------------ | ----------- | ----------- |
-| One invoice, then idle                                       | ~10 min     | ~$0.14      |
-| 100 invoices in one burst                                    | ~12 min     | ~$0.16      |
+| One invoice, then idle                                       | ~3 min      | ~$0.04      |
+| 100 invoices in one burst                                    | ~4 min      | ~$0.05      |
 | The first 2–3 starts per GPU type after a deploy (snapshots) | ~507 s each | ~$0.11 each |
 
-So $30 covers about 200 isolated sessions or bursts. These estimates are GPU time only.
+So $30 covers about 600 isolated sessions or bursts. These estimates are GPU time only.
 
 **What actually cost money on 12 November** (`modal billing report --for today --show-resources`):
 $0.96 of compute, all of it covered by the credit.
@@ -82,13 +79,13 @@ The rules that follow from it:
 - **Pre-warm after every deploy**, so the slow starts don't fall on real runs:
   ```bash
   uv run --no-project --no-build --with-requirements deploy/modal/requirements.txt \
-    python deploy/modal/prewarm.py --env main      # production; --env staging for staging
+    python deploy/modal/prewarm.py
   ```
   It starts the deployed model eight times and stops it in between, printing each start's time:
   minutes while a snapshot is built, seconds once one is restored. Run it again if the last start
   is still slow (it can land on a worker or GPU type without a snapshot).
-- **Or from GitHub:** Actions → **Deploy model** deploys the app to the chosen environment and
-  pre-warms it, with a record in GitHub. Staging first, then `main`. Once, create a token in
+- **Or from GitHub:** Actions → **Deploy model** deploys the app and pre-warms it, with a
+  record in GitHub. Once, create a token in
   Modal ([Settings → API Tokens](https://modal.com/settings/tokens)) and save it as the repository
   secrets `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`
   ([Modal's guide](https://modal.com/docs/guide/continuous-deployment)).
@@ -170,13 +167,6 @@ it. A start that builds a snapshot takes up to about 8.5 minutes, within the
 backend's defaults (`IDP_INFERENCE_TIMEOUT_SECONDS=600`, `IDP_RUN_TIMEOUT_MINUTES=12`) but with little
 left for a long document. So after a deploy, wake the GPU with the check below until it answers, once
 per GPU type that comes up.
-
-## Staging
-
-Staging has its own copy in the Modal environment `staging` (deploy/vps/OPERATIONS.md, "Staging"):
-the same app, with its own weights volume, URL (`<workspace>-staging--repody-nuextract-vllm-serve…`)
-and proxy token. Add `--env staging` to the commands above. It costs only while staging runs
-documents, plus the first slow starts after each deploy.
 
 ## Check it
 
