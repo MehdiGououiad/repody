@@ -93,7 +93,7 @@ test("UX-203/204 operator launches a case and watches it", async ({ page }) => {
       await page
         .locator("main")
         .getByText(
-          /^(Open|In progress|Waiting maker|Waiting checker|Pending Maker|Waiting Checker|Completed|Done|Approved|Rejected|Failed|Cancelled|Queued)$/i,
+          /^(Open|In progress|To check|To approve|Sent back|Completed|Done|Approved|Rejected|Failed|Cancelled|Queued)$/i,
         )
         .first()
         .innerText({ timeout: 1000 })
@@ -275,7 +275,7 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
 
 test("UX-804 viewer: actions it cannot take", async ({ page }) => {
   await signIn(page, "viewer", "/cases");
-  for (const name of [/New case/, /Verify audit chain/]) {
+  for (const name of [/New case/, /Verify the history/]) {
     const button = page.getByRole("button", { name }).first();
     const visible = await button.isVisible().catch(() => false);
     let after = null;
