@@ -115,6 +115,54 @@ class PipelinesRepo:
         if holds:
             await self._credits.reserve_credits(pipeline_id, account, holds)
 
+    async def _assert_case_can_start_pipeline(
+        self, case_id: str, pipeline_id: str, stages: list[dict[str, Any]]
+    ) -> Case:
+        """Lock ``case_id`` and enforce single-active-run, Four-Eyes, and workflow invariants."""
+        case = await self._session.get(Case, case_id, with_for_update=True, populate_existing=True)
+        if case is None:
+            raise NotFoundError(f"Case {case_id} was not found.")
+        active_run_id = await self._session.scalar(
+            select(PipelineRun.id)
+            .where(
+                PipelineRun.case_id == case_id,
+                PipelineRun.finished_at.is_(None),
+                PipelineRun.id != pipeline_id,
+            )
+            .limit(1)
+        )
+        if active_run_id is not None:
+            raise ConflictError("This case already has a run in progress.", code="run_in_progress")
+        latest_approval_status = await self._session.scalar(
+            select(ApprovalTask.status)
+            .where(ApprovalTask.case_id == case_id)
+            .order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc())
+            .limit(1)
+        )
+        if case.status in ("approved", "waiting_maker", "waiting_checker") or (
+            latest_approval_status is not None
+            and latest_approval_status
+            in ("waiting_maker", "waiting_checker", "returned_to_maker", "approved", "rejected")
+        ):
+            raise ConflictError(
+                "A person is reviewing or has decided this case. Start a new one.",
+                code="case_decided",
+            )
+        has_prior_workflow = await self._session.scalar(
+            select(PipelineRun.id)
+            .where(
+                PipelineRun.case_id == case_id,
+                PipelineRun.id != pipeline_id,
+                PipelineRun.stages.contains([{"kind": "published_idp_workflow"}]),
+            )
+            .limit(1)
+        )
+        if has_prior_workflow is not None and not any(
+            s.get("kind") == "published_idp_workflow" for s in stages
+        ):
+            raise ConflictError("A workflow case must be run with a published workflow.")
+        return case
+
     async def create_pipeline_run(
         self,
         *,
@@ -156,52 +204,7 @@ class PipelinesRepo:
         self._session.add(run)
         try:
             await self._session.flush()
-            case = await self._session.get(
-                Case, case_id, with_for_update=True, populate_existing=True
-            )
-            if case is None:
-                raise NotFoundError(f"Case {case_id} was not found.")
-            active_run_id = await self._session.scalar(
-                select(PipelineRun.id)
-                .where(
-                    PipelineRun.case_id == case_id,
-                    PipelineRun.finished_at.is_(None),
-                    PipelineRun.id != pipeline_id,
-                )
-                .limit(1)
-            )
-            if active_run_id is not None:
-                raise ConflictError(
-                    "This case already has a run in progress.", code="run_in_progress"
-                )
-            latest_approval_status = await self._session.scalar(
-                select(ApprovalTask.status)
-                .where(ApprovalTask.case_id == case_id)
-                .order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc())
-                .limit(1)
-            )
-            if case.status in ("approved", "waiting_maker", "waiting_checker") or (
-                latest_approval_status is not None
-                and latest_approval_status
-                in ("waiting_maker", "waiting_checker", "returned_to_maker", "approved", "rejected")
-            ):
-                raise ConflictError(
-                    "A person is reviewing or has decided this case. Start a new one.",
-                    code="case_decided",
-                )
-            has_prior_workflow = await self._session.scalar(
-                select(PipelineRun.id)
-                .where(
-                    PipelineRun.case_id == case_id,
-                    PipelineRun.id != pipeline_id,
-                    PipelineRun.stages.contains([{"kind": "published_idp_workflow"}]),
-                )
-                .limit(1)
-            )
-            if has_prior_workflow is not None and not any(
-                s.get("kind") == "published_idp_workflow" for s in stages
-            ):
-                raise ConflictError("A workflow case must be run with a published workflow.")
+            case = await self._assert_case_can_start_pipeline(case_id, pipeline_id, stages)
             # The case follows its new run, from the queue on.
             if case.status in ("open", "completed", "failed", "rejected"):
                 case.status = "in_progress"
