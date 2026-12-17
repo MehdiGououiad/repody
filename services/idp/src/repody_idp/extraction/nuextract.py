@@ -1,7 +1,7 @@
 """NuExtract3 requests as OpenAI ``chat.completions.create`` arguments."""
 
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from threading import Event
 from typing import Any, get_args
 
@@ -17,12 +17,14 @@ from repody_idp.extraction import render
 TEMPERATURE = 0.2
 TOKENS_PER_FIELD = 256
 KIND = "document_kind"
-PAGES = "page_numbers"
+PAGE_NUMBER = "invoice_number"
+PAGE_ROLE = "page_role"
+FIRST_PAGE = "first page of an invoice"
 KINDS: dict[str, DocumentKind] = {
     kind.replace("_", " "): kind for kind in (*get_args(ExpectedKind), "other")
 }
 # One workflow reads all three, and a receipt can be headed "Facture".
-_BILLS = frozenset({"invoice", "credit_note", "receipt"})
+BILLS = frozenset({"invoice", "credit_note", "receipt"})
 _LOCALE_SENSITIVE_TYPES = frozenset({"date", "date-time", "number", "integer"})
 _MDY_REGIONS = frozenset({"US", "AS", "FM", "GU", "MH", "MP", "PH", "PR", "UM", "VI"})
 _YMD_REGIONS = frozenset({"CN", "JP", "KR", "TW", "HK", "HU", "LT", "MN", "SE"})
@@ -91,46 +93,50 @@ def other_kind(doc: DocumentDef, answer: Any) -> DocumentKind | None:
     if isinstance(answer, list):
         answer = answer[0] if len(answer) == 1 else None
     found = KINDS.get(answer) if isinstance(answer, str) else None
-    if found is None or found == doc.expected_kind or {found, doc.expected_kind} <= _BILLS:
+    if found is None or found == doc.expected_kind or {found, doc.expected_kind} <= BILLS:
         return None
     return found
 
 
-def asking_pages(doc: DocumentDef, pages: int) -> DocumentDef:
-    """``doc`` with one more table, the invoice each page belongs to, when there are several pages.
+def asking_page(doc: DocumentDef) -> DocumentDef:
+    """The question about one page of a bill: which invoice it is, and whether one starts there.
 
-    Asked for the invoice numbers of the file, the model gives a list only now and then. Asked page
-    by page, it repeats the number of a long invoice on every page, and gives each one of a bundle.
+    Asked about every page at once, the model gives the first invoice and stops, or gives its
+    number to every page. The template's own notes are about other fields, so they stay out.
     """
-    if pages < 2 or doc.expected_kind not in _BILLS or not doc.schema_fields:
-        return doc
-    if PAGES in template(doc.schema_fields):
-        return doc
-    question = SchemaField(
-        name=PAGES,
-        template_type="object-array",
-        description="One row per page of the file",
-        children=[
-            SchemaField(name="page", template_type="integer", description="The page, from 1"),
-            SchemaField(
-                name="invoice_number",
-                template_type="verbatim-string",
-                description="The number of the invoice this page belongs to, as printed on the page",
-            ),
-        ],
-    )
-    return doc.model_copy(update={"schema_fields": [*doc.schema_fields, question]})
+    questions = [
+        SchemaField(
+            name=PAGE_NUMBER,
+            template_type="verbatim-string",
+            description="The number of the invoice this page belongs to, as printed on the page",
+        ),
+        SchemaField(
+            name=PAGE_ROLE,
+            template_type="enum",
+            enum_values=[FIRST_PAGE, "next page of an invoice", "not an invoice"],
+            description="What this page is",
+        ),
+    ]
+    return DocumentDef(id=doc.id, expected_kind=doc.expected_kind, schema=questions)
 
 
-def invoice_numbers(answer: Any) -> list[str]:
-    """The different invoices the pages belong to."""
-    rows = answer if isinstance(answer, list) else []
-    numbers = {
-        "".join(number.split()).casefold()
-        for row in rows
-        if isinstance(row, dict) and isinstance(number := row.get("invoice_number"), str)
-    }
-    return sorted(numbers - {""})
+def page_invoice(answer: dict[str, Any]) -> tuple[str, bool]:
+    """The number of the invoice a page belongs to (empty when unread), and whether it starts it."""
+    number = answer.get(PAGE_NUMBER)
+    number = "".join(number.split()).casefold() if isinstance(number, str) else ""
+    return number, answer.get(PAGE_ROLE) == FIRST_PAGE
+
+
+def count_invoices(pages: Iterable[tuple[str, bool]]) -> int:
+    """How many invoices the pages hold. One whose number cannot be read counts by its first page,
+    and a second copy of an invoice does not count."""
+    seen: set[str] = set()
+    starts = 0
+    for number, first in pages:
+        starts += first and number not in seen
+        if number:
+            seen.add(number)
+    return max(len(seen), starts)
 
 
 def _field_notes(fields: list[SchemaField], prefix: str = "") -> Iterator[str]:

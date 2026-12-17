@@ -171,10 +171,15 @@ async def test_what_sends_a_report_to_review(why: str) -> None:
     answer = Answer(
         data={"total": 120.5},
         other_kind="payslip" if why == "kind" else None,
-        invoice_numbers=["a-1", "a-2"] if why == "invoices" else [],
     )
     _leave(storage, answer, Line(printed, 1, "ocr"))
     step = _finish_input(document, pages=25 if why == "pages were left out" else 1)
+    if why == "invoices":
+        each = [Call(fields="page", start=at, stop=at + 1) for at in range(2)]
+        for call in each:
+            part = Answer(page=(f"a-{call.start}", True))
+            storage.objects[f"idp-work/run-1/{call.key}.json"] = part.model_dump_json().encode()
+        step = step.model_copy(update={"calls": [*step.calls, *each]})
     out = await steps.finish_document(step, storage=storage)
     assert out.requires_review is (why != "nothing")
 

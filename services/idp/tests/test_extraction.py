@@ -15,7 +15,7 @@ import pytest
 from PIL import Image
 from tests.samples import HIDDEN, VISIBLE, pdf
 
-from repody_common.document_templates import DocumentDef, SchemaField
+from repody_common.document_templates import DocumentDef, ExpectedKind, SchemaField
 from repody_idp.extraction import client as inference_client
 from repody_idp.extraction import nuextract, ocr, pipeline, reader, render, verify
 from repody_idp.extraction.errors import (
@@ -23,6 +23,7 @@ from repody_idp.extraction.errors import (
     PermanentExtractionError,
     UnreadableDocumentError,
 )
+from repody_idp.extraction.plan import first_calls
 from repody_idp.extraction.pool import run_in_pool
 from repody_idp.extraction.printed import Line
 from repody_idp.settings import get_settings
@@ -253,52 +254,63 @@ async def test_another_kind_of_document_is_noticed(
     assert (result.fields, result.meta.fields_extracted) == ({"total": 250.5}, 1)
 
 
-@pytest.mark.parametrize(
-    ("numbers", "count"),
-    [
-        (["A-1", "A-1", "A-2"], 2),
-        (["A-1", "a -1", None], None),
-        (["A-1", "A-2", "A-3"], 3),
-        ([None, None, ""], None),
-    ],
-)
-async def test_several_invoices_in_a_file_are_noticed(
-    monkeypatch: pytest.MonkeyPatch, numbers: list[str | None], count: int | None
-) -> None:
-    rows = [{"page": at, "invoice_number": number} for at, number in enumerate(numbers, 1)]
-    _answers(monkeypatch, json.dumps({"total": 250.5, nuextract.PAGES: rows}))
-    monkeypatch.setattr(ocr, "read", lambda _image, _page: [])
-    doc = TOTAL.model_copy(update={"expected_kind": "invoice"})
-    result = await pipeline.extract(doc, _pdf_bytes(pages=3))
-    assert result.meta.invoice_count == count
-    # The question is not one of the document's fields.
-    assert result.fields == {"total": 250.5}
+FIRST, NEXT, NONE = nuextract.FIRST_PAGE, "next page of an invoice", "not an invoice"
 
 
-@pytest.mark.parametrize("most_rows", [5, 1], ids=["read in parts", "cut off, then halved"])
-async def test_the_invoices_of_a_long_file_are_counted_across_its_parts(
-    monkeypatch: pytest.MonkeyPatch, most_rows: int
-) -> None:
-    monkeypatch.setattr(get_settings(), "pages_per_call", 2 if most_rows == 5 else 10)
-    seen: list[int] = []
+def _bill_model(
+    monkeypatch: pytest.MonkeyPatch, pages: list[tuple[str | None, str]], most_rows: int = 99
+) -> list[list[str]]:
+    """A model that reads a bill, and is cut off past ``most_rows`` pages of its table."""
+    asked: list[list[str]] = []
+    each = iter(pages)
 
     async def chat(request: dict[str, Any]) -> inference_client.Reply:
         wanted = json.loads(request["extra_body"]["chat_template_kwargs"]["template"])
-        pages = sum(part["type"] == "image_url" for part in request["messages"][-1]["content"])
+        sent = sum(part["type"] == "image_url" for part in request["messages"][-1]["content"])
+        asked.append([*wanted])
         data: dict[str, Any] = {"bank": "Atlas", "lines": [], nuextract.KIND: "invoice"}
-        if nuextract.PAGES in wanted and pages <= most_rows:
-            seen.append(pages)
-            data[nuextract.PAGES] = [
-                {"page": at, "invoice_number": f"F-{len(seen)}-{at}"} for at in range(pages)
-            ]
+        if nuextract.PAGE_ROLE in wanted:
+            assert sent == 1
+            data[nuextract.PAGE_NUMBER], data[nuextract.PAGE_ROLE] = next(each)
         text = json.dumps({key: data.get(key) for key in wanted})
-        return inference_client.Reply(text, truncated="lines" in wanted and pages > most_rows)
+        return inference_client.Reply(text, truncated="lines" in wanted and sent > most_rows)
 
     monkeypatch.setattr(inference_client, "chat", chat)
     monkeypatch.setattr(ocr, "read", lambda _image, _page: [])
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("pages", "count"),
+    [
+        pytest.param([("A-1", FIRST), ("A-2", FIRST), ("A-2", NEXT)], 2, id="two invoices"),
+        pytest.param([("A-1", FIRST), ("a -1", NEXT), (None, NEXT)], None, id="one long invoice"),
+        pytest.param([("A-1", NEXT), ("A-2", NEXT), ("A-3", NEXT)], 3, id="by number alone"),
+        pytest.param([("A-1", FIRST), (None, FIRST), (None, NEXT)], 2, id="a number not read"),
+        pytest.param([(None, FIRST), ("A-1", NEXT), (None, NONE)], None, id="number on page 2"),
+        pytest.param([("A-1", FIRST), ("A-1", FIRST), (None, NONE)], None, id="two copies"),
+    ],
+)
+async def test_several_invoices_in_a_file_are_noticed(
+    monkeypatch: pytest.MonkeyPatch, pages: list[tuple[str | None, str]], count: int | None
+) -> None:
+    _bill_model(monkeypatch, pages)
+    doc = STATEMENT.model_copy(update={"expected_kind": "invoice"})
+    result = await pipeline.extract(doc, _pdf_bytes(pages=3))
+    assert result.meta.invoice_count == count
+    # The questions are not among the document's fields.
+    assert result.fields == {"bank": "Atlas", "lines": None}
+
+
+@pytest.mark.parametrize("most_rows", [5, 1], ids=["read in parts", "cut off, then halved"])
+async def test_every_page_of_a_long_bill_is_asked_about_once(
+    monkeypatch: pytest.MonkeyPatch, most_rows: int
+) -> None:
+    monkeypatch.setattr(get_settings(), "pages_per_call", 2 if most_rows == 5 else 10)
+    asked = _bill_model(monkeypatch, [(f"F-{at}", FIRST) for at in range(5)], most_rows)
     doc = STATEMENT.model_copy(update={"expected_kind": "invoice"})
     result = await pipeline.extract(doc, _pdf_bytes(pages=5))
-    assert sum(seen) == 5  # every page is asked about once, a part of one page too
+    assert asked.count([nuextract.PAGE_NUMBER, nuextract.PAGE_ROLE]) == 5
     assert result.meta.invoice_count == 5
     assert result.fields == {"bank": "Atlas", "lines": None}
 
@@ -332,15 +344,17 @@ async def test_a_required_field_left_empty_needs_a_person(
     )
 
 
-def test_the_invoice_of_each_page_is_asked_only_for_several_pages_of_a_bill() -> None:
-    invoice = TOTAL.model_copy(update={"expected_kind": "invoice"})
-    statement = TOTAL.model_copy(update={"expected_kind": "bank_statement"})
-    assert nuextract.asking_pages(invoice, 1) is invoice
-    assert nuextract.asking_pages(statement, 5) is statement
-    assert nuextract.asking_pages(TOTAL, 5) is TOTAL
-    asked = nuextract.asking_pages(invoice, 2)
-    assert nuextract.PAGES in nuextract.template(asked.schema_fields)
-    assert nuextract.asking_pages(asked, 2) is asked
+@pytest.mark.parametrize(
+    ("kind", "pages", "asked"),
+    [("invoice", 1, 0), ("invoice", 2, 2), ("bank_statement", 5, 0), (None, 5, 0)],
+)
+def test_only_the_pages_of_a_bill_are_asked_about(
+    kind: ExpectedKind | None, pages: int, asked: int
+) -> None:
+    doc = TOTAL.model_copy(update={"expected_kind": kind})
+    calls = first_calls(doc, pages, 4)
+    assert [call.start for call in calls if call.fields == "page"] == [*range(asked)]
+    assert calls[0].fields == "all"
 
 
 def test_a_credit_note_or_a_receipt_passes_as_an_invoice() -> None:

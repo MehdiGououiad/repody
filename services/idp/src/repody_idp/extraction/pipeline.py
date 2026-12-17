@@ -71,7 +71,7 @@ def _inspect(doc: DocumentDef, data: bytes, most: int, locale: str | None) -> re
             "The file could not be opened as a supported PDF, PNG, JPEG, or WebP document."
         )
     if cfg.inference_context_tokens is not None:
-        request = reader.request_for(reader.asking(doc, min(info.pages, most)), cfg, locale=locale)
+        request = reader.request_for(reader.asking(doc), cfg, locale=locale)
         estimated = reader.request_tokens(request, info.page_pixels)
         if estimated > cfg.inference_context_tokens:
             raise UnreadableDocumentError(
@@ -96,7 +96,7 @@ def finish(
         raw_text=text if doc.schema_fields else None,
         markdown_text=None if doc.schema_fields else text,
         other_kind=answer.other_kind,
-        invoice_count=len(answer.invoice_numbers) if len(answer.invoice_numbers) > 1 else None,
+        invoice_count=answer.invoice_count if answer.invoice_count > 1 else None,
         error=answer.error,
     )
     found = verify.check(doc.schema_fields, fields, printed) if doc.schema_fields else {}
