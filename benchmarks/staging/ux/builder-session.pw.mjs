@@ -149,7 +149,7 @@ test("UX-501–506 builder: name, fields, rules, test on a sample, publish, use"
     for (let i = 0; i < 60; i++) {
       status = await viewer
         .locator("main")
-        .getByText(/^(Open|In progress|Completed|Failed|Waiting Maker|Pending Maker)$/)
+        .getByText(/^(Open|In progress|Completed|Failed|To check)$/)
         .first()
         .innerText()
         .catch(() => "?");
@@ -196,11 +196,11 @@ async function expireMidForm(page, variant, endSession) {
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();
   const reference = `${RUN}-${variant}`;
-  await drawer.getByRole("textbox", { name: "External reference" }).fill(reference);
+  await drawer.getByRole("textbox", { name: "Your reference" }).fill(reference);
   await endSession(page.context());
   // The app may notice the ended session and leave the form before the user submits it.
   const submitted = await drawer
-    .getByRole("button", { name: "Launch pipeline" })
+    .getByRole("button", { name: "Start the case" })
     .click({ timeout: 10_000 })
     .then(() => true)
     .catch(() => false);
@@ -234,7 +234,7 @@ async function expireMidForm(page, variant, endSession) {
       .isVisible()
       .catch(() => false),
     referenceKept: await page
-      .getByRole("textbox", { name: "External reference" })
+      .getByRole("textbox", { name: "Your reference" })
       .inputValue()
       .then((v) => v === reference)
       .catch(() => false),

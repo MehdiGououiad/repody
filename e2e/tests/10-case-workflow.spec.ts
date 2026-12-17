@@ -10,19 +10,19 @@ const api = (relative: string) => `${base}/api/core/v1${relative}`;
 
 test("recovers a committed review launch after a lost response and reload", async ({ page }) => {
   const name = `Interrupted review ${crypto.randomUUID()}`;
-  const drawer = page.getByRole("dialog", { name: "New pipeline" });
-  const launch = drawer.getByRole("button", { name: "Launch pipeline" });
-  const reference = drawer.getByLabel("External reference");
+  const drawer = page.getByRole("dialog", { name: "New case" });
+  const launch = drawer.getByRole("button", { name: "Start the case" });
+  const reference = drawer.getByLabel("Your reference");
   const url = `${base}/cases?new=1`;
   async function prepareReview() {
     await page.goto(url);
     await openLaunchOptions(drawer);
     await reference.fill(name);
-    for (const stage of ["Fraud Inspection", "IDP Extract"]) {
+    for (const stage of ["Check authenticity", "Read and check the rules"]) {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
       if (await toggle.isChecked()) await toggle.press("Space");
     }
-    await expect(drawer.getByRole("checkbox", { name: /Fraud Post-Verify/ })).toHaveCount(0);
+    await expect(drawer.getByRole("checkbox", { name: /authenticity after/ })).toHaveCount(0);
   }
   const calls: string[] = [];
   page.on("request", (request) => {
@@ -56,7 +56,7 @@ test("recovers a committed review launch after a lost response and reload", asyn
 
   await page.goto(url);
   await page.reload();
-  const existing = drawer.getByRole("link", { name: "Open existing run" });
+  const existing = drawer.getByRole("link", { name: "Open it" });
   await expect(existing).toHaveAttribute(
     "href",
     `/cases/${committed?.case_id}?pipelineId=${committed?.id}`,
@@ -69,11 +69,11 @@ test("refreshes case status and checkpoint after a temporary pipeline outage and
   request,
 }) => {
   const name = `Reconnect case ${crypto.randomUUID()}`;
-  const drawer = page.getByRole("dialog", { name: "New pipeline" });
+  const drawer = page.getByRole("dialog", { name: "New case" });
   await page.goto(`${base}/cases?new=1`);
   await openLaunchOptions(drawer);
-  await drawer.getByLabel("External reference").fill(name);
-  for (const stage of ["Fraud Inspection", "IDP Extract"]) {
+  await drawer.getByLabel("Your reference").fill(name);
+  for (const stage of ["Check authenticity", "Read and check the rules"]) {
     const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
     if (await toggle.isChecked()) await toggle.press("Space");
   }
@@ -91,14 +91,14 @@ test("refreshes case status and checkpoint after a temporary pipeline outage and
     await route.continue();
   });
 
-  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await drawer.getByRole("button", { name: "Start the case" }).click();
   await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-[^&]+$/);
   const refresh = page.getByRole("button", { name: "Refresh status" });
   await expect(refresh).toBeVisible({ timeout: 20_000 });
 
   failing = false;
   await refresh.click();
-  await expect(page.getByRole("button", { name: "Submit to Checker" })).toBeVisible({
+  await expect(page.getByRole("button", { name: "Send for approval" })).toBeVisible({
     timeout: 15_000,
   });
 
@@ -121,7 +121,7 @@ test("refreshes case status and checkpoint after a temporary pipeline outage and
   const approval = await opened.json();
 
   await page.goto(`${base}/cases/${standalone.id}?approvalId=${approval.id}`);
-  await expect(page.getByText("Waiting Maker", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("To check", { exact: true }).first()).toBeVisible();
 
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
   const submitted = await request.post(api(`/approvals/${approval.id}/make`), {
@@ -135,22 +135,26 @@ test("refreshes case status and checkpoint after a temporary pipeline outage and
   expect(submitted.status()).toBe(200);
 
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.getByText("Waiting Checker", { exact: true }).first()).toBeVisible({
+  await expect(page.getByText("To approve", { exact: true }).first()).toBeVisible({
     timeout: 15_000,
   });
 });
 
 test("a standalone upload survives a lost response and reload", async ({ page }) => {
   const name = `Standalone ${crypto.randomUUID()}`;
-  const drawer = page.getByRole("dialog", { name: "New pipeline" });
-  const launch = drawer.getByRole("button", { name: "Launch pipeline" });
+  const drawer = page.getByRole("dialog", { name: "New case" });
+  const launch = drawer.getByRole("button", { name: "Start the case" });
   const retry = drawer.getByRole("button", { name: "Retry launch" });
-  const review = drawer.getByRole("checkbox", { name: /Four-Eyes Approval Gate/ });
+  const review = drawer.getByRole("checkbox", { name: /Approval by two people/ });
   async function prepare() {
     await page.goto(`${base}/cases?new=1`);
     await openLaunchOptions(drawer);
-    await drawer.getByLabel("External reference").fill(name);
-    for (const stage of ["Fraud Inspection", "IDP Extract", "Four-Eyes Approval Gate"]) {
+    await drawer.getByLabel("Your reference").fill(name);
+    for (const stage of [
+      "Check authenticity",
+      "Read and check the rules",
+      "Approval by two people",
+    ]) {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
       if (await toggle.isChecked()) await toggle.press("Space");
     }
@@ -177,7 +181,7 @@ test("a standalone upload survives a lost response and reload", async ({ page })
   await retry.click();
   await expect(page).toHaveURL(`${base}/cases/${original.id}`);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Case artifacts (1)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Files (1)" })).toBeVisible();
   await expect(page.getByText(original.artifacts[0].sha256.slice(0, 10))).toBeVisible();
   const document = page.getByRole("region", { name: "Document" });
   await expect(document.getByRole("img", { name: "Page 1" })).toBeVisible();
@@ -225,10 +229,10 @@ async function prepareLaunch(page: Page, request: APIRequestContext, scenario: s
   });
   await page.goto(`${base}/cases?new=1`);
   const drawer = page.getByRole("dialog");
-  await expect(drawer.getByRole("heading", { name: "New pipeline" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "New case" })).toBeVisible();
   await openLaunchOptions(drawer);
-  await drawer.getByLabel("External reference").fill("Core workflow browser smoke");
-  for (const stage of ["Fraud Inspection", "Four-Eyes Approval Gate"]) {
+  await drawer.getByLabel("Your reference").fill("Core workflow browser smoke");
+  for (const stage of ["Check authenticity", "Approval by two people"]) {
     const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
     if (await toggle.isChecked()) await toggle.press("Space");
   }
@@ -238,15 +242,15 @@ async function prepareLaunch(page: Page, request: APIRequestContext, scenario: s
     .setInputFiles([path.join(fixtures, "bank-statement.pdf"), path.join(fixtures, "Facture.pdf")]);
   const chooseStatement = drawer.getByLabel(/Template for file 1.*bank-statement.pdf/);
   const chooseInvoice = drawer.getByLabel(/Template for file 2.*Facture.pdf/);
-  const selector = drawer.getByLabel("IDP workflow", { exact: true });
+  const selector = drawer.getByLabel("Workflow", { exact: true });
   await expect(selector).toBeEnabled();
   await expect(chooseStatement).toHaveCount(0);
-  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
-  await expect(drawer.getByRole("alert")).toHaveText(/Select an IDP workflow/);
+  await drawer.getByRole("button", { name: "Start the case" }).click();
+  await expect(drawer.getByRole("alert")).toHaveText(/Choose a workflow before starting/);
   await selector.press("Space");
   await page.getByRole("option", { name: `${name} · v1`, exact: true }).click();
   await expect(chooseStatement).toBeVisible();
-  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await drawer.getByRole("button", { name: "Start the case" }).click();
   await expect(drawer.getByRole("alert")).toHaveText(/Assign a template to each file/);
   await chooseStatement.press("Space");
   await page
@@ -292,9 +296,9 @@ test("starts one case per file and keeps the refused one to send again", async (
   });
 
   await page.goto(`${base}/cases?new=1`);
-  const drawer = page.getByRole("dialog", { name: "New pipeline" });
+  const drawer = page.getByRole("dialog", { name: "New case" });
   // The chosen workflow comes from the browser, so the page is ready to take files.
-  await expect(drawer.getByLabel("IDP workflow", { exact: true })).toHaveText(/Invoices/);
+  await expect(drawer.getByLabel("Workflow", { exact: true })).toHaveText(/Invoices/);
   const pdf = (name: string) => ({
     name,
     mimeType: "application/pdf",
@@ -332,7 +336,7 @@ test.describe("with a published workflow", () => {
           json: change === "removed" ? [] : [{ id: workflowId, name, published_version: 2 }],
         }),
       );
-      await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+      await drawer.getByRole("button", { name: "Start the case" }).click();
       await expect(drawer.getByRole("alert")).toHaveText(/selected version is no longer available/);
       await expect(drawer.getByLabel(/Template for file 1/)).toHaveCount(0);
       expect(caseWrites).toEqual([]);
@@ -349,7 +353,7 @@ test.describe("with a published workflow", () => {
       request,
       "Document assignment test",
     );
-    await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+    await drawer.getByRole("button", { name: "Start the case" }).click();
     await expect(page).toHaveURL(/\/cases\/case-[^/?]+\?pipelineId=pipe-/);
     expect(caseWrites).toEqual([api("/pipelines")]);
 
@@ -392,7 +396,7 @@ test.describe("with a published workflow", () => {
     });
     await page.goto(`${base}/workflows`);
     const nav = page.getByRole("navigation", { name: "Main" });
-    await nav.getByRole("link", { name: "Pipelines & Approvals" }).click();
+    await nav.getByRole("link", { name: "Cases" }).click();
     await nav.getByRole("link", { name: "Workflows" }).click();
     await page
       .getByRole("main")

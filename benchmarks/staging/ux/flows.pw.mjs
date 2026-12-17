@@ -26,11 +26,11 @@ test("UX-104 deep link survives sign-in", async ({ page }) => {
 test("UX-203/204 operator launches a case and watches it", async ({ page }) => {
   await signIn(page, "tester", "/cases");
   const xss = `${RUN} <img src=x onerror="window.__xss=1">`;
-  await page.getByRole("button", { name: /New pipeline/ }).click();
+  await page.getByRole("button", { name: /New case/ }).click();
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();
   const prefilled = await drawer
-    .getByRole("textbox", { name: "Field path" })
+    .getByRole("textbox", { name: "Field name" })
     .inputValue()
     .catch(() => null);
   note(
@@ -45,9 +45,9 @@ test("UX-203/204 operator launches a case and watches it", async ({ page }) => {
     },
     !prefilled,
   );
-  await drawer.getByRole("textbox", { name: "External reference" }).fill(xss);
+  await drawer.getByRole("textbox", { name: "Your reference" }).fill(xss);
   // Launch with nothing chosen: does it say what is missing, next to the field?
-  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await drawer.getByRole("button", { name: "Start the case" }).click();
   await page.waitForTimeout(800);
   const errorsShown = await drawer
     .locator("[aria-invalid=true], [role=alert], .text-destructive, [data-invalid]")
@@ -63,10 +63,10 @@ test("UX-203/204 operator launches a case and watches it", async ({ page }) => {
   const chooser = page.waitForEvent("filechooser");
   await drawer.getByRole("button", { name: /Choose documents/ }).click();
   await (await chooser).setFiles("bulletin.png");
-  await drawer.getByRole("checkbox", { name: /Fraud Inspection/ }).uncheck();
+  await drawer.getByRole("checkbox", { name: /Check authenticity/ }).uncheck();
   await shot(page, "203-filled");
   const launchedAt = Date.now();
-  await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+  await drawer.getByRole("button", { name: "Start the case" }).click();
   await page.waitForTimeout(1500);
   note(
     "UX-203",
@@ -79,7 +79,7 @@ test("UX-203/204 operator launches a case and watches it", async ({ page }) => {
     await page.goto("/cases");
     await page
       .getByRole("searchbox")
-      .or(page.getByPlaceholder(/Search reference/))
+      .or(page.getByPlaceholder(/Reference, supplier/))
       .first()
       .fill(RUN);
     await page.waitForTimeout(1500);
@@ -93,7 +93,7 @@ test("UX-203/204 operator launches a case and watches it", async ({ page }) => {
       await page
         .locator("main")
         .getByText(
-          /^(Open|In progress|Waiting maker|Waiting checker|Pending Maker|Waiting Checker|Completed|Done|Approved|Rejected|Failed|Cancelled|Queued)$/i,
+          /^(Open|In progress|To check|To approve|Sent back|Completed|Done|Approved|Rejected|Failed|Cancelled|Queued)$/i,
         )
         .first()
         .innerText({ timeout: 1000 })
@@ -134,7 +134,7 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
   await signIn(page, "tester", caseUrl);
   await page.waitForTimeout(1500);
   await shot(page, "300-maker-view");
-  const makerTab = page.getByRole("tab", { name: "Maker Review" });
+  const makerTab = page.getByRole("tab", { name: "1. Check" });
   note(
     "UX-302",
     "Maker review tab present",
@@ -142,9 +142,9 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
     true,
   );
   if (await makerTab.isVisible().catch(() => false)) await makerTab.click();
-  const submit = page.getByRole("button", { name: "Submit to Checker" });
+  const submit = page.getByRole("button", { name: "Send for approval" });
   if (await submit.isVisible().catch(() => false)) {
-    const field = page.getByRole("combobox", { name: /Field path/ }).first();
+    const field = page.getByRole("combobox", { name: /Value to correct/ }).first();
     if (await field.isVisible().catch(() => false)) {
       await field.click();
       await page
@@ -158,17 +158,17 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
         .fill("9999.99")
         .catch(() => {});
       await page
-        .getByRole("textbox", { name: /override reason/i })
+        .getByRole("textbox", { name: /Why this correction/i })
         .first()
         .fill("Corrected from the original payslip")
         .catch(() => {});
       await page
-        .getByRole("button", { name: /Stage override/ })
+        .getByRole("button", { name: /Add the correction/ })
         .click()
         .catch(() => {});
     }
     await page
-      .getByRole("textbox", { name: /Maker handoff note/ })
+      .getByRole("textbox", { name: /Note for the approver/ })
       .fill("Checked against the document")
       .catch(() => {});
     await submit.click();
@@ -184,11 +184,11 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
   }
   await shot(page, "301-maker-submitted");
   // The Maker cannot decide: the Checker tab must explain why.
-  const checkerTab = page.getByRole("tab", { name: "Checker Decision" });
+  const checkerTab = page.getByRole("tab", { name: "2. Approve" });
   if (await checkerTab.isVisible().catch(() => false)) {
     await checkerTab.click();
     const blocked = await page
-      .getByText(/Segregation of duties/)
+      .getByText(/someone else must decide/)
       .isVisible()
       .catch(() => false);
     const approveEnabled = await page
@@ -215,7 +215,7 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
   await checker.goto(caseUrl);
   await checker.waitForTimeout(1500);
   await shot(checker, "302-checker-view");
-  const tab = checker.getByRole("tab", { name: "Checker Decision" });
+  const tab = checker.getByRole("tab", { name: "2. Approve" });
   if (await tab.isVisible().catch(() => false)) await tab.click();
   const diff = await checker.getByText(/9999\.99/).count();
   note("UX-302", "Checker sees the Maker's change", { overrideShown: diff > 0 }, diff > 0);
@@ -236,7 +236,7 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
   );
   await checker.keyboard.press("Escape");
   await checker
-    .getByRole("textbox", { name: /Checker decision note/ })
+    .getByRole("textbox", { name: /Decision note/ })
     .fill("Matches the document")
     .catch(() => {});
   await checker
@@ -263,7 +263,7 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
     {
       toast: await toastText(checker),
       receipt: await checker
-        .getByText("Immutable decision receipt")
+        .getByText("Decision receipt")
         .isVisible()
         .catch(() => false),
     },
@@ -275,7 +275,7 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
 
 test("UX-804 viewer: actions it cannot take", async ({ page }) => {
   await signIn(page, "viewer", "/cases");
-  for (const name of [/New pipeline/, /Verify audit chain/]) {
+  for (const name of [/New case/, /Verify the history/]) {
     const button = page.getByRole("button", { name }).first();
     const visible = await button.isVisible().catch(() => false);
     let after = null;

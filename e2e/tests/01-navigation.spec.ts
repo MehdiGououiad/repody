@@ -3,7 +3,7 @@ import { open, openLaunchOptions, watchErrors } from "../helpers/ui";
 
 const PAGES = [
   { path: "/workflows", heading: "Workflows" },
-  { path: "/cases", heading: "Pipelines & Approvals" },
+  { path: "/cases", heading: "Cases" },
   { path: "/settings", heading: "Settings" },
 ];
 
@@ -43,7 +43,7 @@ test.describe("Navigation and shell", () => {
 
   test("a pipeline opens with a title and case details in plain language", async ({ page }) => {
     await page.goto("/cases?new=1");
-    const drawer = page.getByRole("dialog", { name: "New pipeline" });
+    const drawer = page.getByRole("dialog", { name: "New case" });
     await openLaunchOptions(drawer);
     await expect(drawer.getByRole("heading", { name: "Case details" })).toBeVisible();
   });
