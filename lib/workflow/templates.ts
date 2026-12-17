@@ -349,6 +349,7 @@ export function workflowFromTemplate(id: TemplateId, locale: string): Workflow {
       scope: "intra",
       appliesTo: [document.id],
       severity: "flag",
+      match: "all",
       conditions: conditions(local).map((condition) => ({ id: shortId(), ...condition })),
       ...(tolerance && { tolerance: { abs: tolerance } }),
     })),

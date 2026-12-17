@@ -18,10 +18,10 @@ import {
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 import { confirmAction } from "@/components/ui/overlays";
 import { useLeaveGuard } from "@/lib/navigation-guard";
-import { hasCompleteConditions } from "@/lib/rules/conditions";
+import { isCompleteRule } from "@/lib/rules/conditions";
 import { followRenames, missingReference } from "@/lib/rules/references";
 import type { DocumentDef, Workflow, CoreWorkflow, WorkflowRule } from "@/lib/types";
-import { rulesForEditor } from "@/lib/workflow/core-editor";
+import { coreRules, rulesForEditor } from "@/lib/workflow/core-editor";
 
 const AUTOSAVE_MS = 2_500;
 
@@ -34,7 +34,7 @@ interface Draft {
 function autosaveSnapshot(draft: Draft, saved: Draft): Draft | null {
   const rules: WorkflowRule[] = [];
   for (const rule of draft.rules) {
-    if (hasCompleteConditions(rule.conditions)) {
+    if (isCompleteRule(rule)) {
       rules.push(rule);
     } else if (saved.rules.some((previous) => previous.id === rule.id)) {
       // Editing an existing rule must never silently delete it from the saved draft.
@@ -128,7 +128,7 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
     }) =>
       saveCoreWorkflow(id, expectedRevision, name, {
         documents,
-        rules,
+        rules: coreRules(rules),
         locale: workflow.locale ?? undefined,
         timezone: workflow.timezone ?? undefined,
       }),
@@ -152,13 +152,10 @@ export function useBuilderWorkflow(workflow: Workflow, mode: "new" | "edit" = "e
   const setRules = (rules: WorkflowRule[]) =>
     setEdited((previous) => ({ ...previous, rules, rulesFor: previous.documents }));
 
-  /** Put a published version in the draft; false when the builder cannot show its rules. */
+  /** Put a published version in the draft. */
   const restore = (name: string, definition: CoreWorkflow["definition"]) => {
-    const rules = rulesForEditor(definition);
-    if (!rules) return false;
     const documents = definition.documents ?? [];
-    setEdited({ name, documents, rules, rulesFor: documents });
-    return true;
+    setEdited({ name, documents, rules: rulesForEditor(definition), rulesFor: documents });
   };
 
   const setSampleFile = (docId: string, file: File | null) => {

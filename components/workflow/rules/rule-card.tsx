@@ -1,12 +1,8 @@
 "use client";
 
 import { Toggle } from "@ui-sdk/react/toggle";
-import { MoreHorizontal, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
 import { BareInput, Input } from "@/components/ui/input";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
-import { confirmAction } from "@/components/ui/overlays";
 import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { catalog } from "@/lib/catalog";
@@ -16,6 +12,7 @@ import { isSameAccount } from "@/lib/rules/operators";
 import type { DocumentDef, RuleCheck, RuleScope, RuleSeverity, WorkflowRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ConditionBuilder } from "./condition-builder";
+import { RuleMenu } from "./rule-menu";
 import { ScopeToggle } from "./scope-toggle";
 
 const LABEL = "w-28 shrink-0 pt-1.5 text-xs font-medium text-ink-3";
@@ -36,7 +33,6 @@ export function RuleCard({
   onRemove: () => void;
 }) {
   const t = useTranslations("workflows.builder.rules");
-  const tCommon = useTranslations("common");
   const isCross = rule.scope === "cross";
   const fields = fieldOptions(documents, rule.appliesTo);
   const tables = tableOptions(documents, rule.appliesTo, catalog);
@@ -91,32 +87,7 @@ export function RuleCard({
           className="h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[14px] font-semibold text-ink outline-none transition-colors duration-100 placeholder:text-ink-3 hover:bg-hover focus-visible:bg-field focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] focus-visible:outline-none"
         />
         <ScopeToggle scope={rule.scope} onChange={switchScope} canCross={documents.length >= 2} />
-        <Menu
-          onAction={async () => {
-            const yes = await confirmAction({
-              title: t("removeTitle", { name: rule.name || t("newLogicName") }),
-              description: tCommon("deleteWarning"),
-              confirmLabel: tCommon("remove"),
-              cancelLabel: tCommon("cancel"),
-              danger: true,
-            });
-            if (yes) onRemove();
-          }}
-        >
-          <MenuTrigger
-            render={
-              <Button variant="ghost" size="icon-sm" aria-label={t("ruleActions")}>
-                <MoreHorizontal />
-              </Button>
-            }
-          />
-          <MenuContent align="end">
-            <MenuItem value="remove" danger>
-              <Trash2 />
-              {t("removeRule")}
-            </MenuItem>
-          </MenuContent>
-        </Menu>
+        <RuleMenu name={rule.name} onRemove={onRemove} />
       </header>
 
       <div className="flex flex-col gap-4 p-4">
@@ -154,6 +125,8 @@ export function RuleCard({
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <ConditionBuilder
               conditions={rule.conditions}
+              match={rule.match}
+              onMatchChange={(match) => onChange({ match })}
               fields={fields}
               tables={tables}
               checks={validation?.checks ?? []}

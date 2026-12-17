@@ -8,6 +8,7 @@ import { LiteralValueInput } from "@/components/workflow/rules/condition-literal
 import { aggregate, fieldRef, literal, today } from "@/lib/rules/conditions";
 import type { FieldOption, TableOption } from "@/lib/rules/document-fields";
 import type { LiteralInputKind } from "@/lib/rules/operators";
+import { ReceivedDay } from "@/components/workflow/rules/condition-received-day";
 import type { ConditionOperand } from "@/lib/types";
 
 export function OperandPicker({
@@ -66,7 +67,7 @@ export function OperandPicker({
       ) : operand.kind === "aggregate" ? (
         <AggregateEditor value={operand} tables={tables} onChange={onChange} />
       ) : operand.kind === "today" ? (
-        <span className="text-xs text-ink-3">{t("todayHint")}</span>
+        <ReceivedDay value={operand} onChange={onChange} />
       ) : (
         <FieldSelect
           value={operand.field}

@@ -43,6 +43,7 @@ export function newRule(documents: DocumentDef[]): WorkflowRule {
     scope: "intra",
     appliesTo: documents[0] ? [documents[0].id] : [],
     severity: "flag",
+    match: "all",
     conditions: [newCondition()],
   };
 }

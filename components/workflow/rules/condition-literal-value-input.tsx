@@ -42,12 +42,8 @@ export function LiteralValueInput({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="true" className="font-mono text-xs">
-            true
-          </SelectItem>
-          <SelectItem value="false" className="font-mono text-xs">
-            false
-          </SelectItem>
+          <SelectItem value="true">{t("yes")}</SelectItem>
+          <SelectItem value="false">{t("no")}</SelectItem>
         </SelectContent>
       </Select>
     );

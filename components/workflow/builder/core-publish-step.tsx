@@ -8,8 +8,9 @@ import { Section } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { IngestionSection } from "@/components/workflow/ingestion-section";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
-import { hasCompleteConditions } from "@/lib/rules/conditions";
+import { isCompleteRule } from "@/lib/rules/conditions";
 import type { DocumentDef, CoreWorkflow, WorkflowRule } from "@/lib/types";
+import { coreRules } from "@/lib/workflow/core-editor";
 import { LaunchRecovery, useLaunchIntent } from "@/modules/pipelines/launch-intent";
 import { PublishChanges } from "./publish-changes";
 import { VersionHistory } from "./version-history";
@@ -63,7 +64,7 @@ function DraftTestSection({
             {
               kind: "idp_draft",
               documents,
-              rules: rules.filter((rule) => hasCompleteConditions(rule.conditions)),
+              rules: coreRules(rules.filter(isCompleteRule)),
               locale,
               timezone,
             },
@@ -136,11 +137,11 @@ export function CorePublishStep({
   publishedVersion: number | null;
   sync: BuilderSync;
   onPublish: () => void;
-  onRestore: (name: string, definition: CoreWorkflow["definition"]) => boolean;
+  onRestore: (name: string, definition: CoreWorkflow["definition"]) => void;
 }) {
   const t = useTranslations("workflows.builder.core");
   const helpId = useId();
-  const unfinishedIndex = rules.findIndex((rule) => !hasCompleteConditions(rule.conditions));
+  const unfinishedIndex = rules.findIndex((rule) => !isCompleteRule(rule));
   const unfinishedRule = rules[unfinishedIndex];
   const help = unfinishedRule
     ? t("publishUnfinishedRule", {

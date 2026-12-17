@@ -16,7 +16,7 @@ import type {
   TemplateTypeInfo,
   TenantMember,
   TenantMemberCredential,
-  Today as CoreToday,
+  RuleInput,
   WorkflowDefinitionInput,
   WorkflowResponse,
   WorkflowRuleCheck,
@@ -34,7 +34,9 @@ export type RuleSeverity = NonNullable<RuleOutput["severity"]>;
 export type ComparisonOp = NonNullable<ConditionOutput["operator"]>;
 export type FieldRef = Required<CoreFieldRef>;
 export type LiteralValue = Required<CoreLiteralValue>;
-export type Today = CoreToday;
+export type DateUnit = "days" | "months" | "years";
+/** The day the case is received, or `amount` units after it (before it when negative). */
+export type Today = { kind: "today"; amount: number; unit: DateUnit };
 export type Arithmetic = {
   kind: "arithmetic";
   op: NonNullable<CoreArithmetic["op"]>;
@@ -62,6 +64,7 @@ export type SameAccount = {
   right: ConditionOperand | null;
 };
 export type RuleCondition = Comparison | SameAccount;
+export type CoreRule = RuleInput;
 export type WorkflowRule = {
   id: string;
   name: string;
@@ -69,6 +72,10 @@ export type WorkflowRule = {
   appliesTo: string[];
   severity: RuleSeverity;
   conditions: RuleCondition[];
+  /** Whether every condition must hold, or one is enough. */
+  match: "all" | "any";
+  /** A rule the builder shows and keeps as it is, without its conditions. */
+  advanced?: CoreRule;
   /** How far apart two amounts may be and still be equal. */
   tolerance?: { abs: string };
 };
