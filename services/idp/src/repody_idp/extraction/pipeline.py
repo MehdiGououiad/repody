@@ -99,6 +99,7 @@ def finish(
         markdown_text=None if doc.schema_fields else text,
         other_kind=answer.other_kind,
         invoice_count=answer.invoice_count if answer.invoice_count > 1 else None,
+        invoice_starts=answer.invoice_starts,
         error=answer.error,
     )
     found: dict[str, ValueCheck] = {}

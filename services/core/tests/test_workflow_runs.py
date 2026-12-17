@@ -1,13 +1,24 @@
 """Direct integration runs use the same tenant-scoped case and pipeline stores."""
 
 import asyncio
+import hashlib
+import io
 import json
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
+from hatchet_sdk import Context
 from httpx import ASGITransport, AsyncClient
+from pypdf import PdfReader, PdfWriter
 
+from repody_common.contracts import (
+    ArtifactRef,
+    ExtractionMeta,
+    IdpDocumentExtraction,
+    IdpExtractDocumentOutput,
+)
 from repody_core.api.deps import (
     get_case_storage,
     get_dispatcher,
@@ -17,7 +28,14 @@ from repody_core.api.deps import (
 from repody_core.app.ports import CoreStore
 from repody_core.infra.auth import CoreUser
 from repody_core.main import create_app
+from repody_core.schemas.pipelines import (
+    ExtractionCreditStart,
+    FinalizeIdpStageInput,
+    PipelineRunResponse,
+    PublishedWorkflowStage,
+)
 from repody_core.settings import get_settings
+from repody_core.worker import begin_extraction_credit, finalize_idp_stage_task
 
 
 def _submission_app(gateway: Any, storage: Any, entitlements: Any) -> FastAPI:
@@ -490,3 +508,148 @@ async def test_documents_are_replaced_and_added_and_the_case_is_read_again(
             f"/v1/pipelines/{third['id']}/rerun", data={"replaces": [wrong]}, files=right
         )
         assert again.status_code == 422
+
+
+def _pdf(widths: list[int]) -> bytes:
+    with PdfWriter() as writer, io.BytesIO() as out:
+        for width in widths:
+            writer.add_blank_page(width=width, height=100)
+        writer.write(out)
+        return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("starts", "credits", "later", "cases"),
+    [
+        pytest.param([1, 3], 100, "generic", 2, id="each invoice gets its case"),
+        pytest.param([1, 3], 7, "generic", 1, id="the credits run out after the first"),
+        pytest.param([], 100, "generic", 0, id="a page leaves a doubt"),
+        pytest.param([1, 3], 100, "invoice", 0, id="the file is still to be inspected"),
+    ],
+)
+async def test_a_file_of_several_invoices_is_split_into_cases(
+    core_store: CoreStore,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    starts: list[int],
+    credits: int,
+    later: str,
+    cases: int,
+) -> None:
+    licence = entitlement_factory(("idp", "fraud"))
+    monkeypatch.setattr(get_settings(), "credits_enforced", True)
+    monkeypatch.setattr("repody_core.worker.get_case_storage", lambda: core_storage)
+    monkeypatch.setattr("repody_core.worker.EnvEntitlementProvider", lambda: licence)
+    app = _submission_app(core_gateway, core_storage, licence)
+    admin = CoreUser("maker", frozenset({"admin"}), "tenant-a")
+    actor = CoreUser("admin", frozenset({"platform_admin"}))
+    app.dependency_overrides[optional_user] = lambda: actor
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await client.post(
+            "/v1/credits/grants",
+            headers={"Idempotency-Key": "grant"},
+            json={"account_id": "tenant-a", "amount": credits, "note": "test"},
+        )
+        actor = admin
+        schema = [{"name": "total", "templateType": "number"}]
+        definition = {"documents": [{"id": "bill", "expectedKind": "invoice", "schema": schema}]}
+        workflow = (
+            await client.post("/v1/workflows", json={"name": "Bills", "definition": definition})
+        ).json()
+        publish = f"/v1/workflows/{workflow['id']}/publish"
+        assert (await client.post(publish, json={"expected_revision": 1})).is_success
+        launch = {
+            "external_ref": "scan-7",
+            "stages": [
+                {"kind": "fraud_pre_check"},
+                {
+                    "kind": "idp_workflow",
+                    "workflow_id": workflow["id"],
+                    "workflow_version": 1,
+                    "template_ids": ["bill"],
+                },
+                {"kind": "fraud_post_verify", "document_type": later},
+            ],
+        }
+        launched = await client.post(
+            "/v1/pipelines",
+            headers={"Idempotency-Key": "launch"},
+            data={"launch": json.dumps(launch)},
+            files={"files": ("scan.pdf", _pdf([101, 102, 103, 104, 105]), "application/pdf")},
+        )
+        assert launched.status_code == 202, launched.text
+        run = PipelineRunResponse.model_validate(launched.json())
+        # A later version does not change how the rest of this file is read.
+        assert (await client.post(publish, json={"expected_revision": 1})).is_success
+
+        stage = run.stages[1]
+        assert isinstance(stage, PublishedWorkflowStage)
+        source = stage.documents[0].artifact_id
+        meta = ExtractionMeta(
+            fields_extracted=1,
+            pages_sent=5,
+            pages_rendered=5,
+            invoice_count=2,
+            invoice_starts=starts,
+        )
+        raw = IdpDocumentExtraction(fields={"total": 42}, meta=meta).model_dump_json().encode()
+        await core_storage.put("idp/report.json", raw, "application/json")
+        report = ArtifactRef(
+            artifact_id="rep-1",
+            module="idp",
+            kind="json_report",
+            storage_key="idp/report.json",
+            sha256=hashlib.sha256(raw).hexdigest(),
+            mime_type="application/json",
+            byte_size=len(raw),
+            source_artifact_id=source,
+        )
+        payload = FinalizeIdpStageInput(
+            pipeline_id=run.id,
+            case_id=run.case_id,
+            account_id="tenant-a",
+            stage_index=1,
+            stage=stage,
+            extraction_results=[
+                IdpExtractDocumentOutput(report=report, pages_processed=5, requires_review=True)
+            ],
+        )
+        begin = ExtractionCreditStart(pipeline_id=run.id, account_id="tenant-a", stage_index=1)
+        assert (await begin_extraction_credit(begin, MagicMock(spec=Context))).accepted
+        done = await finalize_idp_stage_task(payload, MagicMock(spec=Context))
+        assert await finalize_idp_stage_task(payload, MagicMock(spec=Context)) == done
+        assert (done.status, done.requires_four_eyes) == (
+            ("split", False) if cases == 2 else ("warning", True)
+        )
+
+        split = (await client.get(f"/v1/pipelines/{run.id}")).json()["stage_results"][0]["output"]
+        parts = split.get("split_into", [])
+        assert [
+            (part["external_ref"], part["first_page"], part["last_page"]) for part in parts
+        ] == [
+            ("scan-7 · 1/2", 1, 2),
+            ("scan-7 · 2/2", 3, 5),
+        ][:cases]
+        found = (await client.get("/v1/cases")).json()
+        assert found["total"] == 1 + cases
+        assert len(core_gateway.dispatched) == 1  # the recovery cron starts the others
+        for part, widths in zip(parts, ([101, 102], [103, 104, 105]), strict=False):
+            case = (await client.get(f"/v1/cases/{part['case_id']}")).json()
+            [artifact] = case["artifacts"]
+            assert artifact["page_count"] == len(widths)
+            data, _ = core_storage.objects[(artifact["bucket"], artifact["storage_key"])]
+            pages = PdfReader(io.BytesIO(data)).pages
+            assert [int(page.mediabox.width) for page in pages] == widths
+            [child] = (await client.get(f"/v1/cases/{part['case_id']}/pipelines")).json()
+            assert [item["kind"] for item in child["stages"]] == [
+                "fraud_pre_check",
+                "published_idp_workflow",
+                "fraud_post_verify",
+            ]
+            assert child["stages"][1]["workflow_version"] == 1
+            assert child["status"] == "queued"
+        # The pages are charged once, where they are read for good.
+        usage = (await client.get("/v1/credits/usage")).json()["accounts"]
+        assert sum(row["pages_charged"] for row in usage) == (0 if cases == 2 else 5)

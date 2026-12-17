@@ -281,23 +281,30 @@ def _bill_model(
 
 
 @pytest.mark.parametrize(
-    ("pages", "count"),
+    ("pages", "count", "starts"),
     [
-        pytest.param([("A-1", FIRST), ("A-2", FIRST), ("A-2", NEXT)], 2, id="two invoices"),
-        pytest.param([("A-1", FIRST), ("a -1", NEXT), (None, NEXT)], None, id="one long invoice"),
-        pytest.param([("A-1", NEXT), ("A-2", NEXT), ("A-3", NEXT)], 3, id="by number alone"),
-        pytest.param([("A-1", FIRST), (None, FIRST), (None, NEXT)], 2, id="a number not read"),
-        pytest.param([(None, FIRST), ("A-1", NEXT), (None, NONE)], None, id="number on page 2"),
-        pytest.param([("A-1", FIRST), ("A-1", FIRST), (None, NONE)], None, id="two copies"),
+        pytest.param([("A-1", FIRST), ("A-2", FIRST), ("A-2", NEXT)], 2, [1, 2], id="two invoices"),
+        pytest.param([("A-1", FIRST), ("A-2", FIRST), ("A-1", NEXT)], 2, [], id="mixed pages"),
+        pytest.param([(None, NONE), ("A-1", FIRST), ("A-2", FIRST)], 2, [], id="a letter first"),
+        pytest.param(
+            [("A-1", FIRST), ("a -1", NEXT), (None, NEXT)], None, [], id="one long invoice"
+        ),
+        pytest.param([("A-1", NEXT), ("A-2", NEXT), ("A-3", NEXT)], 3, [], id="by number alone"),
+        pytest.param([("A-1", FIRST), (None, FIRST), (None, NEXT)], 2, [], id="a number not read"),
+        pytest.param([(None, FIRST), ("A-1", NEXT), (None, NONE)], None, [], id="number on page 2"),
+        pytest.param([("A-1", FIRST), ("A-1", FIRST), (None, NONE)], None, [], id="two copies"),
     ],
 )
 async def test_several_invoices_in_a_file_are_noticed(
-    monkeypatch: pytest.MonkeyPatch, pages: list[tuple[str | None, str]], count: int | None
+    monkeypatch: pytest.MonkeyPatch,
+    pages: list[tuple[str | None, str]],
+    count: int | None,
+    starts: list[int],
 ) -> None:
     _bill_model(monkeypatch, pages)
     doc = STATEMENT.model_copy(update={"expected_kind": "invoice"})
     result = await pipeline.extract(doc, _pdf_bytes(pages=3))
-    assert result.meta.invoice_count == count
+    assert (result.meta.invoice_count, result.meta.invoice_starts) == (count, starts)
     # The questions are not among the document's fields.
     assert result.fields == {"bank": "Atlas", "lines": None}
 
@@ -312,6 +319,7 @@ async def test_every_page_of_a_long_bill_is_asked_about_once(
     result = await pipeline.extract(doc, _pdf_bytes(pages=5))
     assert asked.count([nuextract.PAGE_NUMBER, nuextract.PAGE_ROLE]) == 5
     assert result.meta.invoice_count == 5
+    assert result.meta.invoice_starts == [1, 2, 3, 4, 5]
     assert result.fields == {"bank": "Atlas", "lines": None}
 
 

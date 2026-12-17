@@ -344,6 +344,15 @@ class PipelineStageRecord(ApiModel):
     case_contents: CaseContents | None = None
 
 
+class SplitCase(ApiModel):
+    """The case of one invoice of a file that held several."""
+
+    case_id: str
+    external_ref: str
+    first_page: int = Field(ge=1)
+    last_page: int = Field(ge=1)
+
+
 class FinalizeIdpStageInput(ApiModel):
     """Non-durable child task input to read IDP reports, run rules, and persist the stage."""
 

@@ -300,6 +300,29 @@ export function ruleReportId(run: Pick<PipelineRunResponse, "stage_results">): s
   return typeof last === "string" ? last : null;
 }
 
+export type SplitCase = { caseId: string; name: string; first: number; last: number };
+
+/** The cases started for the invoices of the run's file, when it held several. ``whole``: every
+ * invoice has one, so the file keeps no values of its own: they mixed its invoices. */
+export function splitCases(run: Pick<PipelineRunResponse, "stage_results">): {
+  cases: SplitCase[];
+  whole: boolean;
+} {
+  const stage = (run.stage_results ?? []).find(({ output }) => Array.isArray(output?.split_into));
+  const parts = (stage?.output?.split_into ?? []) as unknown[];
+  const cases = parts.flatMap((part) => {
+    if (!isPlainRecord(part)) return [];
+    const { case_id: caseId, external_ref: name, first_page: first, last_page: last } = part;
+    return typeof caseId === "string" &&
+      typeof name === "string" &&
+      typeof first === "number" &&
+      typeof last === "number"
+      ? [{ caseId, name, first, last }]
+      : [];
+  });
+  return { cases, whole: stage?.status === "passed" };
+}
+
 export function parseRuleResults(report: unknown): RuleResult[] {
   if (!isPlainRecord(report) || !Array.isArray(report.results)) return [];
   return report.results.flatMap((raw: unknown) => {

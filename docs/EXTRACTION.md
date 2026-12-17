@@ -211,6 +211,14 @@ scanned, faxed, photographed; some joined for the test) and 24 invoices of 2 to 
 and none of the 24. One question about all the pages, asked with the document's fields, had noticed 1 of
 the 20.
 
+When every page is clear about its invoice, Core cuts the PDF and starts one case per invoice, with the same
+workflow version and the same checks, named after the first case (`scan-7 · 1/3`). The first case then ends,
+with links to the others and no values of its own; its reading of the mixed file is not charged. A person is
+asked instead, as before, when a page leaves a doubt, when the workflow has several documents, when the file
+is not a PDF that can be cut, when there are more than 50 invoices, when the credits run out, or when a fraud
+check comes only after the extraction: that check needs the file as it was sent. On the same 20 files, 19
+were cut at the right pages and 1 was left to a person; none of the 24 invoices was cut.
+
 **Measured** (14 December 2026, saved model answers replayed through this code). On 100 French invoice
 images it caught 19 of 19 wrong amounts (the second read by the same model: 10) and flagged 0.3 % of
 right values. On 58 Arabic and English documents with Western digits it caught 37 of 55 wrong values
