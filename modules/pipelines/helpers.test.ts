@@ -192,6 +192,7 @@ describe("value checks", () => {
         iban: "FR27514868827",
         due: "2025-05-11",
         account: null,
+        number: null,
         date: "2025-01-01",
       },
       checks: {
@@ -199,6 +200,7 @@ describe("value checks", () => {
         iban: { ...check, reason: "check_digits" },
         due: { ...check, reason: "day_month" },
         account: { ...check, reason: "missing" },
+        number: { ...check, status: "not_checked", reason: "required" },
         date: { ...check, reason: "a later version's" },
       },
     };
@@ -208,6 +210,7 @@ describe("value checks", () => {
       "checkDigits",
       "checkDayMonth",
       "checkMissing",
+      "checkRequired",
       "checkMismatch",
     ]);
   });

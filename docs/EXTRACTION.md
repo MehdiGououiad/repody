@@ -186,6 +186,10 @@ A check never fails or repeats a paid extraction: when it breaks, times out
 (`IDP_OCR_TIMEOUT_SECONDS`) or has too many pages to OCR (`IDP_OCR_MAX_PAGES`), its values are
 `not_checked`.
 
+**Required fields.** A field marked `required` that comes back empty gets the check `not_checked` with the
+reason `required`, so the case waits for a person and its reasons say how many required fields are empty.
+Nothing is required unless the template says so.
+
 **Kind of document.** A template can say which kind it expects (`expectedKind`). The same request then
 asks the model which of eleven kinds the file is, without saying which is expected. When it is another
 one, the report names it (`meta.otherKind`), the run needs review, and no rule can reject the case on

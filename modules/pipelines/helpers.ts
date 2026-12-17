@@ -165,6 +165,7 @@ const REASON_MESSAGES = {
   check_digits: "checkDigits",
   day_month: "checkDayMonth",
   missing: "checkMissing",
+  required: "checkRequired",
 } as const;
 
 type CheckReason = keyof typeof REASON_MESSAGES;

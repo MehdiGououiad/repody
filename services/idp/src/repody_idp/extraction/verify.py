@@ -17,9 +17,10 @@ import structlog
 from pydantic import Field
 
 from repody_common.contracts import ValueCheck
-from repody_common.document_templates import SchemaField
+from repody_common.document_templates import SchemaField, is_empty
 from repody_common.models import ApiModel
 from repody_idp.extraction import checks, ocr, printed, render, upright
+from repody_idp.extraction.fields import leaves
 from repody_idp.extraction.plan import Plan
 from repody_idp.extraction.pool import run_in_pool
 from repody_idp.settings import get_settings
@@ -161,6 +162,12 @@ def check(
     schema: list[SchemaField], fields: dict[str, Any], text: PrintedText
 ) -> dict[str, ValueCheck]:
     """Check the values against whatever printed text could be read in time."""
-    return checks.check_values(
+    required = {
+        key: ValueCheck(status="not_checked", reason="required")
+        for key, field, _ in leaves(schema)
+        if field.required and is_empty(fields.get(key))
+    }
+    # A check that found the value on the page says more.
+    return required | checks.check_values(
         schema, fields, text.lines, complete=text.complete, ocr_pages=text.ocr_pages
     )

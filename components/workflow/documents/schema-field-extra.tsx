@@ -2,7 +2,9 @@
 
 import { Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { BareInput } from "@/components/ui/input";
 import {
   ListToggle,
@@ -19,6 +21,36 @@ export const FIELD_GRID =
 /** A cell input that looks like text until hovered or focused. */
 export const CELL_INPUT =
   "h-7 w-full min-w-0 rounded-md bg-transparent px-2 text-[13px] text-ink outline-none transition-colors duration-100 placeholder:text-ink-3 hover:bg-hover focus-visible:bg-field focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] focus-visible:outline-none";
+
+/** Asks for a person when the field comes back empty. A group has nothing of its own to be empty. */
+export function RequiredCheckbox({
+  field,
+  onUpdate,
+}: {
+  field: SchemaField;
+  onUpdate: (patch: Partial<SchemaField>) => void;
+}) {
+  const t = useTranslations("workflows.builder.schema");
+  const id = useId();
+  if (field.templateType === "object") return null;
+  return (
+    <label
+      htmlFor={id}
+      title={t("requiredHint")}
+      className={cn(
+        "flex min-h-6 shrink-0 cursor-pointer items-center gap-1.5 text-xs",
+        field.required ? "text-ink" : "text-ink-3",
+      )}
+    >
+      <Checkbox
+        id={id}
+        checked={field.required}
+        onCheckedChange={(checked) => onUpdate({ required: Boolean(checked) })}
+      />
+      {t("required")}
+    </label>
+  );
+}
 
 /** Nested content hangs off its field on a rail, indented one step. */
 function Nested({ label, children }: { label: string; children: React.ReactNode }) {
@@ -143,10 +175,15 @@ function ChildrenEditor({
                 </Button>
               </div>
               {!table ? (
-                <SchemaFieldExtraConfig
-                  field={child}
-                  onUpdate={(patch) => update(child.id, patch)}
-                />
+                <>
+                  <div className="px-2">
+                    <RequiredCheckbox field={child} onUpdate={(patch) => update(child.id, patch)} />
+                  </div>
+                  <SchemaFieldExtraConfig
+                    field={child}
+                    onUpdate={(patch) => update(child.id, patch)}
+                  />
+                </>
               ) : null}
             </li>
           ))}

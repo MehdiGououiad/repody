@@ -303,6 +303,35 @@ async def test_the_invoices_of_a_long_file_are_counted_across_its_parts(
     assert result.fields == {"bank": "Atlas", "lines": None}
 
 
+@pytest.mark.parametrize("required", [False, True])
+async def test_a_required_field_left_empty_needs_a_person(
+    monkeypatch: pytest.MonkeyPatch, *, required: bool
+) -> None:
+    schema = [
+        SchemaField(name="number", required=required),
+        SchemaField(name="paid", template_type="boolean", required=required),
+        SchemaField(
+            name="seller",
+            template_type="object",
+            children=[SchemaField(name="tax_id", required=required)],
+        ),
+        SchemaField(
+            name="lines",
+            template_type="object-array",
+            children=[SchemaField(name="label")],
+            required=required,
+        ),
+    ]
+    answer = {"number": " ", "paid": False, "seller": {"tax_id": None}, "lines": []}
+    _answers(monkeypatch, json.dumps(answer))
+    monkeypatch.setattr(ocr, "read", lambda _image, _page: [])
+    result = await pipeline.extract(DocumentDef(id="d", schema=schema), _pdf_bytes())
+    assert result.unconfirmed == (["lines", "number", "seller.tax_id"] if required else [])
+    assert {check.reason for check in result.checks.values()} == (
+        {"required"} if required else set()
+    )
+
+
 def test_the_invoice_of_each_page_is_asked_only_for_several_pages_of_a_bill() -> None:
     invoice = TOTAL.model_copy(update={"expected_kind": "invoice"})
     statement = TOTAL.model_copy(update={"expected_kind": "bank_statement"})

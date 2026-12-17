@@ -205,6 +205,8 @@
         "namePlaceholder": "ex. numero_facture",
         "descriptionPlaceholder": "De quoi s'agit-il ? Ex. l'identifiant unique de la facture, généralement en haut",
         "name": "Nom",
+        "required": "Obligatoire",
+        "requiredHint": "Si rien n’est lu ici, une personne est sollicitée",
         "type": "Format de sortie",
         "intent": "Quoi extraire",
         "typeGroups": {
@@ -1248,6 +1250,7 @@
     "checkDigits": "IBAN non valide",
     "checkDayMonth": "Jour et mois peut-être inversés",
     "checkMissing": "Laissé vide, mais la page en indique un",
+    "checkRequired": "Obligatoire, mais rien n’a été lu",
     "similarTitle": "Doublon possible",
     "similarFile": "contient le même fichier ({date})",
     "similarValues": "a été lu avec les mêmes valeurs ({date})",
@@ -1365,6 +1368,7 @@
       "pages_not_read": "Des pages n’ont pas été lues",
       "rules_failed": "{count, plural, one {1 règle non respectée} other {# règles non respectées}}",
       "rules_not_checked": "{count, plural, one {1 règle n’a pas pu être vérifiée} other {# règles n’ont pas pu être vérifiées}}",
+      "required_empty": "{count, plural, one {1 champ obligatoire est vide} other {# champs obligatoires sont vides}}",
       "values": "{count, plural, one {1 valeur à vérifier} other {# valeurs à vérifier}}",
       "approval": "Rien à vérifier, seulement la validation"
     },

@@ -205,6 +205,8 @@
         "namePlaceholder": "e.g. invoice_number",
         "descriptionPlaceholder": "What is this? e.g. the unique invoice identifier, usually near the header",
         "name": "Name",
+        "required": "Required",
+        "requiredHint": "If nothing is read here, a person is asked",
         "type": "Output format",
         "intent": "What to extract",
         "typeGroups": {
@@ -1248,6 +1250,7 @@
     "checkDigits": "Not a valid IBAN",
     "checkDayMonth": "The day and month may be swapped",
     "checkMissing": "Left empty, but the page prints one",
+    "checkRequired": "Required, but nothing was read",
     "similarTitle": "Possible duplicate",
     "similarFile": "has the same file ({date})",
     "similarValues": "was read with the same values ({date})",
@@ -1365,6 +1368,7 @@
       "pages_not_read": "Some pages were not read",
       "rules_failed": "{count, plural, one {1 rule} other {# rules}} not met",
       "rules_not_checked": "{count, plural, one {1 rule} other {# rules}} could not be checked",
+      "required_empty": "{count, plural, one {1 required field is} other {# required fields are}} empty",
       "values": "{count, plural, one {1 value} other {# values}} to check",
       "approval": "Nothing to check, only the approval"
     },
