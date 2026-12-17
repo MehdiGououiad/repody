@@ -27,4 +27,6 @@ export interface SchemaFieldInput {
   enumValues?: string[];
   /** @maxItems 300 */
   children?: SchemaFieldInput[];
+  /** A document where it is empty needs a review. It has no effect on a group of fields, or on the columns of a table. */
+  required?: boolean;
 }

@@ -132,7 +132,7 @@ class FraudInspectFileOutput(FraudEvidence):
 
 CheckStatus = Literal["confirmed", "mismatch", "not_checked"]
 CheckSource = Literal["pdf_text", "ocr"]
-CheckReason = Literal["sign", "check_digits", "day_month", "missing"]
+CheckReason = Literal["sign", "check_digits", "day_month", "missing", "required"]
 
 
 class ValueCheck(ApiModel):
@@ -150,8 +150,8 @@ class ValueCheck(ApiModel):
         default=None,
         description="Why a value does not count as confirmed. ``sign``: printed with the other "
         "sign. ``check_digits``: it is not a valid IBAN. ``day_month``: its day and month may be "
-        "swapped. ``missing``: nothing was read, but the document prints one. None for any other "
-        "case.",
+        "swapped. ``missing``: nothing was read, but the document prints one. ``required``: "
+        "nothing was read, and the template requires a value. None for any other case.",
     )
     page: int | None = Field(
         default=None, ge=1, description="The page that prints the value, when only one does."

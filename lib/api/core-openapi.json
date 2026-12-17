@@ -9467,6 +9467,7 @@
               "pages_not_read",
               "rules_failed",
               "rules_not_checked",
+              "required_empty",
               "values",
               "approval"
             ],
@@ -10015,6 +10016,12 @@
             "type": "array",
             "maxItems": 300,
             "title": "Children"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "description": "A document where it is empty needs a review. It has no effect on a group of fields, or on the columns of a table.",
+            "default": false
           }
         },
         "type": "object",
@@ -10064,6 +10071,12 @@
             "type": "array",
             "maxItems": 300,
             "title": "Children"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "description": "A document where it is empty needs a review. It has no effect on a group of fields, or on the columns of a table.",
+            "default": false
           }
         },
         "type": "object",
@@ -10073,7 +10086,8 @@
           "description",
           "templateType",
           "enumValues",
-          "children"
+          "children",
+          "required"
         ],
         "title": "SchemaField",
         "description": "One field of the Repody VLM template.\n\n``template_type`` is a leaf type (``verbatim-string``, ``number``, \u2026),\n``<leaf>-list``, ``enum`` / ``multi-enum`` (with ``enum_values``) or ``object`` /\n``object-array`` (with ``children``)."

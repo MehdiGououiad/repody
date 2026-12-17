@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from repody_common.contracts import ExtractionMeta, IdpDocumentExtraction
+from repody_common.contracts import ExtractionMeta, IdpDocumentExtraction, ValueCheck
 from repody_core.domain.review_reasons import ReviewReason, reading_reasons, waiting_reasons
 from repody_core.infra.models import ApprovalTask, Case, PipelineRun, PipelineStageResult
 from repody_core.infra.repository import SqlCoreStore
@@ -33,6 +33,14 @@ def test_a_reading_says_what_to_look_at_the_most_serious_first() -> None:
         ("rules_failed", 2),
         ("rules_not_checked", 2),
     ]
+
+
+def test_an_empty_required_field_is_not_counted_as_a_value_to_check() -> None:
+    report = _report()
+    report.fields["number"] = None
+    report.checks["total"] = ValueCheck(status="mismatch")
+    report.checks["number"] = ValueCheck(status="not_checked", reason="required")
+    assert _kinds(reading_reasons([report], {})) == [("required_empty", 1), ("values", 1)]
 
 
 def test_only_the_steps_that_asked_for_a_person_give_reasons() -> None:

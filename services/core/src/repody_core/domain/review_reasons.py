@@ -17,6 +17,7 @@ ReviewReasonKind = Literal[
     "pages_not_read",
     "rules_failed",
     "rules_not_checked",
+    "required_empty",
     "values",
     "approval",
 ]
@@ -32,6 +33,7 @@ def reading_reasons(
 ) -> list[ReviewReason]:
     """What a person has to look at after a reading, the most serious first."""
     reports = list(reports)
+    empty = sum(check.reason == "required" for r in reports for check in r.checks.values())
     counts: dict[ReviewReasonKind, int] = {
         "unreadable": sum(
             r.meta.error is not None or (bool(r.fields) and not r.meta.fields_extracted)
@@ -42,7 +44,8 @@ def reading_reasons(
         "pages_not_read": sum(r.meta.pages_sent < r.meta.pages_rendered for r in reports),
         "rules_failed": rule_counts.get("failed", 0),
         "rules_not_checked": rule_counts.get("skipped", 0) + rule_counts.get("error", 0),
-        "values": sum(len(r.unconfirmed) for r in reports),
+        "required_empty": empty,
+        "values": sum(len(r.unconfirmed) for r in reports) - empty,
     }
     return [ReviewReason(kind=kind, count=count) for kind, count in counts.items() if count]
 

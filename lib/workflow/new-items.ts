@@ -16,6 +16,7 @@ export function newSchemaField(partial: Partial<SchemaField> = {}): SchemaField 
     templateType: DEFAULT_TEMPLATE_TYPE,
     enumValues: [],
     children: [],
+    required: false,
     ...partial,
   };
 }

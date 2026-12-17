@@ -111,6 +111,11 @@ class SchemaField(CamelModel):
     template_type: TemplateType = DEFAULT_TYPE
     enum_values: list[Name] = Field(default_factory=list, max_length=MAX_CHOICES)
     children: list[SchemaField] = Field(default_factory=list, max_length=MAX_FIELDS)
+    required: bool = Field(
+        default=False,
+        description="A document where it is empty needs a review. It has no effect on a group of "
+        "fields, or on the columns of a table.",
+    )
 
     @model_validator(mode="after")
     def _choices(self) -> Self:

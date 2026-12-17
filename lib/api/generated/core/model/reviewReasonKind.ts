@@ -16,6 +16,7 @@ export const ReviewReasonKind = {
   pages_not_read: 'pages_not_read',
   rules_failed: 'rules_failed',
   rules_not_checked: 'rules_not_checked',
+  required_empty: 'required_empty',
   values: 'values',
   approval: 'approval',
 } as const;

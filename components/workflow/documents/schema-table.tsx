@@ -10,6 +10,7 @@ import { StatusGlyph } from "@/components/ui/status-glyph";
 import { ImportNuextractTemplateDialog } from "@/components/workflow/documents/import-nuextract-template-dialog";
 import {
   CELL_INPUT,
+  RequiredCheckbox,
   SchemaFieldExtraConfig,
 } from "@/components/workflow/documents/schema-field-extra";
 import {
@@ -128,17 +129,20 @@ function SchemaFieldRow({
         </Button>
       </div>
       <div className={cn("mt-0.5 pe-7", showResults && "ms-[20px]")}>
-        <BareInput
-          value={field.description}
-          onChange={(e) => onUpdate({ description: e.target.value })}
-          placeholder={missing ? t("missingHint") : t("addDescription")}
-          aria-label={t("intent")}
-          className={cn(
-            CELL_INPUT,
-            "h-6 text-xs text-ink-3",
-            missing && "placeholder:text-warn-ink",
-          )}
-        />
+        <div className="flex items-center gap-2">
+          <BareInput
+            value={field.description}
+            onChange={(e) => onUpdate({ description: e.target.value })}
+            placeholder={missing ? t("missingHint") : t("addDescription")}
+            aria-label={t("intent")}
+            className={cn(
+              CELL_INPUT,
+              "h-6 text-xs text-ink-3",
+              missing && "placeholder:text-warn-ink",
+            )}
+          />
+          <RequiredCheckbox field={field} onUpdate={onUpdate} />
+        </div>
         {duplicate ? <p className="px-2 text-xs text-fail-ink">{t("duplicateName")}</p> : null}
         <SchemaFieldExtraConfig field={field} onUpdate={onUpdate} />
       </div>
