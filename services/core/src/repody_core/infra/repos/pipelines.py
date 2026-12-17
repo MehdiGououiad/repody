@@ -15,6 +15,7 @@ from repody_core.domain.errors import (
     CommitUnconfirmedError,
     ConflictError,
     DuplicatePipelineSubmissionError,
+    ForbiddenError,
     FraudRateLimitError,
     NotFoundError,
 )
@@ -155,15 +156,57 @@ class PipelinesRepo:
         self._session.add(run)
         try:
             await self._session.flush()
-            # The case follows its new run, from the queue on.
-            await self._session.execute(
-                update(Case)
-                .where(
-                    Case.id == case_id,
-                    Case.status.in_(("open", "completed", "failed", "rejected")),
-                )
-                .values(status="in_progress", updated_at=now)
+            case = await self._session.get(
+                Case, case_id, with_for_update=True, populate_existing=True
             )
+            if case is None:
+                raise NotFoundError(f"Case {case_id} was not found.")
+            active_run_id = await self._session.scalar(
+                select(PipelineRun.id)
+                .where(
+                    PipelineRun.case_id == case_id,
+                    PipelineRun.finished_at.is_(None),
+                    PipelineRun.id != pipeline_id,
+                )
+                .limit(1)
+            )
+            if active_run_id is not None:
+                raise ConflictError(
+                    "This case already has a run in progress.", code="run_in_progress"
+                )
+            latest_approval_status = await self._session.scalar(
+                select(ApprovalTask.status)
+                .where(ApprovalTask.case_id == case_id)
+                .order_by(ApprovalTask.created_at.desc(), ApprovalTask.id.desc())
+                .limit(1)
+            )
+            if case.status in ("approved", "waiting_maker", "waiting_checker") or (
+                latest_approval_status is not None
+                and latest_approval_status
+                in ("waiting_maker", "waiting_checker", "returned_to_maker", "approved", "rejected")
+            ):
+                raise ConflictError(
+                    "A person is reviewing or has decided this case. Start a new one.",
+                    code="case_decided",
+                )
+            has_prior_workflow = await self._session.scalar(
+                select(PipelineRun.id)
+                .where(
+                    PipelineRun.case_id == case_id,
+                    PipelineRun.id != pipeline_id,
+                    PipelineRun.stages.contains([{"kind": "published_idp_workflow"}]),
+                )
+                .limit(1)
+            )
+            if has_prior_workflow is not None and not any(
+                s.get("kind") == "published_idp_workflow" for s in stages
+            ):
+                raise ConflictError("A workflow case must be run with a published workflow.")
+            # The case follows its new run, from the queue on.
+            if case.status in ("open", "completed", "failed", "rejected"):
+                case.status = "in_progress"
+                case.updated_at = now
+                await self._session.flush()
             if account_id is not None and (fraud_hourly_limit or credit_holds):
                 await self._admit_run(pipeline_id, account_id, fraud_hourly_limit, credit_holds)
             if record_case_created_audit:
@@ -592,7 +635,10 @@ class PipelinesRepo:
         if record.case_contents is not None:
             await self._session.execute(
                 update(Case)
-                .where(Case.id == run.case_id)
+                .where(
+                    Case.id == run.case_id,
+                    Case.status.not_in(("approved", "rejected")),
+                )
                 .values(**record.case_contents.model_dump(mode="json"))
             )
 
@@ -635,6 +681,7 @@ class PipelinesRepo:
         *,
         account: str | None,
         actor_sub: str,
+        can_check: bool = True,
     ) -> PipelineRunResponse:
         stmt = (
             select(PipelineRun)
@@ -653,6 +700,18 @@ class PipelinesRepo:
                 await self._session.commit()
                 return PipelineRunResponse.model_validate(run)
             raise ConflictError(_TERMINAL_STATE_ERROR, code="run_finished")
+        if (
+            run.status == "waiting_approval"
+            and run.latest_approval_id is not None
+            and not can_check
+        ):
+            open_task_status = await self._session.scalar(
+                select(ApprovalTask.status).where(ApprovalTask.id == run.latest_approval_id)
+            )
+            if open_task_status == "waiting_checker":
+                raise ForbiddenError(
+                    "Only a checker or administrator can cancel a run awaiting Checker decision."
+                )
         if run.hatchet_run_id:
             _request_cancellation(run, run.hatchet_run_id)
         await self._update_pipeline_status(run, "cancelled")

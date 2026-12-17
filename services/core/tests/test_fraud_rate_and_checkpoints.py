@@ -112,6 +112,7 @@ async def test_fraud_scan_hourly_rate_guard_and_idempotency(
     ],
 )
 async def test_concurrent_fraud_admission(
+    core_store: Any,
     db_session: Any,
     core_gateway: Any,
     core_storage: Any,
@@ -158,6 +159,7 @@ async def test_concurrent_fraud_admission(
         assert len(core_gateway.dispatched) == len(core_storage.objects) == 1
         case_id = core_gateway.dispatched[0].case.case_id
         assert list(await db_session.scalars(select(Case.id))) == [case_id]
+        await core_store.set_pipeline_status(core_gateway.dispatched[0].pipeline_run_id, "done")
         url = f"/v1/cases/{case_id}/pipelines"
         body = {"stages": [{"kind": "fraud_pre_check"}]}
         blocked = await client.post(url, json=body)

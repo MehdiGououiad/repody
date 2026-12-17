@@ -187,4 +187,5 @@ async def cancel_pipeline(
         pipeline_id=pipeline_id,
         actor_sub=user.subject,
         account_id=user.account,
+        can_check=user.can("approval:check"),
     )

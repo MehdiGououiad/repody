@@ -338,9 +338,12 @@ async def cancel_pipeline(
     pipeline_id: str,
     actor_sub: str,
     account_id: str | None,
+    can_check: bool = True,
 ) -> PipelineRunResponse:
     """Cancel an active pipeline run in Core and signal Hatchet."""
-    run = await store.cancel_pipeline_run(pipeline_id, account=account_id, actor_sub=actor_sub)
+    run = await store.cancel_pipeline_run(
+        pipeline_id, account=account_id, actor_sub=actor_sub, can_check=can_check
+    )
     if run.hatchet_run_id:
         await _signal_cancellation(dispatcher, pipeline_id, run.hatchet_run_id)
     return run

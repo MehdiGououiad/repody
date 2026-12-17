@@ -306,6 +306,7 @@ class CoreStore(
         *,
         account: str | None,
         actor_sub: str,
+        can_check: bool = True,
     ) -> PipelineRunResponse: ...
 
     async def get_pipeline_run(
