@@ -1042,6 +1042,8 @@
     "checkNotChecked": "Vérification impossible",
     "checkSign": "Signe contraire sur la page",
     "checkDigits": "IBAN non valide",
+    "checkDayMonth": "Jour et mois peut-être inversés",
+    "checkMissing": "Laissé vide, mais la page en indique un",
     "similarTitle": "Doublon possible",
     "similarFile": "contient le même fichier ({date})",
     "similarValues": "a été lu avec les mêmes valeurs ({date})",

@@ -1,7 +1,7 @@
 """Check each extracted value against the text printed on the document.
 
-Pure comparison, no I/O. Only values a reader can look up are checked: amounts, dates, IBANs and
-codes such as an invoice number. A value that fits nothing printed is a ``mismatch``.
+Pure comparison, no I/O. Only values a reader can look up are checked: amounts, dates, IBANs,
+currencies and codes such as an invoice number. A value that fits nothing printed is a ``mismatch``.
 
 A name, or a whole number under 100, that is not printed is ``not_checked``: its spelling varies, or
 OCR missed it, so it is not called wrong, but a person must look. Printed, a name is located when
@@ -22,7 +22,13 @@ The sign counts too: ``170,21`` is not what a credit note printing ``-170,21`` s
 the minus is wrong when every place that prints it has one, in the PDF's own text or in what OCR saw
 (either can lose a dash). A value with a minus needs one place that has it.
 
-An IBAN must also have valid check digits: a VAT number printed on the page is not one.
+An IBAN must also have valid check digits: a VAT number printed on the page is not one. An IBAN field
+left empty is ``missing`` when the page prints a valid one.
+
+``05/11/2026`` is two dates. The document's other dates tell which (``25/11/2026``), else its currency
+does: dollars are American, month first. A date read the other way is ``day_month``.
+
+A currency is wrong when every currency the page names is another one (``currency``).
 
 OCR slips that leave every digit right do not count against a value: a space after the decimal mark
 (``1 418, 90``), a label run into a code (``SIRET42074353689602``), a lost first letter.
@@ -34,13 +40,15 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Set
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from itertools import islice
+from typing import Any, Literal
 
 from stdnum import iban
 from stdnum.iso7064 import mod_97_10
 
 from repody_common.contracts import CheckReason, CheckSource, CheckStatus, ValueCheck
-from repody_common.document_templates import SchemaField
+from repody_common.document_templates import SchemaField, is_empty, scalar_type
+from repody_idp.extraction import currency
 from repody_idp.extraction.fields import cells, leaves
 from repody_idp.extraction.printed import Line
 
@@ -74,6 +82,9 @@ _DATE_WORDS = re.compile(
     r"(?<!\d)(\d{1,2})(?:er|st|nd|rd|th)?[\s\-.,]*([^\W\d_]{3,})\.?[\s\-.,]*(\d{4})(?!\d)"
     r"|([^\W\d_]{3,})\.?\s*(\d{1,2})(?:st|nd|rd|th)?[\s,]+(\d{4})(?!\d)"
 )
+type _Order = Literal["day_first", "month_first"]
+# An IBAN, or a RIB of 24 digits, in groups however they are spaced.
+_ACCOUNT = re.compile(r"(?<![A-Z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]+)+|(?<!\d)\d(?: ?\d){23}(?!\d)")
 _MONTHS = {
     name: month
     for month, names in enumerate(
@@ -113,6 +124,7 @@ def check_values(
 
     ``ocr_pages`` (from 1): the pages OCR has read, whether or not it found text there.
     """
+    lines = list(lines)
     printed = _Printed(lines)
     checks: dict[str, ValueCheck] = {}
     missed: list[str] = []
@@ -141,11 +153,12 @@ def check_values(
     readable = complete and found_count >= len(missed)
     status: CheckStatus = "mismatch" if readable else "not_checked"
     checks |= {key: ValueCheck(status=status, reason=reasons.get(key)) for key in missed}
-    return checks | {
+    checks |= {
         key: ValueCheck(status="mismatch", reason=reasons.get(key))
         for key in unseen
         if key in checks
     }
+    return checks | _doubts(schema, values, lines, printed, checks)
 
 
 def _hidden(found: list[Line], legible: Set[int]) -> bool:
@@ -182,6 +195,9 @@ class _Printed:
             lambda: defaultdict(set)
         )
         self._dates: dict[date, list[Line]] = defaultdict(list)
+        self._orders: set[_Order] = set()  # how the dates that read one way only are written
+        self._either: dict[date, set[_Order]] = defaultdict(set)  # the readings of those with two
+        self._certain: set[date] = set()
         self._texts: list[tuple[str, str, Line]] = []
         self._words: set[str] = set()
         self._small: set[Decimal] = set()
@@ -201,11 +217,36 @@ class _Printed:
             self._words.update(_words(text))
             for day in set(_dates(text)):
                 self._dates[day].append(line)
+            self._read_orders(text)
             if line.source == "ocr":
                 text = _normal(_LABEL_END.sub(" ", line.text))
             self._texts.append((text, _compact(text), line))
 
         self._amounts = {place: len(found) for place, found in amounts.items()}
+
+    def _read_orders(self, text: str) -> None:
+        self._certain.update(_sure_dates(text))
+        for readings in _numeric_dates(text):
+            if len(readings) == 1:
+                self._orders.update(readings)
+            elif len(set(readings.values())) == 2:
+                for order, day in readings.items():
+                    self._either[day].add(order)
+
+    def swapped(self, value: Any, currencies: Set[str]) -> bool:
+        """Whether a date was read day first where the document writes the month first, or the
+        other way round. Not when nothing on the document tells."""
+        if len(self._orders) == 1:
+            (order,) = self._orders
+        elif currencies:
+            order = "month_first" if currencies == {"USD"} else "day_first"
+        else:
+            return False
+        days = set(_dates(_normal(str(value))[:10]))
+        return any(
+            day in self._either and day not in self._certain and order not in self._either[day]
+            for day in days
+        )
 
     def legible(self, page: int) -> bool:
         """Whether OCR can read this page's figures: it finds half as many as the PDF's own text.
@@ -275,6 +316,53 @@ class _Printed:
         if not compact[:2].isalpha() or sum(map(str.isdigit, compact)) < LONG_CODE_DIGITS:
             return []
         return [line for line in self._containing(compact[1:]) if line.source == "ocr"]
+
+
+def _doubts(
+    schema: list[SchemaField],
+    values: dict[str, Any],
+    lines: list[Line],
+    printed: _Printed,
+    checks: dict[str, ValueCheck],
+) -> dict[str, ValueCheck]:
+    """What the rest of the document says against a value, or against having none."""
+    found: dict[str, ValueCheck] = {}
+    every = [
+        cell for leaf, field, _ in leaves(schema) for cell in cells(field, values.get(leaf), leaf)
+    ]
+    currencies = {str(value).strip().upper() for _, kind, value in every if kind == "currency"}
+    for key, kind, value in every:
+        if kind == "currency" and currency.contradicted(str(value), (line.text for line in lines)):
+            found[key] = ValueCheck(status="mismatch")
+        elif (
+            kind in _DATE_TYPES
+            and key in checks
+            and checks[key].status == "confirmed"
+            and printed.swapped(value, currencies)
+        ):
+            found[key] = checks[key].model_copy(
+                update={"status": "not_checked", "reason": "day_month"}
+            )
+    held = {_compact(_normal(str(value))) for _, _, value in every}
+    for leaf, field, _ in leaves(schema):
+        if scalar_type(field.template_type) == "iban" and is_empty(values.get(leaf)):
+            accounts = [line for line in lines if _accounts(line.text) - held]
+            if accounts:
+                found[leaf] = _located(accounts).model_copy(
+                    update={"status": "mismatch", "reason": "missing"}
+                )
+    return found
+
+
+def _accounts(text: str) -> set[str]:
+    """The valid IBANs and RIBs printed in ``text``, as ``_compact`` writes them."""
+    found: set[str] = set()
+    for match in _ACCOUNT.finditer(text.upper()):
+        groups = match.group().split(" ")
+        # ``FR76 … 217 BIC …``: the number may end before the match does.
+        starts = ("".join(groups[:end]) for end in range(len(groups), 0, -1))
+        found.update(islice((start.casefold() for start in starts if _is_account(start)), 1))
+    return found
 
 
 def _repeated(field: SchemaField, rows: Any, key: str, printed: _Printed) -> Iterator[str]:
@@ -394,18 +482,37 @@ def _has_minus(text: str, match: re.Match[str]) -> bool:
 
 def _dates(text: str) -> Iterator[date]:
     """Every date printed in ``text``: day first and month first when both are possible."""
+    yield from _sure_dates(text)
+    for readings in _numeric_dates(text):
+        yield from readings.values()
+
+
+def _sure_dates(text: str) -> Iterator[date]:
+    """The dates of ``text`` that read one way only: ``2026-11-05``, ``5 nov. 2026``, ``25/11/26``."""
     for match in _DATE_NUMERIC.finditer(text):
         first, middle, last = match.groups()
         if len(first) == 4:
             yield from _day(first, middle, last)
-        elif len(first) <= 2 and len(last) in (2, 4):
-            year = last if len(last) == 4 else f"20{last}"
-            yield from _day(year, middle, first)
-            yield from _day(year, first, middle)
+    for readings in _numeric_dates(text):
+        if len(set(readings.values())) == 1:
+            yield from readings.values()
     for match in _DATE_WORDS.finditer(text):
         day, word, year = match.groups()[:3] if match[1] else (match[5], match[4], match[6])
         if month := _MONTHS.get(word):
             yield from _day(year, month, day)
+
+
+def _numeric_dates(text: str) -> Iterator[dict[_Order, date]]:
+    """The readings of each ``05/11/2026``: one when a figure is above 12, else two."""
+    for match in _DATE_NUMERIC.finditer(text):
+        first, middle, last = match.groups()
+        if len(first) <= 2 and len(last) in (2, 4):
+            year = last if len(last) == 4 else f"20{last}"
+            orders: dict[_Order, Iterator[date]] = {
+                "day_first": _day(year, middle, first),
+                "month_first": _day(year, first, middle),
+            }
+            yield {order: day for order, days in orders.items() for day in days}
 
 
 def _day(year: str, month: str | int, day: str) -> Iterator[date]:

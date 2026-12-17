@@ -2708,6 +2708,7 @@ name = "repody-idp"
 version = "0.1.0"
 source = { editable = "services/idp" }
 dependencies = [
+    { name = "babel" },
     { name = "hatchet-sdk" },
     { name = "json-repair" },
     { name = "numpy" },
@@ -2731,6 +2732,7 @@ otel = [
 
 [package.metadata]
 requires-dist = [
+    { name = "babel", specifier = ">=2.17.0" },
     { name = "hatchet-sdk", specifier = ">=2.0.2,<3" },
     { name = "json-repair", specifier = ">=0.64.9" },
     { name = "numpy", specifier = ">=2" },

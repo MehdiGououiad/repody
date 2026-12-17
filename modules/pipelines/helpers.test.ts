@@ -187,10 +187,18 @@ describe("value checks", () => {
   test("says why a printed value is not confirmed", () => {
     const check = { status: "mismatch", page: null, box: null };
     const report = {
-      fields: { total: 170.21, iban: "FR27514868827", date: "2025-01-01" },
+      fields: {
+        total: 170.21,
+        iban: "FR27514868827",
+        due: "2025-05-11",
+        account: null,
+        date: "2025-01-01",
+      },
       checks: {
         total: { ...check, reason: "sign" },
         iban: { ...check, reason: "check_digits" },
+        due: { ...check, reason: "day_month" },
+        account: { ...check, reason: "missing" },
         date: { ...check, reason: "a later version's" },
       },
     };
@@ -198,6 +206,8 @@ describe("value checks", () => {
     expect([...checks.values()].map(unconfirmedMessage)).toEqual([
       "checkSign",
       "checkDigits",
+      "checkDayMonth",
+      "checkMissing",
       "checkMismatch",
     ]);
   });
