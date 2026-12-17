@@ -144,6 +144,25 @@ def count_invoices(pages: Iterable[tuple[str, bool]]) -> int:
     return max(len(seen), starts)
 
 
+def invoice_starts(pages: Sequence[tuple[str, bool]]) -> list[int]:
+    """The page (from 1) each of several invoices starts on, when every page is clear about it.
+
+    Empty when there is one invoice, or any doubt: a first page without a new number, a new number
+    on another page, or the pages of one invoice on both sides of another.
+    """
+    starts: list[int] = []
+    seen: list[str] = []
+    for page, (number, first) in enumerate(pages, 1):
+        new = bool(number) and number not in seen
+        if new is not first or (number and not new and number != seen[-1]):
+            return []
+        if new:
+            seen.append(number)
+            starts.append(page)
+    # Pages before the first invoice, such as a letter, belong to no invoice.
+    return starts if len(starts) > 1 and starts[0] == 1 else []
+
+
 def _field_notes(fields: list[SchemaField], prefix: str = "") -> Iterator[str]:
     for field in fields:
         if not field.name:

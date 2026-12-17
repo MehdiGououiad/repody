@@ -58,6 +58,7 @@ from repody_core.schemas.pipelines import (
     PipelineStageRecord,
     PipelineTaskInput,
     PublishedWorkflowStage,
+    SplitCase,
     StartPipelineRequest,
     document_names,
 )
@@ -72,6 +73,8 @@ STAGE_REQUIRED_MODULE: dict[str, ModuleId] = {
     "fraud_scan": "fraud",
 }
 log = structlog.get_logger(__name__)
+MAX_INVOICES = 50  # in one file that is split; a person looks at more
+SPLIT = "split"  # the outcome of a file whose invoices each got their own case
 
 
 async def _validate_stages(
@@ -489,6 +492,8 @@ async def execute_pipeline_stages(
             idp_report_ids.extend(finalized.generated_artifact_ids)
             if finalized.status == "failed":
                 return finish("rejected")
+            if finalized.status == SPLIT:
+                return finish("completed")
             if finalized.extracted_data is not None:
                 extracted_data = finalized.extracted_data
             later_gate = any(isinstance(s, FourEyesGateStage) for s in later_stages)
@@ -613,6 +618,36 @@ def _validate_idp_reports(
         result.validate_source(entry.artifact_id)
         documents.append({"template_id": entry.template.id, **result.model_dump(mode="json")})
     return documents
+
+
+async def certain_invoice_starts(
+    payload: FinalizeIdpStageInput, *, storage: CaseArtifactStorage
+) -> list[int]:
+    """The first page of each invoice, when the case is one file of several that can be cut.
+
+    Empty for a workflow of several documents, and for the test of a draft."""
+    if not isinstance(payload.stage, PublishedWorkflowStage) or len(payload.stage.documents) != 1:
+        return []
+    meta = (await read_extraction_report(storage, payload.extraction_results[0].report)).meta
+    whole = meta.error is None and meta.pages_sent == meta.pages_rendered
+    return meta.invoice_starts if whole and len(meta.invoice_starts) <= MAX_INVOICES else []
+
+
+def build_split_record(
+    payload: FinalizeIdpStageInput, split: list[SplitCase]
+) -> tuple[PipelineStageRecord, FinalizeIdpStageOutput]:
+    """The stage of a file cut into cases. Its values mix invoices, so none is kept, and its pages
+    are charged where they are read again."""
+    record = PipelineStageRecord(
+        pipeline_id=payload.pipeline_id,
+        case_id=payload.case_id,
+        account_id=payload.account_id,
+        stage_index=payload.stage_index,
+        stage_kind=payload.stage.kind,
+        status="passed",
+        output={"split_into": [part.model_dump() for part in split]},
+    )
+    return record, FinalizeIdpStageOutput(status=SPLIT, requires_four_eyes=False)
 
 
 async def build_idp_stage_record(

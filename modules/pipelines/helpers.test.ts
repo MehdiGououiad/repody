@@ -29,6 +29,7 @@ import {
   parseRuleResults,
   partlyReadDocuments,
   bundledInvoices,
+  splitCases,
   unexpectedKinds,
   payloadReportIds,
   reviewableFields,
@@ -289,6 +290,20 @@ describe("value checks", () => {
     expect(bundledInvoices([read("a", null), read("b", 20), invoice])).toEqual([
       { id: "b", documentId: "doc-b" },
     ]);
+  });
+
+  test("lists the cases a file was split into", () => {
+    const part = { case_id: "c-1", external_ref: "scan · 1/2", first_page: 1, last_page: 2 };
+    const run = (status: "passed" | "warning", output: Record<string, unknown>) => ({
+      stage_results: [{ stage_index: 1, stage_kind: "published_idp_workflow", status, output }],
+    });
+    const found = { caseId: "c-1", name: "scan · 1/2", first: 1, last: 2 };
+    expect(splitCases(run("passed", { split_into: [part] }) as never)).toEqual({
+      cases: [found],
+      whole: true,
+    });
+    expect(splitCases(run("warning", { split_into: [part, null] }) as never).whole).toBe(false);
+    expect(splitCases(run("passed", {}) as never)).toEqual({ cases: [], whole: false });
   });
 
   test("drops the check of a corrected value", () => {

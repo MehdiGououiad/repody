@@ -51,6 +51,7 @@ class Answer(ApiModel):
     credit_note: bool = False  # its amounts can be printed as negative in other ways
     page: tuple[str, bool] | None = None  # of one page: its invoice, and whether it starts there
     invoice_count: int = 1  # the invoices its pages belong to
+    invoice_starts: list[int] = Field(default_factory=list)  # their first pages, when certain
     error: str | None = None  # why the answer is unusable or incomplete
 
     @property
@@ -121,11 +122,15 @@ async def _read_page(question: DocumentDef, data: bytes, plan: Plan, call: Call)
 def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
     """Every row of every part, in page order. Equal rows stay: a document can print two."""
     ordered = [answer for _, answer in sorted(answers, key=lambda one: one[0].start)]
-    count = nuextract.count_invoices(one.page for one in ordered if one.page)
-    error = next((one.error for one in ordered if one.error), None)
+    pages = [one.page for one in ordered if one.page]
+    about = {
+        "invoice_count": nuextract.count_invoices(pages),
+        "invoice_starts": nuextract.invoice_starts(pages),
+        "error": next((one.error for one in ordered if one.error), None),
+    }
     whole = [answer for call, answer in answers if call.fields == "all"]
     if whole:
-        return whole[0].model_copy(update={"invoice_count": count, "error": error})
+        return whole[0].model_copy(update=about)
     data: dict[str, Any] = {}
     for call, answer in answers:
         if call.fields == "others":
@@ -137,8 +142,7 @@ def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
         data=data,
         other_kind=next((one.other_kind for one in ordered if one.other_kind), None),
         credit_note=any(one.credit_note for one in ordered),
-        invoice_count=count,
-        error=error,
+        **about,
     )
 
 

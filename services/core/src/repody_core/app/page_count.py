@@ -1,9 +1,9 @@
-"""Count the pages of an uploaded document, to hold only the credits it can use."""
+"""Count the pages of an uploaded document, to hold only the credits it can use, and cut it."""
 
 import io
 
 import structlog
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from pypdf.errors import FileNotDecryptedError
 
 from repody_core.domain.errors import CoreError
@@ -18,12 +18,7 @@ def count_pages(data: bytes, mime_type: str, name: str = "source") -> int | None
     if mime_type != "application/pdf":
         return 1
     try:
-        reader = PdfReader(
-            io.BytesIO(data),
-            xref_stream_maximum_entries=_MAX_XREF_ENTRIES,
-            xref_rebuild_maximum_entries=_MAX_XREF_ENTRIES,
-        )
-        return reader.get_num_pages() or None
+        return _reader(data).get_num_pages() or None
     except FileNotDecryptedError as exc:
         raise CoreError(
             422, "The PDF requires a password to open.", code="file_locked", params={"name": name}
@@ -31,3 +26,24 @@ def count_pages(data: bytes, mime_type: str, name: str = "source") -> int | None
     except Exception as exc:  # noqa: BLE001 - IDP reads the file itself and reports what is wrong
         log.info("page_count_unknown", reason=type(exc).__name__)
         return None
+
+
+def cut_pdf(data: bytes, starts: list[int]) -> list[bytes]:
+    """One PDF for the pages from each of ``starts`` (from 1) to the next one."""
+    reader = _reader(data)
+    stops = [*(start - 1 for start in starts[1:]), reader.get_num_pages()]
+    parts: list[bytes] = []
+    for start, stop in zip(starts, stops, strict=True):
+        with PdfWriter() as writer, io.BytesIO() as out:
+            writer.append(reader, pages=(start - 1, stop), import_outline=False)
+            writer.write(out)
+            parts.append(out.getvalue())
+    return parts
+
+
+def _reader(data: bytes) -> PdfReader:
+    return PdfReader(
+        io.BytesIO(data),
+        xref_stream_maximum_entries=_MAX_XREF_ENTRIES,
+        xref_rebuild_maximum_entries=_MAX_XREF_ENTRIES,
+    )

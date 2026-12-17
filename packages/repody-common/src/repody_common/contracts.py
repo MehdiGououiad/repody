@@ -180,6 +180,11 @@ class ExtractionMeta(CamelModel):
         description="How many invoices its pages belong to, when it is more than one. An "
         "estimate: two invoices on the same page count as one.",
     )
+    invoice_starts: list[int] = Field(
+        default_factory=list,
+        description="The first page (from 1) of each of several invoices. Empty when there is "
+        "one, or when a page leaves a doubt.",
+    )
     error: str | None = Field(
         default=None, description="Why extraction failed or its answer was unusable."
     )

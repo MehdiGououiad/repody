@@ -42,10 +42,14 @@ from repody_core.app.fraud_stage import restore_fraud_evidence
 from repody_core.app.pipelines import (
     acknowledge_dispatch,
     build_idp_stage_record,
+    build_split_record,
+    certain_invoice_starts,
     check_task_payload,
     execute_pipeline_stages,
+    get_pipeline,
 )
 from repody_core.app.ports import EventPublisher, PipelineDispatcher, StageInvoker
+from repody_core.app.workflow_runs import split_invoices
 from repody_core.domain.errors import (
     ConflictError,
     CoreError,
@@ -53,6 +57,7 @@ from repody_core.domain.errors import (
     NotFoundError,
 )
 from repody_core.infra import db
+from repody_core.infra.entitlements import EnvEntitlementProvider
 from repody_core.infra.models import DeletedCase
 from repody_core.infra.queue import (
     APPROVAL_DECIDED_EVENT,
@@ -76,6 +81,7 @@ from repody_core.schemas.pipelines import (
     PipelineStatusReceipt,
     PipelineStatusUpdate,
     PipelineTaskInput,
+    SplitCase,
 )
 from repody_core.settings import get_settings
 
@@ -367,9 +373,34 @@ async def finalize_idp_stage_task(
             raise NotFoundError("Case not found.")
         # Release the read transaction before accessing storage. Two simultaneous
         # attempts may both compute, so return the winner under the pipeline lock.
-        record, summary = await build_idp_stage_record(
-            input, storage=get_case_storage(), received_at=case.created_at
-        )
+        storage = get_case_storage()
+        starts = await certain_invoice_starts(input, storage=storage)
+        split: list[SplitCase] = []
+        if starts:
+            async with db.account_session(input.account_id) as session:
+                store = SqlCoreStore(session)
+                run = await get_pipeline(
+                    store, pipeline_id=input.pipeline_id, account_id=input.account_id
+                )
+                split = await split_invoices(
+                    store,
+                    EnvEntitlementProvider(),
+                    storage,
+                    case=case,
+                    run=run,
+                    stage_index=input.stage_index,
+                    starts=starts,
+                )
+        if starts and len(split) == len(starts):
+            record, summary = build_split_record(input, split)
+        else:
+            record, summary = await build_idp_stage_record(
+                input, storage=storage, received_at=case.created_at
+            )
+            # A person finishes what could not start, knowing what did.
+            record.output.update(
+                {"split_into": [part.model_dump() for part in split]} if split else {}
+            )
         async with db.account_session(record.account_id) as session:
             return await SqlCoreStore(session).pipelines.record_idp_stage(record, summary)
 

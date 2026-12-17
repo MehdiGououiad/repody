@@ -97,6 +97,7 @@ import {
   splitDocumentPath,
   statusToneClass,
   bundledInvoices,
+  splitCases,
   unexpectedKinds,
 } from "./helpers";
 import { AddDocument } from "./add-document";
@@ -104,6 +105,7 @@ import { PayloadTable } from "./payload-table";
 import { ReplaceDocument } from "./replace-document";
 import { RuleResults } from "./rule-results";
 import { SimilarCases } from "./similar-cases";
+import { SplitCases } from "./split-cases";
 import type { ApprovalTask, AuditChainVerification, AuditEventRecord, CaseRecord } from "./types";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
@@ -737,6 +739,8 @@ export function CaseInspector({
   });
   const caseDisplayTitle = caseRecord.external_ref || caseRecord.id;
 
+  const split = pipelineRun ? splitCases(pipelineRun) : { cases: [], whole: false };
+
   let payloadSection = null;
   if (showsExtracted && reportsQuery.isLoading) {
     payloadSection = (
@@ -767,7 +771,7 @@ export function CaseInspector({
         onLocate={documents.length > 0 ? (row) => handleLocate(row.path) : undefined}
       />
     );
-  } else if (extractedMarkdowns.length === 0) {
+  } else if (extractedMarkdowns.length === 0 && !split.whole) {
     payloadSection = (
       <div className="overflow-hidden rounded-lg border border-line bg-panel shadow-panel">
         <p className="p-6 text-center text-xs text-ink-3">{t("emptyPayloadTable")}</p>
@@ -922,6 +926,7 @@ export function CaseInspector({
             ) : null}
 
             <SimilarCases caseRecord={caseRecord} />
+            <SplitCases {...split} />
             {unexpectedKinds(reports).map(({ id, documentId, kind }) => (
               <output
                 key={id}
