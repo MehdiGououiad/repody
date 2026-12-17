@@ -78,11 +78,11 @@ test.describe("independent review", () => {
     browser,
   }) => {
     const name = `Retry review ${crypto.randomUUID()}`;
-    const drawer = page.getByRole("dialog", { name: "New pipeline" });
+    const drawer = page.getByRole("dialog", { name: "New case" });
     await page.goto("/cases?new=1");
     await openLaunchOptions(drawer);
-    await drawer.getByLabel("External reference").fill(name);
-    for (const stage of ["Fraud Inspection", "IDP Extract"]) {
+    await drawer.getByLabel("Your reference").fill(name);
+    for (const stage of ["Check authenticity", "Read and check the rules"]) {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
       if (await toggle.isChecked()) await toggle.press("Space");
     }
@@ -97,7 +97,7 @@ test.describe("independent review", () => {
     });
     // Interrupt before Core receives the body. The committed-response case is covered separately.
     await page.route(endpoint, (route) => route.abort("connectionreset"), { times: 1 });
-    await drawer.getByRole("button", { name: "Launch pipeline" }).click();
+    await drawer.getByRole("button", { name: "Start the case" }).click();
     const retry = drawer.getByRole("button", { name: "Retry launch" });
     await expect(retry).toBeEnabled();
     const [accepted] = await Promise.all([page.waitForResponse(endpoint), retry.dblclick()]);
@@ -107,7 +107,7 @@ test.describe("independent review", () => {
     await expect(page).toHaveURL(`${WEB_URL}${path}`);
     expect(keys[0]).toBeTruthy();
     expect(keys).toEqual([keys[0], keys[0]]);
-    const submit = page.getByRole("button", { name: "Submit to Checker" });
+    const submit = page.getByRole("button", { name: "Send for approval" });
     await expect(submit).toBeEnabled();
     const readRun = async () => (await page.request.get(`${endpoint}/${run.id}`)).json();
     const approvalId = (await readRun()).latest_approval_id;
@@ -125,13 +125,13 @@ test.describe("independent review", () => {
       const reader = await viewer.newPage();
       await loginViaKeycloak(reader, "/cases", KEYCLOAK_VIEWER);
       await reader.goto(path);
-      await expect(reader.getByRole("button", { name: "Submit to Checker" })).toBeDisabled();
-      await expect(reader.getByRole("button", { name: "Override", exact: true })).toHaveCount(0);
+      await expect(reader.getByRole("button", { name: "Send for approval" })).toBeDisabled();
+      await expect(reader.getByRole("button", { name: "Correct", exact: true })).toHaveCount(0);
       expect((await viewer.request.post(`${approval}/make`, { headers, data: {} })).status()).toBe(
         403,
       );
       await submit.click({ timeout: 10_000 });
-      await expect(page.getByText(/Segregation of duties enforced/i).first()).toBeVisible();
+      await expect(page.getByText(/so someone else must decide/i).first()).toBeVisible();
       await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
       const submitted = await (await page.request.get(approval)).json();
       expect(submitted.status).toBe("waiting_checker");
@@ -142,20 +142,20 @@ test.describe("independent review", () => {
       const reviewer = await checker.newPage();
       await loginViaKeycloak(reviewer, "/cases", KEYCLOAK_ADMIN);
       await reviewer.goto(path);
-      await reviewer.getByLabel("Checker decision note").fill("Reviewed the uploaded sample");
+      await reviewer.getByLabel("Decision note").fill("Reviewed the uploaded sample");
       await reviewer.getByRole("button", { name: "Approve", exact: true }).click();
       await reviewer
         .getByRole("alertdialog")
         .getByRole("button", { name: "Approve", exact: true })
         .click();
-      await expect(reviewer.getByText("Immutable decision receipt")).toBeVisible();
+      await expect(reviewer.getByText("Decision receipt")).toBeVisible();
       await expect.poll(async () => (await readRun()).status).toBe("done");
       const decided = await (await page.request.get(approval)).json();
       expect(decided.status).toBe("approved");
       expect(decided.maker_sub).toBe(submitted.maker_sub);
       expect(decided.checker_sub).toBeTruthy();
       expect(decided.checker_sub).not.toBe(submitted.maker_sub);
-      await expect(page.getByText("Immutable decision receipt")).toBeVisible();
+      await expect(page.getByText("Decision receipt")).toBeVisible();
     } finally {
       await Promise.all([viewer.close(), checker.close()]);
     }

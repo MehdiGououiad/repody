@@ -685,7 +685,7 @@ export function NewPipelineDrawer({
                           >
                             <Input
                               compact
-                              aria-label={t("overrideField")}
+                              aria-label={t("fieldNameLabel")}
                               value={row.key}
                               onChange={(e) => handleUpdateRow(row.id, { key: e.target.value })}
                               placeholder="invoice.total"
