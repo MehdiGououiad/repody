@@ -149,7 +149,7 @@ class ValueCheck(ApiModel):
     reason: CheckReason | None = Field(
         default=None,
         description="Why a value does not count as confirmed. ``sign``: printed with the other "
-        "sign. ``check_digits``: it is not a valid IBAN. ``day_month``: its day and month may be "
+        "sign, or with both on a credit note. ``check_digits``: it is not a valid IBAN. ``day_month``: its day and month may be "
         "swapped. ``missing``: nothing was read, but the document prints one. ``required``: "
         "nothing was read, and the template requires a value. None for any other case.",
     )

@@ -159,7 +159,11 @@ def _own_lines(data: bytes, plan: Plan) -> list[printed.Line]:
 
 
 def check(
-    schema: list[SchemaField], fields: dict[str, Any], text: PrintedText
+    schema: list[SchemaField],
+    fields: dict[str, Any],
+    text: PrintedText,
+    *,
+    credit_note: bool = False,
 ) -> dict[str, ValueCheck]:
     """Check the values against whatever printed text could be read in time."""
     required = {
@@ -169,5 +173,10 @@ def check(
     }
     # A check that found the value on the page says more.
     return required | checks.check_values(
-        schema, fields, text.lines, complete=text.complete, ocr_pages=text.ocr_pages
+        schema,
+        fields,
+        text.lines,
+        complete=text.complete,
+        ocr_pages=text.ocr_pages,
+        credit_note=credit_note,
     )

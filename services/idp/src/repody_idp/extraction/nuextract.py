@@ -88,6 +88,11 @@ def asking_kind(doc: DocumentDef) -> DocumentDef:
     return doc.model_copy(update={"schema_fields": [*doc.schema_fields, question]})
 
 
+def is_credit_note(answer: Any) -> bool:
+    """Whether the model says the document is a credit note."""
+    return answer == "credit note"
+
+
 def other_kind(doc: DocumentDef, answer: Any) -> DocumentKind | None:
     """What the model says the document is, when that is not what its template expects."""
     if isinstance(answer, list):

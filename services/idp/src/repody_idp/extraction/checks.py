@@ -20,7 +20,11 @@ is the misreading this check exists for.
 
 The sign counts too: ``170,21`` is not what a credit note printing ``-170,21`` says. A value without
 the minus is wrong when every place that prints it has one, in the PDF's own text or in what OCR saw
-(either can lose a dash). A value with a minus needs one place that has it.
+(either can lose a dash). A value with a minus needs one place that has it. On a credit note the model
+often leaves out a minus printed another way, ``(170,21)``, ``170,21-`` or ``170,21 CR``: there the
+sign is taken from the page (``with_printed_signs``). When every line is of one unit, its price and its
+amount are the same number, printed with and without a minus: nothing tells which column is which, so a
+person looks (``sign``).
 
 An IBAN must also have valid check digits: a VAT number printed on the page is not one. An IBAN field
 left empty is ``missing`` when the page prints a valid one.
@@ -63,14 +67,17 @@ _CHARACTERS = str.maketrans(
 # Thousands in groups of three with one separator, or plain digits; then the decimals.
 _GROUPED = r"\d{1,3}([ .,'])\d{3}(?:\1\d{3})*(?!\d)(?:[.,]\d+)?"
 _NUMBER = re.compile(rf"(?:{_GROUPED}|\d+(?:[.,]\d+)?)(\s?%)?")
-# What stands before and after a negative amount: ``-170,21``, ``-€170``, ``170,21-``. Only an amount
-# with decimals is negative in brackets or after a dash and a space (``Avoir - 170,21``): before a
-# whole number those are a separator, a list or a year. A dash between two figures is a range.
-_MINUS_BEFORE = re.compile(r"(?:^|[\s(:|€$£])-[€$£]?$")
-_SPACED_MINUS_BEFORE = re.compile(r"(?:^|[^\d\s]\s)-\s(?:[€$£]\s?)?$")
+# What stands before and after a negative amount: ``-170,21``, ``-€170``, ``-R 170``, ``170,21-``. Only
+# an amount with decimals is negative in brackets or after a dash and a space (``Avoir - 170,21``):
+# before a whole number those are a separator, a list or a year. A dash between two figures is a range.
+_CURRENCY = r"(?:[€£]|[a-z]{0,2}\$|r|dhs?|eur|usd|gbp|mad|zar|nad)"
+_MINUS_BEFORE = re.compile(rf"(?:^|[\s(:|€$£])-(?:{_CURRENCY}\s?)?$")
+_SPACED_MINUS_BEFORE = re.compile(rf"(?:^|[^\d\s]\s)-\s(?:{_CURRENCY}\s?)?$")
 _MINUS_AFTER = re.compile(r"-(?!\s*\d)(?=$|[\s)|€$£])")
-_BRACKET_BEFORE = re.compile(r"\((?:[€$£]\s?)?$")
-_BRACKET_AFTER = re.compile(r"\s?(?:[€$£]|eur|usd|dh|dhs|mad)?\s?\)")
+_BRACKET_BEFORE = re.compile(rf"\((?:{_CURRENCY}\s?)?$")
+_BRACKET_AFTER = re.compile(rf"\s?{_CURRENCY}?\s?\)")
+# Only on a credit note: on a bank statement ``CR`` marks money that came in.
+_CREDIT_AFTER = re.compile(r"\s?cr\b")
 _SPACED_DECIMALS = re.compile(r"(?<=\d)([.,]) (?=\d\d(?!\d|[.,]\d))")
 # Where OCR ran a label into a code: ``NuméroINV-001598``, ``SIRET42074353689602``. In capitals only
 # (``TVAFR78420743536``) nothing tells where the code starts, and ``R78420743536`` would pass too.
@@ -115,6 +122,7 @@ def check_values(
     *,
     complete: bool,
     ocr_pages: Set[int] = frozenset(),
+    credit_note: bool = False,
 ) -> dict[str, ValueCheck]:
     """One check per value that can be looked up, by its key (``total``, ``lines[0].total``).
 
@@ -123,9 +131,10 @@ def check_values(
     the printed text proves nothing against a value: it is ``not_checked``.
 
     ``ocr_pages`` (from 1): the pages OCR has read, whether or not it found text there.
+    ``credit_note``: ``170,21 CR`` is a negative amount.
     """
     lines = list(lines)
-    printed = _Printed(lines)
+    printed = _Printed(lines, credit_note=credit_note)
     checks: dict[str, ValueCheck] = {}
     missed: list[str] = []
     reasons: dict[str, CheckReason] = {}
@@ -158,7 +167,58 @@ def check_values(
         for key in unseen
         if key in checks
     }
-    return checks | _doubts(schema, values, lines, printed, checks)
+    checks |= _doubts(schema, values, lines, printed, checks)
+    return checks | (_unsigned(schema, values, printed, checks) if credit_note else {})
+
+
+def with_printed_signs(
+    schema: list[SchemaField], values: dict[str, Any], lines: Iterable[Line]
+) -> dict[str, Any]:
+    """The values of a credit note, with the minus its page prints for them.
+
+    A column of a table has the sign of most of its numbers. A number printed with and without a
+    minus (a line of one unit: its price, then its amount) has the sign of its column, or of the
+    other numbers outside the tables.
+    """
+    printed = _Printed(lines, credit_note=True)
+    groups: dict[str, list[Any]] = defaultdict(list)
+    for leaf, field, _ in leaves(schema):
+        for key, kind, value in cells(field, values.get(leaf), leaf):
+            if kind in _NUMBER_TYPES and isinstance(value, int | float):
+                groups[_column(key)].append(value)
+    negative = {
+        name
+        for name, found in groups.items()
+        if (minus := sum(map(printed.only_negative, found)))
+        and (not name or minus > sum(not printed.also_negative(value) for value in found))
+    }
+
+    def signed(value: Any, field: SchemaField, key: str) -> Any:
+        if isinstance(value, list):
+            return [signed(item, field, f"{key}[0]") for item in value]
+        if isinstance(value, dict):
+            by_name = {child.name: child for child in field.children}
+            return {
+                name: signed(cell, by_name[name], f"{key}.{name}") if name in by_name else cell
+                for name, cell in value.items()
+            }
+        if scalar_type(field.template_type) not in _NUMBER_TYPES or isinstance(value, bool):
+            return value
+        if not isinstance(value, int | float) or value <= 0:
+            return value
+        # A number in no table stands for itself.
+        alone = not _column(key) and printed.only_negative(value)
+        shared = _column(key) in negative and printed.also_negative(value)
+        return -value if alone or shared else value
+
+    return values | {
+        leaf: signed(values.get(leaf), field, leaf) for leaf, field, _ in leaves(schema)
+    }
+
+
+def _column(key: str) -> str:
+    """The column of a value in a table; empty for the values outside the tables."""
+    return re.sub(r"\[\d+\]", "[]", key) if "[" in key else ""
 
 
 def _hidden(found: list[Line], legible: Set[int]) -> bool:
@@ -189,7 +249,7 @@ def _rounded(line: Line) -> tuple[float, float, float, float] | None:
 class _Printed:
     """The printed lines, by the numbers, dates and text they hold."""
 
-    def __init__(self, lines: Iterable[Line]) -> None:
+    def __init__(self, lines: Iterable[Line], *, credit_note: bool = False) -> None:
         self._numbers: dict[Decimal, list[Line]] = defaultdict(list)
         self._signs: dict[Decimal, dict[CheckSource, set[bool]]] = defaultdict(
             lambda: defaultdict(set)
@@ -201,11 +261,15 @@ class _Printed:
         self._texts: list[tuple[str, str, Line]] = []
         self._words: set[str] = set()
         self._small: set[Decimal] = set()
+        self._rates: set[Decimal] = set()  # printed with a percent sign
         amounts: dict[tuple[CheckSource, int], set[Decimal]] = defaultdict(set)
         for line in lines:
             text = _normal(line.text)
             joined = _SPACED_DECIMALS.sub(r"\1", text)
-            signed = {*_signed_numbers(text), *_signed_numbers(joined)}
+            signed = {
+                *_signed_numbers(text, credit_note=credit_note),
+                *_signed_numbers(joined, credit_note=credit_note),
+            }
             for number, negative in signed:
                 self._signs[number][line.source].add(negative)
             for number in {number for number, _ in signed}:
@@ -214,6 +278,9 @@ class _Printed:
                     amounts[line.source, line.page].add(number)
             # The 10 of ``12/10/2023`` is a month, not a number somebody wrote.
             self._small.update(filter(_everywhere, _numbers(_DATE_NUMERIC.sub(" ", text))))
+            for match in _NUMBER.finditer(text):
+                if match.group().endswith("%"):
+                    self._rates.update(_numbers(match.group()))
             self._words.update(_words(text))
             for day in set(_dates(text)):
                 self._dates[day].append(line)
@@ -288,6 +355,20 @@ class _Printed:
         seen = self._signs[number].values()
         return any(True in signs for signs in seen) if negative else {True} not in seen
 
+    def only_negative(self, value: Any) -> bool:
+        """Whether every place that prints ``value`` has a minus."""
+        number = _amount(value)
+        return number in self._numbers and not self._has_sign(number, negative=False)
+
+    def also_negative(self, value: Any) -> bool:
+        """Whether a place that prints ``value`` has a minus. A rate has none of its own."""
+        number = _amount(value)
+        return number not in self._rates and self._has_sign(number, negative=True)
+
+    def either_sign(self, value: Any) -> bool:
+        """Whether a positive ``value`` is printed both with and without a minus."""
+        return value > 0 and self.also_negative(value) and not self.only_negative(value)
+
     def mentions(self, kind: str, value: Any) -> bool:
         """Whether a value ``find`` did not place may still be printed: a small number, or a text
         whose words are on several lines. True for the types that have no check."""
@@ -353,6 +434,26 @@ def _doubts(
                     update={"status": "mismatch", "reason": "missing"}
                 )
     return found
+
+
+def _unsigned(
+    schema: list[SchemaField],
+    values: dict[str, Any],
+    printed: _Printed,
+    checks: dict[str, ValueCheck],
+) -> dict[str, ValueCheck]:
+    """The columns of a credit note whose every number is printed with and without a minus."""
+    columns: dict[str, list[tuple[str, Any]]] = defaultdict(list)
+    for leaf, field, _ in leaves(schema):
+        for key, kind, value in cells(field, values.get(leaf), leaf):
+            if _column(key) and kind in _NUMBER_TYPES and key in checks:
+                columns[_column(key)].append((key, value))
+    return {
+        key: checks[key].model_copy(update={"status": "not_checked", "reason": "sign"})
+        for found in columns.values()
+        if all(printed.either_sign(value) for _, value in found)
+        for key, _ in found
+    }
 
 
 def _accounts(text: str) -> set[str]:
@@ -431,6 +532,11 @@ def _is_negative(value: Any) -> bool:
     return Decimal(str(value)) < 0
 
 
+def _amount(value: Any) -> Decimal:
+    number = Decimal(str(value))
+    return abs(number) if number.is_finite() else number
+
+
 def _is_account(text: str) -> bool:
     """An IBAN, or a Moroccan RIB (24 digits), with valid check digits.
 
@@ -445,11 +551,13 @@ def _is_account(text: str) -> bool:
     return bool(mod_97_10.is_valid(number[4:] + number[:4]))
 
 
-def _signed_numbers(text: str) -> Iterator[tuple[Decimal, bool]]:
+def _signed_numbers(text: str, *, credit_note: bool = False) -> Iterator[tuple[Decimal, bool]]:
     """Every number printed in ``text`` and whether it has a minus; both readings of ``1.234``."""
     for match in _NUMBER.finditer(text):
         separator, percent = match.groups()
-        negative = _has_minus(text, match)
+        negative = _has_minus(text, match) or bool(
+            credit_note and _CREDIT_AFTER.match(text, match.end())
+        )
         digits = match.group().removesuffix(percent or "")
         whole, mark, decimals = digits, "", ""
         if separator is not None:
