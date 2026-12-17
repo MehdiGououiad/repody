@@ -1,13 +1,11 @@
 name: CI
 
-# A pull request runs the jobs its changed files concern (the `changes` filter). A master commit,
-# a tag or a manual run runs every job. A master commit or pre-release tag (v2.0.0-rc.1) publishes
-# signed images for all 5 targets (core, idp, fraud, web, keycloak) and deploys them to staging.
-# A release tag (v2.0.0) is release.yml's: it promotes those verified digests to production.
+# A pull request runs the jobs its changed files concern (the `changes` filter). A master commit or
+# a manual run runs every job. A master commit then publishes signed images for all 5 targets
+# (core, idp, fraud, web, keycloak) and deploys them (deploy.yml).
 on:
   push:
     branches: [master]
-    tags: ["v*-*"]
   pull_request:
   workflow_dispatch:
 
@@ -71,10 +69,8 @@ jobs:
               - '**/*.{js,mjs,cjs,ts,tsx,json,jsonc,css}'
               - '.github/workflows/ci.yml'
               - '.github/workflows/deploy.yml'
-              - '.github/workflows/release.yml'
             deploy:
               - '.github/workflows/deploy.yml'
-              - '.github/workflows/release.yml'
               - 'deploy/**'
               - 'docker-bake.hcl'
               - 'Dockerfile*'
@@ -293,7 +289,7 @@ jobs:
         run: node deploy/scripts/deploy-check.mjs
 
   # Build all 5 platform images and verify every container turns healthy in local Compose.
-  # On master pushes, `publish` + `deploy-staging` already builds, signs, boots, and smoke-tests
+  # On master pushes, `publish` + `deploy` already builds, signs, boots, and smoke-tests
   # all 5 images, so skip the redundant local-compose rebuild on push.
   platform:
     runs-on: ubuntu-latest
@@ -365,7 +361,7 @@ jobs:
         if: failure()
         run: bun run platform logs -- --no-follow
 
-  # ── Gate, publish & staging deploy ─────────────────────────────────────────────────────────
+  # ── Gate, publish & deploy ─────────────────────────────────────────────────────────────────
 
   ci:
     runs-on: ubuntu-latest
@@ -386,8 +382,7 @@ jobs:
   publish:
     needs: ci
     if: |
-      always() && github.event_name == 'push' &&
-      (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) &&
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/master' &&
       needs.ci.result == 'success'
     permissions:
       contents: read
@@ -395,7 +390,7 @@ jobs:
       id-token: write
     uses: ./.github/workflows/images-ghcr.yml
 
-  deploy-staging:
+  deploy:
     needs: publish
     if: always() && needs.publish.result == 'success'
     permissions:
@@ -405,5 +400,4 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       version: ${{ needs.publish.outputs.tag }}
-      target: staging
     secrets: inherit

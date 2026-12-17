@@ -235,14 +235,12 @@ docker buildx bake -f docker-bake.hcl idp-only --load    # core, idp, web, keycl
 
 Tags must be immutable (`docker-bake.hcl` rejects empty and `latest`). In CI, each master
 commit's images are built by [`images-ghcr.yml`](../.github/workflows/images-ghcr.yml) with
-BuildKit SBOM and provenance attestations, and their digests are signed with cosign (keyless). A
-release tag `v1.2.3` promotes that build, by digest, as `1.2.3`
-([`release.yml`](../.github/workflows/release.yml)), and uploads `helm-images.yaml` with the
-digests to pin in values. Before a client handoff, verify with `cosign` that master's build
+BuildKit SBOM and provenance attestations, and their digests are signed with cosign (keyless). The
+run uploads `helm-images.yaml` with the digests to pin in values. Before a client handoff, verify with `cosign` that master's build
 signed them:
 
 ```bash
-cosign verify ghcr.io/yourorg/repody-core:2.0.0 --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity 'https://github.com/yourorg/repody/.github/workflows/images-ghcr.yml@refs/heads/master'
+cosign verify ghcr.io/yourorg/repody-core:<commit> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity 'https://github.com/yourorg/repody/.github/workflows/images-ghcr.yml@refs/heads/master'
 ```
 
 Registry notes (GHCR, Harbor, other OCI registries): [deploy/registry/README.md](../deploy/registry/README.md).

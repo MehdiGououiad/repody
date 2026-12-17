@@ -5,6 +5,9 @@ date: 2026-12-09
 
 # 011 The hosted demo runs on one VPS with Compose; clients install with Helm
 
+> [ADR 019](./019-one-hosted-environment.md) replaces the staging stack, the release tags and the
+> approval described here. The rest stands.
+
 ## Context and problem statement
 
 Clients run Repody on their own Kubernetes or OpenShift. Repody's own production (app.repody.com)

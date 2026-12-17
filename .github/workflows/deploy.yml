@@ -1,41 +1,27 @@
 name: Deploy
 
-# Deploys the 5 signed Repody images (core, idp, fraud, web, keycloak) to one VPS stack
-# (production or staging) over Tailscale SSH. Rollback-safe: candidate compose.yaml.next and
+# Deploys one build's 5 signed images (core, idp, fraud, web, keycloak) to the server over
+# Tailscale SSH. CI calls it for every master commit whose tests passed; by hand, from master, it
+# deploys any earlier commit (a rollback). Rollback-safe: candidate compose.yaml.next and
 # release.env.next are pulled and migrated BEFORE atomically promoting them over the live stack.
 on:
   workflow_call:
     inputs:
-      staged_images_sha256:
-        description: SHA-256 of the smoke-tested image list for automatic promotion
-        type: string
-        required: false
       version:
-        description: Release to deploy (2.0.0 from tag v2.0.0, or a master build's 12-char commit)
+        description: The build to deploy (a master commit's first 12 characters)
         required: true
         type: string
-      target:
-        description: The stack (and GitHub environment) to deploy to
-        required: false
-        type: string
-        default: production
   workflow_dispatch:
     inputs:
       version:
-        description: Release to deploy (2.0.0 from tag v2.0.0, or a master build's 12-char commit)
+        description: The build to deploy (a master commit's first 12 characters)
         required: true
         type: string
-      target:
-        description: The stack to deploy to
-        required: true
-        type: choice
-        options: [production, staging]
-        default: production
 
 permissions: {}
 
 concurrency:
-  group: deploy-${{ inputs.target || 'production' }}
+  group: deploy-production
   cancel-in-progress: false
 
 jobs:
@@ -45,39 +31,27 @@ jobs:
     defaults:
       run:
         shell: bash
-    environment: ${{ inputs.target || 'production' }}
+    environment: production
     permissions:
       contents: read
       packages: read
       id-token: write
     env:
       VERSION: ${{ inputs.version }}
-      TARGET: ${{ inputs.target || 'production' }}
       HOST: ${{ vars.DEPLOY_HOST }}
       APP_HOST: ${{ vars.APP_HOST }}
       DIR: ${{ vars.STACK_DIR || '/opt/repody' }}
       PROJECT: ${{ vars.COMPOSE_PROJECT || 'repody' }}
-      SITE_ORIGIN: ${{ (inputs.target || 'production') == 'production' && (vars.SITE_ORIGIN || 'https://repody.com') || '' }}
-      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      SITE_ORIGIN: ${{ vars.SITE_ORIGIN || 'https://repody.com' }}
     steps:
       - name: Check the inputs
         id: inputs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ -n "${HOST}" && -n "${APP_HOST}" ]] || { echo "::error::set DEPLOY_HOST and APP_HOST on the ${TARGET} environment"; exit 1; }
-          if [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "ref=refs/tags/v${VERSION}" >> "${GITHUB_OUTPUT}"
-          elif [[ "${TARGET}" != production && "${VERSION}" =~ ^[0-9a-f]{12}$ ]]; then
-            echo "ref=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${VERSION}" --jq .sha)" >> "${GITHUB_OUTPUT}"
-          else
-            echo "::error::version must look like 2.0.0 (production) or a 12-character commit (staging)"; exit 1
-          fi
-          [[ "${TARGET}" == production || "${PROJECT}" != repody ]] || { echo "::error::set COMPOSE_PROJECT on the ${TARGET} environment"; exit 1; }
-          if [[ "${TARGET}" == production && "${GITHUB_REF}" != "refs/tags/v${VERSION}" ]]; then
-            echo "::error::deploy ${VERSION} to production from its tag v${VERSION}"; exit 1
-          fi
+          [[ -n "${HOST}" && -n "${APP_HOST}" ]] || { echo "::error::set DEPLOY_HOST and APP_HOST on the production environment"; exit 1; }
+          [[ "${VERSION}" =~ ^[0-9a-f]{12}$ ]] || { echo "::error::version must be a master commit's first 12 characters"; exit 1; }
+          echo "ref=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${VERSION}" --jq .sha)" >> "${GITHUB_OUTPUT}"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,33 +70,20 @@ jobs:
 
       - name: Verify signatures and pin digests
         id: images
-        env:
-          EXPECTED_IMAGES: ${{ inputs.staged_images_sha256 }}
         run: |
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
-          workflow="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/images-ghcr.yml"
-          if [[ "${TARGET}" == production ]]; then
-            signer="^${workflow//./\\.}@refs/(heads/master|tags/v${VERSION//./\\.})$"
-          else
-            signer="^${workflow//./\\.}@refs/(heads/master|tags/v[0-9][^@]*)$"
-          fi
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/images-ghcr.yml@refs/heads/master"
           : > release.env
-          : > staged-images.txt
           printf 'REPODY_VERSION=%s\n' "${VERSION}" >> release.env
           for target in core idp fraud web keycloak; do
             image="${registry}/repody-${target}"
-            verified="$(cosign verify "${image}:${VERSION}" --certificate-identity-regexp "${signer}" \
+            verified="$(cosign verify "${image}:${VERSION}" --certificate-identity "${identity}" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com --output json)"
             digest="$(jq -r '.[0].critical.image["docker-manifest-digest"]' <<<"${verified}")"
             [[ "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::no digest for ${image}:${VERSION}"; exit 1; }
-            printf '%s@%s\n' "${image}" "${digest}" >> staged-images.txt
             printf 'REPODY_%s_IMAGE=%s:%s@%s\n' "${target^^}" "${image}" "${VERSION}" "${digest}" >> release.env
             echo "signed: ${image}:${VERSION}@${digest}"
           done
-          if [[ "$TARGET" == production && "$GITHUB_EVENT_NAME" == push ]]; then
-            [[ "$EXPECTED_IMAGES" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Missing staging receipt"; exit 1; }
-            printf '%s  staged-images.txt\n' "$EXPECTED_IMAGES" | sha256sum --check
-          fi
 
       - name: Check Compose manifest for stack isolation
         run: |
@@ -148,15 +109,14 @@ jobs:
           # An SSH or read error must never look like a first-time stack.
           tester=$(remote "awk '/^TESTER_CLIENT_SECRET=./ { ready=1 } END { print ready ? \"ready\" : \"missing\" }' ${DIR}/.env")
           if [[ "$tester" == missing && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            echo "::notice::Manual bootstrap without a tester. No staging receipt will be issued."
+            echo "::notice::Manual bootstrap without a tester: the smoke test is skipped."
           elif [[ "$tester" != ready ]]; then
-            echo "::error::Configure the smoke tester before deploying ${TARGET}."
+            echo "::error::Configure the smoke tester before deploying."
             exit 1
           fi
           echo "tester=$tester" >> "$GITHUB_OUTPUT"
           named="$(remote "grep '^COMPOSE_PROJECT_NAME=' ${DIR}/.env | cut -d= -f2-")"
           [ "${named:-repody}" = "${PROJECT}" ] || { echo "::error::${DIR}/.env is project '${named:-repody}', not ${PROJECT}"; exit 1; }
-          echo "${TARGET}: ${DIR}, project ${PROJECT}"
 
       - name: Back up Postgres before deploy
         run: |
@@ -190,14 +150,13 @@ jobs:
             remote "docker logs --tail 40 ${PROJECT}-postgres-1 2>&1" || true
             # Put the running release's Postgres back (a new major refuses the old major's data).
             remote "cd ${DIR} && rm -f compose.yaml.next release.env.next && { [ ! -f compose.yaml ] || ${live_compose} up -d --wait --wait-timeout 300 postgres; }" || true
-            echo "::error::Postgres did not turn healthy: ${TARGET} still runs its previous release (deploy/vps/OPERATIONS.md#postgres)"
+            echo "::error::Postgres did not turn healthy: the server still runs its previous release (deploy/vps/OPERATIONS.md#postgres)"
             exit 1
           fi
           mig_name="${PROJECT}-core-migrate-predeploy"
           if ! remote "cd ${DIR} && { docker rm -f ${mig_name} > /dev/null 2>&1 || true; } && ${next_compose} run -T --no-deps --name ${mig_name} core-migrate > /dev/null 2>&1"; then
-            if [[ "$TARGET" == staging ]]; then remote "docker logs --tail 80 ${mig_name} 2>&1" || true; fi
             remote "rm -f ${DIR}/compose.yaml.next ${DIR}/release.env.next" || true
-            echo "::error::core-migrate failed: no service was recreated, ${TARGET} still runs its previous release"
+            echo "::error::core-migrate failed: no service was recreated, the server still runs its previous release (read docker logs ${mig_name} there)"
             exit 1
           fi
           echo "core-migrate: done"
@@ -215,7 +174,7 @@ jobs:
             # Migrations are expand/contract (ADR 011): the previous release runs on the new schema.
             if remote "test -f ${DIR}/compose.yaml.prev && test -f ${DIR}/release.env.prev"; then
               if remote "cd ${DIR} && mv -f compose.yaml.prev compose.yaml && mv -f release.env.prev release.env && ${live_compose} up -d --wait --wait-timeout 600 --remove-orphans"; then
-                echo "::error::a service did not turn healthy: ${TARGET} is back on its previous release"
+                echo "::error::a service did not turn healthy: the server is back on its previous release"
               else
                 echo "::error::a service did not turn healthy, and the previous release did not start either"
               fi
@@ -233,11 +192,6 @@ jobs:
           remote() { tailscale ssh "deploy@${HOST}" "$@"; }
           compose="docker compose -p ${PROJECT} --env-file .env --env-file release.env -f compose.yaml"
           fail() { local message="$1"; echo "::error::${message}"; exit 1; }
-          access=()
-          if [ -n "${CF_ACCESS_CLIENT_ID}" ]; then
-            access=(-H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}" -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}")
-          fi
-          get() { curl "${access[@]}" "$@"; }
 
           running="$(remote "head -n 1 ${DIR}/release.env")"
           [ "${running}" = "REPODY_VERSION=${VERSION}" ] || fail "the server runs '${running}', not ${VERSION}"
@@ -263,37 +217,29 @@ jobs:
 
           app="https://${APP_HOST}"
           for _ in $(seq 1 12); do
-            get -fsS --max-time 10 -o /dev/null "${app}/api/v1/healthz" && break
+            curl -fsS --max-time 10 -o /dev/null "${app}/api/v1/healthz" && break
             sleep 10
           done
-          get -fsS --max-time 10 -o /dev/null "${app}/api/v1/healthz" || fail "${app}/api/v1/healthz does not answer"
+          curl -fsS --max-time 10 -o /dev/null "${app}/api/v1/healthz" || fail "${app}/api/v1/healthz does not answer"
 
-          signin="$(get -fsS --max-time 15 -X POST "${app}/api/auth/sign-in/social" \
+          signin="$(curl -fsS --max-time 15 -X POST "${app}/api/auth/sign-in/social" \
             -H 'content-type: application/json' -H "origin: ${app}" \
             -d '{"provider":"keycloak","callbackURL":"/hub","disableRedirect":true}')"
           [[ "${signin}" == *'/protocol/openid-connect/auth'* ]] || fail "sign-in returns no Keycloak URL: ${signin:0:200}"
 
-          headers="$(get -fsS --max-time 10 -D - -o /dev/null "${app}/login" | tr -d '\r')"
+          headers="$(curl -fsS --max-time 10 -D - -o /dev/null "${app}/login" | tr -d '\r')"
           grep -qi '^strict-transport-security:' <<<"${headers}" || fail "no HSTS header"
           grep -qi '^x-powered-by:' <<<"${headers}" && fail "X-Powered-By is sent"
 
           cors() {
             local origin="$1"
-            get -sS --max-time 10 -X OPTIONS -D - -o /dev/null "${app}/api/v1/access-requests" \
+            curl -sS --max-time 10 -X OPTIONS -D - -o /dev/null "${app}/api/v1/access-requests" \
               -H "Origin: ${origin}" -H 'Access-Control-Request-Method: POST' \
               -H 'Access-Control-Request-Headers: content-type' | tr -d '\r' | grep -i '^access-control-allow-origin:' || true
           }
-          if [ -n "${SITE_ORIGIN}" ]; then
-            [[ "$(cors "${SITE_ORIGIN}")" == *"${SITE_ORIGIN}"* ]] || fail "the site (${SITE_ORIGIN}) may not post access requests"
-          else
-            [ -z "$(cors https://repody.com)" ] || fail "${TARGET} accepts the site's access requests"
-          fi
+          [[ "$(cors "${SITE_ORIGIN}")" == *"${SITE_ORIGIN}"* ]] || fail "the site (${SITE_ORIGIN}) may not post access requests"
           [ -z "$(cors https://example.invalid)" ] || fail "CORS allows another origin"
-          if [ -n "${CF_ACCESS_CLIENT_ID}" ]; then
-            code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "${app}/login")"
-            [ "${code}" != 200 ] || fail "${app} answers without Cloudflare Access"
-          fi
-          echo "release ${VERSION} on ${TARGET}: running, migrated, answering, signing in, headers and CORS in place"
+          echo "release ${VERSION}: running, migrated, answering, signing in, headers and CORS in place"
 
       - name: Smoke test
         id: smoke
@@ -307,15 +253,6 @@ jobs:
           remote "cd ${DIR} && export TESTER_CLIENT_SECRET=\$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-) \
             && docker compose -p ${PROJECT} --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET core-api python - < tools/smoke_test.py" \
             | awk '!/^{/ { print } /^smoke test passed in [0-9]+ s$/ { passed=1 } END { exit !passed }'
-
-      - name: Record smoke-tested staging images
-        if: inputs.target == 'staging' && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.smoke.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: staged-images-${{ github.run_attempt }}
-          path: staged-images.txt
-          if-no-files-found: error
-          retention-days: 90
 
       - name: Remove unused images
         run: |

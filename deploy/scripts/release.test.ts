@@ -20,8 +20,6 @@ function step(workflow: string, job: string, id: string) {
 const stack = step("deploy", "deploy", "stack");
 const smoke = step("deploy", "deploy", "smoke");
 const images = step("deploy", "deploy", "images");
-const staging = step("release", "promote", "staging");
-const promote = step("release", "promote", "promote");
 
 // Run the shipped Bash with fake external commands and no inherited credentials.
 function run(script: string) {
@@ -44,8 +42,7 @@ function run(script: string) {
         GITHUB_REPOSITORY_OWNER: "Example",
         GITHUB_REPOSITORY: "Example/test",
         PROJECT: "repody",
-        TARGET: "staging",
-        VERSION: "1.2.3",
+        VERSION: "0123456789ab",
       },
     });
     if (result.error) throw result.error;
@@ -133,52 +130,43 @@ test("smoke needs both the completion marker and a successful remote command", (
   expect(run(`tailscale() { ${success}; }\n${smoke}`).code).toBe(0);
 });
 
-const fixture = `
+const registry = `
 digest=sha256:$(printf '%064d' 1)
-cosign() { echo "$digest"; }
 jq() { cat; }
-docker() { if [[ "$3" == create ]]; then echo tagged; else echo "$digest"; fi; }
-gh() {
-  if [[ "$1" == api ]]; then echo '12 3'; return; fi
-  [[ "$*" == 'run download 12 --name staged-images-3 --dir ./staging' ]]
-  mkdir staging
-  cp staged-images.txt staging/
-}
-${images}
-${staging}
 `;
 
-test("a missing run or missing receipt stops promotion", () => {
-  expect(run(`gh() { return 0; }\n${staging}`).code).toBe(1);
+test("the deploy pins all five images to the digests master's build signed", () => {
+  const result = run(`${registry}
+cosign() {
+  [[ "$*" == *"--certificate-identity https://github.com/Example/test/.github/workflows/images-ghcr.yml@refs/heads/master "* ]] || return 1
+  echo "$digest"
+}
+${images}
+cat release.env`);
+  expect(result.code).toBe(0);
+  expect(result.output).toContain("REPODY_VERSION=0123456789ab");
   expect(
-    run(`gh() { if [[ "$1" == api ]]; then echo '12 3'; else return 2; fi; }\n${staging}`).code,
-  ).toBe(2);
+    result.output.match(
+      /^REPODY_[A-Z]+_IMAGE=ghcr\.io\/example\/repody-[a-z]+:0123456789ab@sha256:0{63}1$/gm,
+    ),
+  ).toHaveLength(5);
 });
 
 test.each([
-  ["missing image", "sed -i '5d' staging/staged-images.txt"],
-  ["wrong repository", "sed -i 's/repody-web/repody-core/' staging/staged-images.txt"],
-  ["invalid final signature", 'cosign() { [[ "$2" != *keycloak* ]]; }'],
-])("promotion stops before the first tag changes on %s", (_, fault) => {
-  const result = run(`${fixture}\n${fault}\n${promote}`);
-  expect(result.code).toBe(1);
-  expect(result.output).not.toContain("tagged");
+  ["an invalid signature", 'cosign() { [[ "$2" != *keycloak* ]] && echo "$digest"; }'],
+  ["a missing digest", "cosign() { echo null; }"],
+])("the deploy stops on %s", (_, fault) => {
+  expect(run(`${registry}\n${fault}\n${images}`).code).toBe(1);
 });
 
-test("promotion tags all five verified images", () => {
-  const success = run(`${fixture}\n${promote}`);
-  expect(success.code).toBe(0);
-  expect(success.output.match(/^tagged$/gm)).toHaveLength(5);
-});
-
-test("only manual rollback can resolve production images without a receipt", () => {
-  const rollback = `${fixture}\nTARGET=production`;
-  expect(run(`${rollback}\n${images}`).code).toBe(1);
-  expect(run(`${rollback}\nGITHUB_EVENT_NAME=workflow_dispatch\n${images}`).code).toBe(0);
-});
-
-test("production rejects a changed image even when its signature verifies", () => {
-  const production = `${fixture}\nTARGET=production\nEXPECTED_IMAGES=$(cut -d= -f2 outputs)`;
-  expect(run(`${production}\n${images}`).code).toBe(0);
-  expect(run(`${production}\ndigest=sha256:$(printf '%064d' 2)\n${images}`).code).toBe(1);
+test("only a master build's 12-character commit can be deployed", () => {
+  const inputs = step("deploy", "deploy", "inputs");
+  const check = (version: string) =>
+    run(
+      `HOST=host APP_HOST=app.example.test VERSION='${version}'\ngh() { echo full-sha; }\n${inputs}`,
+    ).code;
+  expect(check("0123456789ab")).toBe(0);
+  for (const version of ["1.2.3", "master", "0123456789ab; true", ""]) {
+    expect(check(version)).toBe(1);
+  }
 });

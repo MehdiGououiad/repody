@@ -88,7 +88,7 @@ Details: [DEVELOPMENT.md](./DEVELOPMENT.md#tests).
 | `bun run helm:lint` / `bun run helm:template` | The Helm chart alone                                                      |
 | `bun run security:scan`                       | Trivy on the repository (dependencies, secrets, misconfiguration)         |
 
-The hosted demo is released with a git tag, not a command:
+The hosted demo is deployed by each merge to `master`, not by a command:
 [deploy/vps/OPERATIONS.md](../deploy/vps/OPERATIONS.md#releasing).
 
 ## The marketing site

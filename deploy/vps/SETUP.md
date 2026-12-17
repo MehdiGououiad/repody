@@ -1,18 +1,17 @@
 # Set up Repody on a VPS
 
-Once per server, then once per stack (production, staging). What the stack is and how a
+Once per server, then once per stack. What the stack is and how a
 deploy works: [README.md](README.md). Running it day to day: [OPERATIONS.md](OPERATIONS.md).
 
 ## What you need
 
-- A VPS: Ubuntu 24.04 LTS, 4 vCPU, 12–16 GB RAM recommended for production + staging side by side
-  (container limits total ~10.4 GiB for one base stack, ~13.1 GiB with `logs` and `errors` profiles;
+- A VPS: Ubuntu 24.04 LTS, 4 vCPU, 12–16 GB RAM recommended
+  (container limits total ~10.4 GiB for the base stack, ~13.1 GiB with `logs` and `errors` profiles;
   typical idle usage is much lower), 80 GB disk.
 - A domain on Cloudflare (free plan), and free Cloudflare Zero Trust and Tailscale accounts.
 - Published images. Every master commit whose CI passes publishes `repody-core`, `repody-idp`,
   `repody-fraud`, `repody-web`, and `repody-keycloak`, signed, tagged with the commit (`ci.yml` and
-  `images-ghcr.yml`). A release tag `v<version>` (for example `v2.0.0`) on such a commit promotes
-  those same verified digests as `<version>` (`release.yml`).
+  `images-ghcr.yml`).
 - NuExtract3 on Modal, with its URL and a Proxy Token ([deploy/modal/README.md](../modal/README.md)).
 
 ## 1. Prepare the server (once)
@@ -153,13 +152,14 @@ the deploy with its name.
    - secrets `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE`, from the federated identity;
    - variables `DEPLOY_HOST` (the server's Tailscale name, for example `repody-vps`) and `APP_HOST`
      (`app.example.com`);
-   - **Deployment branches and tags:** selected ones, only the tag pattern `v*`. Nothing but a
-     release tag can then deploy to production, or get its Tailscale identity.
+   - **Deployment branches and tags:** selected ones, only the branch `master`. No other
+     branch can then deploy, or get its Tailscale identity.
 
 ## 5. Deploy
 
-Push a release tag ([Releasing](OPERATIONS.md#releasing)), or run **Actions → Deploy → Run workflow** from
-that tag (_Use workflow from → Tags_), with its version, for example `1.0.0`. The first
+Merge to `master` ([Releasing](OPERATIONS.md#releasing)), or run **Actions → Deploy → Run workflow** from
+`master` with a commit's first 12 characters. The first deploy is by hand: it runs without the
+smoke test's account (step 7). The first
 deploy creates the databases. Postgres turns healthy and the migrations run first, beside the
 release that is running: a failing migration stops the deploy before any service is recreated,
 so the stack keeps running its previous release. Then SeaweedFS and Hatchet Lite turn healthy,
@@ -168,12 +168,11 @@ cloudflared start. If a service does not turn healthy, the deploy restores the `
 starts the previous release again (migrations are expand/contract, so it runs on the new schema),
 and fails. The run also fails if `https://app.example.com` doesn't answer.
 
-**Rolling back** is the same thing: run Deploy from the previous version's tag. Migrations are
+**Rolling back** is the same thing: run Deploy with an earlier commit. Migrations are
 forward-only and expand/contract: a release only removes what the release before it had stopped
 using, so the previous release runs on the newer schema. Its `core-migrate` sees a revision it
 doesn't know, logs "The database is at …, newer than this release: a rollback", and leaves the
-schema as it is. Releases before this behaviour (2.1.0 and older) stop the deploy instead
-("Can't locate revision"): nothing is recreated, and the stack keeps running its release. Going
+schema as it is. Going
 back more than one release can cross a contract migration: check the release notes first.
 
 ## 6. First sign-in
@@ -191,54 +190,11 @@ first time it starts. Later deploys don't import it again: Keycloak skips a real
 exists ([import and export](https://www.keycloak.org/server/importExport)). After that, change them
 in the admin console.
 
-## 7. Staging (once)
+## 7. The smoke test's account (once)
 
-1. **Cloudflare.** Create a second tunnel, `repody-staging`, with the same routes as production
-   on the staging hostnames, and the self-hosted Access application _Repody staging_ covering
-   the three hostnames. Give it two policies: **Allow** your email, and **Service Auth** for a
-   service token (`repody-staging-deploy`, Access → Service credentials). The token's client ID
-   and secret go in the `staging` environment's secrets `CF_ACCESS_CLIENT_ID` and
-   `CF_ACCESS_CLIENT_SECRET`, so the deploy's checks pass Access.
-2. **Modal.** `modal environment create staging`, then
-   `modal run --env staging deploy/modal/nuextract.py::download` and
-   `modal deploy --env staging deploy/modal/nuextract.py`. Create a proxy token for it
-   (`modal workspace proxy-tokens create --name repody-staging`).
-3. **Server.** As `deploy`, create `/home/deploy/repody-staging/.env` (mode 600) from
-   [`env.example`](env.example), with new secrets and these values:
-
-   ```bash
-   COMPOSE_PROJECT_NAME=repody-staging
-   DEPLOYMENT_ENVIRONMENT=staging
-   HATCHET_DASHBOARD_PORT=8889
-   ACCESS_REQUESTS_ENABLED=false
-   ACCESS_REQUEST_ORIGIN=
-   APP_HOST=staging.repody.com
-   AUTH_HOST=staging-auth.repody.com
-   KEYCLOAK_ADMIN_HOST=staging-kc-admin.repody.com
-   REPODY_ADMIN_EMAIL=admin@staging.repody.com
-   MODAL_URL=https://<workspace>-staging--repody-nuextract-vllm-serve.us-east.modal.run
-   ```
-
-4. **Tailscale.** Add a second federated identity like production's (step 4 of the setup), with
-   the subject `repo:<owner>/<repo>:environment:staging`, and the tag `tag:ci`. Each environment
-   has its own identity, so you can revoke one without the other.
-5. **GitHub.** Create the environment **`staging`** with:
-   - the secrets `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE` from that identity, and
-     `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`;
-   - the variables `DEPLOY_HOST` (the same server), `APP_HOST=staging.repody.com`,
-     `STACK_DIR=/home/deploy/repody-staging` and `COMPOSE_PROJECT=repody-staging`;
-   - **Deployment branches and tags:** selected ones, the branch `master` and the tag pattern
-     `v*-*`. In the `production` environment, only the tag pattern `v*`. A branch then cannot
-     reach either stack, even by running the workflow by hand.
-6. **First deploy.** Run **Actions → Deploy** with the target `staging` and the latest version.
-   Then, in the staging directory, run `sh tools/setup-tester-client.sh`. From then on, each deploy
-   runs the smoke test there too.
-
-To open staging, go to `https://staging.repody.com` and pass Cloudflare Access with your email.
-Then sign in as `tester@staging.repody.com` (a client operator) or `admin@staging.repody.com` (the
-platform admin: its first password is `REPODY_ADMIN_INITIAL_PASSWORD`, and like production it must
-change it and set up an authenticator app). Staging's data is test data only: never put a
-client's documents there.
+After the first deploy, from the stack's directory, run `sh tools/setup-tester-client.sh`. It creates
+the service account the smoke test signs in with, in its own client company
+([OPERATIONS.md, Tools](OPERATIONS.md#tools)). Until it exists, a merge to `master` refuses to deploy.
 
 ## 8. Backups (once per stack)
 
@@ -280,8 +236,7 @@ client's documents there.
    ```
 
    The second line checks the repository every Sunday. Each run's output goes to
-   `backups/offsite.log` and to the journal as `repody-backup` (`repody-staging-backup` for
-   staging), where Alloy collects it: Grafana alerts when no backup has succeeded for 26 hours
+   `backups/offsite.log` and to the journal as `repody-backup` where Alloy collects it: Grafana alerts when no backup has succeeded for 26 hours
    ([OPERATIONS.md, Logs](OPERATIONS.md#logs)).
 
 Check the repository now and then (`bash tools/backup.sh check`), and run the restore test after

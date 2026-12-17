@@ -22,10 +22,9 @@ listens on the server's loopback only ([Hatchet](OPERATIONS.md#hatchet)).
 
 **Deploys** come from [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml):
 
-- **Staging:** CI builds each `master` commit whose tests pass and deploys it to
-  [staging](OPERATIONS.md#staging).
-- **Production:** a release tag promotes that same build ([Releasing](OPERATIONS.md#releasing)).
-- **By hand:** you can run it yourself with a version and a target.
+- **Each merge:** CI builds each `master` commit whose tests pass, signs its images and deploys them
+  ([Releasing](OPERATIONS.md#releasing)).
+- **By hand:** run it from `master` with any earlier commit, to roll back.
 
 It does the following:
 
@@ -39,13 +38,13 @@ It does the following:
 4. Pulls with that run's short-lived token, then logs the server out of the registry.
 5. Runs `docker compose up -d --wait`, then checks that the public app answers.
 6. Runs the [smoke test](OPERATIONS.md#tools). Automatic deployments require a configured
-   tester. A successful master staging run records the five image digests for promotion.
+   tester.
 
 Secrets never leave the server.
 
 ## Where to go
 
-| Need                                                     | Read                           |
-| -------------------------------------------------------- | ------------------------------ |
-| Set up a server and a stack (once)                       | [SETUP.md](SETUP.md)           |
-| Release, staging, backups, logs, errors, troubleshooting | [OPERATIONS.md](OPERATIONS.md) |
+| Need                                            | Read                           |
+| ----------------------------------------------- | ------------------------------ |
+| Set up a server and a stack (once)              | [SETUP.md](SETUP.md)           |
+| Release, backups, logs, errors, troubleshooting | [OPERATIONS.md](OPERATIONS.md) |

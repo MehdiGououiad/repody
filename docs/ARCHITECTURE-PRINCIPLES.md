@@ -10,11 +10,12 @@ How to read this page:
 - **Rule**: what holds, in one or two sentences. Settings and numbers live in the code and the
   manifests, which are linked; this page does not copy them.
 - **Check**: what tells us the rule holds. _CI_ runs on every pull request, _deploy_ on every
-  staging and production deploy (the smoke test), _review_ means a person or an agent reads it.
+  deploy to production (the smoke test), _review_ means a person or an agent reads it.
 - **Today**: **met**, **partly** (what is missing is named), or **not met**. A principle that is
   not met yet is **proposed**: it is the direction, not yet a reason to block a merge.
 
-Status last checked against the running staging stack on 2026-12-09.
+Status last checked on 2026-12-09, against the staging stack that
+[ADR 019](./adr/019-one-hosted-environment.md) has since removed.
 
 ## Shape of the platform
 
@@ -87,7 +88,7 @@ carry an `X-Request-ID`. Traces go to a collector.
 **A8 Fail closed: tenancy, limits and memory.** A user without a client group sees nothing. Memory
 limits follow the documented formula next to each worker in the compose file; pool sizes fit
 Postgres's connection cap. Rate limits are checked before any paid call (Turnstile, Modal). No
-secret in `argv` or logs. Production deploys need an approval.
+secret in `argv` or logs.
 
 - Check: CI (tenancy and limit tests), review of the formulas in `deploy/vps/compose.yaml`.
 - Today: **met**.

@@ -52,16 +52,16 @@ admin). Stop with `bun run platform stop`.
 
 ## Documentation
 
-| Need                                       | Read                                                            |
-| ------------------------------------------ | --------------------------------------------------------------- |
-| Every guide, by goal                       | [docs/README.md](./docs/README.md)                              |
-| Architecture, services, packages & layers  | [CONTEXT.md](./CONTEXT.md)                                      |
-| Engineering principles (A1–A17)            | [ARCHITECTURE-PRINCIPLES.md](./docs/ARCHITECTURE-PRINCIPLES.md) |
-| Every command                              | [docs/COMMANDS.md](./docs/COMMANDS.md)                          |
-| The hosted VPS stack (staging & releasing) | [deploy/vps/README.md](./deploy/vps/README.md)                  |
-| Kubernetes / Helm deployment               | [docs/CLUSTER.md](./docs/CLUSTER.md)                            |
-| Environment variables                      | [deploy/ENV.md](./deploy/ENV.md)                                |
-| Security & reporting                       | [SECURITY.md](./SECURITY.md)                                    |
+| Need                                      | Read                                                            |
+| ----------------------------------------- | --------------------------------------------------------------- |
+| Every guide, by goal                      | [docs/README.md](./docs/README.md)                              |
+| Architecture, services, packages & layers | [CONTEXT.md](./CONTEXT.md)                                      |
+| Engineering principles (A1–A17)           | [ARCHITECTURE-PRINCIPLES.md](./docs/ARCHITECTURE-PRINCIPLES.md) |
+| Every command                             | [docs/COMMANDS.md](./docs/COMMANDS.md)                          |
+| The hosted VPS stack (and releasing)      | [deploy/vps/README.md](./deploy/vps/README.md)                  |
+| Kubernetes / Helm deployment              | [docs/CLUSTER.md](./docs/CLUSTER.md)                            |
+| Environment variables                     | [deploy/ENV.md](./deploy/ENV.md)                                |
+| Security & reporting                      | [SECURITY.md](./SECURITY.md)                                    |
 
 ## Stack
 

@@ -20,11 +20,11 @@ Guides: [docs/LOCAL.md](./docs/LOCAL.md) · [docs/CLUSTER.md](./docs/CLUSTER.md)
 
 Do **not** write logs to workspace files.
 
-Production and staging run on one VPS with Docker Compose ([deploy/vps/README.md](./deploy/vps/README.md)): production in `/opt/repody`, staging in `/home/deploy/repody-staging`. Read their logs over Tailscale, never their `.env` (do not run `docker compose config` there, it prints it):
+Production, the only hosted environment, runs on one VPS with Docker Compose ([deploy/vps/README.md](./deploy/vps/README.md)) in `/opt/repody`. Read its logs over Tailscale, never its `.env` (do not run `docker compose config` there, it prints it):
 
 ```powershell
 tailscale ssh deploy@repody-vps "docker logs --since 30m repody-core-api-1"
-tailscale ssh deploy@repody-vps "docker logs --since 30m repody-staging-core-worker-1"
+tailscale ssh deploy@repody-vps "docker logs --since 30m repody-core-worker-1"
 ```
 
 Grafana (Loki) and Bugsink on the server hold older logs and the errors ([deploy/vps/OPERATIONS.md](./deploy/vps/OPERATIONS.md#logs)).
@@ -58,14 +58,11 @@ blocks the task, stop and ask the owner.
   (`export X=$(grep '^X=' .env | cut -d= -f2-)`) and never echo it.
 - Never put a token or password in the repository, a commit, a PR, a doc or a log line.
 
-**Production and staging**
+**Production (the only environment)**
 
-- Server access: `tailscale ssh deploy@repody-vps`. Production is in `/opt/repody`, staging in
-  `/home/deploy/repody-staging`.
-- Production: never sign in with a password. Read it only through logs (`docker logs`), the health
+- Server access: `tailscale ssh deploy@repody-vps`. The stack is in `/opt/repody`.
+- Never sign in with a password. Read it only through logs (`docker logs`), the health
   check (`https://app.repody.com/api/v1/healthz`) and the release checks (the smoke test).
-- Staging (staging.repody.com) may be used with the UI tester account `tester@staging.repody.com`.
-  Its password is `UI_TESTER_PASSWORD` in staging's `.env`: never print it.
 - Ask the owner before any destructive production action (deleting data, restarting databases,
   restoring backups, changing `.env`).
 
@@ -73,10 +70,10 @@ blocks the task, stop and ask the owner.
 
 - Small PRs, one theme each. Merge only when CI is green (lint, typecheck, tests, OpenAPI drift,
   Trivy, SonarCloud). Commit only your own files.
-- A merge to `master` deploys staging and runs a real smoke test (deploy.yml). A release is a tag
-  `vX.Y.Z` on a master commit staging already ran: `release.yml` promotes the same signed images to
-  production. Ask the owner before tagging. After a release, confirm the health check, the deploy's
-  smoke test, and no errors in the API, worker and web logs. Details:
+- A merge to `master` deploys to production (app.repody.com) and runs a real smoke test
+  (deploy.yml), with no approval step: the pull request's checks are the gate. After it, confirm the
+  health check, the deploy's smoke test, and no errors in the API, worker and web logs. To roll back,
+  run Actions → Deploy with an earlier commit. Details:
   [deploy/vps/OPERATIONS.md](./deploy/vps/OPERATIONS.md#releasing).
 - Do not poll CI in loops: one `gh run watch` or `gh pr checks --watch`, in the background.
 - The repository must stay public: on GitHub's Free plan, a private repository gets 2,000 Actions
