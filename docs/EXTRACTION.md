@@ -198,12 +198,14 @@ receipts, payslips and bank statements, digital, scanned and photographed), each
 template and once with a wrong one, it flagged the 27 wrong readings and none of the right ones.
 
 **Several invoices in one file.** When a template expects an invoice, a credit note or a receipt and the
-file has several pages, the request that reads the tables also asks which invoice each page belongs to; a
-long file is asked in page ranges, and the numbers are put together. With more than one number, the report
-says so (`meta.invoiceCount`), the run needs review, and no rule can reject the case on its values. The
-count leaves out pages whose number was not read, so people are told "several", not how many. Measured on
-staging on 16 December 2026: a file of 20 invoices was noticed (14 numbers read), and 10 invoices of 2 to
-8 pages were not. The question is about pages, so two invoices on the same page are read as one.
+file has several pages, each page also gets its own short request: which invoice it belongs to, and whether
+it is a first page, a next page or no invoice. With more than one invoice, the report says so
+(`meta.invoiceCount`), the run needs review, and no rule can reject the case on its values. The count is
+an estimate, so people are told "several", not how many: two invoices on the same page are read as one.
+Measured on staging on 17 December 2026, on 20 files of 2 to 20 pages with several invoices (digital,
+scanned, faxed, photographed; some joined for the test) and 24 invoices of 2 to 8 pages: it noticed the 20,
+and none of the 24. One question about all the pages, asked with the document's fields, had noticed 1 of
+the 20.
 
 **Measured** (14 December 2026, saved model answers replayed through this code). On 100 French invoice
 images it caught 19 of 19 wrong amounts (the second read by the same model: 10) and flagged 0.3 % of

@@ -1,7 +1,8 @@
 """What a document is, and which requests read it: decided once, before any model call.
 
 One answer can only hold so many rows. Past ``IDP_PAGES_PER_CALL`` pages, or when an answer is cut
-off, each table is read in page ranges, and the other fields in one request over every page.
+off, each table is read in page ranges, and the other fields in one request over every page. A bill
+of several pages also gets one short request per page, to notice several invoices in one file.
 
 A plan holds no text of the document: the worker passes it between Hatchet tasks.
 """
@@ -14,8 +15,10 @@ from pydantic import ConfigDict, Field
 
 from repody_common.document_templates import DocumentDef, SchemaField
 from repody_common.models import ApiModel
+from repody_idp.extraction.nuextract import BILLS
 
-CallFields = Literal["all", "tables", "others"]
+# "page": no field of the document, but which invoice one page belongs to.
+CallFields = Literal["all", "tables", "others", "page"]
 
 
 class Call(ApiModel):
@@ -68,17 +71,20 @@ def asked(doc: DocumentDef, call: Call) -> list[SchemaField]:
 
 
 def first_calls(doc: DocumentDef, pages: int, pages_per_call: int) -> list[Call]:
-    """One request, or page ranges for the tables of a long document."""
+    """One request, or page ranges for the tables of a long document; then the pages of a bill."""
+    each: list[Call] = []
+    if pages > 1 and doc.schema_fields and doc.expected_kind in BILLS:
+        each = [Call(fields="page", start=at, stop=at + 1) for at in range(pages)]
     if not tables(doc) or pages <= pages_per_call:
-        return [Call(fields="all", start=0, stop=pages)]
+        return [Call(fields="all", start=0, stop=pages), *each]
     starts = range(0, pages, pages_per_call)
     parts = [Call(fields="tables", start=at, stop=min(at + pages_per_call, pages)) for at in starts]
-    return [*parts, *_others(doc, pages)]
+    return [*parts, *_others(doc, pages), *each]
 
 
 def halves(doc: DocumentDef, call: Call) -> list[Call]:
     """The calls that read again what ``call`` was cut off on; none when it cannot be split."""
-    if call.fields == "others" or not tables(doc) or len(call.pages) == 1:
+    if call.fields in ("others", "page") or not tables(doc) or len(call.pages) == 1:
         return []
     middle = call.start + len(call.pages) // 2
     parts = [

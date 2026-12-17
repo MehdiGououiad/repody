@@ -48,7 +48,8 @@ class Answer(ApiModel):
     data: dict[str, Any] = Field(default_factory=dict)
     markdown: str | None = None
     other_kind: DocumentKind | None = None  # what the file is, when its template expects another
-    invoice_numbers: list[str] = Field(default_factory=list)  # the invoices its pages belong to
+    page: tuple[str, bool] | None = None  # of one page: its invoice, and whether it starts there
+    invoice_count: int = 1  # the invoices its pages belong to
     error: str | None = None  # why the answer is unusable or incomplete
 
     @property
@@ -80,22 +81,19 @@ def request_for(
     return nuextract.markdown_request(model, max_tokens=max_tokens)
 
 
-def asking(doc: DocumentDef, pages: int, fields: CallFields = "all") -> DocumentDef:
-    """``doc`` with the questions about the file itself, which has ``pages`` pages.
-
-    The pages are asked about where the tables are read: in ranges, when the file is long.
-    """
-    if fields != "tables":
-        doc = nuextract.asking_kind(doc)
-    return doc if fields == "others" else nuextract.asking_pages(doc, pages)
+def asking(doc: DocumentDef, fields: CallFields = "all") -> DocumentDef:
+    """``doc`` with the question about the file itself, asked once."""
+    return doc if fields == "tables" else nuextract.asking_kind(doc)
 
 
 async def read(
     doc: DocumentDef, data: bytes, plan: Plan, call: Call, *, locale: str | None = None
 ) -> Answer:
     """One request's answer."""
+    if call.fields == "page":
+        return await _read_page(nuextract.asking_page(doc), data, plan, call)
     part = doc.model_copy(update={"schema_fields": asked(doc, call)})
-    wanted = asking(part, plan.pages_sent, call.fields)
+    wanted = asking(part, call.fields)
     request = request_for(wanted, get_settings(), locale=locale)
     reply = await _ask(data, plan, request, call.pages, with_text=bool(doc.schema_fields))
     if not doc.schema_fields:
@@ -103,23 +101,29 @@ async def read(
             raise PermanentExtractionError("The model returned no Markdown for the document.")
         return Answer(markdown=reply.text, error=TRUNCATED if reply.truncated else None)
     found, error = parse_answer(reply.text)
-    own = nuextract.template(part.schema_fields)
-    about = {
-        key: found.pop(key, None) for key in nuextract.template(wanted.schema_fields).keys() - own
-    }
+    kind = None if wanted is part else found.pop(nuextract.KIND, None)
     return Answer(
         data=found,
-        other_kind=nuextract.other_kind(doc, about.get(nuextract.KIND)),
-        invoice_numbers=nuextract.invoice_numbers(about.get(nuextract.PAGES)),
+        other_kind=nuextract.other_kind(doc, kind),
         error=TRUNCATED if reply.truncated else error,
     )
 
 
+async def _read_page(question: DocumentDef, data: bytes, plan: Plan, call: Call) -> Answer:
+    request = request_for(question, get_settings())
+    reply = await _ask(data, plan, request, call.pages, with_text=True)
+    found, error = parse_answer(reply.text)
+    return Answer(page=nuextract.page_invoice(found), error=TRUNCATED if reply.truncated else error)
+
+
 def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
     """Every row of every part, in page order. Equal rows stay: a document can print two."""
-    if len(answers) == 1:
-        return answers[0][1]
     ordered = [answer for _, answer in sorted(answers, key=lambda one: one[0].start)]
+    count = nuextract.count_invoices(one.page for one in ordered if one.page)
+    error = next((one.error for one in ordered if one.error), None)
+    whole = [answer for call, answer in answers if call.fields == "all"]
+    if whole:
+        return whole[0].model_copy(update={"invoice_count": count, "error": error})
     data: dict[str, Any] = {}
     for call, answer in answers:
         if call.fields == "others":
@@ -130,8 +134,8 @@ def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
     return Answer(
         data=data,
         other_kind=next((one.other_kind for one in ordered if one.other_kind), None),
-        invoice_numbers=sorted({number for one in ordered for number in one.invoice_numbers}),
-        error=next((one.error for one in ordered if one.error), None),
+        invoice_count=count,
+        error=error,
     )
 
 
