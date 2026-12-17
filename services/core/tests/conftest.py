@@ -19,7 +19,7 @@ _ADMIN_URL = make_url(
     or "postgresql+asyncpg://audit:audit-local-dev@127.0.0.1:5432/postgres"  # the dev stack
 ).set(database="postgres")
 _TEST_DB = f"repody_core_test_{uuid4().hex}"
-_APP_ROLE = f"{_TEST_DB}_app"  # its own, so that sessions can run side by side
+_APP_ROLE = "repody_core_app_test"
 _APP_PASSWORD = uuid4().hex
 _OWNER_URL = _ADMIN_URL.set(database=_TEST_DB).render_as_string(hide_password=False)
 os.environ["REPODY_CORE_DATABASE_URL"] = (
@@ -57,7 +57,7 @@ _CORE = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(scope="session")
 async def database() -> AsyncIterator[None]:
-    """Create and migrate this session's database and role; drop only those afterwards.
+    """Create and migrate this session's database; drop only that database afterwards.
 
     The grants mirror ``deploy/postgres/init-module-dbs.sh`` for ``repody_core_app``.
     """
@@ -66,9 +66,11 @@ async def database() -> AsyncIterator[None]:
     try:
         await admin.execute(f'CREATE DATABASE "{_TEST_DB}"')
         await admin.execute(
-            f"CREATE ROLE {_APP_ROLE} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS "
-            f"PASSWORD '{_APP_PASSWORD}'"
+            f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{_APP_ROLE}') THEN "
+            f"CREATE ROLE {_APP_ROLE} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; "
+            "END IF; END $$"
         )
+        await admin.execute(f"ALTER ROLE {_APP_ROLE} PASSWORD '{_APP_PASSWORD}'")
     finally:
         await admin.close()
     try:
@@ -92,7 +94,6 @@ async def database() -> AsyncIterator[None]:
         admin = await asyncpg.connect(admin_dsn)
         try:
             await admin.execute(f'DROP DATABASE IF EXISTS "{_TEST_DB}" WITH (FORCE)')
-            await admin.execute(f"DROP ROLE IF EXISTS {_APP_ROLE}")
         finally:
             await admin.close()
 

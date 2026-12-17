@@ -34,13 +34,10 @@ from repody_common.contracts import (
 )
 from repody_common.document_templates import DocumentDef, SchemaField
 
-pytestmark = [
-    pytest.mark.skipif(
-        sys.platform != "linux" or os.environ.get("REPODY_TEST_HATCHET_EMBEDDED") != "1",
-        reason="Runs on Linux with REPODY_TEST_HATCHET_EMBEDDED=1.",
-    ),
-    pytest.mark.xdist_group("hatchet"),  # one engine for the module
-]
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux" or os.environ.get("REPODY_TEST_HATCHET_EMBEDDED") != "1",
+    reason="Runs on Linux with REPODY_TEST_HATCHET_EMBEDDED=1.",
+)
 
 STATEMENT = DocumentDef(
     id="statement",
