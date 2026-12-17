@@ -139,7 +139,12 @@ class CasesRepo:
         if account is not None:
             stmt = stmt.where(Case.account_id == account)
         case = await self._session.scalar(stmt)
-        return CaseResponse.model_validate(case) if case else None
+        if case is None:
+            return None
+        response = CaseResponse.model_validate(case)
+        if case.status in ("waiting_maker", "waiting_checker", "returned_to_maker"):
+            response.waiting_for = (await self._waiting_for([case_id])).get(case_id, [])
+        return response
 
     async def similar_cases(
         self, case_id: str, *, account: str | None, limit: int

@@ -7,15 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Meter } from "@/components/ui/meter";
 import { StatusGlyph } from "@/components/ui/status-glyph";
+import { findingText, sortFindingsBySeverity } from "@/lib/fraud/finding-text";
 import { cn } from "@/lib/utils";
 import { useShowModuleSwitcher } from "@/modules/core/entitlement-context";
-import { findingText } from "./finding-text";
-import {
-  severityBadgeClass,
-  severityToGlyph,
-  severityToMeterTone,
-  sortFindingsBySeverity,
-} from "./helpers";
+import { severityBadgeClass, severityToGlyph, severityToMeterTone } from "./helpers";
 import type { FraudAnalysis, FraudFinding } from "./types";
 
 export function FindingsPanel({

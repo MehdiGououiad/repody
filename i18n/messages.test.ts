@@ -26,7 +26,11 @@ describe("messages", () => {
     }
     const t = createTranslator({ locale: "fr", messages: fr, namespace: "errors" });
     expect(t("not_enough_credits", { needed: 3, available: 0 })).toBe(
-      "Il faut 3 crédits ; aucun n’est disponible.",
+      "Il faut 3 crédits\u00a0; aucun n’est disponible.",
     );
+  });
+
+  test("French punctuation never starts a line: its space does not break", () => {
+    expect(JSON.stringify(fr).match(/[^\s":{,] [:;?!»]|« /g)).toBeNull();
   });
 });

@@ -1,9 +1,21 @@
 import type { useTranslations } from "next-intl";
 import type en from "@/messages/en.json";
-import type { FraudFinding } from "./types";
+import type { FraudAnalysisSummary, FraudFinding } from "@/lib/api/generated/core/model";
 
 type FindingCode = keyof typeof en.fraud.findings;
 type FraudTranslator = ReturnType<typeof useTranslations<"fraud">>;
+
+const SEVERITY_RANK: Record<FraudAnalysisSummary["severity"], number> = {
+  critical: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  clean: 1,
+};
+
+export function sortFindingsBySeverity(findings: readonly FraudFinding[]): FraudFinding[] {
+  return [...findings].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+}
 
 /** What the document shows, taken from the evidence: the words a person compares with the paper. */
 export type FindingFact =

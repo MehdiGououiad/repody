@@ -8,8 +8,8 @@ import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ToggleButton, Toolbar, ToolbarSeparator } from "@/components/ui/toolbar";
 import { Tooltip } from "@/components/ui/tooltip";
+import { findingText } from "@/lib/fraud/finding-text";
 import { cn } from "@/lib/utils";
-import { findingText } from "./finding-text";
 import {
   artifactImageUrl,
   findingMatchesPage,
@@ -136,10 +136,8 @@ function ForensicImageCanvas({
                         >
                           <span
                             className={cn(
-                              "pointer-events-none absolute -top-5 start-0 whitespace-nowrap rounded px-1 py-0.5 text-2xs font-medium shadow-panel transition-opacity",
-                              isSelected
-                                ? "bg-accent text-on-accent opacity-100"
-                                : "bg-overlay text-ink opacity-0 group-hover/bbox:opacity-100 group-focus-visible/bbox:opacity-100",
+                              "pointer-events-none absolute bottom-full start-0 mb-1 whitespace-nowrap rounded px-1 py-0.5 text-2xs font-medium opacity-0 shadow-panel transition-opacity group-hover/bbox:opacity-100 group-focus-visible/bbox:opacity-100",
+                              isSelected ? "bg-accent text-on-accent" : "bg-overlay text-ink",
                             )}
                           >
                             {title}

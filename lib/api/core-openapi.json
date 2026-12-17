@@ -5740,6 +5740,14 @@
             },
             "type": "array",
             "title": "Artifacts"
+          },
+          "waiting_for": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReason"
+            },
+            "type": "array",
+            "title": "Waiting For",
+            "description": "Why its run waits for a person, the most serious first."
           }
         },
         "type": "object",
@@ -5752,7 +5760,8 @@
           "created_by",
           "created_at",
           "updated_at",
-          "artifacts"
+          "artifacts",
+          "waiting_for"
         ],
         "title": "CaseResponse",
         "description": "Case summary and current lifecycle state."

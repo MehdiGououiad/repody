@@ -783,6 +783,7 @@ export function CaseInspector({
         caseRef={caseDisplayTitle}
         approval={approval}
         run={pipelineRun}
+        waitingFor={caseRecord.waiting_for}
         oidcEnabled={oidcEnabled}
         selectedOverrideField={selectedOverrideField}
         onUpdated={handleApprovalUpdated}

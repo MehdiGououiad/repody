@@ -4,7 +4,7 @@ import { createTranslator } from "next-intl";
 import en from "@/messages/en.json";
 import fr from "@/messages/fr.json";
 import { findingFact, findingText } from "./finding-text";
-import type { FraudFinding } from "./types";
+import type { FraudFinding } from "@/lib/api/generated/core/model";
 
 function finding(code: string, evidence_data: FraudFinding["evidence_data"] = null): FraudFinding {
   return {
@@ -37,7 +37,7 @@ describe("finding text", () => {
       }),
     );
     expect(shown.title).toBe("Un montant ou un numéro a été modifié");
-    expect(shown.fact).toBe("Avant : 1 200,00. Maintenant : 9 200,00.");
+    expect(shown.fact).toBe("Avant\u00a0: 1 200,00. Maintenant\u00a0: 9 200,00.");
   });
 
   test("a code the app does not know keeps the engine's words", () => {

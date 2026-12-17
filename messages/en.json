@@ -1356,6 +1356,7 @@
       "failed": "Failed",
       "cancelled": "Cancelled"
     },
+    "waitingForTitle": "Why a person is needed",
     "waitingFor": {
       "authenticity": "Signs of changes in a document",
       "unreadable": "{count, plural, one {A document} other {# documents}} could not be read",
@@ -1367,6 +1368,7 @@
       "values": "{count, plural, one {1 value} other {# values}} to check",
       "approval": "Nothing to check, only the approval"
     },
+    "seeOnDocument": "See it on the document",
     "pipelineReviewPending": "This page updates by itself as each step finishes.",
     "pipelineStatusLoading": "Loading run status…",
     "pipelineQueued": "In the queue",

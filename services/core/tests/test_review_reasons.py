@@ -102,3 +102,6 @@ async def test_the_list_gives_the_reasons_since_the_last_approval(
     assert _kinds(cases["first"].waiting_for) == [("authenticity", 1), ("values", 2)]
     assert _kinds(cases["second"].waiting_for) == [("values", 2)]
     assert cases["done"].waiting_for == []
+    for name, listed in cases.items():
+        shown = await core_store.get_case(name, account="a")
+        assert shown is not None and shown.waiting_for == listed.waiting_for

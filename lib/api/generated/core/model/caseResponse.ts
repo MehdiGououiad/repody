@@ -7,6 +7,7 @@
 import type { ArtifactResponse } from './artifactResponse';
 import type { CaseResponseInputPayload } from './caseResponseInputPayload';
 import type { CaseResponseStatus } from './caseResponseStatus';
+import type { ReviewReason } from './reviewReason';
 
 /**
  * Case summary and current lifecycle state.
@@ -21,4 +22,6 @@ export interface CaseResponse {
   created_at: string;
   updated_at: string;
   artifacts: ArtifactResponse[];
+  /** Why its run waits for a person, the most serious first. */
+  waiting_for: ReviewReason[];
 }

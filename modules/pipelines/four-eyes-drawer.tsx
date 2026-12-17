@@ -34,7 +34,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useCopyToClipboard } from "@/lib/hooks/use-copy-to-clipboard";
 import { cn, shortId } from "@/lib/utils";
-import type { PipelineRunResponse } from "@/lib/api/generated/core/model";
+import type { PipelineRunResponse, ReviewReason } from "@/lib/api/generated/core/model";
 import {
   previewMakerReview,
   submitCheckerDecision,
@@ -44,6 +44,7 @@ import {
   caseStatusToGlyph,
   correctionValue,
   evaluateFourEyesGuard,
+  extractCrossModuleLinks,
   reviewableFields,
   formatFieldValue,
   isRuleAgainst,
@@ -51,6 +52,7 @@ import {
   statusToneClass,
 } from "./helpers";
 import { FieldValue } from "./field-value";
+import { WaitingReasons } from "./waiting-reasons";
 import type { ApprovalTask, FourEyesDecision } from "./types";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 
@@ -79,6 +81,7 @@ export function FourEyesDrawer({
   caseRef,
   approval,
   run,
+  waitingFor,
   oidcEnabled,
   selectedOverrideField,
   onUpdated,
@@ -87,6 +90,7 @@ export function FourEyesDrawer({
   approval: ApprovalTask;
   /** The run under review, for the names of its rules. */
   run: PipelineRunResponse | undefined;
+  waitingFor: readonly ReviewReason[];
   oidcEnabled: boolean;
   selectedOverrideField?: { path: string; value: unknown; seq: number } | null;
   onUpdated: (next: ApprovalTask) => void;
@@ -350,13 +354,16 @@ export function FourEyesDrawer({
   );
 
   const colleagueNote = noteToRead(approval);
+  const [fraudLink] = extractCrossModuleLinks(approval.payload_snapshot);
+  const fraudAnalysisId = fraudLink?.id ?? null;
+  // Before anything is read there is no value to correct.
+  const canCorrect = flattened.length > 0 || Boolean(selectedOverrideField);
 
   return (
     <section className="relative flex h-full flex-col gap-4 overflow-y-auto bg-panel p-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold text-ink">{t("fourEyesTitle")}</h2>
-          <p className="font-mono text-xs text-ink-3">{approval.stage_name}</p>
         </div>
         <span
           className={cn(
@@ -369,25 +376,9 @@ export function FourEyesDrawer({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-raised px-3 py-2 text-xs">
-        <span className="font-medium text-ink-3">{t("payloadHash")}</span>
-        <div className="flex items-center gap-1.5">
-          <Tooltip label={approval.payload_sha256}>
-            <code className="font-mono text-ink-2">{approval.payload_sha256.slice(0, 20)}…</code>
-          </Tooltip>
-          <Tooltip label={t("copyHash")}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => void handleCopyHash()}
-              aria-label={t("copyHash")}
-            >
-              {copied ? <Check className="text-pass-ink" /> : <Copy />}
-            </Button>
-          </Tooltip>
-        </div>
-      </div>
+      {isTerminal ? null : (
+        <WaitingReasons reasons={waitingFor} fraudAnalysisId={fraudAnalysisId} />
+      )}
 
       {colleagueNote ? (
         <div className="rounded-lg border border-line bg-raised px-3.5 py-2.5 text-xs">
@@ -566,110 +557,114 @@ export function FourEyesDrawer({
 
         <TabsPanel value="maker" className="pt-3.5">
           <form onSubmit={handleMakerSubmit} className="flex flex-col gap-3.5">
-            <div className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="eyebrow text-ink-2">{t("structuredOverrideTitle")}</h3>
-                <span className="text-xs text-ink-3">{t("structuredOverrideHint")}</span>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field name="override_path">
-                  <FieldLabel>{t("overrideField")}</FieldLabel>
-                  <Select
-                    value={selectedPath}
-                    onValueChange={(next) => {
-                      if (!next) return;
-                      setSelectedPath(next);
-                      const entry = fieldLookup.get(next);
-                      if (entry) setAfterValue(entry.displayValue);
-                      setOverrideReasonError(null);
-                    }}
-                    disabled={!guard.canMake || busy}
-                  >
-                    <SelectTrigger className="h-7 w-full" aria-label={t("overrideField")}>
-                      <SelectValue placeholder={t("selectFieldPlaceholder")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {flattened.map((entry) => (
-                        <SelectItem key={entry.path} value={entry.path}>
-                          <span className="truncate font-mono text-xs">{entry.path}</span>
-                        </SelectItem>
-                      ))}
-                      <SelectItem value={CUSTOM_FIELD_SENTINEL}>
-                        {t("customFieldOption")}
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-
-                <Field name="override_value">
-                  <FieldLabel>{t("overrideValue")}</FieldLabel>
-                  <Input
-                    compact
-                    value={afterValue}
-                    onChange={(e) => setAfterValue(e.target.value)}
-                    placeholder="1050.00"
-                    className="font-mono text-xs"
-                    disabled={!guard.canMake || busy}
-                  />
-                </Field>
-              </div>
-
-              {selectedPath === CUSTOM_FIELD_SENTINEL ? (
-                <Field name="custom_override_path">
-                  <FieldLabel>{t("customFieldLabel")}</FieldLabel>
-                  <Input
-                    compact
-                    value={customPath}
-                    onChange={(e) => setCustomPath(e.target.value)}
-                    placeholder="invoice.total"
-                    className="font-mono text-xs"
-                    disabled={!guard.canMake || busy}
-                  />
-                </Field>
-              ) : null}
-
-              {activeFieldPath && (activeBeforeEntry || afterValue.trim()) ? (
-                <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-panel px-2.5 py-1.5 font-mono text-xs">
-                  <span className="text-ink-3">{activeFieldPath}:</span>
-                  <span className="text-ink-3 line-through">
-                    <FieldValue value={activeBeforeEntry?.value} />
-                  </span>
-                  <ArrowRight className="size-3 shrink-0 text-ink-3" aria-hidden />
-                  <span className="font-medium text-pass-ink">
-                    {afterValue.trim() ? afterValue : "—"}
-                  </span>
+            {canCorrect ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="eyebrow text-ink-2">{t("structuredOverrideTitle")}</h3>
+                  <span className="text-xs text-ink-3">{t("structuredOverrideHint")}</span>
                 </div>
-              ) : null}
 
-              <Field name="override_reason" invalid={overrideReasonError ? true : undefined}>
-                <FieldLabel>{t("overrideReason")}</FieldLabel>
-                <Input
-                  compact
-                  value={overrideReason}
-                  onChange={(e) => {
-                    setOverrideReason(e.target.value);
-                    if (overrideReasonError) setOverrideReasonError(null);
-                  }}
-                  placeholder={t("overrideReasonPlaceholder")}
-                  disabled={!guard.canMake || busy}
-                />
-                {overrideReasonError ? <FieldError match>{overrideReasonError}</FieldError> : null}
-              </Field>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field name="override_path">
+                    <FieldLabel>{t("overrideField")}</FieldLabel>
+                    <Select
+                      value={selectedPath}
+                      onValueChange={(next) => {
+                        if (!next) return;
+                        setSelectedPath(next);
+                        const entry = fieldLookup.get(next);
+                        if (entry) setAfterValue(entry.displayValue);
+                        setOverrideReasonError(null);
+                      }}
+                      disabled={!guard.canMake || busy}
+                    >
+                      <SelectTrigger className="h-7 w-full" aria-label={t("overrideField")}>
+                        <SelectValue placeholder={t("selectFieldPlaceholder")} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {flattened.map((entry) => (
+                          <SelectItem key={entry.path} value={entry.path}>
+                            <span className="truncate font-mono text-xs">{entry.path}</span>
+                          </SelectItem>
+                        ))}
+                        <SelectItem value={CUSTOM_FIELD_SENTINEL}>
+                          {t("customFieldOption")}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
 
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="xs"
-                  disabled={!guard.canMake || busy || !activeFieldPath}
-                  onClick={handleStageOverride}
-                >
-                  <Plus className="size-3" aria-hidden />
-                  <span>{t("stageOverride")}</span>
-                </Button>
+                  <Field name="override_value">
+                    <FieldLabel>{t("overrideValue")}</FieldLabel>
+                    <Input
+                      compact
+                      value={afterValue}
+                      onChange={(e) => setAfterValue(e.target.value)}
+                      placeholder="1050.00"
+                      className="font-mono text-xs"
+                      disabled={!guard.canMake || busy}
+                    />
+                  </Field>
+                </div>
+
+                {selectedPath === CUSTOM_FIELD_SENTINEL ? (
+                  <Field name="custom_override_path">
+                    <FieldLabel>{t("customFieldLabel")}</FieldLabel>
+                    <Input
+                      compact
+                      value={customPath}
+                      onChange={(e) => setCustomPath(e.target.value)}
+                      placeholder="invoice.total"
+                      className="font-mono text-xs"
+                      disabled={!guard.canMake || busy}
+                    />
+                  </Field>
+                ) : null}
+
+                {activeFieldPath && (activeBeforeEntry || afterValue.trim()) ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-panel px-2.5 py-1.5 font-mono text-xs">
+                    <span className="text-ink-3">{activeFieldPath}:</span>
+                    <span className="text-ink-3 line-through">
+                      <FieldValue value={activeBeforeEntry?.value} />
+                    </span>
+                    <ArrowRight className="size-3 shrink-0 text-ink-3" aria-hidden />
+                    <span className="font-medium text-pass-ink">
+                      {afterValue.trim() ? afterValue : "—"}
+                    </span>
+                  </div>
+                ) : null}
+
+                <Field name="override_reason" invalid={overrideReasonError ? true : undefined}>
+                  <FieldLabel>{t("overrideReason")}</FieldLabel>
+                  <Input
+                    compact
+                    value={overrideReason}
+                    onChange={(e) => {
+                      setOverrideReason(e.target.value);
+                      if (overrideReasonError) setOverrideReasonError(null);
+                    }}
+                    placeholder={t("overrideReasonPlaceholder")}
+                    disabled={!guard.canMake || busy}
+                  />
+                  {overrideReasonError ? (
+                    <FieldError match>{overrideReasonError}</FieldError>
+                  ) : null}
+                </Field>
+
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    disabled={!guard.canMake || busy || !activeFieldPath}
+                    onClick={handleStageOverride}
+                  >
+                    <Plus className="size-3" aria-hidden />
+                    <span>{t("stageOverride")}</span>
+                  </Button>
+                </div>
               </div>
-            </div>
+            ) : null}
 
             {stagedOverrides.length > 0 ? (
               <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-raised p-3">
@@ -781,6 +776,26 @@ export function FourEyesDrawer({
           {error}
         </p>
       ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-raised px-3 py-2 text-xs">
+        <span className="font-medium text-ink-3">{t("payloadHash")}</span>
+        <div className="flex items-center gap-1.5">
+          <Tooltip label={approval.payload_sha256}>
+            <code className="font-mono text-ink-2">{approval.payload_sha256.slice(0, 20)}…</code>
+          </Tooltip>
+          <Tooltip label={t("copyHash")}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => void handleCopyHash()}
+              aria-label={t("copyHash")}
+            >
+              {copied ? <Check className="text-pass-ink" /> : <Copy />}
+            </Button>
+          </Tooltip>
+        </div>
+      </div>
     </section>
   );
 }
