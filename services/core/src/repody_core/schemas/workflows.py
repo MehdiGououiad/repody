@@ -19,6 +19,10 @@ class WorkflowDefinition(ApiModel):
     rules: list[Rule] = Field(default_factory=list, max_length=200)
     locale: str | None = Field(default=None, max_length=35)
     timezone: str | None = Field(default=None, max_length=64)
+    always_approve: bool = Field(
+        default=False,
+        description="Two people approve every case. Otherwise a case is reviewed only when something in it needs a person, and a clean one finishes on its own.",
+    )
 
     @model_validator(mode="after")
     def unique_templates(self) -> Self:

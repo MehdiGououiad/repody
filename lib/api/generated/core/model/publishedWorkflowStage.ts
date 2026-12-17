@@ -24,4 +24,5 @@ export interface PublishedWorkflowStage {
   workflow_id: string;
   /** @minimum 1 */
   workflow_version: number;
+  always_approve: boolean;
 }

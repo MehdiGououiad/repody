@@ -75,6 +75,7 @@ class PublishedWorkflowStage(IdpExtractionStage):
     kind: Literal["published_idp_workflow"] = "published_idp_workflow"
     workflow_id: str
     workflow_version: int = Field(ge=1)
+    always_approve: bool = False
 
 
 class WorkflowSourceAssignment(ApiModel):

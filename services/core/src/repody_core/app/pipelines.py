@@ -448,6 +448,7 @@ async def execute_pipeline_stages(
             if task_input.idp_page_limit is not None and not await begin_extraction(position):
                 return finish("cancelled")
             later_stages = task_input.stages[position + 1 :]
+            always_approve = isinstance(stage, PublishedWorkflowStage) and stage.always_approve
             try:
                 extractions = await _run_idp_extractions(
                     task_input, stage, artifacts, invoker, stage_id=stage_id
@@ -478,7 +479,8 @@ async def execute_pipeline_stages(
                     stage_index=position,
                     stage=stage,
                     extraction_results=extractions,
-                    carry_fields=any(
+                    carry_fields=always_approve
+                    or any(
                         isinstance(s, (FraudPostVerifyStage, FraudScanStage, FourEyesGateStage))
                         for s in later_stages
                     ),
@@ -490,8 +492,11 @@ async def execute_pipeline_stages(
             if finalized.extracted_data is not None:
                 extracted_data = finalized.extracted_data
             later_gate = any(isinstance(s, FourEyesGateStage) for s in later_stages)
-            if finalized.requires_four_eyes and not later_gate:
-                gate = FourEyesGateStage(stage_name="idp_review")
+            if not later_gate:
+                if finalized.requires_four_eyes:
+                    gate = FourEyesGateStage(stage_name="idp_review")
+                elif always_approve:
+                    gate = FourEyesGateStage()
         else:
             gate = stage
 

@@ -127,4 +127,5 @@ async def resolve_workflow_stage(
         rules=definition.rules,
         locale=definition.locale,
         timezone=definition.timezone,
+        always_approve=definition.always_approve,
     )

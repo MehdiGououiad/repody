@@ -24,18 +24,30 @@ const rule: WorkflowRule = {
 
 describe("rulesForEditor", () => {
   it("opens a rule that compares two accounts as it was saved", () => {
-    expect(rulesForEditor({ documents: [], locale: null, timezone: null, rules: [rule] })).toEqual([
-      rule,
-    ]);
+    expect(
+      rulesForEditor({
+        documents: [],
+        locale: null,
+        timezone: null,
+        always_approve: false,
+        rules: [rule],
+      }),
+    ).toEqual([rule]);
   });
 
   it("opens a rule whose right side adds up a table", () => {
     const right = { ...aggregate("Tax by rate"), column: "Tax" };
     const condition = { id: "c1", operator: "==" as const, left: fieldRef("Total"), right };
     const total: WorkflowRule = { ...rule, conditions: [condition] };
-    expect(rulesForEditor({ documents: [], locale: null, timezone: null, rules: [total] })).toEqual(
-      [total],
-    );
+    expect(
+      rulesForEditor({
+        documents: [],
+        locale: null,
+        timezone: null,
+        always_approve: false,
+        rules: [total],
+      }),
+    ).toEqual([total]);
   });
 
   it("keeps a day counted from the reception, and one condition out of several", () => {
@@ -66,15 +78,27 @@ describe("rulesForEditor", () => {
       },
     ]);
     const full = JSON.parse(JSON.stringify(stored)) as RuleOutput[];
-    expect(rulesForEditor({ documents: [], locale: null, timezone: null, rules: full })).toEqual(
-      rules,
-    );
+    expect(
+      rulesForEditor({
+        documents: [],
+        locale: null,
+        timezone: null,
+        always_approve: false,
+        rules: full,
+      }),
+    ).toEqual(rules);
   });
 
   it("shows a rule it cannot edit, and saves it as it was", () => {
     const other = { ...rule.conditions[0], kind: "text_equals", normaliser: "name" } as const;
     const { match: _, ...core } = { ...rule, conditions: [other] };
-    const [shown] = rulesForEditor({ documents: [], locale: null, timezone: null, rules: [core] });
+    const [shown] = rulesForEditor({
+      documents: [],
+      locale: null,
+      timezone: null,
+      always_approve: false,
+      rules: [core],
+    });
     expect(shown).toMatchObject({ id: "r1", name: "Approved account", advanced: core });
     expect(shown && isCompleteRule(shown)).toBe(true);
     expect(shown && coreRules([shown])).toEqual([core]);

@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useId } from "react";
 import { Section } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { IngestionSection } from "@/components/workflow/ingestion-section";
 import { useErrorMessage } from "@/lib/hooks/use-error-message";
 import { isCompleteRule } from "@/lib/rules/conditions";
@@ -124,6 +125,8 @@ function DraftTestSection({
 
 export function CorePublishStep({
   rules,
+  alwaysApprove,
+  onAlwaysApproveChange,
   canEdit,
   canPublish,
   publishedVersion,
@@ -132,6 +135,8 @@ export function CorePublishStep({
   onRestore,
   ...testProps
 }: DraftTestProps & {
+  alwaysApprove: boolean;
+  onAlwaysApproveChange: (always: boolean) => void;
   canEdit: boolean;
   canPublish: boolean;
   publishedVersion: number | null;
@@ -141,6 +146,7 @@ export function CorePublishStep({
 }) {
   const t = useTranslations("workflows.builder.core");
   const helpId = useId();
+  const approveId = useId();
   const unfinishedIndex = rules.findIndex((rule) => !isCompleteRule(rule));
   const unfinishedRule = rules[unfinishedIndex];
   const help = unfinishedRule
@@ -155,6 +161,20 @@ export function CorePublishStep({
         <DraftTestSection key={testProps.workflowId} {...testProps} rules={rules} />
       ) : null}
       <div className="flex flex-col gap-6">
+        <Section title={t("approvalTitle")} hint={t("approvalHint")}>
+          <label
+            htmlFor={approveId}
+            className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-ink"
+          >
+            <Checkbox
+              id={approveId}
+              checked={alwaysApprove}
+              disabled={!canEdit}
+              onCheckedChange={(checked) => onAlwaysApproveChange(Boolean(checked))}
+            />
+            {t("approvalAlways")}
+          </label>
+        </Section>
         <Section
           title={t("publishTitle")}
           hint={t(publishedVersion !== null ? "publishedHint" : "publishHint")}
@@ -163,7 +183,7 @@ export function CorePublishStep({
             <PublishChanges
               workflowId={testProps.workflowId}
               publishedVersion={publishedVersion}
-              draft={{ name: testProps.name, documents: testProps.documents, rules }}
+              draft={{ name: testProps.name, documents: testProps.documents, rules, alwaysApprove }}
             />
           ) : null}
           {canPublish ? (

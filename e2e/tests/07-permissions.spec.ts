@@ -86,6 +86,7 @@ test.describe("independent review", () => {
       const toggle = drawer.getByRole("checkbox", { name: new RegExp(stage) });
       if (await toggle.isChecked()) await toggle.press("Space");
     }
+    await drawer.getByRole("checkbox", { name: /Approval by two people/ }).press("Space");
     await drawer
       .locator('input[type="file"]')
       .setInputFiles("e2e/fixtures/documents/commercial-invoice.png");

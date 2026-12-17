@@ -55,6 +55,7 @@ from repody_core.schemas.pipelines import (
     PipelineApprovalState,
     PipelineStageRecord,
     PipelineTaskInput,
+    PublishedWorkflowStage,
     StartPipelineRequest,
 )
 from repody_core.settings import get_settings
@@ -1097,6 +1098,42 @@ async def test_an_idp_warning_is_reviewed_before_the_run_can_finish(
     )
     assert waits == ["pipe-warn:review:0"]
     assert result["status"] == "completed"
+
+
+@pytest.mark.parametrize("always_approve", [False, True])
+async def test_a_clean_case_finishes_alone_unless_its_workflow_always_asks(
+    core_storage: CaseArtifactStorage, always_approve: bool
+) -> None:
+    waits: list[PipelineApprovalRequest] = []
+
+    async def wait_for_approval(request: PipelineApprovalRequest) -> PipelineApprovalState:
+        waits.append(request)
+        return PipelineApprovalState(status="approved")
+
+    result = await _run_stages(
+        PipelineTaskInput(
+            pipeline_run_id="pipe-clean",
+            case=CaseRef(case_id="case-clean", artifacts=[_SOURCE]),
+            stages=[
+                FraudPreCheckStage(),
+                PublishedWorkflowStage(
+                    workflow_id="wf-1",
+                    workflow_version=1,
+                    documents=_EXTRACTION_STAGE.documents,
+                    always_approve=always_approve,
+                ),
+            ],
+        ),
+        invoker=_FakeStageInvoker(extraction=await _stored_extraction(core_storage)),
+        wait_for_approval=wait_for_approval,
+        storage=core_storage,
+    )
+    assert result["status"] == "completed"
+    assert [(w.approval_id, w.stage_name) for w in waits] == (
+        [("pipe-clean:review:1", "four_eyes_gate")] if always_approve else []
+    )
+    # The approver sees the values that were read.
+    assert all(w.initial_payload and w.initial_payload["extracted_data"] for w in waits)
 
 
 @pytest.mark.parametrize(

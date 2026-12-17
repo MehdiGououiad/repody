@@ -160,7 +160,8 @@ export function NewPipelineDrawer({
   const [workflowKey, setWorkflowKey] = useState<string | null>(null);
   const [enableFraudPre, setEnableFraudPre] = useState(hasFraud && !fraudAnalysisId && !auditId);
   const [enableIdp, setEnableIdp] = useState(hasIdp && !fraudAnalysisId && !auditId);
-  const [enableFourEyes, setEnableFourEyes] = useState(true);
+  // Core asks for a person when a check raises something. Without any check, only this step does.
+  const [enableFourEyes, setEnableFourEyes] = useState(!enableFraudPre && !enableIdp);
   const [separate, setSeparate] = useState(true);
   const [launched, setLaunched] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -616,6 +617,9 @@ export function NewPipelineDrawer({
                   <li className="text-xs text-ink-3">{t("noStagesSelected")}</li>
                 )}
               </ol>
+              {enableFourEyes || activeStages.length === 0 ? null : (
+                <p className="text-xs text-ink-2">{t("cleanCasesHint")}</p>
+              )}
               <Collapsible open={optionsOpen} onOpenChange={setOptionsOpen}>
                 <CollapsibleTrigger className="text-xs text-ink-2 hover:text-ink">
                   <ChevronDown
