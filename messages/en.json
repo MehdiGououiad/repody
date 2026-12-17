@@ -939,6 +939,182 @@
       "retry": "Retry",
       "fourEyesFlagged": "{count} to look at",
       "fourEyesBadge": "Needs a look"
+    },
+    "technicalDetails": "Technical details",
+    "fact": {
+      "changed": "Before: {before}. Now: {after}.",
+      "added": "Added: {value}",
+      "removed": "Removed: {value}",
+      "covered": "Text underneath: {value}",
+      "notOnPage": "Value not found on the page: {value}",
+      "address": "Address: {value}",
+      "program": "Program: {value}"
+    },
+    "findings": {
+      "PDF_SIG_INVALID": {
+        "title": "The digital signature is not valid",
+        "meaning": "The signature does not match the file. The document may have been changed, or the signature damaged."
+      },
+      "PDF_SIG_MODIFIED_AFTER_SIGNING": {
+        "title": "Changed after it was signed",
+        "meaning": "The document was signed, then changed. What you see may not be what was signed."
+      },
+      "PDF_SIG_SHADOW_ATTACK": {
+        "title": "The signed document may show something else",
+        "meaning": "What the page shows and what the file holds do not agree. Compare the values with the original."
+      },
+      "PDF_SIG_TIMESTAMP_INVALID": {
+        "title": "The signed date is not valid",
+        "meaning": "The proof of when this document was signed does not match the file."
+      },
+      "PDF_SIG_SIGNER_NOT_TRUSTED": {
+        "title": "Signed by someone not on your trusted list",
+        "meaning": "The document has not changed since it was signed, but the signer is not among those you trust."
+      },
+      "PDF_SIG_UNTRUSTED_CA": {
+        "title": "Signed, but the signer is not confirmed",
+        "meaning": "The document has not changed since it was signed. Who signed it was not checked."
+      },
+      "PDF_SIG_UNVERIFIED": {
+        "title": "The signature could not be checked",
+        "meaning": "The check of the digital signature could not be finished."
+      },
+      "PDF_SIG_TIMESTAMP_UNVERIFIED": {
+        "title": "The signed date could not be checked",
+        "meaning": "The check of the proof of date could not be finished."
+      },
+      "PDF_SIG_UNREADABLE": {
+        "title": "The signature could not be read",
+        "meaning": "The document seems to hold a signature, but it could not be read."
+      },
+      "C2PA_INTEGRITY_INVALID": {
+        "title": "The file no longer matches its certificate of origin",
+        "meaning": "The file carries a certificate that says where it comes from, and it does not match the content."
+      },
+      "C2PA_AI_GENERATED_DISCLOSED": {
+        "title": "The file says it was made or edited with AI",
+        "meaning": "Its certificate of origin declares that AI created or changed the picture."
+      },
+      "PDF_REVISION_AMOUNT_ALTERED": {
+        "title": "An amount or a number was changed",
+        "meaning": "The file keeps an earlier version where this value was different."
+      },
+      "PDF_REVISION_TEXT_ALTERED": {
+        "title": "Some text was changed",
+        "meaning": "The file keeps an earlier version where this text was different."
+      },
+      "PDF_REVISION_VISUAL_ALTERED": {
+        "title": "The page looks different from an earlier version",
+        "meaning": "The file keeps an earlier version of this page that does not look the same."
+      },
+      "PDF_REVISION_UNREADABLE": {
+        "title": "An earlier version could not be read",
+        "meaning": "The file was saved several times and one version could not be compared."
+      },
+      "PDF_INCREMENTAL_UPDATES": {
+        "title": "Saved several times",
+        "meaning": "The file was saved again after it was created. No change to the text or the look was found."
+      },
+      "PDF_TEXT_COVERED": {
+        "title": "Text is hidden under a shape",
+        "meaning": "A filled shape was placed over text that is still in the file."
+      },
+      "PDF_IMAGE_OVER_TEXT": {
+        "title": "Text is hidden under an image",
+        "meaning": "An image was placed over text that is still in the file."
+      },
+      "PDF_ANNOTATION_OVER_TEXT": {
+        "title": "Something was added on top of the text",
+        "meaning": "A box, a stamp, a drawing or a note sits over the text. It can be an ordinary stamp."
+      },
+      "PDF_XML_MISMATCH": {
+        "title": "The page and the electronic invoice inside do not agree",
+        "meaning": "The file carries an electronic invoice with a value that is not on the page."
+      },
+      "BARCODE_DATA_MISMATCH": {
+        "title": "The QR code or barcode does not match the page",
+        "meaning": "The code holds a value that is not written on the document."
+      },
+      "BARCODE_SPOOFED_OFFICIAL_DOMAIN": {
+        "title": "The QR code leads to a fake official site",
+        "meaning": "Its address looks like an official site but is not one. Do not open it."
+      },
+      "MRZ_CHECKSUM_INVALID": {
+        "title": "The code lines of the identity document are wrong",
+        "meaning": "The numbers at the bottom of the card or passport do not pass their own check."
+      },
+      "IMAGE_EXIF_THUMBNAIL_MISMATCH": {
+        "title": "Part of the image differs from its first version",
+        "meaning": "The image keeps a small copy of itself, and one area is not the same."
+      },
+      "IMAGE_PIXEL_EDITOR": {
+        "title": "Saved with a photo editing program",
+        "meaning": "Such a program can redraw an amount without leaving a trace. Compare with the original document."
+      },
+      "IMAGE_EDITOR_METADATA": {
+        "title": "Passed through a photo app",
+        "meaning": "The image names a photo app. This is common with phone pictures."
+      },
+      "IMAGE_TIMESTAMP_PARADOX": {
+        "title": "The dates of the image do not make sense",
+        "meaning": "The image says it was changed before it was taken."
+      },
+      "IMAGE_METADATA_ONLY": {
+        "title": "The picture itself was not checked",
+        "meaning": "For an image, only the details stored in the file are checked. Look at the picture yourself."
+      },
+      "PDF_FONT_SUBSETS_MIXED": {
+        "title": "The same font was added twice",
+        "meaning": "Some text may come from another program. Ordinary files can also show this."
+      },
+      "PDF_EDITOR_PRODUCER": {
+        "title": "Saved with a program that can edit PDFs",
+        "meaning": "This does not prove a change: many companies use these programs."
+      },
+      "PDF_TIMESTAMP_PARADOX": {
+        "title": "The dates of the file do not make sense",
+        "meaning": "The file says it was changed before it was created."
+      },
+      "PDF_XMP_HISTORY_EDITED": {
+        "title": "The file lists changes since it was created",
+        "meaning": "The history kept in the file shows it was worked on again."
+      },
+      "PDF_TRAILER_ID_MISMATCH": {
+        "title": "Saved again since it was created",
+        "meaning": "The file's internal number changed, as it does when a file is saved again."
+      },
+      "PDF_METADATA_MISMATCH": {
+        "title": "The file names two different programs",
+        "meaning": "The file details do not agree on which program made it."
+      },
+      "PDF_JAVASCRIPT": {
+        "title": "Contains a small program",
+        "meaning": "This is common in forms to fill in. It was not run."
+      },
+      "PDF_EMBEDDED_FILES": {
+        "title": "Other files are attached inside",
+        "meaning": "An electronic invoice, for example. Open the document to see them."
+      },
+      "INCOMPLETE_PAGE_COVERAGE": {
+        "title": "Not everything could be checked",
+        "meaning": "One part of the document was not checked. Look at it yourself."
+      },
+      "FILE_TYPE_NOT_ALLOWED": {
+        "title": "This type of file is not accepted",
+        "meaning": "The file was not checked. Send a PDF or an image."
+      },
+      "FILE_ENCRYPTED": {
+        "title": "The file is protected",
+        "meaning": "A password or a restriction limits what could be checked. Ask for an unprotected copy."
+      },
+      "FILE_LIMIT_EXCEEDED": {
+        "title": "The file is too large to check",
+        "meaning": "It has too many pages, or is too heavy. It was not checked."
+      },
+      "FILE_UNREADABLE": {
+        "title": "The file could not be read",
+        "meaning": "It may be damaged. It was not checked: ask for a new copy."
+      }
     }
   },
   "cases": {

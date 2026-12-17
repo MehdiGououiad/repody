@@ -1,13 +1,15 @@
 "use client";
 
-import { ArrowUpRight, Clock, Eye, Repeat, Scan } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Clock, Eye, Repeat, Scan } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Meter } from "@/components/ui/meter";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { cn } from "@/lib/utils";
 import { useShowModuleSwitcher } from "@/modules/core/entitlement-context";
+import { findingText } from "./finding-text";
 import {
   severityBadgeClass,
   severityToGlyph,
@@ -139,44 +141,70 @@ export function FindingsPanel({
         <section className="flex flex-col gap-2 rounded-xl bg-raised p-4 shadow-panel">
           {sorted.map((item) => {
             const isSelected = selectedFinding === item;
+            const { title, meaning, fact } = findingText(t, item);
             return (
-              <button
+              <div
                 key={`${item.code}-${item.page ?? 0}-${item.detail}`}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => onSelectFinding(item)}
                 className={cn(
-                  "flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border p-3 text-start outline-none transition-colors focus-visible:shadow-[0_0_0_2px_var(--focus)]",
-                  isSelected ? "border-accent bg-selected" : "border-line bg-panel hover:bg-hover",
+                  "rounded-lg border transition-colors",
+                  isSelected ? "border-accent bg-selected" : "border-line bg-panel",
                 )}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-ink">
-                    <StatusGlyph status={severityToGlyph(item.severity)} />
-                    <span className="truncate">{item.title}</span>
-                  </span>
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-full border px-2 py-0.5 text-2xs font-medium",
-                      severityBadgeClass(item.severity),
-                    )}
-                  >
-                    {t(`severity.${item.severity}`)}
-                  </span>
-                </div>
-                <p className="text-xs leading-relaxed text-ink-2">{item.detail}</p>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5 font-mono text-2xs text-ink-3">
-                  <span>{item.code}</span>
-                  <span>· {item.detector}</span>
-                  {item.page != null ? <span>· p.{item.page}</span> : null}
-                  {item.bbox ? (
-                    <span className="inline-flex items-center gap-1 text-accent-ink">
-                      <Scan className="size-3" aria-hidden />
-                      {t("hasBbox")}
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => onSelectFinding(item)}
+                  className={cn(
+                    "flex w-full cursor-pointer flex-col gap-1.5 rounded-lg p-3 pb-2 text-start outline-none transition-colors focus-visible:shadow-[0_0_0_2px_var(--focus)]",
+                    !isSelected && "hover:bg-hover",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-ink">
+                      <StatusGlyph status={severityToGlyph(item.severity)} />
+                      <span>{title}</span>
                     </span>
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-full border px-2 py-0.5 text-2xs font-medium",
+                        severityBadgeClass(item.severity),
+                      )}
+                    >
+                      {t(`severity.${item.severity}`)}
+                    </span>
+                  </div>
+                  {fact ? (
+                    <p className="text-[13px] font-medium break-words text-ink">{fact}</p>
                   ) : null}
-                </div>
-              </button>
+                  <p className="text-[13px] leading-relaxed text-ink-2">{meaning}</p>
+                  {item.page != null ? (
+                    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-2">
+                      <span>{t("artifactPage", { page: item.page })}</span>
+                      {item.bbox ? (
+                        <span className="inline-flex items-center gap-1 text-accent-ink">
+                          <Scan className="size-3" aria-hidden />
+                          {t("hasBbox")}
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : null}
+                </button>
+                <Collapsible className="px-3 pb-2.5">
+                  <CollapsibleTrigger className="group text-xs">
+                    {t("technicalDetails")}
+                    <ChevronDown
+                      className="transition-transform group-data-open:rotate-180"
+                      aria-hidden
+                    />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <p className="pt-1.5 text-xs leading-relaxed break-words text-ink-2" lang="en">
+                      {item.detail}
+                    </p>
+                    <p className="pt-1 font-mono text-2xs text-ink-3">{item.code}</p>
+                  </CollapsibleContent>
+                </Collapsible>
+              </div>
             );
           })}
         </section>

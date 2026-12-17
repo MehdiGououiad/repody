@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ToggleButton, Toolbar, ToolbarSeparator } from "@/components/ui/toolbar";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { findingText } from "./finding-text";
 import {
   artifactImageUrl,
   findingMatchesPage,
@@ -117,14 +118,14 @@ function ForensicImageCanvas({
                       if (!item.bbox) return null;
                       const boxStyle = normalizeBboxToPercent(item.bbox);
                       const isSelected = selectedFinding === item;
+                      const { title } = findingText(t, item);
                       return (
                         <button
                           key={`${item.source_artifact_id ?? "doc"}-${item.code}-${item.page ?? 0}-${boxStyle.left}-${boxStyle.top}`}
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => onSelectFinding(item)}
-                          aria-label={`${item.code}: ${item.title}`}
-                          title={`${item.code}: ${item.title}`}
+                          aria-label={title}
                           style={boxStyle}
                           className={cn(
                             "group/bbox absolute cursor-pointer rounded-sm border-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus",
@@ -135,13 +136,13 @@ function ForensicImageCanvas({
                         >
                           <span
                             className={cn(
-                              "pointer-events-none absolute -top-5 start-0 whitespace-nowrap rounded px-1 py-0.5 font-mono text-2xs font-medium shadow-panel transition-opacity",
+                              "pointer-events-none absolute -top-5 start-0 whitespace-nowrap rounded px-1 py-0.5 text-2xs font-medium shadow-panel transition-opacity",
                               isSelected
                                 ? "bg-accent text-on-accent opacity-100"
                                 : "bg-overlay text-ink opacity-0 group-hover/bbox:opacity-100 group-focus-visible/bbox:opacity-100",
                             )}
                           >
-                            {item.code}
+                            {title}
                           </span>
                         </button>
                       );
