@@ -1,7 +1,10 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "ignorePatterns": [
-    ".claude/skills/**",
+    ".claude/**",
+    ".agents/**",
+    ".codex/**",
+    "docs/factory/**",
     "lib/api/generated/**",
     "lib/api/openapi.json",
     "lib/api/core-openapi.json",

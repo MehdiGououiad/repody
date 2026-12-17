@@ -54,9 +54,13 @@ deploy/llamacpp/logs/
 # local assistant tooling
 /.claude/*
 !/.claude/skills/
-/.agents/
+# The software factory (docs/factory): cloud sessions clone the repository, so it is committed.
+!/.claude/agents/
+!/.claude/commands/
+!/.claude/hooks/
+!/.claude/scripts/
+!/.claude/settings.json
 /skills-lock.json
-/CLAUDE.md
 
 # local-only benchmark material
 /private/

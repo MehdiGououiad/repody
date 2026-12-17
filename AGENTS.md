@@ -68,8 +68,8 @@ blocks the task, stop and ask the owner.
 
 **Shipping**
 
-- Small PRs, one theme each. Merge only when CI is green (lint, typecheck, tests, OpenAPI drift,
-  Trivy, SonarCloud). Commit only your own files.
+- Small PRs, one theme each. The owner merges, and only when CI is green (lint, typecheck, tests,
+  OpenAPI drift, Trivy, SonarCloud): an agent opens the PR and stops. Commit only your own files.
 - A merge to `master` deploys to production (app.repody.com) and runs a real smoke test
   (deploy.yml), with no approval step: the pull request's checks are the gate. After it, confirm the
   health check, the deploy's smoke test, and no errors in the API, worker and web logs. To roll back,
@@ -93,6 +93,18 @@ blocks the task, stop and ask the owner.
   with this checkout's env files.
 - After editing `messages/en.json`, type-check with `bunx tsc --noEmit --incremental false`: the
   incremental build can miss a removed key.
+
+## Software factory
+
+Read `CLAUDE.md` for the project's commands and conventions, then read
+`docs/factory/CONTRACT.md` and `docs/factory/CHARTER.md` before changing anything.
+For first-time setup and the local dry run, follow `docs/factory/README.md`.
+
+The contract is shared with Claude Code. If this adapter and the contract disagree, the
+contract wins. Use the repo-scoped skills under `.agents/skills/` for factory workflows.
+
+Repository hooks in `.codex/hooks.json` are defense in depth. They require local trust and
+do not replace GitHub branch protection.
 
 ## UI components (ui-sdk)
 
