@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { useDebounce } from "use-debounce";
 import { checkRules } from "@/lib/api/generated/core/workflows/workflows";
 import type { DocumentDef, RuleCheck, WorkflowRule } from "@/lib/types";
+import { coreRules } from "@/lib/workflow/core-editor";
 
 const DEBOUNCE_MS = 400;
 
@@ -24,7 +25,7 @@ export function useRuleValidation(
   );
   const { data } = useQuery({
     queryKey: ["/v1/workflows/check-rules", body] as const,
-    queryFn: ({ signal }) => checkRules(body, { signal }),
+    queryFn: ({ signal }) => checkRules({ ...body, rules: coreRules(body.rules) }, { signal }),
     enabled: body.rules.length > 0,
     placeholderData: keepPreviousData,
     staleTime: Number.POSITIVE_INFINITY,

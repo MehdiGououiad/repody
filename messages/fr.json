@@ -129,7 +129,6 @@
         "previewNeedsSamples": "Ajoutez un exemple pour chaque type de document afin de lancer le test.",
         "openPreview": "Ouvrir le dossier de test",
         "retryPreview": "Réessayer le test",
-        "advancedRules": "Certaines de ces règles sont trop avancées pour être modifiées ici. Votre contact Repody peut les changer.",
         "copyName": "{name} (copie)",
         "duplicated": "Copie créée : {name}",
         "archived": "Workflow archivé : {name}",
@@ -481,15 +480,38 @@
             "value": "Valeur",
             "arithmetic": "Calcul",
             "aggregate": "Tableau",
-            "today": "Aujourd’hui"
+            "today": "Jour de réception"
           },
-          "todayHint": "le jour de réception du dossier"
+          "match": "Comment combiner les conditions",
+          "matchAll": "Toutes ces conditions",
+          "matchAny": "Au moins une de ces conditions",
+          "orCheck": "ou",
+          "yes": "Oui",
+          "no": "Non",
+          "dayCount": "Combien",
+          "dayUnit": "Jours, mois ou années",
+          "daySide": "Avant ou après",
+          "units": {
+            "days": "jours",
+            "months": "mois",
+            "years": "ans"
+          },
+          "received": {
+            "on": "le jour de réception du dossier",
+            "before": "avant la réception du dossier",
+            "after": "après la réception du dossier"
+          },
+          "opAfter": "est après",
+          "opOnOrAfter": "est au plus tôt",
+          "opBefore": "est avant",
+          "opOnOrBefore": "est au plus tard"
         },
         "removeTitle": "Supprimer {name} ?",
         "removeRule": "Supprimer la règle",
         "ruleActions": "Actions de la règle",
         "hasIssues": "Cette règle a des problèmes",
-        "valid": "Prête"
+        "valid": "Prête",
+        "advancedHint": "Cette règle est trop avancée pour être modifiée ici. Elle s’applique toujours et est enregistrée telle quelle."
       },
       "toasts": {
         "ruleFieldMissing": "La règle « {rule} » lit le champ « {field} », qui n’existe plus. Modifiez la règle ou remettez le champ.",
@@ -557,7 +579,6 @@
         "restoreTitle": "Restaurer la version {version}",
         "restoreHint": "Elle remplace le brouillon actuel. Les nouveaux dossiers ne changent qu’après une publication.",
         "restored": "La version {version} est de retour dans le brouillon",
-        "notEditable": "Cette version utilise des règles que cet éditeur ne peut pas afficher.",
         "failed": "Impossible de charger les versions."
       }
     },

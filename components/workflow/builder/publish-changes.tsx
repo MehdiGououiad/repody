@@ -22,12 +22,14 @@ export function PublishChanges({
     ...getGetWorkflowVersionQueryOptions(workflowId, publishedVersion),
     staleTime: Number.POSITIVE_INFINITY,
   });
-  // A version with rules the editor cannot show cannot be compared with it.
-  const rules = published && rulesForEditor(published.definition);
-  if (!published || !rules) return null;
+  if (!published) return null;
 
   const changes = workflowChanges(
-    { name: published.name, documents: published.definition.documents ?? [], rules },
+    {
+      name: published.name,
+      documents: published.definition.documents ?? [],
+      rules: rulesForEditor(published.definition),
+    },
     draft,
   );
   return (

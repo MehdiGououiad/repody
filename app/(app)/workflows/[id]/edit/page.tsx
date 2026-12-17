@@ -1,8 +1,6 @@
 import dynamic from "next/dynamic";
 import { notFound, redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
 import { cache } from "react";
-import { Page } from "@/components/layout/page";
 import { BuilderShellLoader } from "@/components/workflow/builder-shell-loader";
 import { coreServerRequest, fetchCoreActor, readOrNull } from "@/lib/api/core-server";
 import { getWorkflow } from "@/lib/api/generated/core/workflows/workflows";
@@ -45,13 +43,5 @@ export default async function WorkflowBuilderPage({ params }: Props) {
   const { id } = await params;
   const draft = await getDraft(id);
   const workflow = workflowForEditor(draft, newWorkflow());
-  if (!workflow) {
-    const t = await getTranslations("workflows.builder.core");
-    return (
-      <Page title={draft.name}>
-        <p className="text-sm text-ink-3">{t("advancedRules")}</p>
-      </Page>
-    );
-  }
   return <EditWorkflowBuilder workflow={workflow} />;
 }

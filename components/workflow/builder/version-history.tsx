@@ -24,7 +24,7 @@ export function VersionHistory({
   workflowId: string;
   publishedVersion: number;
   canRestore: boolean;
-  onRestore: (name: string, definition: CoreWorkflow["definition"]) => boolean;
+  onRestore: (name: string, definition: CoreWorkflow["definition"]) => void;
 }) {
   const t = useTranslations("workflows.builder.versions");
   const tCommon = useTranslations("common");
@@ -34,8 +34,8 @@ export function VersionHistory({
   const restore = useMutation({
     mutationFn: (version: number) => getWorkflowVersion(workflowId, version),
     onSuccess: ({ version, name, definition }) => {
-      if (onRestore(name, definition)) toast.success(t("restored", { version }));
-      else toast.error(t("notEditable"));
+      onRestore(name, definition);
+      toast.success(t("restored", { version }));
     },
     onError: (error) => toast.error(errorMessage(error, t("failed"))),
   });

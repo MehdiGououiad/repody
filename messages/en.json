@@ -129,7 +129,6 @@
         "previewNeedsSamples": "Add a sample for each document type to run the test.",
         "openPreview": "Open test case",
         "retryPreview": "Retry draft test",
-        "advancedRules": "Some of these rules are too advanced to edit here. Your Repody contact can change them.",
         "copyName": "{name} (copy)",
         "duplicated": "Duplicated as {name}",
         "archived": "Archived {name}",
@@ -481,15 +480,38 @@
             "value": "Value",
             "arithmetic": "Calculation",
             "aggregate": "Table",
-            "today": "Today"
+            "today": "Day received"
           },
-          "todayHint": "the day the case is received"
+          "match": "How the conditions combine",
+          "matchAll": "All of these",
+          "matchAny": "At least one of these",
+          "orCheck": "or",
+          "yes": "Yes",
+          "no": "No",
+          "dayCount": "How many",
+          "dayUnit": "Days, months or years",
+          "daySide": "Before or after",
+          "units": {
+            "days": "days",
+            "months": "months",
+            "years": "years"
+          },
+          "received": {
+            "on": "the day the case is received",
+            "before": "before the case is received",
+            "after": "after the case is received"
+          },
+          "opAfter": "is after",
+          "opOnOrAfter": "is on or after",
+          "opBefore": "is before",
+          "opOnOrBefore": "is on or before"
         },
         "removeTitle": "Remove {name}?",
         "removeRule": "Remove rule",
         "ruleActions": "Rule actions",
         "hasIssues": "This rule has problems",
-        "valid": "Ready"
+        "valid": "Ready",
+        "advancedHint": "This rule is too advanced to edit here. It still runs, and is saved as it is."
       },
       "toasts": {
         "ruleFieldMissing": "The rule “{rule}” reads the field “{field}”, which no longer exists. Change the rule or add the field back.",
@@ -557,7 +579,6 @@
         "restoreTitle": "Restore version {version}",
         "restoreHint": "It replaces the current draft. New cases change only once you publish.",
         "restored": "Version {version} is back in the draft",
-        "notEditable": "This version uses rules that this editor cannot show.",
         "failed": "Could not load the versions."
       }
     },

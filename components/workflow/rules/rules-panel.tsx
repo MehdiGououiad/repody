@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useRuleValidation } from "@/lib/hooks/use-rule-validation";
 import type { DocumentDef, WorkflowRule } from "@/lib/types";
 import { newRule } from "@/lib/workflow/new-items";
+import { AdvancedRuleCard } from "./advanced-rule-card";
 import { RuleCard } from "./rule-card";
 
 export function RulesPanel({
@@ -32,17 +33,27 @@ export function RulesPanel({
       </div>
       {rules.length ? (
         <div className="flex flex-col gap-3">
-          {rules.map((rule) => (
-            <RuleCard
-              key={rule.id}
-              rule={rule}
-              documents={documents}
-              validation={validationById[rule.id]}
-              onSwitchFieldToNumber={onSwitchFieldToNumber}
-              onChange={(patch) => updateRule(rule.id, patch)}
-              onRemove={() => onChange(rules.filter((r) => r.id !== rule.id))}
-            />
-          ))}
+          {rules.map((rule) =>
+            rule.advanced ? (
+              <AdvancedRuleCard
+                key={rule.id}
+                rule={rule}
+                documents={documents}
+                validation={validationById[rule.id]}
+                onRemove={() => onChange(rules.filter((r) => r.id !== rule.id))}
+              />
+            ) : (
+              <RuleCard
+                key={rule.id}
+                rule={rule}
+                documents={documents}
+                validation={validationById[rule.id]}
+                onSwitchFieldToNumber={onSwitchFieldToNumber}
+                onChange={(patch) => updateRule(rule.id, patch)}
+                onRemove={() => onChange(rules.filter((r) => r.id !== rule.id))}
+              />
+            ),
+          )}
         </div>
       ) : (
         <p className="rounded-lg bg-raised px-4 py-6 text-[13px] text-ink-3 shadow-panel">

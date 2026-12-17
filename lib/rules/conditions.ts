@@ -6,12 +6,17 @@ import type {
   LiteralValue,
   RuleCondition,
   Today,
+  WorkflowRule,
 } from "@/lib/types";
 
 export const fieldRef = (field = ""): FieldRef => ({ kind: "field", field });
 export const literal = (value = ""): LiteralValue => ({ kind: "literal", value });
-/** The day the case was received. */
-export const today = (): Today => ({ kind: "today" });
+/** The day the case is received, or a day counted from it. */
+export const today = (amount = 0, unit: Today["unit"] = "days"): Today => ({
+  kind: "today",
+  amount,
+  unit,
+});
 
 export function arithmetic(left = ""): Arithmetic {
   return { kind: "arithmetic", op: "+", left: fieldRef(left), right: fieldRef() };
@@ -67,8 +72,8 @@ export function isComplete(condition: RuleCondition): boolean {
   return leftDone && rightDone;
 }
 
-export function hasCompleteConditions(conditions: readonly RuleCondition[]): boolean {
-  return conditions.length > 0 && conditions.every(isComplete);
+export function isCompleteRule({ conditions, advanced }: WorkflowRule): boolean {
+  return advanced !== undefined || (conditions.length > 0 && conditions.every(isComplete));
 }
 
 /** Whether the user has started filling the condition (for the "incomplete" hint). */

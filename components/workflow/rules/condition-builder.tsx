@@ -3,15 +3,18 @@
 import { Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl, SegmentedControlOption } from "@/components/ui/segmented-control";
 import { ConditionRow } from "@/components/workflow/rules/condition-builder-row";
 import { catalog } from "@/lib/catalog";
 import { isTouched } from "@/lib/rules/conditions";
 import type { FieldOption, TableOption } from "@/lib/rules/document-fields";
-import type { RuleCondition } from "@/lib/types";
+import type { RuleCondition, WorkflowRule } from "@/lib/types";
 import { newCondition } from "@/lib/workflow/new-items";
 
 export function ConditionBuilder({
   conditions,
+  match,
+  onMatchChange,
   fields,
   tables,
   checks,
@@ -19,6 +22,8 @@ export function ConditionBuilder({
   onSwitchFieldToNumber,
 }: {
   conditions: RuleCondition[];
+  match: WorkflowRule["match"];
+  onMatchChange: (match: WorkflowRule["match"]) => void;
   fields: FieldOption[];
   tables: TableOption[];
   checks: string[];
@@ -30,9 +35,24 @@ export function ConditionBuilder({
 
   return (
     <div className="flex flex-col gap-1.5">
+      {conditions.length > 1 ? (
+        <SegmentedControl
+          aria-label={t("match")}
+          className="self-start"
+          value={match}
+          onValueChange={(next) => next && onMatchChange(next as WorkflowRule["match"])}
+        >
+          <SegmentedControlOption value="all">{t("matchAll")}</SegmentedControlOption>
+          <SegmentedControlOption value="any">{t("matchAny")}</SegmentedControlOption>
+        </SegmentedControl>
+      ) : null}
       {conditions.map((condition, index) => (
         <div key={condition.id} className="flex flex-col gap-1">
-          {index > 0 ? <span className="text-xs text-ink-3">{t("alsoCheck")}</span> : null}
+          {index > 0 ? (
+            <span className="text-xs text-ink-3">
+              {t(match === "any" ? "orCheck" : "alsoCheck")}
+            </span>
+          ) : null}
           <ConditionRow
             condition={condition}
             fields={fields}

@@ -22,6 +22,7 @@ import {
   isPresenceOp,
   isSameAccount,
   literalInputKind,
+  operatorKey,
   operatorsFor,
   textComparedWithNumber,
 } from "@/lib/rules/operators";
@@ -103,7 +104,7 @@ export function ConditionRow({
                 .filter((op) => !isPresenceOp(op.value, catalog))
                 .map((op) => (
                   <SelectItem key={op.value} value={op.value}>
-                    {t(op.key)}
+                    {t(operatorKey(op, leftType))}
                   </SelectItem>
                 ))}
               {canBeAccount(leftType) ? (
@@ -116,7 +117,7 @@ export function ConditionRow({
                 .filter((op) => isPresenceOp(op.value, catalog))
                 .map((op) => (
                   <SelectItem key={op.value} value={op.value}>
-                    {t(op.key)}
+                    {t(operatorKey(op, leftType))}
                   </SelectItem>
                 ))}
             </SelectGroup>

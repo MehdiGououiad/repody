@@ -24,6 +24,25 @@ export function operatorsFor(type: string | undefined, catalog: Catalog) {
   return COMPARISON_OPS.filter(({ value }) => allowed.includes(value));
 }
 
+const DATE_KEYS = {
+  ">": "opAfter",
+  ">=": "opOnOrAfter",
+  "<": "opBefore",
+  "<=": "opOnOrBefore",
+} as const;
+
+/** The operator's message key: a date is before or after another, not less or more. */
+export function operatorKey(
+  operator: (typeof COMPARISON_OPS)[number],
+  type: string | undefined,
+): (typeof COMPARISON_OPS)[number]["key"] | (typeof DATE_KEYS)[keyof typeof DATE_KEYS] {
+  const { value, key } = operator;
+  const isDate = type === "date" || type === "date-time";
+  return isDate && Object.hasOwn(DATE_KEYS, value)
+    ? DATE_KEYS[value as keyof typeof DATE_KEYS]
+    : key;
+}
+
 /** Whether the operator tests the left side alone (no right-hand operand). */
 export function isPresenceOp(operator: ComparisonOp, catalog: Catalog): boolean {
   return catalog.presenceOperators.includes(operator);

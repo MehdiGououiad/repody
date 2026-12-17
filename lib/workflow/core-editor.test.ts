@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { aggregate, fieldRef } from "@/lib/rules/conditions";
+import { aggregate, fieldRef, isCompleteRule, literal, today } from "@/lib/rules/conditions";
+import type { RuleOutput } from "@/lib/api/generated/core/model";
 import type { WorkflowRule } from "@/lib/types";
-import { rulesForEditor } from "./core-editor";
+import { coreRules, rulesForEditor } from "./core-editor";
 
 const rule: WorkflowRule = {
   id: "r1",
@@ -9,6 +10,7 @@ const rule: WorkflowRule = {
   scope: "intra",
   appliesTo: ["d1"],
   severity: "flag",
+  match: "all",
   conditions: [
     {
       id: "c1",
@@ -36,15 +38,45 @@ describe("rulesForEditor", () => {
     );
   });
 
-  it("leaves another text comparison to the API", () => {
+  it("keeps a day counted from the reception, and one condition out of several", () => {
+    const recent = (right: ReturnType<typeof today>) => ({
+      id: "c1",
+      operator: ">=" as const,
+      left: fieldRef("Issued"),
+      right,
+    });
+    const cash = { id: "c2", operator: "!=" as const, left: fieldRef("Paid"), right: literal("x") };
+    const rules: WorkflowRule[] = [
+      { ...rule, id: "r1", conditions: [recent(today()), cash] },
+      { ...rule, id: "r2", match: "any", conditions: [recent(today(-180)), cash] },
+      { ...rule, id: "r3", conditions: [recent(today(3, "months"))] },
+    ];
+    const stored = coreRules(rules);
+    expect(stored[1]?.conditions).toEqual([
+      {
+        kind: "any",
+        id: "r2-any",
+        predicates: [
+          {
+            ...recent(today()),
+            right: { kind: "date_shift", value: { kind: "today" }, days: -180 },
+          },
+          cash,
+        ],
+      },
+    ]);
+    const full = JSON.parse(JSON.stringify(stored)) as RuleOutput[];
+    expect(rulesForEditor({ documents: [], locale: null, timezone: null, rules: full })).toEqual(
+      rules,
+    );
+  });
+
+  it("shows a rule it cannot edit, and saves it as it was", () => {
     const other = { ...rule.conditions[0], kind: "text_equals", normaliser: "name" } as const;
-    expect(
-      rulesForEditor({
-        documents: [],
-        locale: null,
-        timezone: null,
-        rules: [{ ...rule, conditions: [other] }],
-      }),
-    ).toBeNull();
+    const { match: _, ...core } = { ...rule, conditions: [other] };
+    const [shown] = rulesForEditor({ documents: [], locale: null, timezone: null, rules: [core] });
+    expect(shown).toMatchObject({ id: "r1", name: "Approved account", advanced: core });
+    expect(shown && isCompleteRule(shown)).toBe(true);
+    expect(shown && coreRules([shown])).toEqual([core]);
   });
 });
