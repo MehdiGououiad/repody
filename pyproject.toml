@@ -3,12 +3,12 @@ members = ["packages/*", "services/*"]
 
 [dependency-groups]
 dev = [
-  "ruff>=0.17.4",
+  "ruff>=0.17.7",
   "pyright>=1.1.414",
   "pytest>=9.2.0",
   "pytest-asyncio>=1.4.1.post1",
   "import-linter>=2.16",
-  "hypothesis>=6.170.29",
+  "hypothesis>=6.173.3",
   "pytest-cov>=7.0",
   "pyarrow>=26.0.1",
   "openpyxl>=3.1.5",
