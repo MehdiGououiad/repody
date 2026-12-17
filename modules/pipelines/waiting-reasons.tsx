@@ -41,24 +41,46 @@ function AuthenticityFindings({ analysisId }: { analysisId: string }) {
   );
 }
 
+/** The page lists these rules and values one by one: their number is enough here. */
+const SHOWN_BELOW: readonly ReviewReason["kind"][] = [
+  "rules_failed",
+  "rules_not_checked",
+  "required_empty",
+  "values",
+];
+
 /** Why this case needs a person: the first thing whoever opens it has to know. */
 export function WaitingReasons({
   reasons,
+  details = {},
   fraudAnalysisId,
 }: {
   reasons: readonly ReviewReason[];
+  /** What is known of a reason, file by file, said instead of its general sentence. */
+  details?: Partial<Record<ReviewReason["kind"], readonly string[]>>;
   fraudAnalysisId: string | null;
 }) {
   const t = useTranslations("cases");
   if (reasons.length === 0) return null;
+  const general = ({ kind, count }: ReviewReason) => t(`waitingFor.${kind}`, { count: count ?? 1 });
+  const aboutFiles = reasons
+    .filter(({ kind }) => !SHOWN_BELOW.includes(kind))
+    .flatMap((reason) => {
+      const known = details[reason.kind] ?? [];
+      return known.length > 0 ? known : [general(reason)];
+    });
+  const counts = reasons.filter(({ kind }) => SHOWN_BELOW.includes(kind)).map(general);
   return (
     <section className="flex flex-col gap-2 rounded-lg border border-warn/40 bg-warn-wash/50 px-3.5 py-3 text-[13px]">
       <h3 className="font-semibold text-ink">{t("waitingForTitle")}</h3>
-      <ul className="flex list-disc flex-col gap-1 ps-4 text-ink">
-        {reasons.map(({ kind, count }) => (
-          <li key={kind}>{t(`waitingFor.${kind}`, { count: count ?? 1 })}</li>
-        ))}
-      </ul>
+      {aboutFiles.length > 0 ? (
+        <ul className="flex list-disc flex-col gap-1 ps-4 text-ink">
+          {aboutFiles.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
+      ) : null}
+      {counts.length > 0 ? <p className="text-ink">{counts.join(" · ")}</p> : null}
       {fraudAnalysisId && reasons.some(({ kind }) => kind === "authenticity") ? (
         <AuthenticityFindings analysisId={fraudAnalysisId} />
       ) : null}

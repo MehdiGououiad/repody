@@ -134,38 +134,14 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
   await signIn(page, "tester", caseUrl);
   await page.waitForTimeout(1500);
   await shot(page, "300-maker-view");
-  const makerTab = page.getByRole("tab", { name: "1. Check" });
-  note(
-    "UX-302",
-    "Maker review tab present",
-    { visible: await makerTab.isVisible().catch(() => false) },
-    true,
-  );
-  if (await makerTab.isVisible().catch(() => false)) await makerTab.click();
   const submit = page.getByRole("button", { name: "Send for approval" });
   if (await submit.isVisible().catch(() => false)) {
-    const field = page.getByRole("combobox", { name: /Value to correct/ }).first();
-    if (await field.isVisible().catch(() => false)) {
-      await field.click();
-      await page
-        .getByRole("option")
-        .first()
-        .click()
-        .catch(() => {});
-      await page
-        .getByRole("textbox", { name: /New value/ })
-        .first()
-        .fill("9999.99")
-        .catch(() => {});
-      await page
-        .getByRole("textbox", { name: /Why this correction/i })
-        .first()
-        .fill("Corrected from the original payslip")
-        .catch(() => {});
-      await page
-        .getByRole("button", { name: /Add the correction/ })
-        .click()
-        .catch(() => {});
+    const total = page.getByRole("textbox", { name: /total/i }).first();
+    const correctable = await total.isVisible().catch(() => false);
+    note("UX-302", "Maker can type over the total", { correctable }, correctable);
+    if (correctable) {
+      await total.fill("9999.99");
+      await page.keyboard.press("Enter");
     }
     await page
       .getByRole("textbox", { name: /Note for the approver/ })
@@ -183,25 +159,22 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
     );
   }
   await shot(page, "301-maker-submitted");
-  // The Maker cannot decide: the Checker tab must explain why.
-  const checkerTab = page.getByRole("tab", { name: "2. Approve" });
-  if (await checkerTab.isVisible().catch(() => false)) {
-    await checkerTab.click();
-    const blocked = await page
-      .getByText(/someone else must decide/)
-      .isVisible()
-      .catch(() => false);
-    const approveEnabled = await page
-      .getByRole("button", { name: "Approve" })
-      .isEnabled()
-      .catch(() => false);
-    note(
-      "UX-303",
-      "Maker on the Checker tab",
-      { explained: blocked, approveEnabled },
-      blocked && !approveEnabled,
-    );
-  }
+  // The Maker cannot decide: the screen must explain why.
+  const blocked = await page
+    .getByText(/someone else must decide/)
+    .first()
+    .isVisible()
+    .catch(() => false);
+  const approveEnabled = await page
+    .getByRole("button", { name: "Approve" })
+    .isEnabled({ timeout: 2000 })
+    .catch(() => false);
+  note(
+    "UX-303",
+    "Maker looks at their own work",
+    { explained: blocked, approveEnabled },
+    blocked && !approveEnabled,
+  );
   const context = await browser.newContext();
   const checker = await context.newPage();
   await signIn(checker, "checker", "/cases");
@@ -215,8 +188,6 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
   await checker.goto(caseUrl);
   await checker.waitForTimeout(1500);
   await shot(checker, "302-checker-view");
-  const tab = checker.getByRole("tab", { name: "2. Approve" });
-  if (await tab.isVisible().catch(() => false)) await tab.click();
   const diff = await checker.getByText(/9999\.99/).count();
   note("UX-302", "Checker sees the Maker's change", { overrideShown: diff > 0 }, diff > 0);
   await checker
