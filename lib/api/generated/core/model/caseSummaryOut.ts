@@ -7,6 +7,7 @@
 import type { CaseSummaryOutApprovalStatus } from './caseSummaryOutApprovalStatus';
 import type { CaseSummaryOutStatus } from './caseSummaryOutStatus';
 import type { HeadlineValue } from './headlineValue';
+import type { ReviewReason } from './reviewReason';
 
 /**
  * Lightweight case list row including latest Four-Eyes approval state.
@@ -24,4 +25,6 @@ export interface CaseSummaryOut {
   artifact_count: number;
   approval_id: string | null;
   approval_status: CaseSummaryOutApprovalStatus;
+  /** Why a ``waiting_maker`` case needs a person, the most serious first. */
+  waiting_for: ReviewReason[];
 }

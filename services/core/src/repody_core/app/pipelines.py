@@ -13,6 +13,7 @@ from repody_common.contracts import (
     CaseRef,
     FraudInspectFileOutput,
     IdpDocumentContext,
+    IdpDocumentExtraction,
     IdpExtractDocumentInput,
     IdpExtractDocumentOutput,
 )
@@ -36,6 +37,7 @@ from repody_core.domain.errors import (
     NotFoundError,
 )
 from repody_core.domain.lifecycle import REVIEW_EVIDENCE_FIELDS
+from repody_core.domain.review_reasons import REVIEW_REASONS, reading_reasons
 from repody_core.domain.submission import SubmissionIdentity
 from repody_core.schemas.cases import ArtifactResponse, CaseResponse
 from repody_core.schemas.pipelines import (
@@ -557,9 +559,11 @@ async def _read_stage_reports_and_rules(
     extracted: dict[str, Any] = {}
     contexts: dict[str, IdpDocumentContext] = {}
     rule_documents: list[Document] = []
+    readings: list[IdpDocumentExtraction] = []
     unconfirmed: list[tuple[str, str]] = []
     for key, entry, ref in zip(document_names(stage), stage.documents, reports, strict=True):
         report = await read_extraction_report(storage, ref)
+        readings.append(report)
         document_type = entry.template.document_type
         extracted[key] = report.fields
         contexts[key] = IdpDocumentContext(
@@ -577,6 +581,7 @@ async def _read_stage_reports_and_rules(
             doubtful = report.fields if misread else report.unconfirmed
             unconfirmed += ((document_type, key) for key in doubtful)
     status = initial_status
+    counts: dict[str, int] = {}
     if stage.rules:
         outcome, counts, rule_report = await evaluate_document_rules(
             stage,
@@ -590,6 +595,7 @@ async def _read_stage_reports_and_rules(
         reports.append(rule_report)
         if outcome != "passed":
             status = outcome
+    output[REVIEW_REASONS] = [reason.model_dump() for reason in reading_reasons(readings, counts)]
     return status, extracted, contexts
 
 

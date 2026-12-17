@@ -10,6 +10,7 @@ from repody_common.contracts import ArtifactKind, ModuleSource
 from repody_common.models import ApiModel
 from repody_core.domain.case_contents import HeadlineValue
 from repody_core.domain.lifecycle import ApprovalState
+from repody_core.domain.review_reasons import ReviewReason
 
 # A case payload is copied into each agent task; Hatchet messages stop at 4 MB.
 MAX_INPUT_PAYLOAD_BYTES = 256 * 1024
@@ -141,6 +142,10 @@ class CaseSummaryOut(ApiModel):
     artifact_count: int = 0
     approval_id: str | None = None
     approval_status: ApprovalState | None = None
+    waiting_for: list[ReviewReason] = Field(
+        default_factory=list,
+        description="Why a ``waiting_maker`` case needs a person, the most serious first.",
+    )
 
 
 class SimilarCase(ApiModel):

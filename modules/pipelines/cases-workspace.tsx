@@ -86,6 +86,14 @@ function CaseRow({
 
   const needsAttention = status === "waiting_checker" || status === "returned_to_maker";
   const failed = status === "rejected" || status === "failed";
+  const waitingFor = (item.waiting_for ?? [])
+    .map(({ kind, count }) => t(`waitingFor.${kind}`, { count: count ?? 1 }))
+    .join(" · ");
+  const reasons = waitingFor ? (
+    <span className="truncate text-xs text-ink-2" title={waitingFor}>
+      {waitingFor}
+    </span>
+  ) : null;
 
   return (
     <li>
@@ -104,15 +112,19 @@ function CaseRow({
           {showClient && item.account_id ? (
             <span className="truncate text-xs text-ink-3">{item.account_id}</span>
           ) : null}
+          {reasons ? <span className="flex min-w-0 md:hidden">{reasons}</span> : null}
         </span>
 
-        <span className="hidden min-w-0 truncate text-ink-2 md:block">
-          {item.headline.map(({ document, field, value }, index) => (
-            <span key={`${document}.${field}`} title={`${field}: ${value}`}>
-              {index ? <span className="text-ink-4"> · </span> : null}
-              <FieldValue value={value} />
-            </span>
-          ))}
+        <span className="hidden min-w-0 flex-col md:flex">
+          <span className="truncate text-ink-2">
+            {item.headline.map(({ document, field, value }, index) => (
+              <span key={`${document}.${field}`} title={`${field}: ${value}`}>
+                {index ? <span className="text-ink-4"> · </span> : null}
+                <FieldValue value={value} />
+              </span>
+            ))}
+          </span>
+          {reasons}
         </span>
 
         <span className="hidden md:flex">

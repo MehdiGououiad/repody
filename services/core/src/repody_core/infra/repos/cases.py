@@ -4,7 +4,8 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Select, delete, func, or_, select, true, tuple_, update
+from sqlalchemy import Select, and_, delete, func, or_, select, true, tuple_, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
@@ -13,8 +14,16 @@ from repody_common.ids import new_id
 from repody_common.storage_keys import case_file_prefixes
 from repody_core.domain.case_contents import HeadlineValue, search_terms
 from repody_core.domain.errors import CommitUnconfirmedError, ConflictError, NotFoundError
+from repody_core.domain.review_reasons import ReviewReason, waiting_reasons
 from repody_core.domain.submission import SubmissionIdentity
-from repody_core.infra.models import ApprovalTask, Artifact, Case, DeletedCase, PipelineRun
+from repody_core.infra.models import (
+    ApprovalTask,
+    Artifact,
+    Case,
+    DeletedCase,
+    PipelineRun,
+    PipelineStageResult,
+)
 from repody_core.infra.repos.audit import AuditRepo
 from repody_core.schemas.approvals import ApprovalStatus
 from repody_core.schemas.cases import (
@@ -420,6 +429,10 @@ class CasesRepo:
             cid: (aid, astatus) for cid, aid, astatus in latest_rows
         }
 
+        waiting = await self._waiting_for(
+            [case.id for case in cases if case.status == "waiting_maker"]
+        )
+
         items = [
             CaseSummaryOut(
                 id=case.id,
@@ -435,10 +448,53 @@ class CasesRepo:
                 approval_status=(
                     latest_approvals[case.id][1] if case.id in latest_approvals else None
                 ),
+                waiting_for=waiting.get(case.id, []),
             )
             for case in cases
         ]
         return CaseListResponse(items=items, total=total)
+
+    async def _waiting_for(self, case_ids: Sequence[str]) -> dict[str, list[ReviewReason]]:
+        """Why each of these cases waits: the steps of its run since a person last approved one."""
+        if not case_ids:
+            return {}
+        runs = (
+            select(PipelineRun.id, PipelineRun.case_id)
+            .where(PipelineRun.case_id.in_(case_ids), PipelineRun.status == "waiting_approval")
+            .ext(distinct_on(PipelineRun.case_id))
+            .order_by(PipelineRun.case_id, PipelineRun.created_at.desc(), PipelineRun.id.desc())
+            .subquery()
+        )
+        approved = (
+            select(
+                ApprovalTask.case_id, func.max(ApprovalTask.checker_decided_at).label("decided_at")
+            )
+            .where(ApprovalTask.case_id.in_(case_ids), ApprovalTask.status == "approved")
+            .group_by(ApprovalTask.case_id)
+            .subquery()
+        )
+        rows = await self._session.execute(
+            select(
+                runs.c.case_id, PipelineStageResult.requires_four_eyes, PipelineStageResult.output
+            )
+            .select_from(runs)
+            .outerjoin(approved, approved.c.case_id == runs.c.case_id)
+            .outerjoin(
+                PipelineStageResult,
+                and_(
+                    PipelineStageResult.pipeline_run_id == runs.c.id,
+                    or_(
+                        approved.c.decided_at.is_(None),
+                        PipelineStageResult.created_at > approved.c.decided_at,
+                    ),
+                ),
+            )
+            .order_by(PipelineStageResult.stage_index)
+        )
+        stages: dict[str, list[tuple[bool, dict[str, Any]]]] = {}
+        for case_id, asked, output in rows:
+            stages.setdefault(case_id, []).append((bool(asked), output or {}))
+        return {case_id: waiting_reasons(steps) for case_id, steps in stages.items()}
 
     async def case_values(
         self,
