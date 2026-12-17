@@ -1246,7 +1246,7 @@
     "checkConfirmedPage": "Confirmed, page {page}",
     "checkMismatch": "Not found on the page",
     "checkNotChecked": "Could not be checked",
-    "checkSign": "The page has the opposite sign",
+    "checkSign": "Check the sign: plus or minus",
     "checkDigits": "Not a valid IBAN",
     "checkDayMonth": "The day and month may be swapped",
     "checkMissing": "Left empty, but the page prints one",

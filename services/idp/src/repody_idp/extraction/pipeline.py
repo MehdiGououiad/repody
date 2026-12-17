@@ -15,9 +15,9 @@ from typing import Any
 
 import structlog
 
-from repody_common.contracts import ExtractionMeta, IdpDocumentExtraction
+from repody_common.contracts import ExtractionMeta, IdpDocumentExtraction, ValueCheck
 from repody_common.document_templates import DocumentDef
-from repody_idp.extraction import reader, render, routing, verify
+from repody_idp.extraction import checks, reader, render, routing, verify
 from repody_idp.extraction.errors import UnreadableDocumentError
 from repody_idp.extraction.fields import leaf_values
 from repody_idp.extraction.plan import Call, Plan, first_calls, in_rounds
@@ -87,6 +87,8 @@ def finish(
     """The document's fields, the check of each value, and metadata."""
     answer = reader.merged(doc, answers)
     fields = leaf_values(doc.schema_fields, answer.data) if doc.schema_fields else {}
+    if answer.credit_note:
+        fields = checks.with_printed_signs(doc.schema_fields, fields, printed.lines)
     text = answer.text[:MAX_TEXT_CHARS] or None
     meta = ExtractionMeta(
         extraction_ms=int((datetime.now(UTC) - plan.started_at).total_seconds() * 1000),
@@ -99,7 +101,9 @@ def finish(
         invoice_count=answer.invoice_count if answer.invoice_count > 1 else None,
         error=answer.error,
     )
-    found = verify.check(doc.schema_fields, fields, printed) if doc.schema_fields else {}
+    found: dict[str, ValueCheck] = {}
+    if doc.schema_fields:
+        found = verify.check(doc.schema_fields, fields, printed, credit_note=answer.credit_note)
     result = IdpDocumentExtraction(fields=fields, checks=found, meta=meta)
     log.info(
         "document_extracted",

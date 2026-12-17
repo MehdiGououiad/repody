@@ -48,6 +48,7 @@ class Answer(ApiModel):
     data: dict[str, Any] = Field(default_factory=dict)
     markdown: str | None = None
     other_kind: DocumentKind | None = None  # what the file is, when its template expects another
+    credit_note: bool = False  # its amounts can be printed as negative in other ways
     page: tuple[str, bool] | None = None  # of one page: its invoice, and whether it starts there
     invoice_count: int = 1  # the invoices its pages belong to
     error: str | None = None  # why the answer is unusable or incomplete
@@ -105,6 +106,7 @@ async def read(
     return Answer(
         data=found,
         other_kind=nuextract.other_kind(doc, kind),
+        credit_note=nuextract.is_credit_note(kind),
         error=TRUNCATED if reply.truncated else error,
     )
 
@@ -134,6 +136,7 @@ def merged(doc: DocumentDef, answers: Sequence[tuple[Call, Answer]]) -> Answer:
     return Answer(
         data=data,
         other_kind=next((one.other_kind for one in ordered if one.other_kind), None),
+        credit_note=any(one.credit_note for one in ordered),
         invoice_count=count,
         error=error,
     )

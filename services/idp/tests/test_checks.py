@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from repody_common.document_templates import SchemaField
-from repody_idp.extraction.checks import check_values
+from repody_idp.extraction.checks import check_values, with_printed_signs
 from repody_idp.extraction.printed import Line
 
 BOX = (0.1, 0.2, 0.3, 0.25)
@@ -133,6 +133,80 @@ def test_a_minus_only_one_source_saw_counts() -> None:
 )
 def test_an_iban_needs_valid_check_digits(value: str, status: str) -> None:
     assert _check("iban", value, f"N° {value}") == status
+
+
+CREDIT_NOTE = [
+    SchemaField(name="total", template_type="number"),
+    SchemaField(name="vat_rate", template_type="number"),
+    SchemaField(name="terms", template_type="integer"),
+    SchemaField(
+        name="lines",
+        template_type="object-array",
+        children=[
+            SchemaField(name="label"),
+            SchemaField(name="price", template_type="number"),
+            SchemaField(name="amount", template_type="number"),
+        ],
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "style", ["({})", "{} CR", "{}CR", "{}-", "-{}", "({} €)", "(R{})", "-N$ {}", "-R {}"]
+)
+def test_a_credit_note_has_the_signs_its_page_prints(style: str) -> None:
+    def printed(amount: str) -> str:
+        return style.format(amount)
+
+    lines = [
+        Line(text, 1, "pdf_text")
+        for text in (
+            "183,33",
+            printed("183,33"),
+            "100,00",
+            printed("300,00"),
+            "TVA 5,50 %",
+            "Paiement 30 jours",
+            printed("509,91"),
+        )
+    ]
+    rows = [
+        {"label": None, "price": 183.33, "amount": 183.33},  # one unit: printed both ways
+        {"label": None, "price": 100, "amount": 300},
+    ]
+    read: dict[str, Any] = {"total": 509.91, "vat_rate": 5.5, "terms": 30, "lines": rows}
+    values = with_printed_signs(CREDIT_NOTE, read, lines)
+    assert (values["total"], values["vat_rate"], values["terms"]) == (-509.91, 5.5, 30)
+    assert [(row["price"], row["amount"]) for row in values["lines"]] == [
+        (183.33, -183.33),
+        (100, -300),
+    ]
+    checks = check_values(CREDIT_NOTE, values, lines, complete=True, credit_note=True)
+    assert {check.status for check in checks.values()} == {"confirmed"}
+
+
+def test_a_credit_note_printed_without_a_sign_keeps_its_amounts() -> None:
+    read: dict[str, Any] = {"total": 509.91, "vat_rate": None, "terms": "n/a", "lines": None}
+    lines = [Line("Total 509,91", 1, "pdf_text")]
+    assert with_printed_signs(CREDIT_NOTE, read, lines) == read
+
+
+def test_a_person_looks_when_nothing_tells_the_price_from_the_amount() -> None:
+    lines = [Line(text, 1, "pdf_text") for text in ("183,33", "(183,33)", "(220,00)")]
+    rows = [{"label": None, "price": 183.33, "amount": 183.33}]
+    read: dict[str, Any] = {"total": 220, "vat_rate": None, "terms": None, "lines": rows}
+    values = with_printed_signs(CREDIT_NOTE, read, lines)
+    assert (values["total"], values["lines"]) == (-220, rows)
+    checks = check_values(CREDIT_NOTE, values, lines, complete=True, credit_note=True)
+    assert {key: (check.status, check.reason) for key, check in checks.items()} == {
+        "total": ("confirmed", None),
+        "lines[0].price": ("not_checked", "sign"),
+        "lines[0].amount": ("not_checked", "sign"),
+    }
+
+
+def test_cr_is_a_minus_on_a_credit_note_only() -> None:
+    assert _check("number", 170.21, "Virement 170,21 CR") == "confirmed"
 
 
 @pytest.mark.parametrize("value", [True, None, "n/a", float("nan")])

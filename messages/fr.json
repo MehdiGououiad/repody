@@ -1246,7 +1246,7 @@
     "checkConfirmedPage": "Confirmé, page {page}",
     "checkMismatch": "Introuvable sur la page",
     "checkNotChecked": "Vérification impossible",
-    "checkSign": "Signe contraire sur la page",
+    "checkSign": "Vérifiez le signe\u00a0: plus ou moins",
     "checkDigits": "IBAN non valide",
     "checkDayMonth": "Jour et mois peut-être inversés",
     "checkMissing": "Laissé vide, mais la page en indique un",
