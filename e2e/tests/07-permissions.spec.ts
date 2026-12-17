@@ -126,8 +126,8 @@ test.describe("independent review", () => {
       const reader = await viewer.newPage();
       await loginViaKeycloak(reader, "/cases", KEYCLOAK_VIEWER);
       await reader.goto(path);
-      await expect(reader.getByRole("button", { name: "Send for approval" })).toBeDisabled();
-      await expect(reader.getByRole("button", { name: "Correct", exact: true })).toHaveCount(0);
+      await expect(reader.getByText("Waiting for someone who can check it.")).toBeVisible();
+      await expect(reader.getByRole("button", { name: "Send for approval" })).toHaveCount(0);
       expect((await viewer.request.post(`${approval}/make`, { headers, data: {} })).status()).toBe(
         403,
       );

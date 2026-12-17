@@ -1,8 +1,10 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { StatusGlyph } from "@/components/ui/status-glyph";
 import { isTransientApiError } from "@/lib/api/api-error";
 import { downloadCaseArtifact } from "@/lib/api/generated/core/cases/cases";
@@ -21,13 +23,16 @@ export function RuleResults({
   run,
   corrected,
   reviewed,
+  checking = false,
 }: Readonly<{
   caseId: string;
   run: PipelineRunResponse;
   /** A reviewer changed values since: the rules saw the ones that were read. */
   corrected: boolean;
-  /** The rules on the values the Maker submitted, when Core checked them again. */
+  /** The rules on the corrected values, when Core checked them again. */
   reviewed: RuleResult[] | null;
+  /** Core is checking the last correction. */
+  checking?: boolean;
 }>) {
   const t = useTranslations("cases");
   const reportId = ruleReportId(run);
@@ -55,49 +60,61 @@ export function RuleResults({
   if (!results?.length) return null;
 
   const names = ruleNames(run);
-  const ordered = [
-    ...results.filter(({ status }) => status !== "passed"),
-    ...results.filter(({ status }) => status === "passed"),
-  ];
-  const open = results.filter(({ status }) => status !== "passed").length;
+  const open = results.filter(({ status }) => status !== "passed");
+  const passed = results.filter(({ status }) => status === "passed");
+  const item = (result: RuleResult) => (
+    <li key={result.ruleId} className="flex items-start gap-2 px-3.5 py-2 text-xs">
+      <StatusGlyph status={ruleGlyph(result)} className="mt-0.5 size-3.5 shrink-0" />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="font-medium text-ink">
+          {names.get(result.ruleId) || result.expression}
+        </span>
+        {result.status === "passed" ? null : (
+          <span className="break-words text-ink-2">
+            {result.status === "failed" && result.left !== null && result.right !== null
+              ? t("ruleCompared", { left: result.left, right: result.right })
+              : t(`ruleStatus.${result.status}`)}
+          </span>
+        )}
+      </div>
+    </li>
+  );
 
   return (
     <section
       aria-label={t("rulesTitle")}
+      aria-busy={checking}
       className="shrink-0 overflow-hidden rounded-lg border border-line bg-panel shadow-panel"
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3.5 py-2">
         <h3 className="text-[13px] font-semibold text-ink">{t("rulesTitle")}</h3>
-        <span className={cn("text-xs tabular-nums", open > 0 ? "text-warn-ink" : "text-pass-ink")}>
-          {open > 0
-            ? t("rulesNotPassed", { count: open, total: results.length })
+        <span
+          className={cn(
+            "text-xs tabular-nums",
+            open.length > 0 ? "text-warn-ink" : "text-pass-ink",
+          )}
+        >
+          {open.length > 0
+            ? t("rulesNotPassed", { count: open.length, total: results.length })
             : t("rulesAllPassed", { count: results.length })}
         </span>
       </header>
-      <ul className="divide-y divide-line">
-        {ordered.map((result) => (
-          <li key={result.ruleId} className="flex items-start gap-2 px-3.5 py-2 text-xs">
-            <StatusGlyph status={ruleGlyph(result)} className="mt-0.5 size-3.5 shrink-0" />
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="font-medium text-ink">
-                {names.get(result.ruleId) || result.expression}
-              </span>
-              {result.status === "passed" ? null : (
-                <>
-                  {names.get(result.ruleId) ? (
-                    <span className="break-words font-mono text-ink-3">{result.expression}</span>
-                  ) : null}
-                  <span className="break-words text-ink-2">
-                    {result.status === "failed" && result.left !== null && result.right !== null
-                      ? t("ruleCompared", { left: result.left, right: result.right })
-                      : t(`ruleStatus.${result.status}`)}
-                  </span>
-                </>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {open.length > 0 ? <ul className="divide-y divide-line">{open.map(item)}</ul> : null}
+      {passed.length > 0 ? (
+        <Collapsible className={cn(open.length > 0 && "border-t border-line")}>
+          <CollapsibleTrigger className="group w-full px-3.5 py-2 text-xs">
+            <StatusGlyph status="passed" />
+            {t("rulesPassed", { count: passed.length })}
+            <ChevronDown
+              className="transition-transform duration-150 group-data-open:rotate-180"
+              aria-hidden
+            />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="divide-y divide-line border-t border-line">{passed.map(item)}</ul>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
       {corrected ? (
         <p className="border-t border-line px-3.5 py-2 text-xs text-ink-3">
           {t(reviewed ? "rulesAfterCorrections" : "rulesBeforeCorrections")}

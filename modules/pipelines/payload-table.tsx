@@ -1,6 +1,5 @@
 "use client";
 
-import { Pencil } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +8,7 @@ import { StatusGlyph } from "@/components/ui/status-glyph";
 import { cn } from "@/lib/utils";
 import {
   documentLabel,
+  flattenPayload,
   groupLines,
   isUnconfirmed,
   splitDocumentPath,
@@ -19,10 +19,21 @@ import {
 } from "./helpers";
 import { FieldValue } from "./field-value";
 import { LineTable } from "./line-table";
+import { pathWords } from "./review-draft";
 import type { ApprovalTask } from "./types";
+import type { Review } from "./use-review";
+import { ValueInput } from "./value-input";
 
-function CheckMark({ check }: Readonly<{ check: ValueCheck }>) {
+function CheckMark({ check, corrected }: Readonly<{ check: ValueCheck; corrected: boolean }>) {
   const t = useTranslations("cases");
+  if (corrected) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-ink-2">
+        <StatusGlyph status="passed" />
+        {t("checkCorrected")}
+      </span>
+    );
+  }
   let label = t(unconfirmedMessage(check));
   if (check.status === "confirmed") {
     label =
@@ -42,18 +53,6 @@ function CheckMark({ check }: Readonly<{ check: ValueCheck }>) {
   );
 }
 
-/** A dot-path that wraps after a dot before it breaks a word. */
-function FieldName({ name }: Readonly<{ name: string }>) {
-  const leaf = name.lastIndexOf(".") + 1;
-  return (
-    <>
-      {name.slice(0, leaf)}
-      <wbr />
-      {name.slice(leaf)}
-    </>
-  );
-}
-
 /** A pipeline's extracted values under their document's name, which their paths all repeat. */
 function groupByDocument(rows: readonly FlattenedField[]) {
   const groups = new Map<string | null, { row: FlattenedField; name: string }[]>();
@@ -66,29 +65,47 @@ function groupByDocument(rows: readonly FlattenedField[]) {
   return [...groups].map(([document, group]) => ({ document, rows: group }));
 }
 
-/** The case's values, each with what the document says about it and the reviewer's correction. */
+/** A table the document has no line of: the reviewer can still add the first one. */
+function emptyLines({ row, name }: { row: FlattenedField; name: string }, review: Review | null) {
+  const found = review?.field(row.path);
+  if (found?.type !== "object-array" || flattenPayload(row.value).length > 0) return null;
+  const columns = found.field.children
+    .filter(({ children }) => children.length === 0)
+    .map((child) => child.name);
+  return columns.length > 0 ? { name, columns, items: [] } : null;
+}
+
+/** The case's values, each with what the document says about it. A reviewer corrects them here. */
 export function PayloadTable({
   rows,
   checks,
   overrides,
-  onOverride,
+  review,
+  onEdit,
   locatedPath,
   onLocate,
 }: Readonly<{
   rows: readonly FlattenedField[];
   checks: ReadonlyMap<string, ValueCheck>;
   overrides: ApprovalTask["overrides"];
-  onOverride?: (row: FlattenedField) => void;
+  /** The review in which the reader may correct the values. */
+  review: Review | null;
   /** The value shown on the document. */
   locatedPath?: string | null;
-  onLocate?: (row: FlattenedField) => void;
+  onLocate?: (path: string) => void;
+  /** The value being typed, to show it on the document without leaving it. */
+  onEdit?: (path: string) => void;
 }>) {
   const t = useTranslations("cases");
-  const [view, setView] = useState<"all" | "unconfirmed">("all");
+  const [view, setView] = useState<"all" | "unconfirmed" | null>(null);
   const overrideByPath = new Map(overrides.map((item) => [item.field_path, item]));
   const unconfirmed = rows.filter((row) => isUnconfirmed(checks.get(row.path)));
-  const columns = 2 + (checks.size > 0 ? 1 : 0) + (onOverride ? 1 : 0);
-  const shown = view === "unconfirmed" && unconfirmed.length > 0 ? unconfirmed : rows;
+  // A value corrected now stays in the list, but is no longer to check.
+  const left = unconfirmed.filter((row) => review?.draft.values[row.path] === undefined).length;
+  const columns = 2 + (checks.size > 0 ? 1 : 0);
+  // Whoever corrects starts with what is in doubt; whoever reads sees everything.
+  const onlyDoubts = (view ?? (review ? "unconfirmed" : "all")) === "unconfirmed";
+  const shown = onlyDoubts && unconfirmed.length > 0 ? unconfirmed : rows;
 
   return (
     <div className="flex flex-col gap-2">
@@ -96,13 +113,13 @@ export function PayloadTable({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 text-xs">
             <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink tabular-nums">
-              <StatusGlyph status={unconfirmed.length > 0 ? "warning" : "passed"} />
+              <StatusGlyph status={left > 0 ? "warning" : "passed"} />
               {t("checksSummary", {
-                unconfirmed: unconfirmed.length,
+                unconfirmed: left,
                 confirmed: checks.size - unconfirmed.length,
               })}
             </p>
-            <p className="text-ink-3">{t("checksHint")}</p>
+            <p className="text-ink-3">{t(review ? "correctHint" : "checksHint")}</p>
           </div>
           {unconfirmed.length > 0 ? (
             <SegmentedControl
@@ -131,9 +148,6 @@ export function PayloadTable({
               {checks.size > 0 ? (
                 <th className="px-3 py-2 text-start font-medium">{t("colCheck")}</th>
               ) : null}
-              {onOverride ? (
-                <th className="w-24 px-3 py-2 text-end font-medium">{t("colAction")}</th>
-              ) : null}
             </tr>
           </thead>
           {groupByDocument(shown).map(({ document, rows: group }) => (
@@ -154,41 +168,59 @@ export function PayloadTable({
                 </tr>
               ) : null}
               {(shown === rows ? groupLines(group) : group).map((item) => {
-                if ("lines" in item) {
+                const lines = "lines" in item ? item.lines : emptyLines(item, review);
+                if (lines) {
                   return (
-                    <tr key={item.lines.name}>
+                    <tr key={lines.name}>
                       <td colSpan={columns} className="p-0">
                         <LineTable
-                          lines={item.lines}
+                          path={document ? `extracted_data.${document}.${lines.name}` : lines.name}
+                          lines={lines}
                           checks={checks}
                           overrideByPath={overrideByPath}
                           locatedPath={locatedPath}
-                          actionLabel={(field) =>
-                            onOverride ? t("overrideFieldAction") : t("viewerShow", { field })
-                          }
-                          onPick={onOverride ?? onLocate}
+                          review={review}
+                          onLocate={onLocate}
+                          onEdit={onEdit}
                         />
                       </td>
                     </tr>
                   );
                 }
-                const { row, name } = item;
+                if ("lines" in item) return null;
+                const { row } = item;
+                const name = pathWords(row.path, (number) => t("lineNumber", { number }));
                 const override = overrideByPath.get(row.path);
                 const check = checks.get(row.path);
+                const corrected =
+                  review?.draft.values[row.path] !== undefined &&
+                  review.refusedField?.path !== row.path;
                 return (
                   <tr
                     key={row.path}
                     className={cn(
                       "transition-colors hover:bg-hover/60",
-                      isUnconfirmed(check) && "bg-warn-wash/35",
+                      isUnconfirmed(check) && !corrected && "bg-warn-wash/35",
                       row.path === locatedPath && "bg-selected",
                     )}
                   >
-                    <td className="px-3 py-2 align-top min-w-28 font-mono wrap-anywhere text-ink">
-                      <FieldName name={name} />
-                    </td>
-                    <td className="px-3 py-2 align-top">
-                      {override ? (
+                    <td className="px-3 py-2 align-top min-w-28 wrap-anywhere text-ink">{name}</td>
+                    <td className={cn("align-top", review ? "px-1.5 py-1" : "px-3 py-2")}>
+                      {review ? (
+                        <ValueInput
+                          path={row.path}
+                          value={row.value}
+                          label={name}
+                          review={review}
+                          onFocus={() => onEdit?.(row.path)}
+                        />
+                      ) : null}
+                      {review?.draft.values[row.path] === undefined ? null : (
+                        <span className="block px-1.5 font-mono text-ink-3 line-through">
+                          <FieldValue value={row.value} />
+                        </span>
+                      )}
+                      {!review && override ? (
                         <div className="flex flex-col gap-0.5">
                           <div className="flex flex-wrap items-center gap-1.5 font-mono">
                             <span className="text-ink-3 line-through">
@@ -200,7 +232,8 @@ export function PayloadTable({
                           </div>
                           <span className="text-ink-3">{override.reason}</span>
                         </div>
-                      ) : (
+                      ) : null}
+                      {review || override ? null : (
                         <span dir="auto" className="font-mono wrap-anywhere text-ink-2">
                           <FieldValue value={row.value} />
                         </span>
@@ -220,26 +253,15 @@ export function PayloadTable({
                             size="xs"
                             className="-ms-2 font-normal"
                             aria-pressed={row.path === locatedPath}
-                            onClick={() => onLocate(row)}
+                            onClick={() => onLocate(row.path)}
                           >
-                            <CheckMark check={check} />
+                            <CheckMark check={check} corrected={corrected} />
                             <span className="sr-only">{t("viewerShow", { field: name })}</span>
                           </Button>
                         ) : null}
-                        {check && !onLocate ? <CheckMark check={check} /> : null}
-                      </td>
-                    ) : null}
-                    {onOverride ? (
-                      <td className="px-3 py-1 text-end align-top">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => onOverride(row)}
-                        >
-                          <Pencil className="size-3" aria-hidden />
-                          <span>{t("overrideFieldAction")}</span>
-                        </Button>
+                        {check && !onLocate ? (
+                          <CheckMark check={check} corrected={corrected} />
+                        ) : null}
                       </td>
                     ) : null}
                   </tr>

@@ -470,6 +470,8 @@ export function checksByPath(
   payload: Record<string, unknown> | null | undefined,
   reportIds: readonly string[],
   reports: readonly IdpReport[],
+  /** Keep the corrected values too, to show where the document prints what was read. */
+  withCorrected = false,
 ): Map<string, ValueCheck> {
   const checks = new Map<string, ValueCheck>();
   if (!payload) return checks;
@@ -481,7 +483,8 @@ export function checksByPath(
       const check = parseCheck(raw, documentId);
       const field = key.replaceAll(/\[(\d+)\]/g, ".$1");
       const path = prefix ? `${prefix}.${field}` : field;
-      if (check && extracted.has(field) && current.get(path) === extracted.get(field)) {
+      const asRead = current.get(path) === extracted.get(field);
+      if (check && extracted.has(field) && (asRead || withCorrected)) {
         checks.set(path, check);
       }
     }

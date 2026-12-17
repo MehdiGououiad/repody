@@ -188,12 +188,12 @@ test("runs a Fraud scan in Compose and verifies Four-Eyes when both modules are 
   expect(await pending.json()).toMatchObject({ payload_snapshot: { fraudAnalysisId: analysisId } });
 
   await selectReviewActor(page, maker);
-  const total = page.getByRole("row", { name: /invoice\.total/ }).first();
-  await total.getByRole("button", { name: "Correct" }).click();
-  await page.getByLabel("New value").fill("1050.00");
-  await page.getByLabel("Why this correction? (required)").fill("Verified against signed contract");
-  await page.getByRole("button", { name: "Add the correction" }).click();
-  await expect(page.getByText("Corrections to send (1)")).toBeVisible();
+  await page.getByRole("textbox", { name: "Invoice · total" }).fill("1050.00");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Corrections to send (1)" }).click();
+  await page
+    .getByLabel("Why Invoice · total is corrected")
+    .fill("Verified against signed contract");
   await page.getByRole("button", { name: "Send for approval" }).click();
   await expect(page.getByText(/so someone else must decide/i).first()).toBeVisible();
   const approve = page.getByRole("button", { name: "Approve", exact: true });

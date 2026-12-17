@@ -72,4 +72,14 @@ function SearchInput({
 /** ui-sdk's input with no look of its own, for cells that bring their classes. */
 const BareInput = InputPrimitive;
 
-export { BareInput, Input, SearchInput, Textarea };
+/** Grows with its text, from one line. */
+function BareTextarea({ className, ...props }: React.ComponentProps<typeof TextareaPrimitive>) {
+  return (
+    <TextareaPrimitive
+      className={partClass("block resize-none [field-sizing:content]", className)}
+      {...props}
+    />
+  );
+}
+
+export { BareInput, BareTextarea, Input, SearchInput, Textarea };

@@ -38,6 +38,8 @@ export type ViewerTarget = ValueLocation & {
   pick: string;
   name: string;
   value: string;
+  /** A person corrected it: the outline shows what was read. */
+  corrected: boolean;
 };
 
 function boxStyle([left, top, right, bottom]: ValueBox) {
@@ -50,11 +52,26 @@ function boxStyle([left, top, right, bottom]: ValueBox) {
 }
 
 /** The picked value outlined on its page, with the other values of its row when it is not there. */
-function Highlights({ target, scale }: Readonly<{ target: ViewerTarget; scale: number }>) {
+function Highlights({
+  target,
+  scale,
+  scroller,
+}: Readonly<{
+  target: ViewerTarget;
+  scale: number;
+  scroller: React.RefObject<HTMLElement | null>;
+}>) {
   const first = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    first.current?.scrollIntoView({ block: "center", inline: "center" });
-  }, [target.pick, scale]);
+    const [pages, mark] = [scroller.current, first.current?.getBoundingClientRect()];
+    if (!pages || !mark) return;
+    // Only the document moves: on a phone, the page stays on the value being typed.
+    const view = pages.getBoundingClientRect();
+    pages.scrollBy({
+      left: mark.left + mark.width / 2 - view.left - view.width / 2,
+      top: mark.top + mark.height / 2 - view.top - view.height / 2,
+    });
+  }, [target.pick, scale, scroller]);
   const found = target.check.box;
   return (found ? [found] : target.rowBoxes).map((box, index) => (
     <span
@@ -63,7 +80,7 @@ function Highlights({ target, scale }: Readonly<{ target: ViewerTarget; scale: n
       aria-hidden
       style={boxStyle(box)}
       className={cn(
-        "pointer-events-none absolute scroll-m-16 rounded-sm outline-2 outline-offset-2",
+        "pointer-events-none absolute rounded-sm outline-2 outline-offset-2",
         found ? "bg-accent/15 outline-accent" : "outline-dashed outline-warn",
       )}
     />
@@ -72,9 +89,11 @@ function Highlights({ target, scale }: Readonly<{ target: ViewerTarget; scale: n
 
 function TargetNote({ target }: Readonly<{ target: ViewerTarget }>) {
   const t = useTranslations("cases");
-  const unconfirmed = isUnconfirmed(target.check);
+  const unconfirmed = !target.corrected && isUnconfirmed(target.check);
   let note = t("viewerFound");
-  if (unconfirmed) {
+  if (target.corrected) {
+    note = t("viewerCorrected");
+  } else if (unconfirmed) {
     note = t(unconfirmedMessage(target.check));
     if (target.rowBoxes.length > 0) note = `${note}. ${t("viewerRowOutlined")}`;
   } else if (!target.check.box) {
@@ -83,7 +102,7 @@ function TargetNote({ target }: Readonly<{ target: ViewerTarget }>) {
   return (
     <output className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line bg-panel px-3 py-2 text-xs">
       <StatusGlyph status={unconfirmed ? "warning" : "passed"} />
-      <span className="font-mono text-ink-3">{target.name}</span>
+      <span className="text-ink-3">{target.name}</span>
       <span dir="auto" className="font-mono font-medium text-ink">
         {target.value}
       </span>
@@ -280,7 +299,7 @@ function DocumentPages({
               />
             ) : null}
             {target && drawn === page && target.page === page ? (
-              <Highlights target={target} scale={scale} />
+              <Highlights target={target} scale={scale} scroller={scroller} />
             ) : null}
           </div>
         )}
