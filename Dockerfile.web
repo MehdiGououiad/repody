@@ -28,7 +28,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN apk upgrade --no-cache --available \
-  && apk add --no-cache libatomic libstdc++ libgcc libc6-compat 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
+  && apk add --no-cache libatomic libstdc++ libgcc libc6-compat 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'busybox>=1.37.0-r32' \
   && addgroup -g 10001 -S repody \
   && adduser -u 10001 -S -G repody -H -s /sbin/nologin repody
 COPY --from=builder /usr/local/bin/node /usr/local/bin/node
