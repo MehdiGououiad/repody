@@ -918,6 +918,182 @@
       "retry": "Réessayer",
       "fourEyesFlagged": "{count} à examiner",
       "fourEyesBadge": "À examiner"
+    },
+    "technicalDetails": "Détails techniques",
+    "fact": {
+      "changed": "Avant : {before}. Maintenant : {after}.",
+      "added": "Ajouté : {value}",
+      "removed": "Retiré : {value}",
+      "covered": "Texte en dessous : {value}",
+      "notOnPage": "Valeur absente de la page : {value}",
+      "address": "Adresse : {value}",
+      "program": "Logiciel : {value}"
+    },
+    "findings": {
+      "PDF_SIG_INVALID": {
+        "title": "La signature numérique n'est pas valide",
+        "meaning": "La signature ne correspond pas au fichier. Le document a pu être modifié, ou la signature abîmée."
+      },
+      "PDF_SIG_MODIFIED_AFTER_SIGNING": {
+        "title": "Modifié après la signature",
+        "meaning": "Le document a été signé, puis modifié. Ce que vous voyez n'est peut-être pas ce qui a été signé."
+      },
+      "PDF_SIG_SHADOW_ATTACK": {
+        "title": "Le document signé affiche peut-être autre chose",
+        "meaning": "Ce que la page montre et ce que le fichier contient ne concordent pas. Comparez les valeurs avec l'original."
+      },
+      "PDF_SIG_TIMESTAMP_INVALID": {
+        "title": "La date certifiée n'est pas valide",
+        "meaning": "La preuve de la date de signature ne correspond pas au fichier."
+      },
+      "PDF_SIG_SIGNER_NOT_TRUSTED": {
+        "title": "Signé par une personne hors de votre liste de confiance",
+        "meaning": "Le document n'a pas changé depuis sa signature, mais le signataire ne fait pas partie de ceux que vous reconnaissez."
+      },
+      "PDF_SIG_UNTRUSTED_CA": {
+        "title": "Signé, mais le signataire n'est pas confirmé",
+        "meaning": "Le document n'a pas changé depuis sa signature. L'identité du signataire n'a pas été vérifiée."
+      },
+      "PDF_SIG_UNVERIFIED": {
+        "title": "La signature n'a pas pu être vérifiée",
+        "meaning": "La vérification de la signature numérique n'a pas pu aller au bout."
+      },
+      "PDF_SIG_TIMESTAMP_UNVERIFIED": {
+        "title": "La date certifiée n'a pas pu être vérifiée",
+        "meaning": "La vérification de la preuve de date n'a pas pu aller au bout."
+      },
+      "PDF_SIG_UNREADABLE": {
+        "title": "La signature est illisible",
+        "meaning": "Le document semble contenir une signature, mais elle n'a pas pu être lue."
+      },
+      "C2PA_INTEGRITY_INVALID": {
+        "title": "Le fichier ne correspond plus à son certificat d'origine",
+        "meaning": "Le fichier porte un certificat qui dit d'où il vient, et celui-ci ne correspond pas au contenu."
+      },
+      "C2PA_AI_GENERATED_DISCLOSED": {
+        "title": "Le fichier indique avoir été créé ou retouché par une IA",
+        "meaning": "Son certificat d'origine déclare qu'une IA a créé ou modifié l'image."
+      },
+      "PDF_REVISION_AMOUNT_ALTERED": {
+        "title": "Un montant ou un numéro a été modifié",
+        "meaning": "Le fichier garde une version précédente où cette valeur était différente."
+      },
+      "PDF_REVISION_TEXT_ALTERED": {
+        "title": "Du texte a été modifié",
+        "meaning": "Le fichier garde une version précédente où ce texte était différent."
+      },
+      "PDF_REVISION_VISUAL_ALTERED": {
+        "title": "La page diffère d'une version précédente",
+        "meaning": "Le fichier garde une version précédente de cette page qui n'a pas le même aspect."
+      },
+      "PDF_REVISION_UNREADABLE": {
+        "title": "Une version précédente est illisible",
+        "meaning": "Le fichier a été enregistré plusieurs fois et une version n'a pas pu être comparée."
+      },
+      "PDF_INCREMENTAL_UPDATES": {
+        "title": "Enregistré plusieurs fois",
+        "meaning": "Le fichier a été réenregistré après sa création. Aucun changement de texte ou d'aspect n'a été trouvé."
+      },
+      "PDF_TEXT_COVERED": {
+        "title": "Du texte est caché sous une forme",
+        "meaning": "Une forme pleine a été posée sur un texte toujours présent dans le fichier."
+      },
+      "PDF_IMAGE_OVER_TEXT": {
+        "title": "Du texte est caché sous une image",
+        "meaning": "Une image a été posée sur un texte toujours présent dans le fichier."
+      },
+      "PDF_ANNOTATION_OVER_TEXT": {
+        "title": "Un élément a été ajouté par-dessus le texte",
+        "meaning": "Un cadre, un tampon, un dessin ou une note recouvre le texte. Il peut s'agir d'un simple tampon."
+      },
+      "PDF_XML_MISMATCH": {
+        "title": "La page et la facture électronique jointe ne concordent pas",
+        "meaning": "Le fichier contient une facture électronique avec une valeur absente de la page."
+      },
+      "BARCODE_DATA_MISMATCH": {
+        "title": "Le QR code ou code-barres ne correspond pas à la page",
+        "meaning": "Le code contient une valeur qui n'est pas écrite sur le document."
+      },
+      "BARCODE_SPOOFED_OFFICIAL_DOMAIN": {
+        "title": "Le QR code mène à un faux site officiel",
+        "meaning": "Son adresse imite un site officiel mais n'en est pas un. Ne l'ouvrez pas."
+      },
+      "MRZ_CHECKSUM_INVALID": {
+        "title": "Les lignes codées de la pièce d'identité sont fausses",
+        "meaning": "Les numéros en bas de la carte ou du passeport ne passent pas leur propre contrôle."
+      },
+      "IMAGE_EXIF_THUMBNAIL_MISMATCH": {
+        "title": "Une partie de l'image diffère de sa première version",
+        "meaning": "L'image garde une petite copie d'elle-même, et une zone n'est pas identique."
+      },
+      "IMAGE_PIXEL_EDITOR": {
+        "title": "Enregistrée avec un logiciel de retouche",
+        "meaning": "Un tel logiciel peut redessiner un montant sans laisser de trace. Comparez avec le document d'origine."
+      },
+      "IMAGE_EDITOR_METADATA": {
+        "title": "Passée par une application photo",
+        "meaning": "L'image mentionne une application photo. C'est courant avec les photos de téléphone."
+      },
+      "IMAGE_TIMESTAMP_PARADOX": {
+        "title": "Les dates de l'image sont incohérentes",
+        "meaning": "L'image indique avoir été modifiée avant d'avoir été prise."
+      },
+      "IMAGE_METADATA_ONLY": {
+        "title": "L'image elle-même n'a pas été contrôlée",
+        "meaning": "Pour une image, seules les informations du fichier sont contrôlées. Regardez l'image vous-même."
+      },
+      "PDF_FONT_SUBSETS_MIXED": {
+        "title": "La même police a été ajoutée deux fois",
+        "meaning": "Un texte vient peut-être d'un autre logiciel. Cela arrive aussi sur des fichiers ordinaires."
+      },
+      "PDF_EDITOR_PRODUCER": {
+        "title": "Enregistré avec un logiciel qui peut modifier les PDF",
+        "meaning": "Cela ne prouve pas une modification : beaucoup d'entreprises utilisent ces logiciels."
+      },
+      "PDF_TIMESTAMP_PARADOX": {
+        "title": "Les dates du fichier sont incohérentes",
+        "meaning": "Le fichier indique avoir été modifié avant d'avoir été créé."
+      },
+      "PDF_XMP_HISTORY_EDITED": {
+        "title": "Le fichier liste des modifications depuis sa création",
+        "meaning": "L'historique gardé dans le fichier montre qu'il a été repris."
+      },
+      "PDF_TRAILER_ID_MISMATCH": {
+        "title": "Réenregistré depuis sa création",
+        "meaning": "Le numéro interne du fichier a changé, comme lors d'un nouvel enregistrement."
+      },
+      "PDF_METADATA_MISMATCH": {
+        "title": "Le fichier mentionne deux logiciels différents",
+        "meaning": "Les informations du fichier ne s'accordent pas sur le logiciel qui l'a créé."
+      },
+      "PDF_JAVASCRIPT": {
+        "title": "Contient un petit programme",
+        "meaning": "C'est courant dans les formulaires à remplir. Il n'a pas été exécuté."
+      },
+      "PDF_EMBEDDED_FILES": {
+        "title": "D'autres fichiers sont joints à l'intérieur",
+        "meaning": "Une facture électronique, par exemple. Ouvrez le document pour les voir."
+      },
+      "INCOMPLETE_PAGE_COVERAGE": {
+        "title": "Tout n'a pas pu être contrôlé",
+        "meaning": "Une partie du document n'a pas été contrôlée. Regardez-la vous-même."
+      },
+      "FILE_TYPE_NOT_ALLOWED": {
+        "title": "Ce type de fichier n'est pas accepté",
+        "meaning": "Le fichier n'a pas été contrôlé. Envoyez un PDF ou une image."
+      },
+      "FILE_ENCRYPTED": {
+        "title": "Le fichier est protégé",
+        "meaning": "Un mot de passe ou une restriction limite ce qui a pu être contrôlé. Demandez une copie sans protection."
+      },
+      "FILE_LIMIT_EXCEEDED": {
+        "title": "Le fichier est trop volumineux pour être contrôlé",
+        "meaning": "Il a trop de pages ou il est trop lourd. Il n'a pas été contrôlé."
+      },
+      "FILE_UNREADABLE": {
+        "title": "Le fichier n'a pas pu être lu",
+        "meaning": "Il est peut-être abîmé. Il n'a pas été contrôlé : demandez une nouvelle copie."
+      }
     }
   },
   "cases": {
