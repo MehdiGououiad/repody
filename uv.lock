@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -2593,7 +2593,7 @@ requires-dist = [
     { name = "asyncpg", marker = "extra == 'db'", specifier = ">=0.32.0" },
     { name = "boto3", marker = "extra == 's3'", specifier = ">=1.44.16" },
     { name = "hatchet-sdk", marker = "extra == 'hatchet'", specifier = ">=2.0.2,<3" },
-    { name = "hatchet-sdk", extras = ["otel"], marker = "extra == 'otel'", specifier = ">=2.0.2,<3" },
+    { name = "hatchet-sdk", extras = ["otel"], marker = "extra == 'otel'", specifier = ">=2.0.3,<3" },
     { name = "httpx", marker = "extra == 'keycloak-admin'", specifier = ">=0.28.1" },
     { name = "opentelemetry-distro", marker = "extra == 'otel'", specifier = ">=0.66b2" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.45.2" },
