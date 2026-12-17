@@ -136,6 +136,11 @@ test("UX-302..306 Maker then Checker on the same case", async ({ page, browser }
   await shot(page, "300-maker-view");
   const submit = page.getByRole("button", { name: "Send for approval" });
   if (await submit.isVisible().catch(() => false)) {
+    // Once the reading is compared, only the values to check are listed.
+    await page
+      .getByRole("radio", { name: /^All/ })
+      .click({ timeout: 5000 })
+      .catch(() => {});
     const total = page.getByRole("textbox", { name: /total/i }).first();
     const correctable = await total.isVisible().catch(() => false);
     note("UX-302", "Maker can type over the total", { correctable }, correctable);
