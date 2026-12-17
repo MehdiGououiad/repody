@@ -124,6 +124,10 @@ class CaseResponse(ApiModel):
     created_at: datetime
     updated_at: datetime
     artifacts: list[ArtifactResponse] = Field(default_factory=list)
+    waiting_for: list[ReviewReason] = Field(
+        default_factory=list,
+        description="Why its run waits for a person, the most serious first.",
+    )
 
 
 class CaseSummaryOut(ApiModel):

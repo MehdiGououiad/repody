@@ -11,10 +11,10 @@ import {
   severityToGlyph,
   severityToMeterTone,
   shortAnalysisId,
-  sortFindingsBySeverity,
   totalSeverityCount,
   validateExtractedJson,
 } from "./helpers";
+import { sortFindingsBySeverity } from "@/lib/fraud/finding-text";
 import type { ArtifactRef, FraudFinding } from "./types";
 
 /** A finding that points at no page, box or field. */

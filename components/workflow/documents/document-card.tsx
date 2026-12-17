@@ -39,7 +39,7 @@ export function DocumentCard({
 
   return (
     <section className="flex min-h-0 flex-col" aria-labelledby={`doc-type-${doc.id}`}>
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-1.5">
         <BareInput
           id={`doc-type-${doc.id}`}
           aria-label={t("docSource.documentTypeLabel")}
@@ -47,7 +47,7 @@ export function DocumentCard({
           value={doc.documentType}
           onChange={(e) => onChange({ documentType: e.target.value })}
           placeholder={name}
-          className={cn(inlineFieldClass, "h-7 flex-1 text-[15px] font-semibold")}
+          className={cn(inlineFieldClass, "h-7 min-w-40 flex-1 text-[15px] font-semibold")}
         />
         <ExpectedKindSelect
           value={doc.expectedKind ?? null}

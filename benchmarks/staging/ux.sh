@@ -35,7 +35,7 @@ main() {
     && export CF_ID=\$(cat $remote/.access/client-id) CF_SECRET=\$(cat $remote/.access/client-secret) \
     && mkdir -p $remote/ux/out $remote/ux/node_modules \
     && docker run --rm --ipc=host -e APP_HOST -e AUTH_HOST -e UI_PW -e CF_ID -e CF_SECRET \
-         -e PERSONAS=${PERSONAS:-} -e LANGS=${LANGS:-} \
+         -e PERSONAS=${PERSONAS:-} -e LANGS=${LANGS:-} -e VIEWPORTS=${VIEWPORTS:-} \
          -v $remote/ux/src:/work -v $remote/ux/node_modules:/work/node_modules -v $remote/ux/out:/out \
          -v $remote/.ux:/ux:ro -w /work mcr.microsoft.com/playwright:v1.65.1-noble \
          sh -c '[ -d node_modules/@axe-core/playwright ] || npm i -s --no-save @playwright/test@1.65.1 @axe-core/playwright@4.11.0 >/dev/null 2>&1; $cmd'"

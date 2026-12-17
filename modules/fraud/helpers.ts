@@ -8,18 +8,6 @@ export const FRAUD_SEVERITIES: readonly FraudSeverity[] = [
   "clean",
 ];
 
-const SEVERITY_RANK: Record<FraudSeverity, number> = {
-  critical: 5,
-  high: 4,
-  medium: 3,
-  low: 2,
-  clean: 1,
-};
-
-export function sortFindingsBySeverity(findings: readonly FraudFinding[]): FraudFinding[] {
-  return [...findings].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
-}
-
 export function normalizeBboxToPercent(bbox: readonly [number, number, number, number]): {
   left: string;
   top: string;
