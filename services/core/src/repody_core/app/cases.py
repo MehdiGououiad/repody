@@ -55,7 +55,7 @@ async def cleanup_stored_keys(storage: CaseArtifactStorage, case_id: str, keys: 
             log.warning("case_upload_cleanup_failed", case_id=case_id, key=key, exc_info=True)
 
 
-async def _store_source_uploads(
+async def store_source_uploads(
     storage: CaseArtifactStorage | None,
     case_id: str,
     uploads: tuple[SourceUpload, ...],
@@ -93,6 +93,9 @@ async def _store_source_uploads(
         await cleanup_stored_keys(storage, case_id, stored)
         raise
     return artifacts, stored
+
+
+_store_source_uploads = store_source_uploads
 
 
 async def create_case(

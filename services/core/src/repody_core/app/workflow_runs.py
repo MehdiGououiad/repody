@@ -4,13 +4,16 @@ import asyncio
 import hashlib
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
 import structlog
 
+from repody_common.contracts import ArtifactRef, CaseRef
+from repody_common.ids import new_id
 from repody_common.ports import EntitlementProvider
 from repody_core.app import cases, pipelines, workflows
-from repody_core.app.page_count import cut_pdf
+from repody_core.app.page_count import cut_pdf_parts
 from repody_core.app.ports import CaseArtifactStorage, CoreStore, PipelineDispatcher
 from repody_core.app.submissions import find_pipeline_submission, scoped_key, submission_identity
 from repody_core.domain.errors import (
@@ -21,9 +24,11 @@ from repody_core.domain.errors import (
     ForbiddenError,
 )
 from repody_core.domain.submission import SubmissionIdentity
-from repody_core.schemas.cases import CaseResponse, CreateCaseRequest
+from repody_core.schemas.cases import ArtifactResponse, CaseResponse, CreateCaseRequest
 from repody_core.schemas.pipelines import (
     DraftWorkflowStage,
+    FinalizeIdpStageInput,
+    FinalizeIdpStageOutput,
     FourEyesGateStage,
     FraudPostVerifyStage,
     FraudPreCheckStage,
@@ -38,10 +43,12 @@ from repody_core.schemas.pipelines import (
     PublishedWorkflowStage,
     RequestedPipelineStage,
     SplitCase,
+    SplitChildPlan,
     StartPipelineRequest,
     UploadedWorkflowStage,
     WorkflowSourceAssignment,
 )
+from repody_core.settings import get_settings
 
 log = structlog.get_logger(__name__)
 SPLIT_ACTOR = "system:split"
@@ -409,81 +416,181 @@ async def _create_run(
         raise
 
 
-async def split_invoices(
+async def _cleanup_child_uploads(
+    storage: CaseArtifactStorage, uploaded: list[tuple[str, list[str]]]
+) -> None:
+    for child_case_id, keys in uploaded:
+        await cases.cleanup_stored_keys(storage, child_case_id, keys)
+
+
+async def commit_split_invoices(
     store: CoreStore,
     entitlements: EntitlementProvider,
     storage: CaseArtifactStorage,
     *,
+    payload: FinalizeIdpStageInput,
     case: CaseResponse,
     run: PipelineRunResponse,
-    stage_index: int,
     starts: list[int],
-) -> list[SplitCase]:
-    """Start a case for each invoice of the one file of ``case``, with the stages of ``run``.
+) -> FinalizeIdpStageOutput | None:
+    """Atomically cut ``case`` into one child case per invoice and settle the parent at 0 pages.
 
-    ``starts``: the first page of each. Asked again, it gives the same cases. The runs are left
-    queued for the recovery cron: started here, Hatchet would stop them with the run they come
-    from. Stops at the first case that cannot start, such as when the credits run out.
-
-    None when a fraud check is still to come after ``stage_index``: it needs the file as it was
-    sent, since a page cut out of it no longer has its history.
+    Transfers the parent's active credit reservation to the children inside one transaction so an
+    ``N``-page split never requires ``2N`` credits and never commits partial children that double-
+    bill. Returns ``None`` when splitting is not applicable or cannot be admitted atomically (the
+    caller falls back to billing the parent once).
     """
+    stage_index = payload.stage_index
     inspected = {s.document_type for s in run.stages[:stage_index] if isinstance(s, _FRAUD_STAGES)}
     to_inspect = {s.document_type for s in run.stages[stage_index:] if isinstance(s, _FRAUD_STAGES)}
     if to_inspect - inspected:
-        return []
+        return None
     sources = [artifact for artifact in case.artifacts if artifact.is_current_source]
     if len(sources) != 1:
-        return []
+        return None
     source = sources[0]
     data, mime_type = await cases.read_verified_artifact(storage, source)
     try:
-        parts = await asyncio.to_thread(cut_pdf, data, starts)
+        parts = await asyncio.to_thread(cut_pdf_parts, data, starts)
     except Exception as exc:  # noqa: BLE001 - a damaged PDF: a person splits it
         log.warning("invoice_split_failed", case_id=case.id, reason=type(exc).__name__)
-        return []
+        return None
+
     name = PurePosixPath(source.storage_key).stem
-    found: list[SplitCase] = []
-    last_pages = [*(start - 1 for start in starts[1:]), source.page_count or starts[-1]]
-    for part, first, last in zip(parts, starts, last_pages, strict=True):
-        reference = f"{(case.external_ref or name)[:230]} · {len(found) + 1}/{len(parts)}"
-        submission = submission_identity(
-            scoped_key("split", case.account_id, source.id, f"{first}-{last}"), ()
-        )
-        child = await find_pipeline_submission(
-            store, kind="pipeline", account=case.account_id, submission=submission
-        )
-        if child is None:
-            try:
-                child, _ = await _create_run(
-                    store,
-                    entitlements,
-                    storage,
-                    actor_sub=SPLIT_ACTOR,
-                    # The person's own launch was held to the hourly limit, and this file is Core's.
-                    is_platform_admin=True,
-                    uploads=(cases.SourceUpload(f"{name}-{first}-{last}.pdf", part, mime_type),),
-                    new_case=CreateCaseRequest(
-                        account_id=case.account_id,
-                        external_ref=reference,
-                        input_payload=case.input_payload,
-                    ),
-                    stages=lambda made: _same_stages(run, source.id, made),
-                    submission=submission,
-                )
-            except CommitUnconfirmedError:
-                raise
-            except CoreError as exc:
-                log.warning(
-                    "invoice_split_stopped", case_id=case.id, started=len(found), why=exc.code
-                )
-                return found
-        found.append(
-            SplitCase(
-                case_id=child.case_id, external_ref=reference, first_page=first, last_page=last
+    state = entitlements.current()
+    settings = get_settings()
+    plans: list[SplitChildPlan] = []
+    uploaded: list[tuple[str, list[str]]] = []
+    try:
+        for index, (first, last, part_bytes) in enumerate(parts, 1):
+            child_case_id = new_id("case")
+            reference = f"{(case.external_ref or name)[:230]} · {index}/{len(parts)}"
+            upload = cases.SourceUpload(f"{name}-{first}-{last}.pdf", part_bytes, mime_type)
+            artifacts, keys = await cases.store_source_uploads(storage, child_case_id, (upload,))
+            uploaded.append((child_case_id, keys))
+            artifact = artifacts[0]
+            artifact_id = new_id("art")
+            now = datetime.now(UTC)
+            child_case = CaseResponse(
+                id=child_case_id,
+                account_id=case.account_id,
+                external_ref=reference,
+                input_payload=case.input_payload,
+                status="open",
+                created_by=SPLIT_ACTOR,
+                created_at=now,
+                updated_at=now,
+                artifacts=[
+                    ArtifactResponse(
+                        id=artifact_id,
+                        case_id=child_case_id,
+                        module="core",
+                        kind="source_document",
+                        storage_key=artifact.storage_key,
+                        bucket=artifact.bucket,
+                        sha256=artifact.sha256,
+                        mime_type=artifact.mime_type,
+                        byte_size=artifact.byte_size,
+                        page_count=artifact.page_count,
+                        created_at=now,
+                    )
+                ],
             )
+            requested = _same_stages(run, source.id, child_case)
+            resolved = await pipelines._resolve_requested_stages(
+                store, requested, account_id=case.account_id, state=state
+            )
+            await pipelines._validate_stages(store, child_case, resolved, state)
+            page_limits = (
+                {
+                    artifact_id: pipelines._page_limit(
+                        child_case.artifacts[0], settings.credit_page_limit
+                    )
+                }
+                if settings.credits_enforced and case.account_id is not None
+                else {}
+            )
+            credit_holds = pipelines._credit_holds(resolved, page_limits) if page_limits else {}
+            pipeline_id = new_id("pipe")
+            task_input = PipelineTaskInput(
+                pipeline_run_id=pipeline_id,
+                case=CaseRef(
+                    case_id=child_case_id,
+                    account_id=case.account_id,
+                    external_ref=reference,
+                    input_payload=case.input_payload,
+                    artifacts=[
+                        ArtifactRef(
+                            artifact_id=artifact_id,
+                            module="core",
+                            kind="source_document",
+                            storage_key=artifact.storage_key,
+                            bucket=artifact.bucket,
+                            sha256=artifact.sha256,
+                            mime_type=artifact.mime_type,
+                            byte_size=artifact.byte_size,
+                        )
+                    ],
+                ),
+                stages=resolved,
+                approval_sla_hours=settings.approval_sla_hours,
+                idp_page_limit=settings.credit_page_limit if credit_holds else None,
+                idp_document_page_limits=page_limits if credit_holds else {},
+            )
+            pipelines.check_task_payload(task_input)
+            submission = submission_identity(
+                scoped_key("split", case.account_id, run.id, f"{stage_index}:{first}-{last}"), ()
+            )
+            if submission is None:
+                raise RuntimeError("split submission identity missing")
+            plans.append(
+                SplitChildPlan(
+                    case_id=child_case_id,
+                    external_ref=reference,
+                    first_page=first,
+                    last_page=last,
+                    input_payload=case.input_payload,
+                    artifact_id=artifact_id,
+                    artifact=artifact,
+                    pipeline_id=pipeline_id,
+                    stages=[s.model_dump(mode="json") for s in resolved],
+                    dispatch_input=task_input,
+                    idempotency_key=submission.key,
+                    request_sha256=submission.request_sha256,
+                    credit_holds=credit_holds,
+                    has_fraud_stage=any(isinstance(s, _FRAUD_STAGES) for s in resolved),
+                )
+            )
+        split_cases = [
+            SplitCase(
+                case_id=plan.case_id,
+                external_ref=plan.external_ref,
+                first_page=plan.first_page,
+                last_page=plan.last_page,
+            )
+            for plan in plans
+        ]
+        record, summary = pipelines.build_split_record(payload, split_cases)
+        handoff, committed_new = await store.commit_idp_split(
+            record=record,
+            summary=summary,
+            children=plans,
+            actor_sub=SPLIT_ACTOR,
+            fraud_hourly_limit=settings.fraud_scans_per_hour,
         )
-    return found
+        if not committed_new:
+            await _cleanup_child_uploads(storage, uploaded)
+        return handoff
+    except ConflictError:
+        await _cleanup_child_uploads(storage, uploaded)
+        raise
+    except CoreError as exc:
+        await _cleanup_child_uploads(storage, uploaded)
+        log.warning("invoice_split_stopped", case_id=case.id, started=0, why=exc.code)
+        return None
+    except Exception:
+        await _cleanup_child_uploads(storage, uploaded)
+        raise
 
 
 def _same_stages(run: PipelineRunResponse, source: str, case: CaseResponse) -> StartPipelineRequest:

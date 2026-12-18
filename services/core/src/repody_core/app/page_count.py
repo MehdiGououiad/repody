@@ -28,17 +28,22 @@ def count_pages(data: bytes, mime_type: str, name: str = "source") -> int | None
         return None
 
 
-def cut_pdf(data: bytes, starts: list[int]) -> list[bytes]:
-    """One PDF for the pages from each of ``starts`` (from 1) to the next one."""
+def cut_pdf_parts(data: bytes, starts: list[int]) -> list[tuple[int, int, bytes]]:
+    """Return ``(first_page, last_page, pdf_bytes)`` for each 1-based start in ``starts``."""
     reader = _reader(data)
     stops = [*(start - 1 for start in starts[1:]), reader.get_num_pages()]
-    parts: list[bytes] = []
+    parts: list[tuple[int, int, bytes]] = []
     for start, stop in zip(starts, stops, strict=True):
         with PdfWriter() as writer, io.BytesIO() as out:
             writer.append(reader, pages=(start - 1, stop), import_outline=False)
             writer.write(out)
-            parts.append(out.getvalue())
+            parts.append((start, stop, out.getvalue()))
     return parts
+
+
+def cut_pdf(data: bytes, starts: list[int]) -> list[bytes]:
+    """One PDF for the pages from each of ``starts`` (from 1) to the next one."""
+    return [part for _, _, part in cut_pdf_parts(data, starts)]
 
 
 def _reader(data: bytes) -> PdfReader:

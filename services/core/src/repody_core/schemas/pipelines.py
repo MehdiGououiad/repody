@@ -18,7 +18,7 @@ from repody_common.document_templates import DocumentDef, field_key
 from repody_common.models import ApiModel
 from repody_core.domain.case_contents import CaseContents
 from repody_core.schemas.approvals import ApprovalStatus
-from repody_core.schemas.cases import CaseMetadata, PipelineStatus, RunErrorCode
+from repody_core.schemas.cases import ArtifactCreate, CaseMetadata, PipelineStatus, RunErrorCode
 from repody_core.schemas.workflows import WorkflowDefinition
 from repody_rules import Rule
 
@@ -351,6 +351,25 @@ class SplitCase(ApiModel):
     external_ref: str
     first_page: int = Field(ge=1)
     last_page: int = Field(ge=1)
+
+
+class SplitChildPlan(ApiModel):
+    """Pre-uploaded child case and pipeline to commit atomically with its parent split."""
+
+    case_id: str
+    external_ref: str
+    first_page: int = Field(ge=1)
+    last_page: int = Field(ge=1)
+    input_payload: dict[str, Any] = Field(default_factory=dict)
+    artifact_id: str
+    artifact: ArtifactCreate
+    pipeline_id: str
+    stages: list[dict[str, Any]]
+    dispatch_input: PipelineTaskInput
+    idempotency_key: str
+    request_sha256: str
+    credit_holds: dict[int, int] = Field(default_factory=dict)
+    has_fraud_stage: bool = False
 
 
 class FinalizeIdpStageInput(ApiModel):

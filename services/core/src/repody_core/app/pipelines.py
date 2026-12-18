@@ -294,10 +294,14 @@ async def dispatch_prepared_pipeline(
 async def acknowledge_dispatch(
     store: CoreStore, dispatcher: PipelineDispatcher, pipeline_id: str, hatchet_run_id: str
 ) -> PipelineRunResponse:
-    """Record the winning dispatch and cancel late or duplicate Hatchet runs."""
-    run = await store.set_pipeline_hatchet_run(
-        pipeline_id=pipeline_id, hatchet_run_id=hatchet_run_id
-    )
+    """Record the winning dispatch and cancel late, duplicate, or deleted-case Hatchet runs."""
+    try:
+        run = await store.set_pipeline_hatchet_run(
+            pipeline_id=pipeline_id, hatchet_run_id=hatchet_run_id
+        )
+    except NotFoundError:
+        await _signal_cancellation(dispatcher, pipeline_id, hatchet_run_id)
+        raise
     if run.status == "cancelled" or run.hatchet_run_id != hatchet_run_id:
         await _signal_cancellation(dispatcher, pipeline_id, hatchet_run_id)
     return run

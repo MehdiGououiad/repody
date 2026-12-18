@@ -39,11 +39,13 @@ from repody_core.schemas.cases import (
 from repody_core.schemas.credits import AccountUsage, CreditGrant, CreditGrantRequest
 from repody_core.schemas.fraud import FraudAnalysisDetail, FraudAnalysisListResponse
 from repody_core.schemas.pipelines import (
+    FinalizeIdpStageOutput,
     PipelineApprovalRequest,
     PipelineKind,
     PipelineRunResponse,
     PipelineStageRecord,
     PipelineTaskInput,
+    SplitChildPlan,
     StageResultResponse,
 )
 from repody_core.schemas.tenants import MemberAuditAction
@@ -299,6 +301,16 @@ class CoreStore(
         self,
         record: PipelineStageRecord,
     ) -> StageResultResponse: ...
+
+    async def commit_idp_split(
+        self,
+        *,
+        record: PipelineStageRecord,
+        summary: FinalizeIdpStageOutput,
+        children: list[SplitChildPlan],
+        actor_sub: str,
+        fraud_hourly_limit: int = 0,
+    ) -> tuple[FinalizeIdpStageOutput, bool]: ...
 
     async def cancel_pipeline_run(
         self,

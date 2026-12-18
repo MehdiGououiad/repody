@@ -61,6 +61,7 @@ class SqlCoreStore(ApprovalCheckpointStore):
         self.set_pipeline_hatchet_run = self.pipelines.set_pipeline_hatchet_run
         self.set_pipeline_status = self.pipelines.set_pipeline_status
         self.record_stage_result = self.pipelines.record_stage_result
+        self.commit_idp_split = self.pipelines.commit_idp_split
         self.cancel_pipeline_run = self.pipelines.cancel_pipeline_run
         self.get_pipeline_run = self.pipelines.get_pipeline_run
         self.list_case_pipelines = self.pipelines.list_case_pipelines
