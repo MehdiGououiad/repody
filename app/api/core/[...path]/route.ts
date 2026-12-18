@@ -120,7 +120,11 @@ async function forwardToCore(
     const lower = name.toLowerCase();
     if (ALLOWED_REQUEST_HEADERS.has(lower)) {
       upstreamHeaders.set(lower, value);
-    } else if (!oidcEnabled && lower === "x-dev-user") {
+    } else if (
+      !oidcEnabled &&
+      process.env.REPODY_OIDC_ENABLED === "false" &&
+      lower === "x-dev-user"
+    ) {
       upstreamHeaders.set(lower, value);
     } else if (
       publicRoute &&

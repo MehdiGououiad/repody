@@ -5,6 +5,7 @@ import { nextCookies } from "better-auth/next-js";
 import { genericOAuth, keycloak as keycloakProvider } from "better-auth/plugins/generic-oauth";
 import { NextResponse } from "next/server";
 import type { Account } from "@/lib/auth/account";
+import { expireAuthCookies } from "@/lib/auth/cookies";
 import { isOidcEnabled, keycloakIssuer } from "@/lib/auth/oidc-config";
 import { appUrl, safeCallbackUrl } from "@/lib/auth/public-paths";
 import { logger } from "@/lib/logger";
@@ -27,7 +28,8 @@ const keycloak = {
 /** Sign-in is on when Keycloak and the session secret are set, unless the API runs without it. */
 export const oidcEnabled = isOidcEnabled();
 
-const SESSION_SECONDS = 7 * 24 * 60 * 60;
+// Aligned with Keycloak's ssoSessionMaxLifespan (10h) instead of a 7-day stateless cookie.
+const SESSION_SECONDS = 10 * 60 * 60;
 const KEYCLOAK = "keycloak";
 
 export const auth = betterAuth({
@@ -141,6 +143,26 @@ export async function currentAccount(headers: Headers): Promise<Account | null> 
 }
 
 /**
+ * Clear Better Auth's session cookies on `response`, always appending deterministic fallback
+ * expirations if `auth.api.signOut` fails or omits chunked/`__Secure-` cookies.
+ */
+export async function clearAuthCookies(
+  requestHeaders: Headers,
+  response: NextResponse,
+): Promise<void> {
+  try {
+    const { headers } = await auth.api.signOut({ headers: requestHeaders, returnHeaders: true });
+    for (const setCookie of headers.getSetCookie()) {
+      response.headers.append("set-cookie", setCookie);
+    }
+  } catch (error: unknown) {
+    logAuthFailure("auth_signout_fallback", error);
+  }
+  expireAuthCookies(requestHeaders, response, process.env.BETTER_AUTH_URL);
+  response.headers.set("cache-control", "no-store");
+}
+
+/**
  * Clear Better Auth's session cookies directly and redirect to `/login?callbackUrl=…`.
  * Used by Proxy and `/api/auth/refresh` when a Keycloak refresh token expires, so a cross-site
  * navigation never bounces through `/logout` and hits its Fetch Metadata CSRF guard.
@@ -153,11 +175,6 @@ export async function clearSessionAndRedirectToLogin(
   const login = appUrl("/login", requestUrl);
   login.searchParams.set("callbackUrl", safeCallbackUrl(callbackUrl));
   const response = NextResponse.redirect(login);
-  const { headers } = await auth.api
-    .signOut({ headers: requestHeaders, returnHeaders: true })
-    .catch(() => ({ headers: new Headers() }));
-  for (const setCookie of headers.getSetCookie()) {
-    response.headers.append("set-cookie", setCookie);
-  }
+  await clearAuthCookies(requestHeaders, response);
   return response;
 }

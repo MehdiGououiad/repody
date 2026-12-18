@@ -1,8 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { isCrossSitePost } from "@/lib/auth/cookies";
 import { appUrl, safeCallbackUrl } from "@/lib/auth/public-paths";
-import { auth, oidcEnabled } from "@/lib/auth/server";
-
-const ALLOWED_FETCH_SITES = new Set(["same-origin", "none"]);
+import {
+  accessToken,
+  auth,
+  clearAuthCookies,
+  clearSessionAndRedirectToLogin,
+  oidcEnabled,
+} from "@/lib/auth/server";
 
 /** Keycloak's RP-initiated logout endpoint, on the URL the browser reaches. */
 function keycloakLogoutUrl(): string | null {
@@ -13,21 +18,17 @@ function keycloakLogoutUrl(): string | null {
 }
 
 /**
- * Ends the session and goes to the login page.
- * - `?callbackUrl=…`: the session expired or the API refused its token (Server Components cannot
- *   clear cookies themselves). Clears the app's cookies; the login page returns there afterwards.
- * - `?sso=1`: the user signed out. Also ends the Keycloak session (OpenID Connect RP-initiated
- *   logout), so the next person on this browser is asked for credentials.
+ * Ends the session via CSRF-protected POST and redirects (`303 See Other`) to `/login` or
+ * Keycloak's RP-initiated logout endpoint (`?sso=1`).
  */
-export async function GET(request: NextRequest) {
-  const fetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
-  if (fetchSite && !ALLOWED_FETCH_SITES.has(fetchSite)) {
+export async function POST(request: NextRequest) {
+  if (isCrossSitePost(request.headers, request.url, process.env.BETTER_AUTH_URL)) {
     return NextResponse.json({ detail: "Cross-site logout refused." }, { status: 403 });
   }
   const login = appUrl("/login", request.url);
   const callbackUrl = request.nextUrl.searchParams.get("callbackUrl");
   if (callbackUrl) login.searchParams.set("callbackUrl", safeCallbackUrl(callbackUrl));
-  if (!oidcEnabled) return NextResponse.redirect(login);
+  if (!oidcEnabled) return NextResponse.redirect(login, 303);
 
   let destination: URL = login;
   const endSession = request.nextUrl.searchParams.get("sso") === "1" ? keycloakLogoutUrl() : null;
@@ -46,10 +47,24 @@ export async function GET(request: NextRequest) {
     if (idToken) destination.searchParams.set("id_token_hint", idToken);
   }
 
-  const response = NextResponse.redirect(destination);
-  const { headers } = await auth.api
-    .signOut({ headers: request.headers, returnHeaders: true })
-    .catch(() => ({ headers: new Headers() }));
-  for (const setCookie of headers.getSetCookie()) response.headers.append("set-cookie", setCookie);
+  const response = NextResponse.redirect(destination, 303);
+  await clearAuthCookies(request.headers, response);
+  response.headers.set("clear-site-data", '"cache"');
   return response;
+}
+
+/**
+ * Safe GET handler: never terminates an active session via GET (blocks `<img src="/logout">` CSRF).
+ * Only cleans up cookies if the caller already lacks a usable access token.
+ */
+export async function GET(request: NextRequest) {
+  const callbackUrl = safeCallbackUrl(request.nextUrl.searchParams.get("callbackUrl"));
+  if (!oidcEnabled) {
+    return NextResponse.redirect(appUrl("/login", request.url));
+  }
+  const token = await accessToken(request.headers);
+  if (token) {
+    return NextResponse.redirect(appUrl("/", request.url));
+  }
+  return clearSessionAndRedirectToLogin(request.headers, request.url, callbackUrl);
 }

@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
+let activeScope: string | null = null;
 
 function notify() {
   for (const listener of listeners) listener();
@@ -15,11 +16,34 @@ function subscribe(listener: () => void) {
   };
 }
 
+function scopedKey(slot: string): string {
+  return activeScope ? `${activeScope}:${slot}` : slot;
+}
+
+/** Namespace tab-scoped sessionStorage slots by the active user's subject (`WEB-05`). */
+export function setSessionScope(subject: string | null): void {
+  const next = subject?.trim() || null;
+  if (activeScope === next) return;
+  activeScope = next;
+  notify();
+}
+
+/** Wipe tab-scoped sessionStorage on sign-out so the next user on this browser starts clean. */
+export function clearSessionSlots(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.clear();
+  } catch {
+    // Blocked browser storage degrades cleanly without blocking sign-out.
+  }
+  notify();
+}
+
 /** Read a tab-scoped value from sessionStorage (null during SSR or when storage is blocked). */
 export function readSessionSlot(slot: string): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return sessionStorage.getItem(slot);
+    return sessionStorage.getItem(scopedKey(slot));
   } catch {
     return null;
   }
@@ -29,10 +53,11 @@ export function readSessionSlot(slot: string): string | null {
 export function writeSessionSlot(slot: string, value: string | null): void {
   if (typeof window === "undefined") return;
   try {
+    const key = scopedKey(slot);
     if (value) {
-      sessionStorage.setItem(slot, value);
+      sessionStorage.setItem(key, value);
     } else {
-      sessionStorage.removeItem(slot);
+      sessionStorage.removeItem(key);
     }
   } catch {
     // Blocked or full browser storage degrades cleanly without crashing rendering.

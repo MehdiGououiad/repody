@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { StatusGlyph } from "@/components/ui/status-glyph";
+import { signOutToLogin } from "@/lib/auth/client";
 
 export default function UnauthorizedPage() {
   const t = useTranslations("auth");
@@ -19,7 +20,7 @@ export default function UnauthorizedPage() {
           <Button variant="primary" render={<Link href="/" />}>
             {t("backToDashboard")}
           </Button>
-          <Button variant="ghost" render={<Link href="/logout?sso=1" prefetch={false} />}>
+          <Button variant="ghost" onClick={() => signOutToLogin()}>
             {t("switchAccount")}
           </Button>
         </div>
