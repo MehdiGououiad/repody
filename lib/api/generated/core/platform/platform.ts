@@ -289,7 +289,7 @@ export const getReadyUrl = () => {
 }
 
 /**
- * Readiness probe verifying Postgres reachability.
+ * Readiness probe verifying Postgres, object storage, and (when enabled) Hatchet.
  * @summary Ready
  */
 export const ready = async ( options?: Parameters<typeof coreFetch>[1]): Promise<CoreHealthResponse> => {
@@ -337,7 +337,7 @@ export type ReadyQueryError = ErrorType<ProblemDetails>
 
 
 /**
- * Readiness probe verifying Postgres reachability.
+ * Readiness probe verifying Postgres, object storage, and (when enabled) Hatchet.
  * @summary Ready
  */
 export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = ErrorType<ProblemDetails>>(
@@ -351,7 +351,7 @@ export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = Err
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Readiness probe verifying Postgres reachability.
+ * Readiness probe verifying Postgres, object storage, and (when enabled) Hatchet.
  * @summary Ready
  */
 export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = ErrorType<ProblemDetails>>(
@@ -365,7 +365,7 @@ export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = Err
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Readiness probe verifying Postgres reachability.
+ * Readiness probe verifying Postgres, object storage, and (when enabled) Hatchet.
  * @summary Ready
  */
 export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = ErrorType<ProblemDetails>>(
@@ -373,7 +373,7 @@ export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = Err
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Readiness probe verifying Postgres reachability.
+ * Readiness probe verifying Postgres, object storage, and (when enabled) Hatchet.
  * @summary Ready
  */
 export function useReady<TData = Awaited<ReturnType<typeof ready>>, TError = ErrorType<ProblemDetails>>(

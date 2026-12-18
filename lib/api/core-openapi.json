@@ -75,7 +75,7 @@
           "platform"
         ],
         "summary": "Ready",
-        "description": "Readiness probe verifying Postgres reachability.",
+        "description": "Readiness probe verifying Postgres, object storage, and (when enabled) Hatchet.",
         "operationId": "ready",
         "responses": {
           "200": {
@@ -6395,6 +6395,28 @@
             ],
             "title": "Database"
           },
+          "storage": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage"
+          },
+          "hatchet": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hatchet"
+          },
           "oidc_enabled": {
             "type": "boolean",
             "title": "Oidc Enabled",
@@ -6405,6 +6427,8 @@
         "required": [
           "status",
           "database",
+          "storage",
+          "hatchet",
           "oidc_enabled"
         ],
         "title": "CoreHealthResponse",

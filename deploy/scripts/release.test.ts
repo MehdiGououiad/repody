@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -169,4 +169,72 @@ test("only a master build's 12-character commit can be deployed", () => {
   for (const version of ["1.2.3", "master", "0123456789ab; true", ""]) {
     expect(check(version)).toBe(1);
   }
+});
+
+test("reconcile-realm.sh applies only safe policy fields from realm-repody.production.json without leaking secrets", () => {
+  const realmJsonPath = join(process.cwd(), "deploy/keycloak/realm-repody.production.json").replace(
+    /\\/g,
+    "/",
+  );
+  const winVenvPython = join(process.cwd(), ".venv/Scripts/python.exe");
+  const pythonBin =
+    process.platform === "win32"
+      ? existsSync(winVenvPython)
+        ? `"${winVenvPython.replace(/\\/g, "/")}"`
+        : "uv run python"
+      : "python3";
+  const reconcile = readFileSync("deploy/keycloak/reconcile-realm.sh", "utf8")
+    .replace("kc=/opt/keycloak/bin/kcadm.sh", "kc=fake_kcadm")
+    .replaceAll("python3", pythonBin);
+  const result = run(`
+fake_kcadm() {
+  case "$1 $2" in
+    "config credentials") ;;
+    "update realms/repody")
+      payload="$(cat)"
+      echo "PATCH=$payload" >&2
+      [[ "$payload" != *AUTH_KEYCLOAK_CLIENT_SECRET* ]] || return 1
+      [[ "$payload" != *REPODY_ADMIN_INITIAL_PASSWORD* ]] || return 1
+      [[ "$payload" != *'"users"'* ]] || return 1
+      [[ "$payload" != *'"clients"'* ]] || return 1
+      ;;
+    "update authentication/required-actions/"*) echo "ACTION=$2 $(cat)" >&2 ;;
+    *) return 1 ;;
+  esac
+}
+docker() {
+  if [[ "$*" == *"cat /opt/keycloak/data/import/realm-repody.json"* ]]; then
+    cat "${realmJsonPath}"
+    return 0
+  fi
+  export -f fake_kcadm
+  export KC_BOOTSTRAP_ADMIN_USERNAME=admin KC_BOOTSTRAP_ADMIN_PASSWORD=fixture
+  "$BASH" -euc "\${!#}"
+}
+${reconcile}
+`);
+  expect(result.code).toBe(0);
+  expect(result.output).toContain("repody realm policy reconciled.");
+  expect(result.output).toContain('"accessTokenLifespan": 300');
+  expect(result.output).toContain('"bruteForceProtected": true');
+  expect(result.output).toContain('"defaultLocale": "fr"');
+});
+
+test("VPS compose enables alerting contact point, Alloy readiness/OOM/backup routing, and Loki rate limits", () => {
+  const compose = readFileSync("deploy/vps/compose.yaml", "utf8");
+  expect(compose).toContain("GRAFANA_ALERT_WEBHOOK_URL");
+  expect(compose).toContain("repody-webhook");
+  expect(compose).toContain("repody-oom-kill");
+  expect(compose).toContain("repody-pipeline-dispatch-deferred");
+  expect(compose).toContain("GET /-/ready HTTP/1.1");
+  expect(compose).toContain('loki.source.journal "kernel"');
+  expect(compose).toContain('matches    = "_TRANSPORT=kernel"');
+  expect(compose).toContain("ingestion_rate_mb: 4");
+  expect(compose).toContain("max_entries_limit_per_query: 5000");
+  // Backup journal logs must flow through loki.process.stack (not straight to loki.write.local).
+  const backupBlock = compose.slice(
+    compose.indexOf('loki.source.journal "backup"'),
+    compose.indexOf('loki.source.journal "kernel"'),
+  );
+  expect(backupBlock).toContain("forward_to = [loki.process.stack.receiver]");
 });

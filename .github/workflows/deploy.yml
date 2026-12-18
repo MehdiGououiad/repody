@@ -164,7 +164,7 @@ jobs:
           # Keep the live release as .prev (restored below if the new one fails), then promote.
           remote "cd ${DIR} && { [ ! -f compose.yaml ] || cp -f compose.yaml compose.yaml.prev; } && { [ ! -f release.env ] || cp -f release.env release.env.prev; } && mv -f compose.yaml.next compose.yaml && mv -f release.env.next release.env"
           remote "mkdir -p ${DIR}/tools && chmod 700 ${DIR}/tools"
-          for tool in deploy/keycloak/setup-tester-client.sh deploy/vps/smoke_test.py deploy/vps/backup.sh deploy/vps/recreate_changed_configs.py; do
+          for tool in deploy/keycloak/setup-tester-client.sh deploy/keycloak/reconcile-realm.sh deploy/vps/smoke_test.py deploy/vps/backup.sh deploy/vps/recreate_changed_configs.py; do
             name="${tool##*/}"
             remote "cat > ${DIR}/tools/${name}.tmp && mv -f ${DIR}/tools/${name}.tmp ${DIR}/tools/${name}" < "${tool}"
           done
@@ -185,6 +185,9 @@ jobs:
             exit 1
           fi
           remote "cd ${DIR} && python3 tools/recreate_changed_configs.py"
+          # Reconcile realm-repody.production.json security policies on existing databases (--import-realm skips them).
+          remote "cd ${DIR} && sh tools/reconcile-realm.sh" \
+            || echo "::warning::Keycloak realm reconciliation skipped (bootstrap admin may be retired)."
           remote "cd ${DIR} && ${live_compose} ps --format 'table {{.Service}}\t{{.Status}}'"
 
       - name: Check the release

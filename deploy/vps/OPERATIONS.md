@@ -11,6 +11,7 @@ them from that directory (`/opt/repody`):
 | Tool                                | What it does                                                                                                                                                                                                                             |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sh tools/setup-tester-client.sh`   | Creates the smoke test's account: the service account `repody-tester`, operator in the client company `client-repody-test`; its secret (`TESTER_CLIENT_SECRET`) is created in `.env` and never printed.                                  |
+| `sh tools/reconcile-realm.sh`       | Idempotently applies realm-level security/UX policies from the deployed Keycloak image's `realm-repody.json` onto an existing `repody` realm (`--import-realm` skips existing realms).                                                   |
 | `tools/smoke_test.py`               | One real pipeline run, end to end, as `repody-tester`: a generated one-page invoice through extraction on the GPU, the report, the credits charged, and nothing visible outside its company. A few credits and a little GPU time per run |
 | `tools/backup.sh`                   | Encrypted nightly off-site backup (`restic`), repository check, and isolated `restore-test`                                                                                                                                              |
 | `tools/recreate_changed_configs.py` | Recreates services whose inline Compose `configs:` SHA-256 changed on deploy                                                                                                                                                             |
@@ -85,21 +86,21 @@ volume and `restore/data/documents` into the `repody_seaweedfs-data` volume, and
 
 Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 
-| Service                | Limit                                   | Notes                                                                                               |
-| ---------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `fraud-worker`         | 2 GiB                                   | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                     |
-| `idp-worker`           | 2 GiB                                   | Renders PDF pages and reads three at once with OCR; 1.3 GiB peak, measured                          |
-| `keycloak`             | 1.5 GiB                                 | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                            |
-| `postgres`             | 2 GiB                                   | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=1280MB`); ~12 MiB a connection, measured |
-| `core-api`             | 768 MiB                                 | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                |
-| `core-worker`          | 768 MiB                                 | Durable Hatchet orchestrator (`pool=core`)                                                          |
-| `hatchet-lite`         | 768 MiB                                 | Hatchet engine, API and loopback dashboard                                                          |
-| `web`                  | 512 MiB                                 | Next.js 16 standalone server on Alpine                                                              |
-| `seaweedfs`            | 512 MiB                                 | S3-compatible object storage                                                                        |
-| `cloudflared`          | 128 MiB                                 | Outbound Cloudflare Tunnel connector                                                                |
-| `bugsink`              | 768 MiB                                 | Optional `errors` profile                                                                           |
-| `loki, alloy, grafana` | 1 GiB, 256 MiB, 768 MiB                 | Optional `logs` profile                                                                             |
-| **Total limits**       | **~10.4 GiB** (~13.1 GiB with profiles) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack                               |
+| Service                | Limit                                                                         | Notes                                                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `fraud-worker`         | 2 GiB                                                                         | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                                          |
+| `idp-worker`           | 2 GiB                                                                         | Renders PDF pages and reads three at once with OCR; 1.3 GiB peak, measured                                               |
+| `keycloak`             | 1.5 GiB                                                                       | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                                                 |
+| `postgres`             | 2 GiB                                                                         | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=1280MB`); ~12 MiB a connection, measured                      |
+| `core-api`             | 768 MiB                                                                       | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                                     |
+| `core-worker`          | 768 MiB                                                                       | Durable Hatchet orchestrator (`pool=core`)                                                                               |
+| `hatchet-lite`         | 768 MiB                                                                       | Hatchet engine, API and loopback dashboard                                                                               |
+| `web`                  | 512 MiB                                                                       | Next.js 16 standalone server on Alpine                                                                                   |
+| `seaweedfs`            | 512 MiB                                                                       | S3-compatible object storage                                                                                             |
+| `cloudflared`          | 128 MiB                                                                       | Outbound Cloudflare Tunnel connector                                                                                     |
+| `bugsink`              | 768 MiB                                                                       | Optional `errors` profile                                                                                                |
+| `loki, alloy, grafana` | 1 GiB, 256 MiB, 768 MiB                                                       | Optional `logs` profile                                                                                                  |
+| **Total limits**       | **10.88 GiB** (13.63 GiB with profiles; 14.13 GiB peak during `core-migrate`) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack; use 16 GB RAM if running both profiles under load |
 
 Model calls go to Modal, 4 at a time (`IDP_INFERENCE_CONCURRENCY`, matching Modal `MAX_INPUTS`).
 Every container runs with `no-new-privileges:true` (enforced by `check_compose.py`); all
@@ -196,12 +197,16 @@ infrastructure containers (`postgres`, `keycloak`, `hatchet-lite`, `seaweedfs`, 
 are attached as Loki 3.x structured metadata. OpenTelemetry SDK tracing is disabled on the VPS
 (`OTEL_SDK_DISABLED=true`).
 
-Grafana also provisions three alert rules from `compose.yaml`: **No good backup in 26 hours** (set
+Grafana also provisions five alert rules from `compose.yaml`: **No good backup in 26 hours** (set
 `BACKUP_ALERT_PAUSED=true` in `.env` on a stack without off-site backups),
-**Error-level log lines** (any `error` or `critical` line from any service except Postgres in the
-last 5 minutes), and **A Postgres process crashed or was killed** (Postgres `was terminated by
-signal` or `PANIC:` lines, so routine handled constraint errors don't false-alert). All three notify
-Grafana's default contact point (**Alerting → Contact points**).
+**Error-level log lines** (any `error` or `critical` line from any service except Postgres — including
+`backup` failures — in the last 5 minutes), **A Postgres process crashed or was killed** (Postgres
+`was terminated by signal` or `PANIC:` lines, so routine handled constraint errors don't false-alert),
+**Kernel OOM-killer terminated a process** (filtered Linux kernel OOM records forwarded by Alloy), and
+**Pipeline dispatch deferred (Hatchet unreachable)** (`pipeline_dispatch_deferred` in `core-api` or
+`core-worker`). Set `GRAFANA_ALERT_WEBHOOK_URL` in `.env` to auto-provision a default webhook contact
+point and notification policy (`repody-webhook`), or configure `GF_SMTP_*` / UI contact points
+(**Alerting → Contact points**). Alloy exposes its own readiness probe on `127.0.0.1:12345/-/ready`.
 
 Setting it up: [SETUP.md, step 10](SETUP.md#10-logs-once-per-stack).
 
@@ -226,18 +231,10 @@ From your machine, run `tailscale ssh deploy@<server>`, then `cd /opt/repody`:
 | Restart one service | `docker compose --env-file .env --env-file release.env restart core-worker`  |
 | Disk                | `docker system df`                                                           |
 
-The realm file is read only when the realm does not exist yet. A change to its settings reaches a
-running Keycloak from the stack's directory, like this one (sign-in pages in French and English,
-needed once on a realm created before v2.2.0):
-
-```bash
-docker compose --env-file .env --env-file release.env exec -T keycloak sh -eu -c '
-  kc=/opt/keycloak/bin/kcadm.sh
-  KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" $kc config credentials \
-    --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME"
-  $kc update realms/repody -s internationalizationEnabled=true \
-    -s "supportedLocales=[\"en\",\"fr\"]" -s defaultLocale=fr'
-```
+The realm file is read by Keycloak's `--import-realm` only when the realm does not exist yet. Each
+deploy runs `sh tools/reconcile-realm.sh` to idempotently reconcile realm-level security and locale
+policies from the deployed image's `realm-repody.json` onto an existing realm (if the bootstrap admin
+has been retired, run the equivalent update from the admin console or a permanent admin account).
 
 ## Troubleshooting
 

@@ -667,6 +667,17 @@ services:
         target: /etc/machine-id
         read_only: true
       - alloy-state:/alloy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345 &&
+          printf "GET /-/ready HTTP/1.1\r\nHost: 127.0.0.1:12345\r\nConnection: close\r\n\r\n" >&3 &&
+          head -n 1 <&3 | grep -q " 200 "'
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     deploy:
       resources:
         limits: { memory: 256M }
@@ -678,11 +689,49 @@ services:
     depends_on:
       loki:
         condition: service_healthy
-    entrypoint: ["sh", "-c", ': "$${GF_SECURITY_ADMIN_PASSWORD:?}" && exec /run.sh']
+    entrypoint:
+      - sh
+      - -eu
+      - -c
+      - |
+        : "$${GF_SECURITY_ADMIN_PASSWORD:?}"
+        if [ -n "$${GRAFANA_ALERT_WEBHOOK_URL:-}" ]; then
+          mkdir -p /tmp/grafana-provisioning/alerting /tmp/grafana-provisioning/datasources
+          cp /etc/grafana/provisioning/alerting/*.yaml /tmp/grafana-provisioning/alerting/
+          cp /etc/grafana/provisioning/datasources/*.yaml /tmp/grafana-provisioning/datasources/
+          cat > /tmp/grafana-provisioning/alerting/repody-contact.yaml <<'YAML'
+        apiVersion: 1
+        contactPoints:
+          - orgId: 1
+            name: repody-webhook
+            receivers:
+              - uid: repody-webhook
+                type: webhook
+                disableResolveMessage: false
+                settings:
+                  url: $${GRAFANA_ALERT_WEBHOOK_URL}
+                  httpMethod: POST
+        policies:
+          - orgId: 1
+            receiver: repody-webhook
+            group_by: [grafana_folder, alertname, service]
+            group_wait: 30s
+            group_interval: 5m
+            repeat_interval: 4h
+        YAML
+          export GF_PATHS_PROVISIONING=/tmp/grafana-provisioning
+        fi
+        exec /run.sh
     environment:
       GF_SERVER_ROOT_URL: https://${LOGS_HOST:-localhost}
       GF_SECURITY_ADMIN_USER: ${REPODY_ADMIN_EMAIL:?}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GRAFANA_ALERT_WEBHOOK_URL: ${GRAFANA_ALERT_WEBHOOK_URL:-}
+      GF_SMTP_ENABLED: ${GF_SMTP_ENABLED:-false}
+      GF_SMTP_HOST: ${GF_SMTP_HOST:-}
+      GF_SMTP_USER: ${GF_SMTP_USER:-}
+      GF_SMTP_PASSWORD: ${GF_SMTP_PASSWORD:-}
+      GF_SMTP_FROM_ADDRESS: ${GF_SMTP_FROM_ADDRESS:-}
       GF_SECURITY_COOKIE_SECURE: "true"
       GF_SECURITY_DISABLE_GRAVATAR: "true"
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -742,6 +791,10 @@ configs:
       limits_config:
         retention_period: 720h
         allow_structured_metadata: true
+        ingestion_rate_mb: 4
+        ingestion_burst_size_mb: 8
+        max_streams_per_user: 5000
+        max_entries_limit_per_query: 5000
       analytics:
         reporting_enabled: false
   alloy:
@@ -831,10 +884,16 @@ configs:
             expression = "\\[(?P<level>DEBUG|INFO|WARNING|ERROR|CRITICAL)\\]"
           }
         }
+        stage.match {
+          selector = "{service=\"backup\"}"
+          stage.regex {
+            expression = "(?i)\\b(?P<level>ERROR|FATAL|FAILED|CORRUPT|REJECTED)\\b"
+          }
+        }
         // Normalize every service's severity into canonical values: debug | info | warning | error | critical.
         stage.template {
           source   = "level"
-          template = "{{ $$l := ToLower .Value }}{{ if or (eq $$l \"warn\") (eq $$l \"wrn\") (eq $$l \"w\") }}warning{{ else if or (eq $$l \"err\") (eq $$l \"e\") }}error{{ else if or (eq $$l \"fatal\") (eq $$l \"ftl\") (eq $$l \"pnc\") (eq $$l \"panic\") (eq $$l \"f\") }}critical{{ else if or (eq $$l \"inf\") (eq $$l \"i\") (eq $$l \"log\") (eq $$l \"notice\") }}info{{ else if or (eq $$l \"dbg\") (eq $$l \"trc\") (eq $$l \"trace\") }}debug{{ else }}{{ $$l }}{{ end }}"
+          template = "{{ $$l := ToLower .Value }}{{ if or (eq $$l \"warn\") (eq $$l \"wrn\") (eq $$l \"w\") }}warning{{ else if or (eq $$l \"err\") (eq $$l \"e\") (eq $$l \"failed\") (eq $$l \"corrupt\") (eq $$l \"rejected\") }}error{{ else if or (eq $$l \"fatal\") (eq $$l \"ftl\") (eq $$l \"pnc\") (eq $$l \"panic\") (eq $$l \"f\") }}critical{{ else if or (eq $$l \"inf\") (eq $$l \"i\") (eq $$l \"log\") (eq $$l \"notice\") }}info{{ else if or (eq $$l \"dbg\") (eq $$l \"trc\") (eq $$l \"trace\") }}debug{{ else }}{{ $$l }}{{ end }}"
         }
         stage.labels {
           values = {
@@ -860,6 +919,25 @@ configs:
       loki.source.journal "backup" {
         matches    = "SYSLOG_IDENTIFIER=${COMPOSE_PROJECT_NAME:-repody}-backup"
         labels     = {environment = "${DEPLOYMENT_ENVIRONMENT:-production}", service = "backup"}
+        forward_to = [loki.process.stack.receiver]
+      }
+      loki.source.journal "kernel" {
+        matches    = "_TRANSPORT=kernel"
+        labels     = {environment = "${DEPLOYMENT_ENVIRONMENT:-production}", service = "kernel"}
+        forward_to = [loki.process.kernel.receiver]
+      }
+      loki.process "kernel" {
+        // Keep only kernel OOM-killer records; drop all unrelated host kernel messages.
+        stage.match {
+          selector            = "{service=\"kernel\"} !~ \"(?i)out of memory|oom-kill|killed process\""
+          action              = "drop"
+          drop_counter_reason = "kernel_non_oom"
+        }
+        stage.static_labels {
+          values = {
+            level = "critical",
+          }
+        }
         forward_to = [loki.write.local.receiver]
       }
       loki.write "local" {
@@ -958,6 +1036,58 @@ configs:
               for: 0s
               annotations:
                 summary: Postgres restarted its sessions after one of its processes was killed (journalctl -k | grep -i oom).
+            - uid: repody-oom-kill
+              title: Kernel OOM-killer terminated a process
+              condition: C
+              data:
+                - refId: A
+                  relativeTimeRange: { from: 300, to: 0 }
+                  datasourceUid: loki
+                  model:
+                    refId: A
+                    expr: 'sum(count_over_time({service="kernel"} |~ "(?i)out of memory|oom-kill|killed process" [5m]))'
+                    queryType: instant
+                - refId: B
+                  datasourceUid: __expr__
+                  model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: replaceNN, replaceWithValue: 0 } }
+                - refId: C
+                  datasourceUid: __expr__
+                  model:
+                    refId: C
+                    type: threshold
+                    expression: B
+                    conditions: [{ evaluator: { type: gt, params: [0] } }]
+              noDataState: OK
+              execErrState: Error
+              for: 0s
+              annotations:
+                summary: The Linux kernel OOM-killer terminated a container or host process in the last 5 minutes.
+            - uid: repody-pipeline-dispatch-deferred
+              title: Pipeline dispatch deferred (Hatchet unreachable)
+              condition: C
+              data:
+                - refId: A
+                  relativeTimeRange: { from: 300, to: 0 }
+                  datasourceUid: loki
+                  model:
+                    refId: A
+                    expr: 'sum(count_over_time({service=~"core-api|core-worker"} |= "pipeline_dispatch_deferred" [5m]))'
+                    queryType: instant
+                - refId: B
+                  datasourceUid: __expr__
+                  model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: replaceNN, replaceWithValue: 0 } }
+                - refId: C
+                  datasourceUid: __expr__
+                  model:
+                    refId: C
+                    type: threshold
+                    expression: B
+                    conditions: [{ evaluator: { type: gt, params: [0] } }]
+              noDataState: OK
+              execErrState: Error
+              for: 0s
+              annotations:
+                summary: Core deferred pipeline dispatch because Hatchet was unreachable in the last 5 minutes.
   grafana-datasources:
     content: |
       apiVersion: 1

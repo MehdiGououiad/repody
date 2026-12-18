@@ -41,6 +41,8 @@ class CoreHealthResponse(ApiModel):
 
     status: Literal["ok", "degraded"]
     database: bool | None = None
+    storage: bool | None = None
+    hatchet: bool | None = None
     oidc_enabled: bool = False
 
 

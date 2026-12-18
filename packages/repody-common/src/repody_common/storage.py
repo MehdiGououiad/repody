@@ -168,6 +168,21 @@ class S3ObjectStore:
         with _translate_outage():
             await asyncio.to_thread(self._ensure_bucket_sync)
 
+    async def ping(self) -> bool:
+        """Verify S3 endpoint reachability and credentials (a not-yet-created bucket is reachable)."""
+
+        def _head() -> bool:
+            try:
+                self._client.head_bucket(Bucket=self._bucket)
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") in MISSING_BUCKET_CODES:
+                    return True
+                raise
+            return True
+
+        with _translate_outage():
+            return await asyncio.to_thread(_head)
+
     async def put_bytes(
         self,
         key: str,

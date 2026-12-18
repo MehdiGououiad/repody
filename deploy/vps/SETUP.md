@@ -5,9 +5,9 @@ deploy works: [README.md](README.md). Running it day to day: [OPERATIONS.md](OPE
 
 ## What you need
 
-- A VPS: Ubuntu 24.04 LTS, 4 vCPU, 12–16 GB RAM recommended
-  (container limits total ~10.4 GiB for the base stack, ~13.1 GiB with `logs` and `errors` profiles;
-  typical idle usage is much lower), 80 GB disk.
+- A VPS: Ubuntu 24.04 LTS, 4–6 vCPU, 16 GB RAM recommended when running `logs` and `errors` profiles
+  (container limits total 10.88 GiB for the base stack, 13.63 GiB with `logs` and `errors` profiles,
+  14.13 GiB peak during `core-migrate`; typical idle usage is 2–3 GiB), 80 GB disk.
 - A domain on Cloudflare (free plan), and free Cloudflare Zero Trust and Tailscale accounts.
 - Published images. Every master commit whose CI passes publishes `repody-core`, `repody-idp`,
   `repody-fraud`, `repody-web`, and `repody-keycloak`, signed, tagged with the commit (`ci.yml` and
