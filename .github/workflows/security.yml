@@ -17,7 +17,7 @@ on:
 
 concurrency:
   group: security-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -55,10 +55,12 @@ jobs:
           filters: |
             all_images:
               - 'docker-bake.hcl'
+              - '.dockerignore'
               - 'deploy/security/**'
               - '.github/workflows/security.yml'
             core:
               - 'services/core/Dockerfile'
+              - 'services/core/Dockerfile.dockerignore'
               - 'services/core/pyproject.toml'
               - 'packages/repody-common/pyproject.toml'
               - 'packages/repody-rules/pyproject.toml'
@@ -66,18 +68,21 @@ jobs:
               - 'uv.lock'
             fraud:
               - 'services/fraud/Dockerfile'
+              - 'services/fraud/Dockerfile.dockerignore'
               - 'services/fraud/pyproject.toml'
               - 'packages/repody-common/pyproject.toml'
               - 'pyproject.toml'
               - 'uv.lock'
             idp:
               - 'services/idp/Dockerfile'
+              - 'services/idp/Dockerfile.dockerignore'
               - 'services/idp/pyproject.toml'
               - 'packages/repody-common/pyproject.toml'
               - 'pyproject.toml'
               - 'uv.lock'
             web:
               - 'Dockerfile*'
+              - 'next.config.ts'
               - 'package.json'
               - 'bun.lock'
               - 'bunfig.toml'
@@ -234,3 +239,19 @@ jobs:
         with:
           sarif_file: trivy-${{ matrix.target }}.sarif
           category: trivy-image-${{ matrix.target }}
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, repository, images]
+    if: always()
+    steps:
+      - name: Every security job passed or was skipped
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "security job results: ${RESULTS}"
+          if jq -e 'any(.[]; . == "failure" or . == "cancelled")' <<<"${RESULTS}" >/dev/null; then
+            echo "::error::a security job failed or was cancelled"
+            exit 1
+          fi

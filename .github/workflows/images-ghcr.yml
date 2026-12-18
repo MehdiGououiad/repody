@@ -1,8 +1,9 @@
 name: Publish images to GHCR
 
-# Builds the 5 platform images (core, idp, fraud, web, keycloak) with docker-bake.hcl, attaches
-# BuildKit SBOM and provenance attestations, signs digests with keyless cosign (GitHub OIDC),
-# and publishes Helm image values.
+# Builds the 5 platform images (core, idp, fraud, web, keycloak) with docker-bake.hcl, runs Trivy
+# repository and exact-digest image vulnerability/secret gates, attaches BuildKit SBOM and
+# provenance attestations, signs verified digests with keyless cosign (GitHub OIDC), and publishes
+# Helm image values.
 on:
   workflow_call:
     outputs:
@@ -30,6 +31,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.74.0
+          cache: true
+
+      - name: Pre-publish Trivy repository gate
+        id: trivy-repo
+        shell: bash
+        run: |
+          trivy fs --config deploy/security/trivy.yaml \
+            --scanners vuln,secret,misconfig --severity CRITICAL,HIGH --exit-code 1 \
+            --format table .
+          echo "::group::Informational unfixed CRITICAL vulnerabilities (non-gating)"
+          trivy fs --config deploy/security/trivy.yaml \
+            --ignore-unfixed=false --scanners vuln --severity CRITICAL --exit-code 0 \
+            --format table . || true
+          echo "::endgroup::"
 
       - name: Resolve image coordinates
         id: images
@@ -80,6 +100,31 @@ jobs:
             ${{ env.SAVE_CACHE == 'true' && 'fraud.cache-to=type=gha,scope=fraud,mode=max' || '' }}
             ${{ env.SAVE_CACHE == 'true' && 'web.cache-to=type=gha,scope=web,mode=max' || '' }}
             ${{ env.SAVE_CACHE == 'true' && 'keycloak.cache-to=type=gha,scope=keycloak,mode=max' || '' }}
+
+      - name: Scan exact built digests before signing (Trivy)
+        id: trivy-images
+        shell: bash
+        env:
+          DIGEST_CORE: ${{ fromJSON(steps.bake.outputs.metadata).core['containerimage.digest'] }}
+          DIGEST_IDP: ${{ fromJSON(steps.bake.outputs.metadata).idp['containerimage.digest'] }}
+          DIGEST_FRAUD: ${{ fromJSON(steps.bake.outputs.metadata).fraud['containerimage.digest'] }}
+          DIGEST_WEB: ${{ fromJSON(steps.bake.outputs.metadata).web['containerimage.digest'] }}
+          DIGEST_KEYCLOAK: ${{ fromJSON(steps.bake.outputs.metadata).keycloak['containerimage.digest'] }}
+          REGISTRY: ${{ steps.images.outputs.registry }}
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+        run: |
+          for target in core idp fraud web keycloak; do
+            variable="DIGEST_${target^^}"
+            digest=${!variable}
+            [[ $digest == sha256:* ]] || { echo "no digest for $target" >&2; exit 1; }
+            ref="${REGISTRY}/repody-${target}@${digest}"
+            echo "::group::Trivy image gate ${ref}"
+            trivy image --config deploy/security/trivy.yaml \
+              --scanners vuln,secret --severity CRITICAL,HIGH --exit-code 1 \
+              --format table "${ref}"
+            echo "::endgroup::"
+          done
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
