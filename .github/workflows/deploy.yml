@@ -17,6 +17,11 @@ on:
         description: The build to deploy (a master commit's first 12 characters)
         required: true
         type: string
+      include_model:
+        description: Include Modal GPU extraction in the smoke test (consumes Modal credits)
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -248,13 +253,15 @@ jobs:
         id: smoke
         if: steps.stack.outputs.tester == 'ready'
         timeout-minutes: 20
+        env:
+          SMOKE_INCLUDE_MODEL: ${{ inputs.include_model == true && 'true' || 'false' }}
         run: |
           remote() { tailscale ssh "deploy@${HOST}" "$@"; }
           # The bootstrap admin can be retired. An existing tester must still pass real sign-in.
           remote "cd ${DIR} && sh tools/setup-tester-client.sh" > /dev/null \
             || echo "::warning::Tester provisioning failed. Checking the existing account."
           remote "cd ${DIR} && export TESTER_CLIENT_SECRET=\$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-) \
-            && docker compose -p ${PROJECT} --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET core-api python - < tools/smoke_test.py" \
+            && docker compose -p ${PROJECT} --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET -e SMOKE_INCLUDE_MODEL=${SMOKE_INCLUDE_MODEL} core-api python - < tools/smoke_test.py" \
             | awk '!/^{/ { print } /^smoke test passed in [0-9]+ s$/ { passed=1 } END { exit !passed }'
 
       - name: Remove unused images

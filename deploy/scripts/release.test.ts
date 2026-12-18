@@ -125,9 +125,12 @@ test("an absent or ambiguous service account stops provisioning before role assi
 
 test("smoke needs both the completion marker and a successful remote command", () => {
   const success = "echo 'smoke test passed in 33 s'";
-  expect(run(`tailscale() { echo partial; }\n${smoke}`).code).toBe(1);
-  expect(run(`tailscale() { ${success}; return 255; }\n${smoke}`).code).toBe(255);
-  expect(run(`tailscale() { ${success}; }\n${smoke}`).code).toBe(0);
+  expect(run(`SMOKE_INCLUDE_MODEL=false\ntailscale() { echo partial; }\n${smoke}`).code).toBe(1);
+  expect(
+    run(`SMOKE_INCLUDE_MODEL=false\ntailscale() { ${success}; return 255; }\n${smoke}`).code,
+  ).toBe(255);
+  expect(run(`SMOKE_INCLUDE_MODEL=false\ntailscale() { ${success}; }\n${smoke}`).code).toBe(0);
+  expect(smoke).toContain("SMOKE_INCLUDE_MODEL=${SMOKE_INCLUDE_MODEL}");
 });
 
 const registry = `

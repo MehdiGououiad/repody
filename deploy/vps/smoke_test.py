@@ -2,16 +2,18 @@
 """The deploy's smoke test: one real Core pipeline end to end as repody-tester.
 
 Runs inside the core-api container (Core API, Postgres 19 with RLS, SeaweedFS, Hatchet,
-core-worker, fraud-worker, idp-worker, and Modal NuExtract3 are all real):
+core-worker, and fraud-worker are all real; Modal NuExtract3 is skipped unless
+SMOKE_INCLUDE_MODEL=true so routine deploys spend $0 GPU credits):
 
     export TESTER_CLIENT_SECRET=$(grep '^TESTER_CLIENT_SECRET=' .env | cut -d= -f2-)
     docker compose --env-file .env --env-file release.env exec -T -e TESTER_CLIENT_SECRET \\
       core-api python - < tools/smoke_test.py
 
-It signs in with client credentials (deploy/keycloak/setup-tester-client.sh), tops up its own
-company's credits when low, ensures a published one-document invoice workflow exists, uploads a
-generated one-page PDF invoice, runs a two-stage pipeline (fraud_pre_check + idp_workflow), and
-verifies Fraud Shield output, NuExtract3 extraction, credit charging/release, and tenant isolation.
+It signs in with client credentials (deploy/keycloak/setup-tester-client.sh), ensures a published
+one-document invoice workflow exists, uploads a generated one-page PDF invoice, runs a real Hatchet
+pipeline (fraud_pre_check; plus idp_workflow when SMOKE_INCLUDE_MODEL=true), and verifies Fraud
+Shield output, optional NuExtract3 extraction + credit charging, Bugsink reporting, and tenant
+isolation.
 """
 
 import asyncio
@@ -231,8 +233,18 @@ async def publish(workflow_id: str, revision: int) -> int:
     return version.version
 
 
+def include_model() -> bool:
+    """Opt in to waking Modal GPU extraction only when SMOKE_INCLUDE_MODEL=true."""
+    return os.environ.get("SMOKE_INCLUDE_MODEL", "false").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
 def main() -> None:
     started = time.monotonic()
+    with_model = include_model()
     check_error_tracking()
     api = httpx.Client(base_url=API, auth=TesterAuth(), timeout=60)
 
@@ -244,7 +256,8 @@ def main() -> None:
         "tester can run workflows and cannot manage clients",
     )
 
-    asyncio.run(top_up())
+    if with_model:
+        asyncio.run(top_up())
     before = get_account_credits(api)
     workflow_id, published_version = ensure_published_workflow(api)
     check(True, f"workflow ready ({workflow_id} v{published_version})")
@@ -259,24 +272,26 @@ def main() -> None:
     case_id = case["id"]
     artifact_id = case["artifacts"][0]["id"]
 
-    queued = api.post(
-        f"/cases/{case_id}/pipelines",
-        json={
-            "stages": [
-                {
-                    "kind": "fraud_pre_check",
-                    "short_circuit_on_critical": True,
-                    "document_type": "invoice",
-                },
-                {
-                    "kind": "idp_workflow",
-                    "workflow_id": workflow_id,
-                    "workflow_version": published_version,
-                    "documents": [{"artifact_id": artifact_id, "template_id": "doc-invoice"}],
-                },
-            ]
-        },
-    )
+    requested_stages: list[dict] = [
+        {
+            "kind": "fraud_pre_check",
+            "short_circuit_on_critical": True,
+            "document_type": "invoice",
+        }
+    ]
+    if with_model:
+        requested_stages.append(
+            {
+                "kind": "idp_workflow",
+                "workflow_id": workflow_id,
+                "workflow_version": published_version,
+                "documents": [{"artifact_id": artifact_id, "template_id": "doc-invoice"}],
+            }
+        )
+    else:
+        check(True, "model extraction skipped (SMOKE_INCLUDE_MODEL=false: $0 Modal GPU spend)")
+
+    queued = api.post(f"/cases/{case_id}/pipelines", json={"stages": requested_stages})
     check(queued.status_code == 202, f"pipeline queued ({queued.status_code})")
     pipeline_id = queued.json()["id"]
 
@@ -304,34 +319,41 @@ def main() -> None:
         fraud_stage is not None and fraud_stage.get("status") in ("completed", "passed", "warning"),
         f"fraud_pre_check completed ({fraud_stage.get('status') if fraud_stage else 'missing'})",
     )
-    idp_stage = stages.get("published_idp_workflow")
-    check(
-        idp_stage is not None and idp_stage.get("status") in ("passed", "warning", "completed"),
-        f"idp_workflow completed ({idp_stage.get('status') if idp_stage else 'missing'})",
-    )
-    if idp_stage is None:
-        sys.exit(1)
-    idp_docs = (idp_stage.get("output") or {}).get("documents") or []
-    check(bool(idp_docs), "idp stage produced an extraction report")
-    report_id = (idp_docs[0].get("report") or {}).get("artifact_id")
-    check(bool(report_id), "idp report artifact recorded")
-    report_res = api.get(f"/cases/{case_id}/artifacts/{report_id}")
-    check(report_res.status_code == 200, f"idp report downloadable ({report_res.status_code})")
-    report = report_res.json()
-    raw_fields = report.get("fields") or {}
-    fields = (
-        raw_fields
-        if isinstance(raw_fields, dict)
-        else {f.get("key") or f.get("name"): f.get("value") for f in raw_fields}
-    )
-    meta = report.get("meta") or {}
-    print(f"      extracted {fields} in {meta.get('extractionMs')} ms", flush=True)
-    check(not meta.get("error"), "extracted without error")
-    check(fields.get("total_amount") is not None, "the model read total_amount")
+    if with_model:
+        idp_stage = stages.get("published_idp_workflow")
+        check(
+            idp_stage is not None and idp_stage.get("status") in ("passed", "warning", "completed"),
+            f"idp_workflow completed ({idp_stage.get('status') if idp_stage else 'missing'})",
+        )
+        if idp_stage is None:
+            sys.exit(1)
+        idp_docs = (idp_stage.get("output") or {}).get("documents") or []
+        check(bool(idp_docs), "idp stage produced an extraction report")
+        report_id = (idp_docs[0].get("report") or {}).get("artifact_id")
+        check(bool(report_id), "idp report artifact recorded")
+        report_res = api.get(f"/cases/{case_id}/artifacts/{report_id}")
+        check(report_res.status_code == 200, f"idp report downloadable ({report_res.status_code})")
+        report = report_res.json()
+        raw_fields = report.get("fields") or {}
+        fields = (
+            raw_fields
+            if isinstance(raw_fields, dict)
+            else {f.get("key") or f.get("name"): f.get("value") for f in raw_fields}
+        )
+        meta = report.get("meta") or {}
+        print(f"      extracted {fields} in {meta.get('extractionMs')} ms", flush=True)
+        check(not meta.get("error"), "extracted without error")
+        check(fields.get("total_amount") is not None, "the model read total_amount")
 
-    after = get_account_credits(api)
-    charged = int(before["balance"]) - int(after["balance"])
-    check(charged > 0 and int(after["held"]) == 0, f"charged {charged} credits, nothing left held")
+        after = get_account_credits(api)
+        charged = int(before["balance"]) - int(after["balance"])
+        check(
+            charged > 0 and int(after["held"]) == 0,
+            f"charged {charged} credits, nothing left held",
+        )
+    else:
+        after = get_account_credits(api)
+        check(int(after["held"]) == 0, "no credits left held")
 
     # Tenant isolation & least-privilege checks (Postgres RLS + RBAC).
     listed_cases = api.get("/cases", params={"limit": 100})

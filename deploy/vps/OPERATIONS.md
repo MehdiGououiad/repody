@@ -8,13 +8,13 @@ Releasing, backups, resources, logs and errors, day to day. What the stack is:
 Each deploy copies these to `tools/` in the stack's directory (the release's own versions). Run
 them from that directory (`/opt/repody`):
 
-| Tool                                | What it does                                                                                                                                                                                                                             |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sh tools/setup-tester-client.sh`   | Creates the smoke test's account: the service account `repody-tester`, operator in the client company `client-repody-test`; its secret (`TESTER_CLIENT_SECRET`) is created in `.env` and never printed.                                  |
-| `sh tools/reconcile-realm.sh`       | Idempotently applies realm-level security/UX policies from the deployed Keycloak image's `realm-repody.json` onto an existing `repody` realm (`--import-realm` skips existing realms).                                                   |
-| `tools/smoke_test.py`               | One real pipeline run, end to end, as `repody-tester`: a generated one-page invoice through extraction on the GPU, the report, the credits charged, and nothing visible outside its company. A few credits and a little GPU time per run |
-| `tools/backup.sh`                   | Encrypted nightly off-site backup (`restic`), repository check, and isolated `restore-test`                                                                                                                                              |
-| `tools/recreate_changed_configs.py` | Recreates services whose inline Compose `configs:` SHA-256 changed on deploy                                                                                                                                                             |
+| Tool                                | What it does                                                                                                                                                                                                                            |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sh tools/setup-tester-client.sh`   | Creates the smoke test's account: the service account `repody-tester`, operator in the client company `client-repody-test`; its secret (`TESTER_CLIENT_SECRET`) is created in `.env` and never printed.                                 |
+| `sh tools/reconcile-realm.sh`       | Idempotently applies realm-level security/UX policies from the deployed Keycloak image's `realm-repody.json` onto an existing `repody` realm (`--import-realm` skips existing realms).                                                  |
+| `tools/smoke_test.py`               | One real pipeline run, end to end, as `repody-tester`: a generated one-page invoice through Fraud Shield, Bugsink, and RLS isolation ($0 Modal GPU spend by default; pass `SMOKE_INCLUDE_MODEL=true` to also run NuExtract3 extraction) |
+| `tools/backup.sh`                   | Encrypted nightly off-site backup (`restic`), repository check, and isolated `restore-test`                                                                                                                                             |
+| `tools/recreate_changed_configs.py` | Recreates services whose inline Compose `configs:` SHA-256 changed on deploy                                                                                                                                                            |
 
 Automatic deployments check for the tester before changing the stack. A manual deployment
 can bootstrap a stack without a tester; the smoke test is then skipped. A failed SSH
@@ -86,21 +86,21 @@ volume and `restore/data/documents` into the `repody_seaweedfs-data` volume, and
 
 Memory limits in [`compose.yaml`](compose.yaml) (ceilings, not reservations):
 
-| Service                | Limit                                                                         | Notes                                                                                                                    |
-| ---------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `fraud-worker`         | 2 GiB                                                                         | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                                          |
-| `idp-worker`           | 2 GiB                                                                         | Renders PDF pages and reads three at once with OCR; 1.3 GiB peak, measured                                               |
-| `keycloak`             | 1.5 GiB                                                                       | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                                                 |
-| `postgres`             | 2 GiB                                                                         | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=1280MB`); ~12 MiB a connection, measured                      |
-| `core-api`             | 768 MiB                                                                       | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                                     |
-| `core-worker`          | 768 MiB                                                                       | Durable Hatchet orchestrator (`pool=core`)                                                                               |
-| `hatchet-lite`         | 768 MiB                                                                       | Hatchet engine, API and loopback dashboard                                                                               |
-| `web`                  | 512 MiB                                                                       | Next.js 16 standalone server on Alpine                                                                                   |
-| `seaweedfs`            | 512 MiB                                                                       | S3-compatible object storage                                                                                             |
-| `cloudflared`          | 128 MiB                                                                       | Outbound Cloudflare Tunnel connector                                                                                     |
-| `bugsink`              | 768 MiB                                                                       | Optional `errors` profile                                                                                                |
-| `loki, alloy, grafana` | 1 GiB, 256 MiB, 768 MiB                                                       | Optional `logs` profile                                                                                                  |
-| **Total limits**       | **10.88 GiB** (13.63 GiB with profiles; 14.13 GiB peak during `core-migrate`) | Ceilings, not reservations; idle usage is typically 2–3 GiB per stack; use 16 GB RAM if running both profiles under load |
+| Service                | Limit                                                                         | Notes                                                                                                |
+| ---------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `fraud-worker`         | 2 GiB                                                                         | Linux forkserver RSS sandbox (`250 + 2 × 768 + 256 ≤ 2048 MiB`)                                      |
+| `idp-worker`           | 2 GiB                                                                         | Renders PDF pages and reads three at once with OCR; 1.3 GiB peak, measured                           |
+| `keycloak`             | 1.5 GiB                                                                       | Optimized build (`kc.sh build`); JVM takes ~70% of limit                                             |
+| `postgres`             | 2 GiB                                                                         | Postgres 19 (`shared_buffers=256MB`, `effective_cache_size=1280MB`); ~12 MiB a connection, measured  |
+| `core-api`             | 768 MiB                                                                       | Single FastAPI control plane; uploads buffer in 256 MiB `/tmp` tmpfs                                 |
+| `core-worker`          | 768 MiB                                                                       | Durable Hatchet orchestrator (`pool=core`)                                                           |
+| `hatchet-lite`         | 768 MiB                                                                       | Hatchet engine, API and loopback dashboard                                                           |
+| `web`                  | 512 MiB                                                                       | Next.js 16 standalone server on Alpine                                                               |
+| `seaweedfs`            | 512 MiB                                                                       | S3-compatible object storage                                                                         |
+| `cloudflared`          | 128 MiB                                                                       | Outbound Cloudflare Tunnel connector                                                                 |
+| `bugsink`              | 768 MiB                                                                       | Optional `errors` profile                                                                            |
+| `loki, alloy, grafana` | 512 MiB, 384 MiB, 768 MiB                                                     | Optional `logs` profile (rebalanced from live VPS telemetry: Alloy ~212 MiB, Loki ~70 MiB)           |
+| **Total limits**       | **10.88 GiB** (13.25 GiB with profiles; 13.75 GiB peak during `core-migrate`) | Ceilings, not reservations; live idle RSS across all 14 containers is ~4 GiB on a 16 GB / 6 vCPU VPS |
 
 Model calls go to Modal, 4 at a time (`IDP_INFERENCE_CONCURRENCY`, matching Modal `MAX_INPUTS`).
 Every container runs with `no-new-privileges:true` (enforced by `check_compose.py`); all
