@@ -175,7 +175,6 @@ test("a standalone upload survives a lost response and reload", async ({ page })
   const original = await response.json();
   await expect(retry).toBeVisible();
   await prepare();
-  await launch.click();
   await expect(retry).toBeEnabled();
   await review.press("Space");
   await expect(retry).toBeDisabled();

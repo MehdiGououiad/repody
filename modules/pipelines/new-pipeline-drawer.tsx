@@ -456,7 +456,7 @@ export function NewPipelineDrawer({
   }
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} side="right">
+    <Drawer open={open} onOpenChange={onOpenChange} dismissible={!busy} side="right">
       <DrawerContent size="md">
         <DrawerHeader title={t("newPipeline")} description={t("drawerDescription")} />
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
@@ -752,21 +752,24 @@ export function NewPipelineDrawer({
                 </CollapsibleContent>
               </Collapsible>
             </section>
+          </DrawerBody>
 
-            {intent.pending && !busy ? (
+          {/* Beside the button, not at the end of a long form: it answers the button. */}
+          {intent.pending && !busy ? (
+            <div className="mx-5 mb-3 shrink-0 rounded-md border border-warn/40 bg-warn-wash px-3 py-2">
               <LaunchRecovery
                 onSeparate={() => {
                   intent.clear();
                   setError(null);
                 }}
               />
-            ) : null}
-            {!intent.pending && intent.acceptedPath && !busy ? (
+            </div>
+          ) : null}
+          {!intent.pending && intent.acceptedPath && !busy ? (
+            <div className="mx-5 mb-3 shrink-0">
               <AcceptedLaunchNotice href={intent.acceptedPath} onDismiss={intent.clearAccepted} />
-            ) : null}
-          </DrawerBody>
-
-          {/* Beside the button, not at the end of a long form: it answers the button. */}
+            </div>
+          ) : null}
           {error ? (
             <p
               role="alert"
@@ -777,7 +780,9 @@ export function NewPipelineDrawer({
           ) : null}
 
           <DrawerFooter>
-            <DrawerClose render={<Button type="button" variant="ghost" size="sm" />}>
+            <DrawerClose
+              render={<Button type="button" variant="ghost" size="sm" disabled={busy} />}
+            >
               {tCommon("cancel")}
             </DrawerClose>
             <Button

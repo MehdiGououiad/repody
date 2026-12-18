@@ -3,6 +3,8 @@
 import { useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
+// Keep retries stable in this tab when writes are blocked or storage is full.
+const fallback = new Map<string, string | null>();
 let activeScope: string | null = null;
 
 function notify() {
@@ -31,6 +33,7 @@ export function setSessionScope(subject: string | null): void {
 /** Wipe tab-scoped sessionStorage on sign-out so the next user on this browser starts clean. */
 export function clearSessionSlots(): void {
   if (typeof window === "undefined") return;
+  fallback.clear();
   try {
     sessionStorage.clear();
   } catch {
@@ -39,11 +42,13 @@ export function clearSessionSlots(): void {
   notify();
 }
 
-/** Read a tab-scoped value from sessionStorage (null during SSR or when storage is blocked). */
+/** Read a tab-scoped value from sessionStorage. */
 export function readSessionSlot(slot: string): string | null {
   if (typeof window === "undefined") return null;
+  const key = scopedKey(slot);
+  if (fallback.has(key)) return fallback.get(key) ?? null;
   try {
-    return sessionStorage.getItem(scopedKey(slot));
+    return sessionStorage.getItem(key);
   } catch {
     return null;
   }
@@ -52,15 +57,16 @@ export function readSessionSlot(slot: string): string | null {
 /** Persist or clear a tab-scoped value in sessionStorage and notify subscribers. */
 export function writeSessionSlot(slot: string, value: string | null): void {
   if (typeof window === "undefined") return;
+  const key = scopedKey(slot);
   try {
-    const key = scopedKey(slot);
     if (value) {
       sessionStorage.setItem(key, value);
     } else {
       sessionStorage.removeItem(key);
     }
+    fallback.delete(key);
   } catch {
-    // Blocked or full browser storage degrades cleanly without crashing rendering.
+    fallback.set(key, value);
   }
   notify();
 }
