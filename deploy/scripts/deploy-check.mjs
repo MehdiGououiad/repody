@@ -193,18 +193,26 @@ function modulesComposeCheck(profiles, { mustInclude = [], mustExclude = [] } = 
 
 const PYTHON = process.platform === "win32" ? "python" : "python3";
 
+const EXPECTED_PROFILED_SERVICES = "alloy,loki,grafana,bugsink,bugsink-init,bugsink-project";
+
 /** The stack as the deploy renders it, through the gate deploy.yml runs before starting it. */
 function stackGate() {
   const config = run(
     "docker",
-    ["compose", "-f", "deploy/vps/compose.yaml", "config", "--format", "json"],
+    ["compose", "--profile", "*", "-f", "deploy/vps/compose.yaml", "config", "--format", "json"],
     undefined,
     stackEnv(),
   );
-  return config.status === 0 ? run(PYTHON, ["deploy/vps/check_compose.py"], config.stdout) : config;
+  return config.status === 0
+    ? run(
+        PYTHON,
+        ["deploy/vps/check_compose.py", "--expect-services", EXPECTED_PROFILED_SERVICES],
+        config.stdout,
+      )
+    : config;
 }
 
-/** The gate itself refuses a stack that reaches outside (a privileged service, host paths, public ports, missing hardening). */
+/** The gate itself refuses a stack that reaches outside (a privileged service, host paths, public ports, missing hardening or missing profiled services). */
 function gateRefuses() {
   const escaping = JSON.stringify({
     services: {
@@ -212,6 +220,10 @@ function gateRefuses() {
         privileged: true,
         ports: [{ published: "3000", target: 3000 }],
         volumes: [{ type: "bind", source: "/var/run/docker.sock" }],
+      },
+      alloy: {
+        security_opt: ["no-new-privileges:true"],
+        volumes: [{ type: "bind", source: "/etc/shadow", target: "/etc/shadow", read_only: true }],
       },
       loki: {
         read_only: true,
@@ -221,10 +233,16 @@ function gateRefuses() {
     },
     configs: { loki: { name: "repody_loki", content: "auth_enabled: false" } },
   });
-  const result = run(PYTHON, ["deploy/vps/check_compose.py"], escaping);
+  const result = run(
+    PYTHON,
+    ["deploy/vps/check_compose.py", "--expect-services", "alloy,grafana"],
+    escaping,
+  );
   const ok =
     result.status === 1 &&
     result.stderr.includes("docker.sock") &&
+    result.stderr.includes("alloy: mounts the host path /etc/shadow") &&
+    result.stderr.includes("expected service grafana missing") &&
     result.stderr.includes("no-new-privileges:true") &&
     result.stderr.includes("non-loopback") &&
     result.stderr.includes("inline config loki");
@@ -342,11 +360,11 @@ const steps = [
   ["kustomize CloudNativePG", () => run("kubectl", ["kustomize", "deploy/managed/cloudnativepg"])],
   ["bake --print", () => run("docker", ["buildx", "bake", "-f", "docker-bake.hcl", "--print"])],
   [
-    "compose config (VPS stack)",
+    "compose config (VPS stack, all profiles)",
     () =>
       run(
         "docker",
-        ["compose", "-f", "deploy/vps/compose.yaml", "config", "-q"],
+        ["compose", "--profile", "*", "-f", "deploy/vps/compose.yaml", "config", "-q"],
         undefined,
         stackEnv(),
       ),

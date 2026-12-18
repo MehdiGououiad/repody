@@ -8,6 +8,7 @@ the host's namespaces. Exits 1 with the reasons. The only host paths allowed are
 read only, for the log collector (JOURNAL below).
 """
 
+import argparse
 import json
 import sys
 
@@ -65,10 +66,16 @@ def _inline_configs_in_read_only(name: str, service: dict, configs: dict) -> lis
     ]
 
 
-def problems(config: dict) -> list[str]:
+def problems(config: dict, expected_services: tuple[str, ...] = ()) -> list[str]:
     found = []
     configs = config.get("configs") or {}
-    for name, service in config.get("services", {}).items():
+    services = config.get("services") or {}
+    for expected in expected_services:
+        if expected not in services:
+            found.append(
+                f"expected service {expected} missing from compose config (pass --profile '*')"
+            )
+    for name, service in services.items():
         found += _service_problems(name, service)
         found += _inline_configs_in_read_only(name, service, configs)
     for kind in ("volumes", "networks"):
@@ -80,8 +87,20 @@ def problems(config: dict) -> list[str]:
     return found
 
 
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Validate VPS compose.yaml stack isolation")
+    parser.add_argument(
+        "--expect-services",
+        default="",
+        help="Comma-separated service names that must be present in the rendered config",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    reasons = problems(json.load(sys.stdin))
+    args = _parse_args()
+    expected = tuple(s.strip() for s in args.expect_services.split(",") if s.strip())
+    reasons = problems(json.load(sys.stdin), expected_services=expected)
     if reasons:
         sys.exit("compose.yaml reaches outside its stack:\n  " + "\n  ".join(reasons))
     print("compose.yaml stays inside its stack")

@@ -91,12 +91,13 @@ jobs:
           done
 
       - name: Check Compose manifest for stack isolation
+        id: compose-check
         run: |
           fixture="$(mktemp)"
           trap 'rm -f "$fixture"' EXIT
           awk '/^[A-Z][A-Z0-9_]*=/ { print ($0 ~ /=$/) ? $0 "fixture-value" : $0 }' deploy/vps/env.example > "$fixture"
-          docker compose -f deploy/vps/compose.yaml --env-file "$fixture" --env-file release.env config --format json \
-            | python3 deploy/vps/check_compose.py
+          docker compose --profile '*' -f deploy/vps/compose.yaml --env-file "$fixture" --env-file release.env config --format json \
+            | python3 deploy/vps/check_compose.py --expect-services alloy,loki,grafana,bugsink,bugsink-init,bugsink-project
 
       - name: Join the tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0

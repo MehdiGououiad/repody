@@ -1,8 +1,10 @@
 name: CI
 
-# A pull request runs the jobs its changed files concern (the `changes` filter). A master commit or
-# a manual run runs every job. A master commit then publishes signed images for all 5 targets
-# (core, idp, fraud, web, keycloak) and deploys them (deploy.yml).
+# A pull request runs the jobs its changed files concern (the `changes` filter). A master commit
+# runs services, frontend, and deploy checks (skipping the redundant local-compose `platform`
+# rebuild), then publishes Trivy-scanned Cosign-signed images for all 5 targets (core, idp, fraud,
+# web, keycloak) and deploys them (deploy.yml) whenever runtime or deploy files changed. A manual
+# workflow_dispatch run runs every check job including `platform`.
 on:
   push:
     branches: [master]
@@ -28,11 +30,18 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       deploy: ${{ steps.filter.outputs.deploy }}
       platform: ${{ steps.filter.outputs.platform }}
+      release: ${{ steps.filter.outputs.release }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         id: filter
         with:
+          predicate-quantifier: 'some-with-excludes'
           filters: |
             services:
               - 'benchmarks/**'
@@ -71,35 +80,61 @@ jobs:
               - '.github/workflows/deploy.yml'
             deploy:
               - '.github/workflows/deploy.yml'
+              - '.github/workflows/images-ghcr.yml'
+              - '.github/workflows/security.yml'
               - 'deploy/**'
               - 'docker-bake.hcl'
               - 'Dockerfile*'
+              - '.dockerignore'
               - 'services/*/Dockerfile'
+              - 'services/*/Dockerfile.dockerignore'
               - '.github/workflows/ci.yml'
             platform:
               - 'deploy/compose*.yaml'
+              - 'deploy/vps/compose.yaml'
               - 'deploy/postgres/**'
               - 'deploy/keycloak/**'
               - 'deploy/scripts/platform-dev.mjs'
               - 'deploy/scripts/local-platform-env.py'
               - 'docker-bake.hcl'
               - 'Dockerfile*'
+              - '.dockerignore'
               - 'services/*/Dockerfile'
+              - 'services/*/Dockerfile.dockerignore'
               - '.github/workflows/ci.yml'
-              # The Playwright suite runs here, so a change to the product runs it too.
+              # The Playwright suite runs here, so a change to the product or its lockfiles runs it too.
               - 'app/**'
               - 'components/**'
               - 'modules/**'
               - 'lib/**'
+              - 'i18n/**'
               - 'messages/**'
               - 'proxy.ts'
+              - 'next.config.ts'
+              - 'instrumentation.ts'
+              - 'instrumentation-client.ts'
+              - 'bugsink.server.config.ts'
+              - 'tsconfig.json'
+              - 'bunfig.toml'
+              - 'postcss.config.mjs'
               - 'services/**'
               - 'packages/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
               - 'e2e/**'
               - 'playwright.config.ts'
               - 'scripts/run-platform-e2e.mjs'
               - 'package.json'
               - 'bun.lock'
+            release:
+              - '**'
+              - '!docs/**'
+              - '!site/**'
+              - '!benchmarks/**'
+              - '!e2e/**'
+              - '!**/*.md'
+              - '!.github/workflows/site.yml'
+              - '!.github/workflows/cache-cleanup.yml'
 
   # ── Python workspace (packages/repody-common, packages/repody-rules, services/core, fraud, idp)
 
@@ -300,7 +335,6 @@ jobs:
       REPODY_IMAGE_TAG: ci-${{ github.sha }}
       DOCKER_BUILD_SUMMARY: "false"
       DOCKER_BUILD_RECORD_UPLOAD: "false"
-      SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -335,11 +369,6 @@ jobs:
             fraud.cache-from=type=gha,scope=fraud
             web.cache-from=type=gha,scope=web
             keycloak.cache-from=type=gha,scope=keycloak
-            ${{ env.SAVE_CACHE == 'true' && 'core.cache-to=type=gha,scope=core,mode=max' || '' }}
-            ${{ env.SAVE_CACHE == 'true' && 'idp.cache-to=type=gha,scope=idp,mode=max' || '' }}
-            ${{ env.SAVE_CACHE == 'true' && 'fraud.cache-to=type=gha,scope=fraud,mode=max' || '' }}
-            ${{ env.SAVE_CACHE == 'true' && 'web.cache-to=type=gha,scope=web,mode=max' || '' }}
-            ${{ env.SAVE_CACHE == 'true' && 'keycloak.cache-to=type=gha,scope=keycloak,mode=max' || '' }}
       - name: Start platform (containers only)
         run: bun run platform -- --platform-only --no-build --no-pull
       # Browser suite against the stack above. No model runs in CI, so the specs that need an
@@ -380,10 +409,10 @@ jobs:
           fi
 
   publish:
-    needs: ci
+    needs: [changes, ci]
     if: |
       always() && github.event_name == 'push' && github.ref == 'refs/heads/master' &&
-      needs.ci.result == 'success'
+      needs.ci.result == 'success' && needs.changes.outputs.release == 'true'
     permissions:
       contents: read
       packages: write

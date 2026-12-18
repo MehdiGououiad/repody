@@ -241,3 +241,75 @@ test("VPS compose enables alerting contact point, Alloy readiness/OOM/backup rou
   );
   expect(backupBlock).toContain("forward_to = [loki.process.stack.receiver]");
 });
+
+test("publish scans exact built image digests with Trivy before signing and blocks on findings", () => {
+  const source = readFileSync(".github/workflows/images-ghcr.yml", "utf8");
+  const spec = Bun.YAML.parse(source) as Workflow;
+  const steps = spec.jobs.publish.steps;
+  const repoIdx = steps.findIndex((s) => s.id === "trivy-repo");
+  const bakeIdx = steps.findIndex((s) => s.id === "bake");
+  const imageIdx = steps.findIndex((s) => s.id === "trivy-images");
+  const signIdx = steps.findIndex((s) => (s.run ?? "").includes("cosign sign"));
+  expect(repoIdx).toBeGreaterThan(-1);
+  expect(bakeIdx).toBeGreaterThan(repoIdx);
+  expect(imageIdx).toBeGreaterThan(bakeIdx);
+  expect(signIdx).toBeGreaterThan(imageIdx);
+
+  const trivyImages = step("images-ghcr", "publish", "trivy-images");
+  const digests = `
+REGISTRY=ghcr.io/example
+DIGEST_CORE=sha256:${"1".repeat(64)}
+DIGEST_IDP=sha256:${"2".repeat(64)}
+DIGEST_FRAUD=sha256:${"3".repeat(64)}
+DIGEST_WEB=sha256:${"4".repeat(64)}
+DIGEST_KEYCLOAK=sha256:${"5".repeat(64)}
+`;
+  const pass = run(`${digests}trivy() { echo "scanned $*"; }\n${trivyImages}`);
+  expect(pass.code).toBe(0);
+  expect(pass.output).toContain(`ghcr.io/example/repody-core@sha256:${"1".repeat(64)}`);
+  expect(pass.output).toContain(`ghcr.io/example/repody-keycloak@sha256:${"5".repeat(64)}`);
+
+  const fail = run(
+    `${digests}trivy() { [[ "$*" == *repody-fraud* ]] && return 1 || return 0; }\n${trivyImages}`,
+  );
+  expect(fail.code).toBe(1);
+});
+
+test("ci.yml covers lockfiles and config in platform filter, drops dead cache-to, and gates publish on release changes", () => {
+  const source = readFileSync(".github/workflows/ci.yml", "utf8");
+  const spec = Bun.YAML.parse(source) as {
+    jobs: {
+      changes: { steps: { id?: string; with?: { filters?: string } }[] };
+      platform: { env?: Record<string, string>; steps: { with?: { set?: string } }[] };
+      publish: { if?: string; needs?: string[] };
+    };
+  };
+  const filterStep = spec.jobs.changes.steps.find((s) => s.id === "filter");
+  const filters = filterStep?.with?.filters ?? "";
+  for (const required of [
+    "'pyproject.toml'",
+    "'uv.lock'",
+    "'next.config.ts'",
+    "'.dockerignore'",
+    "'services/*/Dockerfile.dockerignore'",
+    "'deploy/vps/compose.yaml'",
+    "'instrumentation.ts'",
+    "'instrumentation-client.ts'",
+    "release:",
+  ]) {
+    expect(filters).toContain(required);
+  }
+  expect(spec.jobs.platform.env?.SAVE_CACHE).toBeUndefined();
+  const bakeSet = spec.jobs.platform.steps.map((s) => s.with?.set ?? "").join("\n");
+  expect(bakeSet).not.toContain("cache-to=");
+  expect(spec.jobs.publish.needs).toContain("changes");
+  expect(spec.jobs.publish.if).toContain("needs.changes.outputs.release == 'true'");
+});
+
+test("deploy.yml checks all profiled VPS services through check_compose.py", () => {
+  const composeCheck = step("deploy", "deploy", "compose-check");
+  expect(composeCheck).toContain("--profile '*'");
+  expect(composeCheck).toContain(
+    "--expect-services alloy,loki,grafana,bugsink,bugsink-init,bugsink-project",
+  );
+});
