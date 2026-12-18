@@ -224,10 +224,9 @@ async def test_a_storage_failure_is_retried_and_a_lost_run_does_not_keep_the_fil
     assert await _count(db_session, "deleted_cases") == 0
 
 
-async def test_deleting_case_settles_started_extraction_holds_and_cancels_late_dispatch(
+async def test_deleting_case_releases_unreported_holds_and_cancels_late_dispatch(
     core_store: SqlCoreStore,
 ) -> None:
-    """CORE-03 & CORE-10(1): started holds debit on delete; unstarted holds release; late dispatch cancels."""
     account = "client-del-credits"
     await core_store.grant_credits(
         CreditGrantRequest(account_id=account, amount=10, note="seed"),
@@ -235,7 +234,7 @@ async def test_deleting_case_settles_started_extraction_holds_and_cancels_late_d
         actor_sub="admin",
     )
 
-    # 1. Started extraction hold (5 pages) must be settled on delete (no free GPU loop).
+    # Starting extraction reserves capacity but confirms no pages.
     started_case = await core_store.create_case(
         case_id="case-started",
         actor_sub="maker",
@@ -263,9 +262,9 @@ async def test_deleting_case_settles_started_extraction_holds_and_cancels_late_d
         usage_after_started.held,
         usage_after_started.available,
         usage_after_started.pages_charged,
-    ) == (5, 0, 5, 5)
+    ) == (10, 0, 10, 0)
 
-    # 2. Unstarted queued hold (3 pages) releases at 0 debit, and late acknowledge_dispatch cancels Hatchet.
+    # Queued holds release too, and a late dispatch is cancelled.
     queued_case = await core_store.create_case(
         case_id="case-queued",
         actor_sub="maker",
@@ -287,9 +286,9 @@ async def test_deleting_case_settles_started_extraction_holds_and_cancels_late_d
         account_id=account, include_all=False, limit=10, offset=0
     )
     assert (usage_after_queued.balance, usage_after_queued.held, usage_after_queued.available) == (
-        5,
+        10,
         0,
-        5,
+        10,
     )
 
     dispatcher = MagicMock(cancel_pipeline=AsyncMock())
