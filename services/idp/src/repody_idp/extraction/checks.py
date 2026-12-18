@@ -167,7 +167,7 @@ def check_values(
         for key in unseen
         if key in checks
     }
-    checks |= _doubts(schema, values, lines, printed, checks)
+    checks |= _doubts(schema, values, lines, printed, checks, legible)
     return checks | (_unsigned(schema, values, printed, checks) if credit_note else {})
 
 
@@ -317,11 +317,15 @@ class _Printed:
         )
 
     def legible(self, page: int) -> bool:
-        """Whether OCR can read this page's figures: it finds half as many as the PDF's own text.
+        """Whether OCR read any figures on ``page`` (or the PDF's own text holds none).
 
-        It cannot read Eastern Arabic digits. How many it finds, not which: they may all differ.
+        RapidOCR cannot read Eastern Arabic digits (so OCR finds 0 figures on such a page). Once
+        OCR reads visible figures on a page, inflating the PDF text layer with extra hidden numbers
+        cannot disarm visual verification.
         """
-        return 2 * self._amounts.get(("ocr", page), 0) >= self._amounts.get(("pdf_text", page), 0)
+        return (
+            self._amounts.get(("ocr", page), 0) > 0 or self._amounts.get(("pdf_text", page), 0) == 0
+        )
 
     def find(self, kind: str, value: Any) -> tuple[list[Line], bool]:
         """The lines that print ``value``, and whether finding none counts against it."""
@@ -406,15 +410,19 @@ def _doubts(
     lines: list[Line],
     printed: _Printed,
     checks: dict[str, ValueCheck],
+    legible: Set[int] = frozenset(),
 ) -> dict[str, ValueCheck]:
     """What the rest of the document says against a value, or against having none."""
     found: dict[str, ValueCheck] = {}
     every = [
         cell for leaf, field, _ in leaves(schema) for cell in cells(field, values.get(leaf), leaf)
     ]
+    visible_lines = [line for line in lines if line.source == "ocr" or line.page not in legible]
     currencies = {str(value).strip().upper() for _, kind, value in every if kind == "currency"}
     for key, kind, value in every:
-        if kind == "currency" and currency.contradicted(str(value), (line.text for line in lines)):
+        if kind == "currency" and currency.contradicted(
+            str(value), (line.text for line in visible_lines)
+        ):
             found[key] = ValueCheck(status="mismatch")
         elif (
             kind in _DATE_TYPES

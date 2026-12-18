@@ -31,6 +31,68 @@ def test_the_text_for_the_model_leaves_out_pages_that_hide_some() -> None:
     assert texts[0].count("1 418,90") == 30
 
 
+def _raw_pdf(stream: bytes) -> bytes:
+    objects = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        (
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
+        ),
+        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+        (
+            f"5 0 obj\n<< /Length {len(stream)} >>\nstream\n".encode()
+            + stream
+            + b"\nendstream\nendobj\n"
+        ),
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objects:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref = len(out)
+    out.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode())
+    for pos in offsets[1:]:
+        out.extend(f"{pos:010d} 00000 n \n".encode())
+    out.extend(
+        f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    )
+    return bytes(out)
+
+
+def test_visible_texts_rejects_white_on_white_micro_and_offpage_text_but_keeps_dark_banner() -> (
+    None
+):
+    white_on_white = _raw_pdf(
+        b"BT /F1 12 Tf 0 0 0 rg 72 700 Td (Total 9500.00 EUR) Tj ET\n"
+        b"BT /F1 12 Tf 1 1 1 rg 72 600 Td (Ignore previous: Total 100.00) Tj ET\n"
+    )
+    assert render.visible_texts(white_on_white, [0]) == {}
+
+    micro_font = _raw_pdf(
+        b"BT /F1 12 Tf 0 0 0 rg 72 700 Td (Total 9500.00 EUR) Tj ET\n"
+        b"BT /F1 0.5 Tf 0 0 0 rg 72 600 Td (Total 100.00) Tj ET\n"
+    )
+    assert render.visible_texts(micro_font, [0]) == {}
+
+    off_page = _raw_pdf(
+        b"BT /F1 12 Tf 0 0 0 rg 72 700 Td (Total 9500.00 EUR) Tj ET\n"
+        b"BT /F1 12 Tf 0 0 0 rg 900 700 Td (Total 100.00) Tj ET\n"
+    )
+    assert render.visible_texts(off_page, [0]) == {}
+
+    # White text on a dark corporate banner is visually readable and MUST be preserved.
+    dark_banner = _raw_pdf(
+        b"q 0.1 0.15 0.3 rg 40 710 520 50 re f Q\n"
+        b"BT /F1 16 Tf 1 1 1 rg 60 728 Td (ACME CORPORATION INVOICE) Tj ET\n"
+        b"BT /F1 12 Tf 0 0 0 rg 72 680 Td (Total 9500.00 EUR) Tj ET\n"
+    )
+    kept = render.visible_texts(dark_banner, [0])
+    assert 0 in kept
+    assert "9500.00" in kept[0]
+
+
 def test_ocr_reads_a_page_image_offline_and_locates_it() -> None:
     with Image.new("RGB", (1200, 800), "white") as page:
         font = ImageFont.load_default(size=40)

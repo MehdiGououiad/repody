@@ -190,13 +190,16 @@ async def _own_text(data: bytes, plan: Plan, request: dict[str, Any], pages: ran
         log.warning("pdf_text_failed", exc_info=True)
         return ""
     text = "\n\n".join(texts[page] for page in carrying if page in texts)
+    if not text:
+        return ""
+    wrapped = f"<document_text>\n{text}\n</document_text>"
     limit = get_settings().inference_context_tokens
-    if not text or limit is None:
-        return text
+    if limit is None:
+        return wrapped
     images = [plan.page_pixels[page] for page in pages]
-    if request_tokens(request, images) + len(text.encode()) <= limit:
-        return text
-    log.info("page_text_left_out", pages=len(pages), characters=len(text))
+    if request_tokens(request, images) + len(wrapped.encode()) <= limit:
+        return wrapped
+    log.info("page_text_left_out", pages=len(pages), characters=len(wrapped))
     return ""
 
 
