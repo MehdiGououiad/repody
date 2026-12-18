@@ -385,7 +385,7 @@ export function bundledInvoices(reports: readonly IdpReport[]) {
   return reports.flatMap(({ id, report, documentId }) => {
     const meta = isPlainRecord(report) ? report.meta : null;
     const count = isPlainRecord(meta) ? meta.invoiceCount : null;
-    return typeof count === "number" ? [{ id, documentId }] : [];
+    return typeof count === "number" && count > 1 ? [{ id, documentId }] : [];
   });
 }
 
