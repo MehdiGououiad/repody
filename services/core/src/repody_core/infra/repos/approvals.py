@@ -185,17 +185,6 @@ class ApprovalsRepo:
         task.updated_at = now
         case.status = case_status
         case.updated_at = now
-        extracted = updated_snapshot.get("extracted_data")
-        if overrides and isinstance(extracted, dict):
-            contents = correct_case_contents(
-                [HeadlineValue.model_validate(item) for item in case.headline],
-                case.extracted,
-                cast(dict[str, Any], extracted),
-            )
-            case.extracted = contents.extracted
-            case.headline = [item.model_dump() for item in contents.headline]
-            case.search_text = contents.search_text
-            case.document_keys = contents.document_keys
 
         for item, before_val in overrides:
             self._session.add(
@@ -248,7 +237,7 @@ class ApprovalsRepo:
             )
         if task.maker_sub == checker_sub:
             raise FourEyesViolationError()
-        case = await self._session.get(Case, task.case_id)
+        case = await self._session.get(Case, task.case_id, options=[undefer(Case.extracted)])
         if case is None:
             raise NotFoundError(f"Case {task.case_id} was not found.")
 
@@ -261,6 +250,26 @@ class ApprovalsRepo:
         task.updated_at = now
         case.status = case_status
         case.updated_at = now
+        if decision == "approved":
+            extracted = task.payload_snapshot.get("extracted_data")
+            has_overrides = (
+                await self._session.scalar(
+                    select(FieldOverride.id)
+                    .where(FieldOverride.approval_task_id == task.id)
+                    .limit(1)
+                )
+                is not None
+            )
+            if has_overrides and isinstance(extracted, dict):
+                contents = correct_case_contents(
+                    [HeadlineValue.model_validate(item) for item in case.headline],
+                    case.extracted,
+                    cast(dict[str, Any], extracted),
+                )
+                case.extracted = contents.extracted
+                case.headline = [item.model_dump() for item in contents.headline]
+                case.search_text = contents.search_text
+                case.document_keys = contents.document_keys
 
         await self._audit.append(
             actor_sub=checker_sub,

@@ -34,11 +34,27 @@ class _Publisher:
 
 
 async def _decided(
-    store: SqlCoreStore, publisher: EventPublisher, decision: FourEyesDecision = "approved"
+    store: SqlCoreStore,
+    publisher: EventPublisher,
+    decision: FourEyesDecision = "approved",
+    *,
+    pipeline_id: str | None = None,
 ) -> str:
     case = await cases.create_case(
         store, actor_sub="maker", account_id=None, request=CreateCaseRequest()
     )
+    if pipeline_id is not None:
+        await store.create_pipeline_run(
+            pipeline_id=pipeline_id,
+            case_id=case.id,
+            stages=[],
+            actor_sub="maker",
+            account_id=None,
+            credit_holds={},
+            dispatch_input=PipelineTaskInput(
+                pipeline_run_id=pipeline_id, case=CaseRef(case_id=case.id)
+            ),
+        )
     task = await approvals.create_approval(
         store,
         actor_sub="system",
@@ -109,16 +125,18 @@ async def test_slow_decision_does_not_block_dispatch_and_cancellation_keeps_it_p
     core_store: SqlCoreStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     approval_id = await _decided(core_store, _Publisher(fail=True))
-    [event] = await core_store.pending_decision_events(10)
+    queued_case = await cases.create_case(
+        core_store, actor_sub="maker", account_id=None, request=CreateCaseRequest()
+    )
     await core_store.create_pipeline_run(
         pipeline_id="queued",
-        case_id=event.case_id,
+        case_id=queued_case.id,
         stages=[],
         actor_sub="maker",
         account_id=None,
         credit_holds={},
         dispatch_input=PipelineTaskInput(
-            pipeline_run_id="queued", case=CaseRef(case_id=event.case_id)
+            pipeline_run_id="queued", case=CaseRef(case_id=queued_case.id)
         ),
     )
     started = asyncio.Event()
@@ -169,20 +187,9 @@ async def test_cancelled_return_does_not_block_recovery_of_other_decisions(
     core_store: SqlCoreStore,
 ) -> None:
     offline = _Publisher(fail=True)
-    returned = await _decided(core_store, offline, "returned_to_maker")
+    returned = await _decided(core_store, offline, "returned_to_maker", pipeline_id="run")
     [event] = await core_store.pending_decision_events(1)
     assert event.approval_id == returned
-    await core_store.create_pipeline_run(
-        pipeline_id="run",
-        case_id=event.case_id,
-        stages=[],
-        actor_sub="maker",
-        account_id=None,
-        credit_holds={},
-        dispatch_input=PipelineTaskInput(
-            pipeline_run_id="run", case=CaseRef(case_id=event.case_id)
-        ),
-    )
     await core_store.set_pipeline_status("run", "waiting_approval", latest_approval_id=returned)
     await core_store.cancel_pipeline_run("run", account=None, actor_sub="maker")
     closed = await core_store.get_approval(returned)

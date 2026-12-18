@@ -220,7 +220,36 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
             }
         ],
     }
+    other_case = await core_store.create_case(
+        case_id=new_id("case"),
+        actor_sub="maker",
+        request=CreateCaseRequest(
+            account_id=account,
+            artifacts=[
+                ArtifactCreate(
+                    storage_key="invoice-2.pdf",
+                    sha256="b" * 64,
+                    mime_type="application/pdf",
+                    byte_size=100,
+                )
+            ],
+        ),
+    )
+    other_stages = {
+        "stages": [
+            {
+                "kind": "idp_documents",
+                "documents": [
+                    {
+                        "artifact_id": other_case.artifacts[0].id,
+                        "template": {"id": "invoice", "markdownExtraction": True},
+                    }
+                ],
+            }
+        ],
+    }
     submit = f"/v1/cases/{case.id}/pipelines"
+    other_submit = f"/v1/cases/{other_case.id}/pipelines"
     grant = {"account_id": account, "amount": 2, "note": "Admission test"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
 
@@ -237,7 +266,7 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
             )
         ).status_code == 201
         replies = await asyncio.gather(
-            client.post(submit, json=stages), client.post(submit, json=stages)
+            client.post(submit, json=stages), client.post(other_submit, json=other_stages)
         )
         assert sorted(response.status_code for response in replies) == [202, 402]
         (admitted,) = [response.json() for response in replies if response.status_code == 202]

@@ -37,6 +37,7 @@ from repody_core.api.deps import (
 )
 from repody_core.app.approvals import (
     create_approval,
+    submit_checker_decision,
     submit_maker_review,
     verify_stored_audit_chain,
 )
@@ -48,6 +49,7 @@ from repody_core.infra.auth import CoreUser
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.main import create_app
 from repody_core.schemas.approvals import (
+    CheckerDecisionRequest,
     CreateApprovalRequest,
     FieldOverrideInput,
     MakerSubmitRequest,
@@ -334,6 +336,7 @@ async def test_finalize_idp_stage_task_maps_corrupt_report_to_non_retryable(
 
 async def test_idp_redelivery_returns_committed_fields_and_debit(
     core_store: SqlCoreStore,
+    core_gateway: Any,
     core_storage: Any,
     idp_payload: FinalizeIdpStageInput,
     owner_session: AsyncSession,
@@ -418,6 +421,17 @@ async def test_idp_redelivery_returns_committed_fields_and_debit(
                 )
             ]
         ),
+    )
+    # Maker corrections stay staged on the approval until Checker approves (CORE-09).
+    assert await found("42") == [("total", 42)]
+    assert await found("57,50") == []
+    await submit_checker_decision(
+        core_store,
+        core_gateway,
+        approval_id=review.id,
+        checker_sub="checker",
+        account_id=account,
+        request=CheckerDecisionRequest(decision="approved", note="Verified against invoice"),
     )
     assert await found("42") == []
     assert await found("57,50") == [("total", 57.5)]
