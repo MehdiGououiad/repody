@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Select, and_, delete, func, or_, select, true, tuple_, update
-from sqlalchemy.dialects.postgresql import distinct_on, insert
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
@@ -20,8 +20,6 @@ from repody_core.infra.models import (
     ApprovalTask,
     Artifact,
     Case,
-    CreditEntry,
-    CreditReservation,
     DeletedCase,
     PipelineRun,
     PipelineStageResult,
@@ -207,15 +205,6 @@ class CasesRepo:
                 .with_for_update()
             )
         ).all()
-        started_holds = (
-            await self._session.scalars(
-                select(CreditReservation)
-                .join(PipelineRun, PipelineRun.id == CreditReservation.pipeline_id)
-                .where(PipelineRun.case_id == case_id, CreditReservation.started.is_(True))
-                .order_by(CreditReservation.pipeline_id, CreditReservation.stage_index)
-                .with_for_update(of=CreditReservation)
-            )
-        ).all()
         stmt = (
             select(Case)
             .options(selectinload(Case.artifacts))
@@ -229,25 +218,8 @@ class CasesRepo:
         if case is None:
             raise NotFoundError(f"Case {case_id} was not found.")
         now = datetime.now(UTC)
-        # Settle started extraction holds before CASCADE deletes credit_reservations (CORE-03).
-        for hold in started_holds:
-            await self._session.execute(
-                insert(CreditEntry)
-                .values(
-                    id=new_id("cr"),
-                    account_id=hold.account_id,
-                    kind="extraction",
-                    amount=-hold.amount,
-                    pipeline_id=hold.pipeline_id,
-                    stage_index=hold.stage_index,
-                    actor_sub=actor_sub,
-                    note="Settled on case deletion during active extraction",
-                    created_at=now,
-                )
-                .on_conflict_do_nothing(
-                    index_elements=[CreditEntry.pipeline_id, CreditEntry.stage_index]
-                )
-            )
+        # Stage receipts already debited confirmed pages. Deleting the run releases
+        # outstanding holds via CASCADE, including work started without a receipt.
         sources = [a for a in case.artifacts if a.kind == "source_document"]
         prefixes = case_file_prefixes(case_id, [a.id for a in sources])
         self._session.add(

@@ -326,6 +326,8 @@ async def test_credit_admission_serializes_and_settles_using_the_pipeline_lifecy
         assert await wallet() == (1, 0, 1)
         await core_store.set_pipeline_status(completed, "done")
         assert await wallet() == (1, 0, 1)
+        await core_store.delete_case(case.id, account=account, actor_sub="admin")
+        assert await wallet() == (1, 0, 1)
 
 
 @pytest.mark.parametrize("pages", [0, 3])
