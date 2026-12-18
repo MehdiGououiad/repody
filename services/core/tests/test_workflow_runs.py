@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
-from hatchet_sdk import Context
+from hatchet_sdk import Context, NonRetryableError
 from httpx import ASGITransport, AsyncClient
 from pypdf import PdfReader, PdfWriter
 
@@ -522,7 +522,10 @@ def _pdf(widths: list[int]) -> bytes:
     ("starts", "credits", "later", "cases"),
     [
         pytest.param([1, 3], 100, "generic", 2, id="each invoice gets its case"),
-        pytest.param([1, 3], 7, "generic", 1, id="the credits run out after the first"),
+        pytest.param([1, 3], 5, "generic", 2, id="exact credits transfer from parent hold"),
+        pytest.param(
+            [1, 3], 7, "generic", 2, id="tight credits split cleanly without double charge"
+        ),
         pytest.param([], 100, "generic", 0, id="a page leaves a doubt"),
         pytest.param([1, 3], 100, "invoice", 0, id="the file is still to be inspected"),
     ],
@@ -653,3 +656,198 @@ async def test_a_file_of_several_invoices_is_split_into_cases(
         # The pages are charged once, where they are read for good.
         usage = (await client.get("/v1/credits/usage")).json()["accounts"]
         assert sum(row["pages_charged"] for row in usage) == (0 if cases == 2 else 5)
+        if cases == 2:
+            # CORE-01 proof: drive every split child through terminal settlement and assert exact
+            # 5-page total billing with zero residual holds (never 7 credits for 5 unique pages).
+            for part, page_count in zip(parts, (2, 3), strict=True):
+                [child_run] = (await client.get(f"/v1/cases/{part['case_id']}/pipelines")).json()
+                child_stage = PublishedWorkflowStage.model_validate(child_run["stages"][1])
+                child_src = child_stage.documents[0].artifact_id
+                child_meta = ExtractionMeta(
+                    fields_extracted=1, pages_sent=page_count, pages_rendered=page_count
+                )
+                child_raw = (
+                    IdpDocumentExtraction(fields={"total": 21}, meta=child_meta)
+                    .model_dump_json()
+                    .encode()
+                )
+                child_key = f"idp/report-{part['case_id']}.json"
+                await core_storage.put(child_key, child_raw, "application/json")
+                child_report = ArtifactRef(
+                    artifact_id=f"rep-{part['case_id']}",
+                    module="idp",
+                    kind="json_report",
+                    storage_key=child_key,
+                    sha256=hashlib.sha256(child_raw).hexdigest(),
+                    mime_type="application/json",
+                    byte_size=len(child_raw),
+                    source_artifact_id=child_src,
+                )
+                child_begin = ExtractionCreditStart(
+                    pipeline_id=child_run["id"], account_id="tenant-a", stage_index=1
+                )
+                assert (
+                    await begin_extraction_credit(child_begin, MagicMock(spec=Context))
+                ).accepted
+                await finalize_idp_stage_task(
+                    FinalizeIdpStageInput(
+                        pipeline_id=child_run["id"],
+                        case_id=part["case_id"],
+                        account_id="tenant-a",
+                        stage_index=1,
+                        stage=child_stage,
+                        extraction_results=[
+                            IdpExtractDocumentOutput(
+                                report=child_report,
+                                pages_processed=page_count,
+                                requires_review=False,
+                            )
+                        ],
+                    ),
+                    MagicMock(spec=Context),
+                )
+            settled = (await client.get("/v1/credits/usage")).json()["accounts"]
+            assert [(row["pages_charged"], row["held"], row["balance"]) for row in settled] == [
+                (5, 0, credits - 5)
+            ]
+
+
+async def test_split_respects_fraud_limit_cancellation_and_run_scoped_keys(
+    core_store: CoreStore,
+    core_gateway: Any,
+    core_storage: Any,
+    entitlement_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CORE-02 regressions: fraud hourly limit on splits, mid-split cancel leaves 0 orphans."""
+    licence = entitlement_factory(("idp", "fraud"))
+    monkeypatch.setattr(get_settings(), "credits_enforced", True)
+    monkeypatch.setattr(get_settings(), "fraud_scans_per_hour", 2)
+    monkeypatch.setattr("repody_core.worker.get_case_storage", lambda: core_storage)
+    monkeypatch.setattr("repody_core.worker.EnvEntitlementProvider", lambda: licence)
+    app = _submission_app(core_gateway, core_storage, licence)
+    admin = CoreUser("maker", frozenset({"admin"}), "tenant-split-2")
+    actor = CoreUser("admin", frozenset({"platform_admin"}))
+    app.dependency_overrides[optional_user] = lambda: actor
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await client.post(
+            "/v1/credits/grants",
+            headers={"Idempotency-Key": "grant-split-2"},
+            json={"account_id": "tenant-split-2", "amount": 20, "note": "test"},
+        )
+        actor = admin
+        schema = [{"name": "total", "templateType": "number"}]
+        definition = {"documents": [{"id": "bill", "expectedKind": "invoice", "schema": schema}]}
+        workflow = (
+            await client.post("/v1/workflows", json={"name": "Bills", "definition": definition})
+        ).json()
+        assert (
+            await client.post(
+                f"/v1/workflows/{workflow['id']}/publish", json={"expected_revision": 1}
+            )
+        ).is_success
+        launch = {
+            "external_ref": "scan-limit",
+            "stages": [
+                {"kind": "fraud_pre_check"},
+                {
+                    "kind": "idp_workflow",
+                    "workflow_id": workflow["id"],
+                    "workflow_version": 1,
+                    "template_ids": ["bill"],
+                },
+            ],
+        }
+        launched = await client.post(
+            "/v1/pipelines",
+            headers={"Idempotency-Key": "launch-limit"},
+            data={"launch": json.dumps(launch)},
+            files={"files": ("scan.pdf", _pdf([101, 102, 103, 104, 105]), "application/pdf")},
+        )
+        assert launched.status_code == 202, launched.text
+        run = PipelineRunResponse.model_validate(launched.json())
+        stage = run.stages[1]
+        assert isinstance(stage, PublishedWorkflowStage)
+        source = stage.documents[0].artifact_id
+        meta = ExtractionMeta(
+            fields_extracted=1,
+            pages_sent=5,
+            pages_rendered=5,
+            invoice_count=2,
+            invoice_starts=[1, 3],
+        )
+        raw = IdpDocumentExtraction(fields={"total": 42}, meta=meta).model_dump_json().encode()
+        await core_storage.put("idp/report-limit.json", raw, "application/json")
+        report = ArtifactRef(
+            artifact_id="rep-limit",
+            module="idp",
+            kind="json_report",
+            storage_key="idp/report-limit.json",
+            sha256=hashlib.sha256(raw).hexdigest(),
+            mime_type="application/json",
+            byte_size=len(raw),
+            source_artifact_id=source,
+        )
+        payload = FinalizeIdpStageInput(
+            pipeline_id=run.id,
+            case_id=run.case_id,
+            account_id="tenant-split-2",
+            stage_index=1,
+            stage=stage,
+            extraction_results=[
+                IdpExtractDocumentOutput(report=report, pages_processed=5, requires_review=True)
+            ],
+        )
+        begin = ExtractionCreditStart(
+            pipeline_id=run.id, account_id="tenant-split-2", stage_index=1
+        )
+        assert (await begin_extraction_credit(begin, MagicMock(spec=Context))).accepted
+
+        # 1 parent fraud run + 2 split child fraud runs = 3 > limit(2): atomic rollback -> 0 children,
+        # S3 cleaned up, parent billed once (5 pages).
+        objects_before = set(core_storage.objects)
+        done = await finalize_idp_stage_task(payload, MagicMock(spec=Context))
+        assert (done.status, done.requires_four_eyes) == ("warning", True)
+        assert (await client.get("/v1/cases")).json()["total"] == 1
+        assert set(core_storage.objects) == objects_before
+        [usage] = (await client.get("/v1/credits/usage")).json()["accounts"]
+        assert (usage["pages_charged"], usage["held"], usage["balance"]) == (5, 0, 15)
+
+        # Mid-split cancellation: cancelling parent before finalize commits 0 children and fails fast.
+        monkeypatch.setattr(get_settings(), "fraud_scans_per_hour", 50)
+        launched2 = await client.post(
+            "/v1/pipelines",
+            headers={"Idempotency-Key": "launch-cancel"},
+            data={"launch": json.dumps(launch)},
+            files={"files": ("scan2.pdf", _pdf([101, 102, 103]), "application/pdf")},
+        )
+        assert launched2.status_code == 202, launched2.text
+        run2 = PipelineRunResponse.model_validate(launched2.json())
+        stage2 = run2.stages[1]
+        assert isinstance(stage2, PublishedWorkflowStage)
+        begin2 = ExtractionCreditStart(
+            pipeline_id=run2.id, account_id="tenant-split-2", stage_index=1
+        )
+        assert (await begin_extraction_credit(begin2, MagicMock(spec=Context))).accepted
+        assert (await client.post(f"/v1/pipelines/{run2.id}/cancel")).status_code == 200
+        payload2 = FinalizeIdpStageInput(
+            pipeline_id=run2.id,
+            case_id=run2.case_id,
+            account_id="tenant-split-2",
+            stage_index=1,
+            stage=stage2,
+            extraction_results=[
+                IdpExtractDocumentOutput(
+                    report=report.model_copy(
+                        update={"source_artifact_id": stage2.documents[0].artifact_id}
+                    ),
+                    pages_processed=3,
+                    requires_review=True,
+                )
+            ],
+        )
+        objects_before_cancel = set(core_storage.objects)
+        with pytest.raises(NonRetryableError):
+            await finalize_idp_stage_task(payload2, MagicMock(spec=Context))
+        assert (await client.get("/v1/cases")).json()["total"] == 2
+        assert set(core_storage.objects) == objects_before_cancel

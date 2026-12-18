@@ -14,6 +14,7 @@ from repody_common.ids import new_id
 from repody_core.domain.errors import (
     CommitUnconfirmedError,
     ConflictError,
+    CoreError,
     DuplicatePipelineSubmissionError,
     ForbiddenError,
     FraudRateLimitError,
@@ -25,6 +26,7 @@ from repody_core.infra.models import (
     ApprovalTask,
     Artifact,
     Case,
+    CreditReservation,
     PipelineRun,
     PipelineStageResult,
 )
@@ -42,6 +44,7 @@ from repody_core.schemas.pipelines import (
     PipelineRunResponse,
     PipelineStageRecord,
     PipelineTaskInput,
+    SplitChildPlan,
     StageResultResponse,
 )
 
@@ -584,6 +587,208 @@ class PipelinesRepo:
     ) -> FinalizeIdpStageOutput:
         row = await self._record_stage_result(record, summary)
         return self._idp_handoff(row, record.stage_kind)
+
+    async def commit_idp_split(
+        self,
+        *,
+        record: PipelineStageRecord,
+        summary: FinalizeIdpStageOutput,
+        children: list[SplitChildPlan],
+        actor_sub: str,
+        fraud_hourly_limit: int = 0,
+    ) -> tuple[FinalizeIdpStageOutput, bool]:
+        """Atomically transfer parent's hold into all child cases/runs and record the split stage.
+
+        Returns ``(handoff, committed_new)``. When an earlier attempt already committed the stage,
+        returns ``(existing_handoff, False)`` so callers can clean up redundant S3 uploads.
+        """
+        run = await self._session.get(
+            PipelineRun, record.pipeline_id, with_for_update=True, populate_existing=True
+        )
+        if run is None:
+            raise NotFoundError(f"Pipeline {record.pipeline_id} was not found.")
+        if run.case_id != record.case_id or run.account_id != record.account_id:
+            raise ConflictError("The stage result does not belong to this pipeline's case.")
+        existing = await self._stage_receipt(record.pipeline_id, record.stage_index)
+        if existing is not None:
+            await self._session.commit()
+            return self._idp_handoff(existing, record.stage_kind), False
+        if run.finished_at is not None:
+            raise ConflictError(_TERMINAL_STATE_ERROR)
+
+        now = datetime.now(UTC)
+        try:
+            await self._admit_split_children(
+                run=run,
+                stage_index=record.stage_index,
+                children=children,
+                fraud_hourly_limit=fraud_hourly_limit,
+            )
+            for child in children:
+                await self._insert_split_child(
+                    child=child,
+                    account_id=run.account_id,
+                    actor_sub=actor_sub,
+                    now=now,
+                )
+            row = PipelineStageResult(
+                id=new_id("stg"),
+                pipeline_run_id=record.pipeline_id,
+                case_id=record.case_id,
+                account_id=record.account_id,
+                stage_index=record.stage_index,
+                stage_kind=record.stage_kind,
+                status=record.status,
+                analysis_id=record.analysis_id,
+                risk_score=record.risk_score,
+                severity=record.severity,
+                requires_four_eyes=record.requires_four_eyes,
+                output=dict(record.output),
+                idp_handoff=summary.model_dump(mode="json"),
+                created_at=now,
+            )
+            self._session.add(row)
+            next_index = record.stage_index + 1
+            _set_active_stage(run, next_index if next_index < len(run.stages) else None, now)
+            await self._session.commit()
+        except Exception:
+            await self._session.rollback()
+            raise
+        return summary, True
+
+    async def _admit_split_children(
+        self,
+        *,
+        run: PipelineRun,
+        stage_index: int,
+        children: list[SplitChildPlan],
+        fraud_hourly_limit: int,
+    ) -> None:
+        account = run.account_id
+        if account is None:
+            return
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"repody_core_credit_admission:{account}"},
+        )
+        fraud_children = sum(1 for child in children if child.has_fraud_stage)
+        if fraud_hourly_limit > 0 and fraud_children > 0:
+            delay = await self._fraud_batch_retry_after(
+                account=account, limit=fraud_hourly_limit, needed=fraud_children
+            )
+            if delay is not None:
+                raise FraudRateLimitError(delay)
+        parent_hold = await self._session.get(CreditReservation, (run.id, stage_index))
+        if parent_hold is not None:
+            if not parent_hold.started:
+                raise ConflictError(
+                    "Extraction usage does not match the stage's credit reservation."
+                )
+            await self._session.delete(parent_hold)
+            await self._session.flush()
+        total_needed = sum(sum(child.credit_holds.values()) for child in children)
+        if total_needed > 0:
+            available = await self._credits.available_credits(account)
+            if available < total_needed:
+                raise CoreError(
+                    402,
+                    f"This split needs {total_needed} credits. Available: {available}.",
+                    code="not_enough_credits",
+                    params={"needed": total_needed, "available": available},
+                )
+
+    async def _fraud_batch_retry_after(
+        self, *, account: str, limit: int, needed: int
+    ) -> int | None:
+        """Return seconds until ``needed`` fraud runs fit inside the account's hourly ``limit``."""
+        if needed > limit:
+            return 3600
+        return await self.fraud_retry_after(account=account, limit=limit - needed + 1)
+
+    async def _insert_split_child(
+        self,
+        *,
+        child: SplitChildPlan,
+        account_id: str | None,
+        actor_sub: str,
+        now: datetime,
+    ) -> None:
+        self._session.add(
+            Case(
+                id=child.case_id,
+                account_id=account_id,
+                external_ref=child.external_ref,
+                input_payload=child.input_payload,
+                status="in_progress",
+                created_by=actor_sub,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        self._session.add(
+            Artifact(
+                id=child.artifact_id,
+                case_id=child.case_id,
+                module="core",
+                kind="source_document",
+                storage_key=child.artifact.storage_key,
+                bucket=child.artifact.bucket,
+                sha256=child.artifact.sha256,
+                mime_type=child.artifact.mime_type,
+                byte_size=child.artifact.byte_size,
+                page_count=child.artifact.page_count,
+                position=0,
+                created_at=now,
+            )
+        )
+        self._session.add(
+            PipelineRun(
+                id=child.pipeline_id,
+                case_id=child.case_id,
+                account_id=account_id,
+                kind="pipeline",
+                idempotency_key=child.idempotency_key,
+                request_sha256=child.request_sha256,
+                stages=child.stages,
+                status="queued",
+                current_stage_index=None,
+                current_stage_kind=None,
+                stage_started_at=None,
+                hatchet_run_id=None,
+                error=None,
+                latest_approval_id=None,
+                dispatch_input=child.dispatch_input.model_dump(mode="json"),
+                created_at=now,
+                finished_at=None,
+            )
+        )
+        await self._session.flush()
+        if account_id is not None and child.credit_holds:
+            self._session.add_all(
+                CreditReservation(
+                    pipeline_id=child.pipeline_id,
+                    stage_index=stage,
+                    account_id=account_id,
+                    amount=amount,
+                )
+                for stage, amount in child.credit_holds.items()
+            )
+        await self._audit.append(
+            actor_sub=actor_sub,
+            account_id=account_id,
+            module="core",
+            action="case.created",
+            resource_id=child.case_id,
+            detail={"artifact_count": 1},
+        )
+        await self._audit.append(
+            actor_sub=actor_sub,
+            account_id=account_id,
+            module="core",
+            action="pipeline.started",
+            resource_id=child.pipeline_id,
+            detail={"case_id": child.case_id, "kind": "pipeline", "stage_count": len(child.stages)},
+        )
 
     async def record_stage_result(self, record: PipelineStageRecord) -> StageResultResponse:
         return StageResultResponse.model_validate(await self._record_stage_result(record, None))

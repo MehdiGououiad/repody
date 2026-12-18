@@ -14,11 +14,14 @@ from repody_common.contracts import ArtifactRef, CaseRef
 from repody_core import worker
 from repody_core.api.deps import get_case_storage, get_store, optional_user
 from repody_core.app.approvals import verify_stored_audit_chain
+from repody_core.app.pipelines import acknowledge_dispatch
 from repody_core.app.ports import CaseArtifactStorage
+from repody_core.domain.errors import NotFoundError
 from repody_core.domain.identity import CoreUser
 from repody_core.infra.repository import SqlCoreStore
 from repody_core.main import create_app
 from repody_core.schemas.cases import ArtifactCreate, CaseResponse, CreateCaseRequest
+from repody_core.schemas.credits import CreditGrantRequest
 from repody_core.schemas.pipelines import FraudScanStage, PipelineStageRecord, PipelineTaskInput
 
 TASK_CONTEXT = MagicMock(spec=Context)
@@ -219,3 +222,77 @@ async def test_a_storage_failure_is_retried_and_a_lost_run_does_not_keep_the_fil
     await worker.clean_deleted_cases(None, TASK_CONTEXT)
     assert not core_storage.objects
     assert await _count(db_session, "deleted_cases") == 0
+
+
+async def test_deleting_case_settles_started_extraction_holds_and_cancels_late_dispatch(
+    core_store: SqlCoreStore,
+) -> None:
+    """CORE-03 & CORE-10(1): started holds debit on delete; unstarted holds release; late dispatch cancels."""
+    account = "client-del-credits"
+    await core_store.grant_credits(
+        CreditGrantRequest(account_id=account, amount=10, note="seed"),
+        request_key="grant-del-1",
+        actor_sub="admin",
+    )
+
+    # 1. Started extraction hold (5 pages) must be settled on delete (no free GPU loop).
+    started_case = await core_store.create_case(
+        case_id="case-started",
+        actor_sub="maker",
+        request=CreateCaseRequest(account_id=account),
+    )
+    await core_store.create_pipeline_run(
+        pipeline_id="pipe-started",
+        case_id=started_case.id,
+        stages=[],
+        actor_sub="maker",
+        account_id=account,
+        credit_holds={0: 5},
+        dispatch_input=PipelineTaskInput(
+            pipeline_run_id="pipe-started",
+            case=CaseRef(case_id=started_case.id, account_id=account),
+        ),
+    )
+    assert await core_store.begin_credit_stage("pipe-started", 0)
+    await core_store.delete_case(started_case.id, account=account, actor_sub="boss")
+    [usage_after_started] = await core_store.list_credit_usage(
+        account_id=account, include_all=False, limit=10, offset=0
+    )
+    assert (
+        usage_after_started.balance,
+        usage_after_started.held,
+        usage_after_started.available,
+        usage_after_started.pages_charged,
+    ) == (5, 0, 5, 5)
+
+    # 2. Unstarted queued hold (3 pages) releases at 0 debit, and late acknowledge_dispatch cancels Hatchet.
+    queued_case = await core_store.create_case(
+        case_id="case-queued",
+        actor_sub="maker",
+        request=CreateCaseRequest(account_id=account),
+    )
+    await core_store.create_pipeline_run(
+        pipeline_id="pipe-queued",
+        case_id=queued_case.id,
+        stages=[],
+        actor_sub="maker",
+        account_id=account,
+        credit_holds={0: 3},
+        dispatch_input=PipelineTaskInput(
+            pipeline_run_id="pipe-queued", case=CaseRef(case_id=queued_case.id, account_id=account)
+        ),
+    )
+    await core_store.delete_case(queued_case.id, account=account, actor_sub="boss")
+    [usage_after_queued] = await core_store.list_credit_usage(
+        account_id=account, include_all=False, limit=10, offset=0
+    )
+    assert (usage_after_queued.balance, usage_after_queued.held, usage_after_queued.available) == (
+        5,
+        0,
+        5,
+    )
+
+    dispatcher = MagicMock(cancel_pipeline=AsyncMock())
+    with pytest.raises(NotFoundError):
+        await acknowledge_dispatch(core_store, dispatcher, "pipe-queued", "hatchet-late-1")
+    dispatcher.cancel_pipeline.assert_awaited_once_with("hatchet-late-1")

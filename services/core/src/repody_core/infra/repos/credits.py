@@ -18,10 +18,8 @@ class CreditsRepo:
         self._session = session
         self._audit = audit
 
-    async def reserve_credits(
-        self, pipeline_id: str, account_id: str, holds: dict[int, int]
-    ) -> None:
-        # The caller holds the account admission lock. Ledger and holds share a snapshot.
+    async def available_credits(self, account_id: str) -> int:
+        """Current ledger balance minus active holds (caller holds account admission lock)."""
         balance = (
             select(func.coalesce(func.sum(CreditEntry.amount), 0))
             .where(CreditEntry.account_id == account_id)
@@ -33,13 +31,20 @@ class CreditsRepo:
             .scalar_subquery()
         )
         available = await self._session.scalar(select(balance - held))
+        return int(available or 0)
+
+    async def reserve_credits(
+        self, pipeline_id: str, account_id: str, holds: dict[int, int]
+    ) -> None:
+        # The caller holds the account admission lock. Ledger and holds share a snapshot.
+        available = await self.available_credits(account_id)
         needed = sum(holds.values())
-        if available is None or available < needed:
+        if available < needed:
             raise CoreError(
                 402,
-                f"This pipeline needs {needed} credits. Available: {available or 0}.",
+                f"This pipeline needs {needed} credits. Available: {available}.",
                 code="not_enough_credits",
-                params={"needed": needed, "available": available or 0},
+                params={"needed": needed, "available": available},
             )
         self._session.add_all(
             CreditReservation(
