@@ -94,11 +94,17 @@ test("restores an accepted scan after the tab reloads without uploading again", 
       response.status() === 202,
   );
   await scan.getByRole("button", { name: "Check the document" }).click();
-  await accepted;
+  const { id } = await (await accepted).json();
+  const activeScans = () =>
+    page.evaluate(() =>
+      Object.keys(sessionStorage)
+        .filter(
+          (key) => key === "repody.activeFraudScan" || key.endsWith(":repody.activeFraudScan"),
+        )
+        .map((key) => sessionStorage.getItem(key)),
+    );
   await expect(scan.getByRole("button", { name: "Checking…" })).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => sessionStorage.getItem("repody.activeFraudScan")))
-    .toBeTruthy();
+  await expect.poll(activeScans).toEqual([id]);
 
   holdPolls = false;
   await page.reload();
@@ -107,9 +113,7 @@ test("restores an accepted scan after the tab reloads without uploading again", 
     .first()
     .click();
   await expect(page).toHaveURL(/\/fraud\/frd[_-][^/?#]+$/);
-  await expect
-    .poll(() => page.evaluate(() => sessionStorage.getItem("repody.activeFraudScan")))
-    .toBeNull();
+  await expect.poll(activeScans).toEqual([]);
   expect(posts).toHaveLength(1);
 });
 
