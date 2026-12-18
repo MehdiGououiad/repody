@@ -1,5 +1,7 @@
 """Health, operational summary, and offline license entitlements endpoints."""
 
+import asyncio
+from collections.abc import Awaitable
 from typing import Annotated
 
 import structlog
@@ -37,21 +39,41 @@ async def live() -> CoreHealthResponse:
     return CoreHealthResponse(status="ok", oidc_enabled=get_settings().oidc_enabled)
 
 
+async def _run_probe(name: str, check: Awaitable[bool]) -> bool:
+    try:
+        return await check
+    except Exception:  # any dependency error means not ready
+        log.warning("core_health_check_failed", dependency=name, exc_info=True)
+        return False
+
+
 @router.get("/healthz")
 async def ready(response: Response, probe: HealthProbeDep) -> CoreHealthResponse:
-    """Readiness probe verifying Postgres reachability."""
+    """Readiness probe verifying Postgres, object storage, and (when enabled) Hatchet."""
     settings = get_settings()
-    database = False
-    try:
-        database = await probe.check_database(timeout_seconds=settings.health_timeout_seconds)
-    except Exception:  # any failure means not ready
-        log.warning("core_health_check_failed", exc_info=True)
-    status = "ok" if database else "degraded"
+    timeout = settings.health_timeout_seconds
+    if settings.hatchet_enabled:
+        database, storage, hatchet_ok = await asyncio.gather(
+            _run_probe("database", probe.check_database(timeout_seconds=timeout)),
+            _run_probe("storage", probe.check_storage(timeout_seconds=timeout)),
+            _run_probe("hatchet", probe.check_hatchet(timeout_seconds=timeout)),
+        )
+        hatchet: bool | None = hatchet_ok
+    else:
+        database, storage = await asyncio.gather(
+            _run_probe("database", probe.check_database(timeout_seconds=timeout)),
+            _run_probe("storage", probe.check_storage(timeout_seconds=timeout)),
+        )
+        hatchet = None
+    all_ready = database and storage and (hatchet is not False)
+    status = "ok" if all_ready else "degraded"
     if status == "degraded":
         response.status_code = 503
     return CoreHealthResponse(
         status=status,
         database=database,
+        storage=storage,
+        hatchet=hatchet,
         oidc_enabled=settings.oidc_enabled,
     )
 

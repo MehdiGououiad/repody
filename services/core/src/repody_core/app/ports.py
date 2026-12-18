@@ -477,6 +477,10 @@ class TokenVerifier(Protocol):
 
 
 class HealthProbe(Protocol):
-    """Port checking Core's database readiness without exposing SQLAlchemy to API routes."""
+    """Port checking Core's runtime dependencies without exposing infra clients to API routes."""
 
     async def check_database(self, *, timeout_seconds: float) -> bool: ...
+
+    async def check_storage(self, *, timeout_seconds: float) -> bool: ...
+
+    async def check_hatchet(self, *, timeout_seconds: float) -> bool: ...

@@ -1,7 +1,10 @@
 """Composition root wiring concrete infrastructure adapters into API dependency ports."""
 
 import asyncio
+import os
 from collections.abc import AsyncIterator
+from contextlib import suppress
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException
 
@@ -33,11 +36,46 @@ class _KeycloakTokenVerifier:
             return None
 
 
-class _PostgresHealthProbe:
+def _hatchet_probe_target() -> tuple[str, int] | None:
+    """Resolve Hatchet TCP host/port from standard SDK env vars (None for token-only configs)."""
+    host_port = os.environ.get("HATCHET_CLIENT_HOST_PORT", "").strip()
+    if host_port:
+        parsed = urlsplit(host_port if "://" in host_port else f"grpc://{host_port}")
+        if parsed.hostname and parsed.port:
+            return parsed.hostname, parsed.port
+    server_url = os.environ.get("HATCHET_CLIENT_SERVER_URL", "").strip()
+    if server_url:
+        parsed = urlsplit(server_url)
+        if parsed.hostname:
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            return parsed.hostname, port
+    return None
+
+
+class _CoreHealthProbe:
     async def check_database(self, *, timeout_seconds: float) -> bool:
         async with asyncio.timeout(timeout_seconds):
             async with SqlUnitOfWork(is_platform_admin=True) as store:
                 await store.ping()
+        return True
+
+    async def check_storage(self, *, timeout_seconds: float) -> bool:
+        async with asyncio.timeout(timeout_seconds):
+            return await infra_case_storage().ping()
+
+    async def check_hatchet(self, *, timeout_seconds: float) -> bool:
+        target = _hatchet_probe_target()
+        if target is None:
+            return bool(
+                os.environ.get("HATCHET_CLIENT_TOKEN")
+                or os.environ.get("HATCHET_CLIENT_TOKEN_FILE")
+            )
+        host, port = target
+        async with asyncio.timeout(timeout_seconds):
+            _, writer = await asyncio.open_connection(host, port)
+            writer.close()
+            with suppress(Exception):
+                await writer.wait_closed()
         return True
 
 
@@ -83,7 +121,7 @@ def provide_token_verifier() -> TokenVerifier:
 
 
 def provide_health_probe() -> HealthProbe:
-    return _PostgresHealthProbe()
+    return _CoreHealthProbe()
 
 
 def wire_dependencies(app: FastAPI) -> None:

@@ -13,7 +13,9 @@
 #   RESTIC_REPOSITORY=s3:https://<account>.r2.cloudflarestorage.com/repody-backups
 #   RESTIC_PASSWORD=...
 #   AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
-#   HEALTHCHECK_URL=...   (optional)
+#   HEALTHCHECK_URL=...         (optional: pinged on backup success / /fail)
+#   HEALTHCHECK_CHECK_URL=...   (optional: pinged on check success / /fail)
+#   HEALTHCHECK_RESTORE_URL=... (optional: pinged on restore-test success / /fail)
 set -euo pipefail
 umask 077
 
@@ -42,6 +44,8 @@ read_env_var() {
 }
 
 HEALTHCHECK_URL="$(read_env_var "${CONFIG}" HEALTHCHECK_URL)"
+HEALTHCHECK_CHECK_URL="$(read_env_var "${CONFIG}" HEALTHCHECK_CHECK_URL)"
+HEALTHCHECK_RESTORE_URL="$(read_env_var "${CONFIG}" HEALTHCHECK_RESTORE_URL)"
 project="$(read_env_var .env COMPOSE_PROJECT_NAME)"
 project="${project:-repody}"
 release="$(read_env_var release.env REPODY_VERSION)"
@@ -76,7 +80,10 @@ restic() {
     -v "${work}:/data/dump" "${IMAGE}" "$@"
 }
 
-ping() { [[ -z "${HEALTHCHECK_URL}" ]] || curl -fsS -m 10 --retry 3 -o /dev/null "${HEALTHCHECK_URL}$1" || true; }
+ping() {
+  local url="$1" suffix="$2"
+  [[ -z "${url}" ]] || curl -fsS -m 10 --retry 3 -o /dev/null "${url}${suffix}" || true
+}
 
 backup() {
   local started
@@ -283,13 +290,35 @@ print(f"recovery point: {(datetime.now(UTC) - c).total_seconds() / 3600:.1f} h o
 }
 
 case "${1:-backup}" in
-  backup) if backup; then ping ""; else ping "/fail"; exit 1; fi ;;
-  check) check ;;
+  backup)
+    if backup; then
+      ping "${HEALTHCHECK_URL}" ""
+    else
+      echo "ERROR: backup.sh backup failed" >&2
+      ping "${HEALTHCHECK_URL}" "/fail"
+      exit 1
+    fi
+    ;;
+  check)
+    if check; then
+      ping "${HEALTHCHECK_CHECK_URL}" ""
+    else
+      echo "ERROR: backup.sh check failed" >&2
+      ping "${HEALTHCHECK_CHECK_URL}" "/fail"
+      exit 1
+    fi
+    ;;
   restore-test)
     if [[ "$#" -gt 1 ]]; then
       echo "usage: bash tools/backup.sh restore-test" >&2; exit 2
     fi
-    restore_test
+    if restore_test; then
+      ping "${HEALTHCHECK_RESTORE_URL}" ""
+    else
+      echo "ERROR: backup.sh restore-test failed" >&2
+      ping "${HEALTHCHECK_RESTORE_URL}" "/fail"
+      exit 1
+    fi
     ;;
   *) echo "usage: bash tools/backup.sh [backup|check|restore-test]" >&2; exit 2 ;;
 esac

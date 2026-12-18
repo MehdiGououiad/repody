@@ -29,6 +29,9 @@ class S3CaseStorage:
     async def delete(self, key: str, *, bucket: str | None = None) -> None:
         await self._store.delete_key(key, bucket=bucket, ignore_missing_bucket=False)
 
+    async def ping(self) -> bool:
+        return await self._store.ping()
+
 
 @cache
 def get_case_storage() -> S3CaseStorage:
