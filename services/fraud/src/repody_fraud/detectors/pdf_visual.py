@@ -40,6 +40,13 @@ _MAX_SIMPLE_COVER_SEGMENTS = 8
 _CLIP_VERIFY_SCALE = 1.5
 _CLIP_VISIBLE_TEXT_STDDEV = 12.0
 _TEXT_RENDER_INVISIBLE = 3
+_TEXT_RENDER_STROKE_ONLY = frozenset(
+    {raw.FPDF_TEXTRENDERMODE_STROKE, raw.FPDF_TEXTRENDERMODE_STROKE_CLIP}
+)
+_MIN_VISIBLE_TEXT_ALPHA = 16
+_NEAR_WHITE_CHANNEL = 245
+_MIN_VISIBLE_FONT_PT = 1.5
+_MIN_HIDDEN_PROMPT_WORDS = 6
 
 # Drawing annotations that can hide printed text without modifying the content stream.
 _DRAWING_ANNOTS = frozenset(
@@ -401,13 +408,104 @@ def _record_image_cover(
     ]
 
 
+def _read_font_size(obj: Any) -> float | None:
+    size = ctypes.c_float()
+    return float(size.value) if raw.FPDFTextObj_GetFontSize(obj, ctypes.byref(size)) else None
+
+
+def _hidden_text_reason(
+    obj: Any, render_mode: int, bounds: BBox, width: float, height: float
+) -> str | None:
+    """Return a hidden-text category if ``obj`` is micro-font, off-page, transparent, or near-white."""
+    if render_mode == _TEXT_RENDER_INVISIBLE:
+        return None
+    font_size = _read_font_size(obj)
+    left, bottom, right, top = bounds
+    if (
+        font_size is not None
+        and font_size < _MIN_VISIBLE_FONT_PT
+        and (top - bottom) < _MIN_VISIBLE_FONT_PT
+    ):
+        return "micro_font"
+    if right <= 0.0 or left >= width or top <= 0.0 or bottom >= height:
+        return "off_page"
+    if render_mode in _TEXT_RENDER_STROKE_ONLY or (rgba := _read_fill_rgba(obj)) is None:
+        return None
+    r, g, b, a = rgba
+    if a < _MIN_VISIBLE_TEXT_ALPHA:
+        return "transparent_text"
+    if r >= _NEAR_WHITE_CHANNEL and g >= _NEAR_WHITE_CHANNEL and b >= _NEAR_WHITE_CHANNEL:
+        return "white_on_white"
+    return None
+
+
+def _evaluate_hidden_text(
+    page: pdfium.PdfPage,
+    candidates: list[tuple[_TextRecord, str]],
+    *,
+    has_visible_text: bool,
+    page_number: int,
+    width: float,
+    height: float,
+) -> list[dict[str, Any]]:
+    """Confirm white-on-white candidates against rendered pixels; report hidden text hits.
+
+    Requires visible text elsewhere on the page plus hidden digits or a multi-word sentence so
+    benign white decorative titles or empty-template placeholders never false-positive.
+    """
+    if not candidates or not has_visible_text:
+        return []
+    confirmed: list[tuple[_TextRecord, str]] = []
+    rendered_gray: Image.Image | None = None
+    try:
+        for rec, reason in candidates:
+            if reason == "white_on_white":
+                if rendered_gray is None:
+                    with closing(page.render(scale=_CLIP_VERIFY_SCALE)) as bmp:  # pyright: ignore[reportArgumentType]
+                        gray: Image.Image = bmp.to_pil().convert("L")
+                        rendered_gray = gray
+                if rendered_gray is not None and _region_still_shows_text(
+                    rendered_gray, rec.bounds, height, _CLIP_VERIFY_SCALE
+                ):
+                    continue
+            confirmed.append((rec, reason))
+    finally:
+        if rendered_gray is not None:
+            rendered_gray.close()
+    if not confirmed:
+        return []
+    records = [rec for rec, _ in confirmed]
+    combined, union = _merge_records(records)
+    if not _has_alnum(combined, minimum=2):
+        return []
+    has_digits = any(ch.isdigit() for ch in combined)
+    if not has_digits and len(combined.split()) < _MIN_HIDDEN_PROMPT_WORDS:
+        return []
+    reasons = sorted({reason for _, reason in confirmed})
+    return [
+        {
+            "page": page_number,
+            "hidden_text": combined[:80],
+            "reasons": reasons,
+            "bbox": list(norm_bbox(union, width, height)),
+        }
+    ]
+
+
 def _inspect_page_objects(
     page: pdfium.PdfPage, page_number: int
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], bool]:
-    """Return path-cover, image-cover, and annotation-cover hits, plus completion flag."""
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    bool,
+]:
+    """Return path-cover, image-cover, annotation-cover, and hidden-text hits, plus completion."""
     width, height = page.get_size()
     page_area = max(1.0, width * height)
     seen_texts: list[_TextRecord] = []
+    hidden_candidates: list[tuple[_TextRecord, str]] = []
     dedup_texts: list[tuple[int, BBox]] = []
     path_covers: list[_PathCover] = []
     image_hits: list[dict[str, Any]] = []
@@ -428,9 +526,12 @@ def _inspect_page_objects(
                 text = text_object_text(obj, textpage)
                 render_mode = int(raw.FPDFTextObj_GetTextRenderMode(obj))
                 if _has_alnum(text, minimum=1):
-                    seen_texts.append(
-                        _TextRecord(order=count, bounds=bounds, text=text, render_mode=render_mode)
+                    rec = _TextRecord(
+                        order=count, bounds=bounds, text=text, render_mode=render_mode
                     )
+                    seen_texts.append(rec)
+                    if reason := _hidden_text_reason(obj, render_mode, bounds, width, height):
+                        hidden_candidates.append((rec, reason))
                 elif not text and render_mode != _TEXT_RENDER_INVISIBLE:
                     dedup_texts.append((count, bounds))
             elif obj_type == raw.FPDF_PAGEOBJ_PATH:
@@ -466,7 +567,20 @@ def _inspect_page_objects(
         height=height,
     )
     annotation_hits = _annotations_over_text(page, page_number, seen_texts)
-    return covered_hits, image_hits, annotation_hits, complete
+    hidden_orders = {rec.order for rec, _ in hidden_candidates}
+    has_visible_text = any(
+        rec.render_mode != _TEXT_RENDER_INVISIBLE and rec.order not in hidden_orders
+        for rec in seen_texts
+    )
+    hidden_hits = _evaluate_hidden_text(
+        page,
+        hidden_candidates,
+        has_visible_text=has_visible_text,
+        page_number=page_number,
+        width=width,
+        height=height,
+    )
+    return covered_hits, image_hits, annotation_hits, hidden_hits, complete
 
 
 def _not_fully_inspected(detail: str, pages: list[int]) -> FraudFinding:
@@ -490,15 +604,19 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
     covered_all: list[dict[str, Any]] = []
     image_all: list[dict[str, Any]] = []
     annotated_all: list[dict[str, Any]] = []
+    hidden_all: list[dict[str, Any]] = []
     capped_pages: list[int] = []
     try:
         with PDFIUM_LOCK, closing(pdfium.PdfDocument(data)) as doc:
             for index in range(min(len(doc), max_pages)):
                 with closing(doc[index]) as page:
-                    covered, images, annotated, complete = _inspect_page_objects(page, index + 1)
+                    covered, images, annotated, hidden, complete = _inspect_page_objects(
+                        page, index + 1
+                    )
                     covered_all.extend(covered)
                     image_all.extend(images)
                     annotated_all.extend(annotated)
+                    hidden_all.extend(hidden)
                     if not complete:
                         capped_pages.append(index + 1)
     except (pdfium.PdfiumError, ValueError, RuntimeError) as exc:
@@ -582,6 +700,30 @@ def analyze_pdf_visual(data: bytes, *, max_pages: int) -> list[FraudFinding]:
                     "kind": "annotation_over_text",
                     "covered_count": len(annotated_all),
                     "examples": annotated_all[:10],
+                },
+            )
+        )
+    if hidden_all:
+        first = hidden_all[0]
+        findings.append(
+            FraudFinding(
+                detector="pdf_visual",
+                code="PDF_HIDDEN_TEXT",
+                severity="high",
+                signal_class="hard",
+                signal_family="pdf_visual",
+                confidence=0.92,
+                title="Hidden text embedded on page",
+                detail=(
+                    f"Page {first['page']}: visually hidden text ({', '.join(first['reasons'])}) "
+                    f"contains {first['hidden_text']!r} ({len(hidden_all)} page(s))."
+                ),
+                page=first["page"],
+                bbox=tuple(first["bbox"]),
+                evidence_data={
+                    "kind": "hidden_text",
+                    "hidden_count": len(hidden_all),
+                    "examples": hidden_all[:10],
                 },
             )
         )

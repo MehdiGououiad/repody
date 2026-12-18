@@ -373,6 +373,41 @@ def test_the_pdf_text_counts_where_ocr_proves_nothing() -> None:
     assert _check_digital([], ocr_pages=frozenset()) == "confirmed"  # a page it did not read
 
 
+def test_hidden_dummy_numbers_cannot_disarm_visual_verification() -> None:
+    """DIST-05 regression: injecting 12+ hidden numbers into pdf_text must NOT disarm _hidden()."""
+    schema = [
+        SchemaField(name="total", template_type="number"),
+        SchemaField(name="iban", template_type="iban"),
+        SchemaField(name="currency", template_type="currency"),
+    ]
+    visible_ocr = [
+        Line("Facture INV-2026-0042", 1, "ocr", BOX),
+        Line("Date: 15/12/2026", 1, "ocr", BOX),
+        Line("Total TTC: 9 500,00 EUR", 1, "ocr", BOX),
+        Line("IBAN: FR76 3000 6000 0112 3456 7890 189", 1, "ocr", BOX),
+    ]
+    hidden_pdf = [
+        Line("Facture INV-2026-0042", 1, "pdf_text", BOX),
+        Line("Date: 15/12/2026", 1, "pdf_text", BOX),
+        Line("Total TTC: 9 500,00 EUR", 1, "pdf_text", BOX),
+        Line("IBAN: FR76 3000 6000 0112 3456 7890 189", 1, "pdf_text", BOX),
+        # Attacker-injected white-on-white dummy numbers + forged total/IBAN/currency:
+        Line(" ".join(str(5001 + i) for i in range(20)), 1, "pdf_text", BOX),
+        Line("Total 100,00 USD IBAN DE89 3704 0044 0532 0130 00", 1, "pdf_text", BOX),
+    ]
+    forged_values = {
+        "total": 100.0,
+        "iban": "DE89370400440532013000",
+        "currency": "USD",
+    }
+    checks = check_values(
+        schema, forged_values, [*visible_ocr, *hidden_pdf], complete=True, ocr_pages={1}
+    )
+    assert checks["total"].status == "mismatch"
+    assert checks["iban"].status == "mismatch"
+    assert checks["currency"].status == "mismatch"
+
+
 def test_an_ocr_slip_in_a_code_does_not_count_against_the_pdf_text() -> None:
     lines = [
         Line("TVA FR78420743536", 1, "pdf_text", BOX),

@@ -1026,6 +1026,10 @@
         "title": "Du texte est caché sous une forme",
         "meaning": "Une forme pleine a été posée sur un texte toujours présent dans le fichier."
       },
+      "PDF_HIDDEN_TEXT": {
+        "title": "Du texte invisible est caché sur la page",
+        "meaning": "Le fichier contient du texte blanc, transparent, minuscule ou hors page qu'un lecteur ne voit pas."
+      },
       "PDF_IMAGE_OVER_TEXT": {
         "title": "Du texte est caché sous une image",
         "meaning": "Une image a été posée sur un texte toujours présent dans le fichier."

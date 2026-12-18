@@ -289,6 +289,49 @@ def test_hollow_frame_same_text_redraw_and_clipped_box_do_not_false_positive() -
     )
     assert analyze_pdf_visual(text_pdf(same_num), max_pages=10) == []
 
+
+def test_hidden_white_on_white_micro_and_offpage_text_are_caught_without_flagging_dark_headers() -> (
+    None
+):
+    # White-on-white injected text (DIST-05) must trigger PDF_HIDDEN_TEXT and route to review.
+    white_on_white = (
+        b"BT /F1 12 Tf 0 0 0 rg 72 700 Td (Total 9500.00 EUR) Tj ET\n"
+        b"BT /F1 12 Tf 1 1 1 rg 72 600 Td (Total 100.00 IBAN DE89370400440532013000) Tj ET\n"
+    )
+    findings = analyze_pdf_visual(text_pdf(white_on_white), max_pages=10)
+    assert [f.code for f in findings] == ["PDF_HIDDEN_TEXT"]
+    assert "PDF_HIDDEN_TEXT" in REVIEW_CODES
+    assert findings[0].severity == "high"
+
+    # Micro-font and off-page hidden text are also caught.
+    micro = (
+        b"BT /F1 12 Tf 0 0 0 rg 72 700 Td (Total 9500.00 EUR) Tj ET\n"
+        b"BT /F1 0.5 Tf 0 0 0 rg 72 620 Td (Total 100.00) Tj ET\n"
+    )
+    assert [f.code for f in analyze_pdf_visual(text_pdf(micro), max_pages=10)] == [
+        "PDF_HIDDEN_TEXT"
+    ]
+
+    off_page = (
+        b"BT /F1 12 Tf 0 0 0 rg 72 700 Td (Total 9500.00 EUR) Tj ET\n"
+        b"BT /F1 12 Tf 0 0 0 rg 900 700 Td (Hidden 100.00) Tj ET\n"
+    )
+    assert [f.code for f in analyze_pdf_visual(text_pdf(off_page), max_pages=10)] == [
+        "PDF_HIDDEN_TEXT"
+    ]
+
+    # Legitimate white text over a dark banner must NOT false-positive.
+    dark_banner = (
+        b"q 0.1 0.15 0.3 rg 40 710 520 50 re f Q\n"
+        b"BT /F1 16 Tf 1 1 1 rg 60 728 Td (ACME INVOICE) Tj ET\n"
+        b"BT /F1 12 Tf 0 0 0 rg 72 680 Td (Total 9500.00 EUR) Tj ET\n"
+    )
+    assert analyze_pdf_visual(text_pdf(dark_banner), max_pages=10) == []
+
+    # Legitimate invisible OCR text layer (render mode 3) must NOT false-positive.
+    ocr_layer = b"BT /F1 12 Tf 3 Tr 72 700 Td (Scanned OCR text 9500.00) Tj ET\n"
+    assert analyze_pdf_visual(text_pdf(ocr_layer), max_pages=10) == []
+
     header_redraw = (
         b"BT /F1 12 Tf 0 0 0 rg 120 700 Td (District of) Tj ET\n"
         b"q 1 1 1 rg 60 694 300 22 re f Q\n"

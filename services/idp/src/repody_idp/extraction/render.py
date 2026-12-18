@@ -10,6 +10,7 @@ PNG encoding.
 """
 
 import base64
+import ctypes
 import io
 import math
 import threading
@@ -21,7 +22,7 @@ from typing import Any, BinaryIO
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageChops, ImageOps, ImageStat
 
 from repody_idp.extraction.errors import UnreadableDocumentError
 
@@ -46,6 +47,12 @@ _TURNS = {
 _PDFIUM = threading.Lock()
 # Text render modes that paint no glyph: the words of a hidden layer.
 _UNSEEN = (pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE, pdfium_c.FPDF_TEXTRENDERMODE_CLIP)
+_STROKE_ONLY = (pdfium_c.FPDF_TEXTRENDERMODE_STROKE, pdfium_c.FPDF_TEXTRENDERMODE_STROKE_CLIP)
+_MIN_VISIBLE_ALPHA = 16
+_NEAR_WHITE_CHANNEL = 245
+_MIN_VISIBLE_FONT_PT = 1.5
+_HIDDEN_VERIFY_SCALE = 1.5
+_MIN_VISIBLE_STDDEV = 12.0
 
 
 class LockedPdfError(ValueError):
@@ -142,14 +149,72 @@ def page_images(
             pdf.close()
 
 
+def _text_fill_rgba(obj: Any) -> tuple[int, int, int, int] | None:
+    r, g, b, a = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
+    ok = pdfium_c.FPDFPageObj_GetFillColor(
+        obj, ctypes.byref(r), ctypes.byref(g), ctypes.byref(b), ctypes.byref(a)
+    )
+    return (int(r.value), int(g.value), int(b.value), int(a.value)) if ok else None
+
+
+def _text_font_size(obj: Any) -> float | None:
+    size = ctypes.c_float()
+    return float(size.value) if pdfium_c.FPDFTextObj_GetFontSize(obj, ctypes.byref(size)) else None
+
+
+def _has_visible_contrast(
+    gray: Image.Image, bounds: tuple[float, float, float, float], page_height: float
+) -> bool:
+    x0 = max(0, min(gray.width - 1, int(bounds[0] * _HIDDEN_VERIFY_SCALE)))
+    x1 = max(x0 + 1, min(gray.width, int(bounds[2] * _HIDDEN_VERIFY_SCALE)))
+    y0 = max(0, min(gray.height - 1, int((page_height - bounds[3]) * _HIDDEN_VERIFY_SCALE)))
+    y1 = max(y0 + 1, min(gray.height, int((page_height - bounds[1]) * _HIDDEN_VERIFY_SCALE)))
+    return float(ImageStat.Stat(gray.crop((x0, y0, x1, y1))).stddev[0]) >= _MIN_VISIBLE_STDDEV
+
+
+def _page_hides_text(page: pdfium.PdfPage) -> bool:
+    """True when any text object on ``page`` is invisible, transparent, micro-font, off-page,
+    or white-on-white."""
+    width, height = page.get_size()
+    near_white_bounds: list[tuple[float, float, float, float]] = []
+    for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_TEXT]):
+        mode = int(pdfium_c.FPDFTextObj_GetTextRenderMode(obj))
+        if mode in _UNSEEN:
+            return True
+        size = _text_font_size(obj)
+        try:
+            left, bottom, right, top = obj.get_bounds()
+        except pdfium.PdfiumError:
+            continue
+        if (size is not None and size < _MIN_VISIBLE_FONT_PT) and (
+            top - bottom
+        ) < _MIN_VISIBLE_FONT_PT:
+            return True
+        if right <= 0.0 or left >= width or top <= 0.0 or bottom >= height:
+            return True
+        if mode not in _STROKE_ONLY and (rgba := _text_fill_rgba(obj)) is not None:
+            r, g, b, a = rgba
+            if a < _MIN_VISIBLE_ALPHA:
+                return True
+            if r >= _NEAR_WHITE_CHANNEL and g >= _NEAR_WHITE_CHANNEL and b >= _NEAR_WHITE_CHANNEL:
+                near_white_bounds.append((left, bottom, right, top))
+    if not near_white_bounds:
+        return False
+    with closing(page.render(scale=_HIDDEN_VERIFY_SCALE)) as bitmap:  # pyright: ignore[reportArgumentType]
+        gray = bitmap.to_pil().convert("L")
+    try:
+        return any(not _has_visible_contrast(gray, box, height) for box in near_white_bounds)
+    finally:
+        gray.close()
+
+
 def visible_texts(data: bytes, pages: Sequence[int]) -> dict[int, str]:
     """The text of each of ``pages`` (from 0), leaving out every page that also hides some."""
     texts: dict[int, str] = {}
     with _PDFIUM, closing(pdfium.PdfDocument(data)) as pdf:
         for index in pages:
             with closing(pdf[index]) as page:
-                written = page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_TEXT])
-                if any(pdfium_c.FPDFTextObj_GetTextRenderMode(one) in _UNSEEN for one in written):
+                if _page_hides_text(page):
                     continue
                 with closing(page.get_textpage()) as text:
                     texts[index] = text.get_text_bounded()

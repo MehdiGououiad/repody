@@ -1026,6 +1026,10 @@
         "title": "Text is hidden under a shape",
         "meaning": "A filled shape was placed over text that is still in the file."
       },
+      "PDF_HIDDEN_TEXT": {
+        "title": "Invisible text is hidden on the page",
+        "meaning": "The file holds white, transparent, tiny, or off-page text that a reader cannot see."
+      },
       "PDF_IMAGE_OVER_TEXT": {
         "title": "Text is hidden under an image",
         "meaning": "An image was placed over text that is still in the file."
