@@ -173,7 +173,7 @@ services:
 
   hatchet-lite:
     <<: *hardening
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.123.0@sha256:ef6c3236bc3006dcb89c24a0bb21b7c8d645d0637251f335bc610e1c9a7cf97a
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.124.6@sha256:1bbf161601a55ab5acfdc7490a7d0056f196f5311d0f6731e61110cb14b3b69b
     depends_on:
       postgres:
         condition: service_healthy
@@ -215,7 +215,7 @@ services:
 
   hatchet-token:
     <<: *hardening
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.123.0@sha256:ef6c3236bc3006dcb89c24a0bb21b7c8d645d0637251f335bc610e1c9a7cf97a
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.124.6@sha256:1bbf161601a55ab5acfdc7490a7d0056f196f5311d0f6731e61110cb14b3b69b
     restart: "no"
     entrypoint: ["sh", "-c"]
     command:
