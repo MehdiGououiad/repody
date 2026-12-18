@@ -40,7 +40,7 @@ export function useLaunchIntent(draftId?: string) {
       clear();
       return result;
     } catch (error) {
-      if (!isTransientApiError(error)) clear();
+      if (!pendingKey && !isTransientApiError(error)) clear();
       throw error;
     }
   }

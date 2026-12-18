@@ -206,6 +206,24 @@ describe("actor-scoped sessionStorage (WEB-05)", () => {
     });
   });
 
+  it("keeps pending retries isolated until logout when tab storage is blocked", () => {
+    Object.defineProperty(globalThis, "window", { value: {}, configurable: true });
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      get() {
+        throw new Error("Blocked");
+      },
+    });
+    setSessionScope("a");
+    writeSessionSlot("pending", "request-a");
+    expect(readSessionSlot("pending")).toBe("request-a");
+    setSessionScope("b");
+    expect(readSessionSlot("pending")).toBeNull();
+    clearSessionSlots();
+    setSessionScope("a");
+    expect(readSessionSlot("pending")).toBeNull();
+  });
+
   it("isolates slots between signed-in subjects and wipes on clearSessionSlots", () => {
     const store = new Map<string, string>();
     const fakeStorage = {

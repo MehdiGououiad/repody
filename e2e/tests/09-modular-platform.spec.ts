@@ -35,13 +35,13 @@ test("recovers a committed scan after both responses disappear and the tab reloa
       responses.push((await response.json()).id);
     }
   });
-  async function submitInvoice() {
+  async function submitInvoice(recovering = false) {
     await page
       .getByRole("button", { name: /Check a document/ })
       .first()
       .click();
     await scan.locator('input[type="file"]').setInputFiles(invoice);
-    await scan.getByRole("button", { name: "Check the document" }).click();
+    if (!recovering) await scan.getByRole("button", { name: "Check the document" }).click();
   }
   await page.goto(`${base}/fraud`);
   await loseNextResponse(page, path, 2);
@@ -49,7 +49,7 @@ test("recovers a committed scan after both responses disappear and the tab reloa
   await expect(retry).toBeVisible();
   await expect.poll(() => responses.length).toBe(2);
   await page.reload();
-  await submitInvoice();
+  await submitInvoice(true);
   await expect(retry).toBeVisible();
   expect(responses).toHaveLength(2);
   await retry.click();

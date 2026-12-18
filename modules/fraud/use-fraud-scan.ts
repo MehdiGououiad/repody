@@ -22,7 +22,7 @@ export function writeActiveFraudScan(jobId: string | null): void {
   writeSessionSlot(ACTIVE_SCAN_SLOT, jobId);
 }
 
-type ScanRequest = { body: BodySubmitFraudScan; idempotencyKey: string };
+type ScanRequest = { body: BodySubmitFraudScan; idempotencyKey: string; recovering: boolean };
 
 function isActive(job: FraudScanJobResponse | undefined): boolean {
   return job === undefined || job.status === "queued" || job.status === "running";
@@ -49,7 +49,8 @@ export function fraudScanPollInterval(
 ): number | false {
   if (state.error && !isTransientApiError(state.error)) return false;
   if (!isActive(state.data) || waitedTooLong(state, submittedAt)) return false;
-  return Math.min(1_000 * 2 ** state.dataUpdateCount, MAX_POLL_MS);
+  const attempts = state.dataUpdateCount + (state.errorUpdateCount ?? 0);
+  return Math.min(1_000 * 2 ** attempts, MAX_POLL_MS);
 }
 
 /**
@@ -70,8 +71,8 @@ export function useFraudScan(open: boolean) {
       setTracking({ jobId: data.id, since: Date.now() });
       writeActiveFraudScan(!data.analysis_id && isActive(data) ? data.id : null);
     },
-    onError: (err) => {
-      if (!isTransientApiError(err)) intent.clear();
+    onError: (err, { recovering }) => {
+      if (!recovering && !isTransientApiError(err)) intent.clear();
     },
   });
   const jobId = submit.data?.id ?? savedJobId ?? "";
@@ -81,12 +82,11 @@ export function useFraudScan(open: boolean) {
 
   const job = useQuery({
     ...getGetFraudScanJobQueryOptions(jobId),
-    queryFn: async ({ signal }) => {
-      const data = await getFraudScanJob(jobId, { signal });
-      setTracking((current) =>
-        current.jobId === jobId && current.since > 0 ? current : { jobId, since: Date.now() },
-      );
-      return data;
+    queryFn: ({ signal }) => {
+      // Start the recovery deadline before the first request, even if it fails.
+      const since = Date.now();
+      setTracking((current) => (current.jobId === jobId ? current : { jobId, since }));
+      return getFraudScanJob(jobId, { signal });
     },
     enabled: open && jobId !== "",
     initialData: submit.data,
@@ -95,7 +95,7 @@ export function useFraudScan(open: boolean) {
     refetchOnReconnect: "always",
     retry: (failures, error) => failures < 3 && isTransientApiError(error),
     refetchInterval: (query) =>
-      submittedAt > 0 ? fraudScanPollInterval(query.state, submittedAt) : 1_000,
+      submittedAt ? fraudScanPollInterval(query.state, submittedAt) : 1_000,
   });
 
   const ended = !isActive(job.data);
@@ -131,7 +131,7 @@ export function useFraudScan(open: boolean) {
     const idempotencyKey = intent.claim();
     if (idempotencyKey) {
       writeActiveFraudScan(null);
-      submit.mutate({ body, idempotencyKey });
+      submit.mutate({ body, idempotencyKey, recovering: Boolean(intent.pendingKey) });
     }
   }
 

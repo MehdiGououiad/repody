@@ -26,9 +26,13 @@ test("recovers a committed review launch after a lost response and reload", asyn
     await expect(drawer.getByRole("checkbox", { name: /authenticity after/ })).toHaveCount(0);
   }
   const calls: string[] = [];
+  const launchKeys: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url().startsWith(api("/"))) {
       calls.push(new URL(request.url()).pathname);
+      if (request.url() === api("/pipelines")) {
+        launchKeys.push(request.headers()["idempotency-key"] ?? "");
+      }
     }
   });
   await prepareReview();
@@ -48,11 +52,13 @@ test("recovers a committed review launch after a lost response and reload", asyn
   await expect(retry).toBeVisible();
   expect(committed).toBeDefined();
   await prepareReview();
-  await launch.click();
-  await expect(retry).toBeVisible();
+  await expect(launch).toHaveCount(0);
+  await expect(retry).toBeEnabled();
   expect(calls).toEqual(["/api/core/v1/pipelines"]);
   await retry.click();
   await expect(page).toHaveURL(`${base}/cases/${committed?.case_id}?pipelineId=${committed?.id}`);
+  expect(launchKeys[0]).toBeTruthy();
+  expect(launchKeys).toEqual([launchKeys[0], launchKeys[0]]);
   expect(calls).toEqual(["/api/core/v1/pipelines", "/api/core/v1/pipelines"]);
 
   await page.goto(url);
@@ -175,7 +181,6 @@ test("a standalone upload survives a lost response and reload", async ({ page })
   const original = await response.json();
   await expect(retry).toBeVisible();
   await prepare();
-  await launch.click();
   await expect(retry).toBeEnabled();
   await review.press("Space");
   await expect(retry).toBeDisabled();

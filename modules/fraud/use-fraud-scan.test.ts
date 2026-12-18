@@ -23,6 +23,7 @@ function submitWith(fetchMock: ReturnType<typeof mock>) {
   return observer.mutate({
     body: { files: [new File(["a document"], "sample.pdf")] },
     idempotencyKey: "key-1",
+    recovering: false,
   });
 }
 
@@ -84,6 +85,17 @@ it("stops polling denied jobs but keeps recovering temporary outages", () => {
       2000,
     );
   }
+  // Persistent transient errors back off via errorUpdateCount and stop at WAIT_TIMEOUT_MS (WEB-02).
+  const transient = {
+    data: undefined,
+    dataUpdateCount: 0,
+    dataUpdatedAt: 0,
+    error: new ApiError("Unavailable", 503),
+    errorUpdateCount: 3,
+    errorUpdatedAt: 10_000,
+  } as QueryState<FraudScanJobResponse, unknown>;
+  expect(fraudScanPollInterval(transient, 1_000)).toBe(5_000);
+  expect(fraudScanPollInterval({ ...transient, errorUpdatedAt: 301_000 }, 1_000)).toBe(false);
 });
 
 it("classifies network failures, 429 and 5xx as transient API errors", () => {
