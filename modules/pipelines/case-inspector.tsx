@@ -858,9 +858,13 @@ export function CaseInspector({
   const otherKinds = unexpectedKinds(reports).map(({ documentId, kind }) =>
     t("otherKind", { file: fileName(documentId), kind: kindName(kind) }),
   );
-  const bundles = bundledInvoices(reports).map(({ documentId }) =>
-    t("severalInvoices", { file: fileName(documentId) }),
-  );
+  const bundles = split.whole
+    ? []
+    : bundledInvoices(reports).map(({ documentId }) =>
+        t(split.cases.length > 0 ? "severalInvoicesPartly" : "severalInvoices", {
+          file: fileName(documentId),
+        }),
+      );
   const unread = partlyReadDocuments(reports).map(({ read, total }) =>
     t("pagesNotRead", { read, total }),
   );

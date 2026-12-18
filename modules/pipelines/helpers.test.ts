@@ -287,9 +287,9 @@ describe("value checks", () => {
       documentId: `doc-${id}`,
       report: { fields: {}, meta: { invoiceCount } },
     });
-    expect(bundledInvoices([read("a", null), read("b", 20), invoice])).toEqual([
-      { id: "b", documentId: "doc-b" },
-    ]);
+    expect(
+      bundledInvoices([read("a", null), read("one", 1), read("zero", 0), read("b", 20), invoice]),
+    ).toEqual([{ id: "b", documentId: "doc-b" }]);
   });
 
   test("lists the cases a file was split into", () => {
@@ -302,7 +302,10 @@ describe("value checks", () => {
       cases: [found],
       whole: true,
     });
-    expect(splitCases(run("warning", { split_into: [part, null] }) as never).whole).toBe(false);
+    expect(splitCases(run("warning", { split_into: [part, null] }) as never)).toEqual({
+      cases: [found],
+      whole: false,
+    });
     expect(splitCases(run("passed", {}) as never)).toEqual({ cases: [], whole: false });
   });
 

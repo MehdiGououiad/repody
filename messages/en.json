@@ -1265,6 +1265,7 @@
     "splitPage": "page {page}",
     "splitPages": "pages {first} to {last}",
     "severalInvoices": "“{file}” seems to hold several invoices. Split it and start one case per invoice: the values below mix them.",
+    "severalInvoicesPartly": "Some invoices in “{file}” already have a case. Create cases only for the remaining invoices.",
     "pagesNotRead": "Only the first {read} of {total} pages were read. Values on the other pages are missing.",
     "checksSummary": "{unconfirmed, plural, =0 {No value to check} one {1 value to check} other {# values to check}} · {confirmed} confirmed",
     "checksHint": "Values without a mark were not looked up on the document.",
