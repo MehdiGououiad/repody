@@ -19,9 +19,10 @@ export const verifySession = cache(async (): Promise<string | null> => {
   const reqHeaders = await headers();
   const token = await accessToken(reqHeaders);
   const nextPath = safeCallbackUrl(reqHeaders.get("x-repody-path"));
-  // No usable token (e.g. Keycloak's idle timeout ended its session) while the session cookie may
-  // still be valid: /login would send the user straight back here. /logout clears it first.
-  if (!token) redirect(`/logout?callbackUrl=${encodeURIComponent(nextPath)}`);
+  // No usable token (e.g. Keycloak's idle timeout ended its session): route through
+  // `/api/auth/refresh` which clears dead cookies and redirects to `/login?callbackUrl=…`
+  // without colliding with `/logout`'s cross-site guard on external deep links (`WEB-06`).
+  if (!token) redirect(`/api/auth/refresh?next=${encodeURIComponent(nextPath)}`);
   if (token.setCookies.length > 0) {
     redirect(`/api/auth/refresh?next=${encodeURIComponent(nextPath)}`);
   }

@@ -1,11 +1,13 @@
 import "server-only";
 
+import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import { ApiError } from "@/lib/api/api-error";
 import { getCreditUsage } from "@/lib/api/generated/core/credits/credits";
 import { getActor } from "@/lib/api/generated/core/platform/platform";
 import { verifySession } from "@/lib/auth/dal";
+import { safeCallbackUrl } from "@/lib/auth/public-paths";
 import type { Access, AccessCredits, Actor } from "@/lib/types";
 
 const LOW_BALANCE_THRESHOLD = 20;
@@ -31,7 +33,10 @@ export async function readOrNull<T>(request: Promise<T>): Promise<T | null> {
     return await request;
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) redirect("/logout");
+      if (error.status === 401) {
+        const nextPath = safeCallbackUrl((await headers()).get("x-repody-path"));
+        redirect(`/api/auth/refresh?next=${encodeURIComponent(nextPath)}&force=1`);
+      }
       if (error.status === 403 || error.status === 404) return null;
     }
     throw error;

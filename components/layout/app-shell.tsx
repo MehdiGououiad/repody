@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { AccessProvider } from "@/components/auth/access-context";
 import { AccountProvider } from "@/components/auth/account-context";
+import { SessionScopeSync } from "@/components/auth/session-scope-sync";
 import { CreditsDialog } from "@/components/credits/credits-dialog";
 import { Overlays } from "@/components/ui/overlays";
 import { fetchCoreAccess } from "@/lib/api/core-server";
@@ -34,6 +35,7 @@ export async function AppShell({
     <AccountProvider value={account}>
       <EntitlementProvider value={entitlements}>
         <AccessProvider value={access}>
+          <SessionScopeSync subject={access.subject} />
           <a
             href="#main-content"
             className="sr-only focus:not-sr-only focus:absolute focus:start-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-overlay focus:px-3 focus:py-2 focus:text-sm focus:shadow-pop"
